@@ -255,6 +255,18 @@ impl RefreshSlots {
         self.held_since_ns = None;
     }
 
+    /// The refresh given away last, 0 without one.
+    pub fn taken_ns(&self) -> i64 {
+        self.last_vsync_ns
+    }
+
+    /// Another rule ([`SourceBeat`](crate::source_beat::SourceBeat)) gave this refresh away.
+    pub fn claim(&mut self, vsync_ns: i64, iv: i64) {
+        self.last_vsync_ns = vsync_ns;
+        self.interval_ns = iv;
+        self.held_since_ns = None;
+    }
+
     fn next_claimed_vsync(&self, vsync_ns: i64, iv: i64) -> i64 {
         let (iv128, v128) = (i128::from(iv), i128::from(vsync_ns));
         let off = i128::from(self.last_vsync_ns) + iv128 - v128 + iv128 / 2;

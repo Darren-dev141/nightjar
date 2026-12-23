@@ -24,6 +24,9 @@ public class LateFramesTest {
         late.push(20_016_667, 0, 400_000, 60);
         late.push(30_000_000, 0, 900_000, 60);
         assertEquals("only the 183 ms hold of one frame interval", 1, late.tick());
+        assertEquals(183, late.worstMs());
+        late.tick();
+        assertEquals("the next second had none", 0, late.worstMs());
         assertEquals(12_500, LateFrames.thresholdUs(60));
         assertEquals(8_000, LateFrames.thresholdUs(120));
         assertEquals(Long.MAX_VALUE, LateFrames.thresholdUs(0));

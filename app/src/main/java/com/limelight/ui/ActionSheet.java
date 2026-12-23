@@ -118,7 +118,9 @@ public final class ActionSheet extends BottomSheetDialog {
         ViewCompat.setAccessibilityPaneTitle(body, title);
         content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(edge - spacing, 0, edge - spacing, panel ? spacing / 2 : spacing * 2);
+        // The scroll cuts what is over its rows: it starts higher by the first row's ring, over the air under the header.
+        int ring = PageMetrics.ringReach(context);
+        content.setPadding(edge - spacing, ring, edge - spacing, panel ? spacing / 2 : spacing * 2);
         content.setClipToPadding(false);
         content.setClipChildren(false);
         ActionSheetRows.HeaderViews header = ActionSheetRows.buildHeader(context, title, panel, spacing, edge,
@@ -135,8 +137,10 @@ public final class ActionSheet extends BottomSheetDialog {
             scroll.setFadingEdgeLength(spacing * 3);
         }
         scroll.addView(content);
-        body.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams rows = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        rows.topMargin = -ring;
+        body.addView(scroll, rows);
         if (panel) {
             body.setBackground(GlassPanelDrawable.menu(context, false));
             body.setClipToOutline(true);

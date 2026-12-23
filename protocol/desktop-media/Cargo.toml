@@ -90,5 +90,9 @@ sha2 = "0.10"
 nightjar-desktop-config = { path = "../desktop-config", features = ["test-lang", "test-support"] }
 sha2 = "0.10"
 
+# A test looks at Windows' clipboard in a window station of its own.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_System_StationsAndDesktops"] }
+
 [lints]
 workspace = true

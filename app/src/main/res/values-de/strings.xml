@@ -482,7 +482,7 @@
     <string name="game_info_length_long">15 bis 40 Stunden</string>
     <string name="game_info_length_very_long">Über 40 Stunden</string>
     <string name="game_info_credits">Cover von SteamGridDB. Spieldaten von IGDB.com.</string>
-    <string name="title_simple_smoothness">Stream-Flüssigkeit</string>
+    <string name="title_simple_smoothness">Flüssige Bewegung</string>
     <string name="summary_simple_smoothness">„Auto“ nutzt VRR, wenn verfügbar, und hält auf schnelleren Displays einen gleichmäßigen Takt. „Ausgewogen“ richtet sich mit dem neuesten Bild nach der Bildrate des Streams. „Am gleichmäßigsten“ bevorzugt ruhige Bewegung mit zusätzlicher Verzögerung; „Geringste Verzögerung“ schaltet VRR und das Halten von Bildern aus, um Bilder sofort zu zeigen.</string>
     <string name="simple_smoothest">Am gleichmäßigsten</string>
     <string name="simple_balanced">Ausgewogen</string>
@@ -503,7 +503,7 @@
     <string name="summary_simple_back_to_recommended">Empfohlene Videoeinstellungen wiederherstellen. Der Konsolenmodus bleibt unverändert.</string>
     <string name="simple_profile_failed">Die empfohlenen Einstellungen konnten auf diesem Gerät nicht gelesen werden</string>
     <string name="settings_section_simple">Empfohlen</string>
-    <string name="settings_section_simple_summary">Schnelle Vorgaben für Flüssigkeit, Qualität und HDR.</string>
+    <string name="settings_section_simple_summary">Schnelle Vorgaben für flüssige Bewegung, Qualität und HDR.</string>
     <string name="summary_simple_hdr">Aktiviert hellere Lichter und sattere Farben auf HDR-Displays. „Auto“ schaltet HDR nur ein, wenn Bildschirm, Decoder und PC es unterstützen.</string>
     <string name="home_setup_title">Eingerichtet für dieses Gerät und %1$s</string>
     <string name="home_setup_codec_auto">Codec wird beim Start des Streams gewählt</string>

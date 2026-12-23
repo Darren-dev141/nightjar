@@ -1,5 +1,6 @@
 //! Numbered input for a host that takes [`input_repeat`]: discrete events go out over ENet with
-//! their number, and every direct-UDP datagram repeats what the host has not confirmed.
+//! their number, and every direct-UDP datagram repeats what the host has not confirmed. A press
+//! leaves as one packet: its copies follow a little later, or Wi-Fi may hold it back with them.
 
 use std::time::{Duration, Instant};
 
@@ -16,7 +17,7 @@ const SILENT: Duration = Duration::from_millis(100);
 
 pub(super) struct Repeat {
     sender: Sender,
-    /// The last datagram, or the last time one could not go out.
+    /// The last datagram, the last time one could not go out, or the messages that go before one.
     last: Option<Instant>,
     /// The last one could not go out.
     refused: bool,
@@ -228,11 +229,25 @@ impl InputQueue {
     }
 
     /// Sends new events and due repeats; the control thread calls it after ENet has them.
+    /// `messages_left` says that ENet sent all it had, so the new events are on their way.
     /// Returns when to call again.
-    pub(crate) fn poll_repeat(&mut self, now: Instant) -> Option<Instant> {
-        let repeat = self.repeat.as_ref()?;
-        if repeat.sender.pending()
-            && (repeat.sender.fresh() || repeat.due().is_none_or(|due| now >= due))
+    pub(crate) fn poll_repeat(&mut self, now: Instant, messages_left: bool) -> Option<Instant> {
+        // Without the direct way ENet alone carries the events, and there is nothing to time.
+        self.direct_input.as_ref()?;
+        let repeat = self.repeat.as_mut()?;
+        // A press right after another goes along with that one's copies.
+        let follows = repeat.sender.copies_follow();
+        let due = follows && repeat.due().is_none_or(|due| now >= due);
+        let left = messages_left && repeat.sender.left_in_messages();
+        if left && !due {
+            // One that could not go out waits long; the new press tries again soon.
+            if !follows || repeat.refused {
+                repeat.last = Some(now);
+                repeat.refused = false;
+            }
+        } else if due
+            || repeat.sender.pending()
+                && (repeat.sender.fresh() || repeat.due().is_none_or(|due| now >= due))
         {
             self.send_repeat(now);
         }

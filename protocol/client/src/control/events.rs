@@ -25,6 +25,9 @@ pub mod termination {
     pub const UNEXPECTED_EARLY: i32 = -102;
     pub const PROTECTED_CONTENT: i32 = -103;
     pub const FRAME_CONVERSION: i32 = -104;
+    /// `E_FAIL`: the stream failed for any other reason, among them a device the host no longer
+    /// heard.
+    pub const HOST_FAILED: i32 = 0x8000_4005_u32 as i32;
     /// The host disconnected or went silent past the peer timeout, without a reason.
     pub const DISCONNECTED: i32 = -1;
 }

@@ -8,7 +8,6 @@ package com.limelight;
 
 import android.app.Application;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.os.Looper;
 import android.view.View;
 
@@ -101,8 +100,7 @@ public class AppViewMenuAndStateTest {
 
     @Test
     public void pcViewActionsAddPcSheetIsDismissedOnPcViewDestroy() {
-        Application app = RuntimeEnvironment.getApplication();
-        Shadows.shadowOf(app.getPackageManager()).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true);
+        TestCamera.plugIn();
         try (ActivityController<PcViewLifecycleTest.Library> controller =
                      Robolectric.buildActivity(PcViewLifecycleTest.Library.class).setup()) {
             PcViewLifecycleTest.Library activity = controller.get();

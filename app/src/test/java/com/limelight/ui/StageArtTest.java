@@ -2,6 +2,9 @@ package com.limelight.ui;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -10,7 +13,12 @@ import android.app.Application;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.HardwareRenderer;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.RenderNode;
+import android.media.Image;
+import android.media.ImageReader;
 import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.View;
@@ -83,12 +91,17 @@ public class StageArtTest {
     /** Shows {@code art} as wide art and waits for its blur, which is baked on a thread of its own. */
     private static void show(GameStage stage, Bitmap art, boolean animate) throws Exception {
         Bitmap before = drawn(stage);
+        Object last = layer(stage);
         stage.art().show("test:" + ++pictures, art, null, "Game", animate);
-        for (int i = 0; i < 400 && (animate ? before.sameAs(drawn(stage)) : !stage.art().hasPicture()); i++) {
+        for (int i = 0; i < 400 && (layer(stage) == last || animate && before.sameAs(drawn(stage))); i++) {
             Thread.sleep(5);
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(animate ? 16 : 1));
         }
-        assertTrue("in time", stage.art().hasPicture());
+        assertTrue("in time", layer(stage) != last && stage.art().hasPicture());
+    }
+
+    private static Object layer(GameStage stage) {
+        return org.robolectric.util.ReflectionHelpers.getField(stage.art(), "now");
     }
 
     /** The stage without its words: what they stand on. */
@@ -200,5 +213,87 @@ public class StageArtTest {
             int canvas = com.google.android.material.color.MaterialColors.getColor(stage, R.attr.glassCanvas) | 0xFF000000;
             assertEquals("without a game the plain canvas", canvas, drawn(stage).getPixel(x, y));
         }
+    }
+
+    /** The stage as the GPU draws it, over the page's canvas. */
+    private static Bitmap drawnByTheGpu(GameStage stage) {
+        for (int id : new int[] {R.id.hero_title, R.id.stage_status, R.id.hero_line}) stage.findViewById(id).setAlpha(0f);
+        int w = stage.getWidth(), h = stage.getHeight();
+        RenderNode page = new RenderNode("page");
+        page.setPosition(0, 0, w, h);
+        Canvas canvas = page.beginRecording(w, h);
+        canvas.drawColor(com.google.android.material.color.MaterialColors.getColor(stage, R.attr.glassCanvas) | 0xFF000000);
+        stage.draw(canvas);
+        page.endRecording();
+        HardwareRenderer renderer = new HardwareRenderer();
+        try (ImageReader reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 1)) {
+            renderer.setSurface(reader.getSurface());
+            renderer.setContentRoot(page);
+            renderer.start();
+            renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw();
+            try (Image image = reader.acquireLatestImage()) {
+                Image.Plane plane = image.getPlanes()[0];
+                Bitmap out = Bitmap.createBitmap(plane.getRowStride() / plane.getPixelStride(), h, Bitmap.Config.ARGB_8888);
+                out.copyPixelsFromBuffer(plane.getBuffer());
+                return out;
+            }
+        } finally {
+            renderer.destroy();
+        }
+    }
+
+    /** What a TV's GPU keeps is the same picture that was painted in every frame before. */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-night-mdpi")
+    public void theKeptStageLooksLikeThePaintedOne() throws Exception {
+        try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
+            GameStage stage = stage(controller.get());
+            show(stage, plain(Color.rgb(200, 120, 40)), false);
+            Bitmap painted = drawn(stage);
+            assertLooksAlike(painted, drawnByTheGpu(stage));
+            // The platform empties the kept drawing when the window stops or the stage is hidden: a stream, a game's page, the search.
+            RenderNode node = org.robolectric.util.ReflectionHelpers.getField(keptAfterAFrame(stage), "node");
+            node.discardDisplayList();
+            stage.art().invalidate();
+            assertFalse(node.hasDisplayList());
+            assertLooksAlike(painted, drawnByTheGpu(stage));
+        }
+    }
+
+    private static void assertLooksAlike(Bitmap painted, Bitmap kept) {
+        for (int y = 2; y < painted.getHeight() - 2; y += 7) {
+            for (int x = 2; x < painted.getWidth() - 2; x += 11) {
+                int a = painted.getPixel(x, y), b = kept.getPixel(x, y);
+                int apart = Math.max(Math.abs(Color.red(a) - Color.red(b)),
+                        Math.max(Math.abs(Color.green(a) - Color.green(b)), Math.abs(Color.blue(a) - Color.blue(b))));
+                assertTrue("at " + x + "," + y + ": " + Integer.toHexString(a) + " and " + Integer.toHexString(b), apart <= 4);
+            }
+        }
+    }
+
+    /** Five layers over most of the screen in every frame made Home stutter on a TV: they are painted again only when they change. */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-night-mdpi")
+    public void theStageIsPaintedOnceForAGameAndAgainWhenItsScrimsMove() throws Exception {
+        try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup().visible()) {
+            GameStage stage = stage(controller.get());
+            show(stage, plain(Color.RED), false);
+            Object first = keptAfterAFrame(stage);
+            assertNotNull(first);
+            assertSame(first, keptAfterAFrame(stage));
+            stage.art().setTopInset(40);
+            Object moved = keptAfterAFrame(stage);
+            assertNotSame(first, moved);
+            show(stage, plain(Color.BLUE), false);
+            assertNotSame(moved, keptAfterAFrame(stage));
+        }
+    }
+
+    private static Object keptAfterAFrame(GameStage stage) {
+        RenderNode page = new RenderNode("page");
+        page.setPosition(0, 0, stage.getWidth(), stage.getHeight());
+        stage.draw(page.beginRecording());
+        page.endRecording();
+        return org.robolectric.util.ReflectionHelpers.getField(layer(stage), "kept");
     }
 }

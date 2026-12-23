@@ -345,6 +345,12 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             focus.setUpGrid(listener);
         }
         destinations = new HomeDestinations(this, this::activeHost, this::destinationChanged, new HomeDestinations.Actions() {
+            @Override public ComputerDetails hostUnlessOtherChosen(String uuid) {
+                String filter = HomeHostFilter.chosen(ConsoleHomeActivity.this);
+                return feed == null || feed.binder() == null
+                        || filter != null && feed.host(filter) != null && !filter.equals(uuid)
+                        ? null : feed.host(uuid);
+            }
             @Override public boolean canOpenDetails(ComputerDetails pc) {
                 return pc != null && feed != null && feed.host(pc.uuid) != null;
             }
@@ -385,6 +391,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         chrome = new HomeChrome(this, list, view.layout == HomeView.Layout.ROWS, focus, destinations);
         capsule = new HostCapsule(this, findViewById(R.id.glass_host), findViewById(R.id.home_pc), new HostCapsule.Screen() {
             @Override public HomeModel model() { return model; }
+            @Override public ComputerDetails openWorkPc() { return destinations.openWorkPc(); }
             @Override public ComputerDetails host(String uuid) { return feed.host(uuid); }
             @Override public ComputerManagerService.ComputerManagerBinder binder() { return feed.binder(); }
             @Override public HostActions actions() { return hostActions; }
@@ -451,6 +458,8 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
 
     private void destinationChanged() {
         boolean work = destinations.showingWork();
+        // Work names its own PC, Games the first that answers.
+        if (capsule != null && !model.hosts.isEmpty()) capsule.show(model);
         if (work && search != null) search.close();
         findViewById(R.id.home_content).setVisibility(work ? View.INVISIBLE : View.VISIBLE);
         if (work) {

@@ -1,0 +1,10 @@
+• New look and a red icon: Home opens with the game you played last
+• Buttons and sticks stay steadier on poor Wi-Fi
+• Reconnects by itself, even while you press buttons
+• Finds your PC sooner away from home
+• Send keyboard shortcuts from your controller
+• Magnifier for minimaps
+• Aim with the gyro only while you hold a button
+• Shows when a PC game's update is waiting
+• Keep Wi-Fi awake is off now; turn it on if Wi-Fi sleep causes stutter
+• Balanced drops fewer pictures on HDMI displays

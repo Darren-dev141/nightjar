@@ -478,6 +478,59 @@ fn a_pcs_options_in_a_short_window_stay_below_the_top_bar() {
 fn at_150_percent_in_german_every_settings_page_fits_the_width() {
     let mut f = Frames::new(record("PC", true, false), Reach::Online);
     fit_150(&mut f);
+    every_settings_page_fits(f);
+}
+
+/// nightjar#442: a 65" 4K TV on a PC. Auto is 200 % there and 250 % was the end; the sizes above it
+/// fit every page as well.
+#[test]
+fn a_4k_tv_is_offered_300_and_400_percent_and_every_page_fits() {
+    for (steps, percent) in [(2, 300), (3, 400)] {
+        let mut f = Frames::new(record("PC", true, false), Reach::Online);
+        f.l.settings.language = crate::config::Language::German;
+        f.monitor = Some(vec2(3840.0, 2160.0));
+        f.window = f.monitor;
+        f.settle();
+        assert_eq!(f.ctx.zoom_factor(), 2.0, "Auto");
+        for _ in 0..steps {
+            f.press_with(Key::Equals, egui::Modifiers::COMMAND);
+        }
+        assert_eq!(f.l.settings.ui_zoom, percent);
+        f.size = vec2(3840.0, 2160.0) / (percent as f32 / 100.0);
+        f.settle();
+        assert_eq!(f.ctx.zoom_factor(), percent as f32 / 100.0);
+        every_settings_page_fits(f);
+    }
+}
+
+/// A window on that 4K screen: 400 % would leave 320x200 points of it, which only Ctrl+0 or the mouse
+/// lead out of. It shows as 250 %, the row says so, and the choice comes back with the room for it.
+#[test]
+fn a_window_too_small_for_a_large_size_shows_a_smaller_one_and_says_so() {
+    let mut f = Frames::new(record("PC", true, false), Reach::Online);
+    f.monitor = Some(vec2(3840.0, 2160.0));
+    f.window = Some(vec2(1280.0, 800.0));
+    f.l.settings.ui_zoom = 250;
+    f.press_with(Key::Equals, egui::Modifiers::COMMAND);
+    assert_eq!(f.l.settings.ui_zoom, 250, "the top step in this window");
+    f.l.settings.ui_zoom = 400;
+    f.size = vec2(1280.0, 4000.0);
+    f.l.go(Screen::Settings);
+    f.l.settings_view.more = [true; crate::ui::settings::SECTION_COUNT];
+    f.l.settings_view.section = "App";
+    f.settle();
+    assert_eq!(f.ctx.zoom_factor(), 2.5);
+    assert!(shows(&f, "400%, here 250%"), "{:?}", f.drawn);
+    f.press_with(Key::Minus, egui::Modifiers::COMMAND);
+    assert_eq!(f.l.settings.ui_zoom, 200, "steps from the size shown");
+    f.l.settings.ui_zoom = 400;
+    f.window = f.monitor;
+    f.settle();
+    assert_eq!(f.ctx.zoom_factor(), 4.0, "maximised");
+    assert!(shows(&f, "400%") && !shows(&f, "400%, here 250%"));
+}
+
+fn every_settings_page_fits(mut f: Frames) {
     // With the controller row in the shortcut's editor.
     f.l.pad_shortcuts = Some(Default::default());
     // Every row of every section.
@@ -513,6 +566,8 @@ fn at_150_percent_in_german_every_settings_page_fits_the_width() {
             f.l.settings_view.query.clear();
         }
     }
+    // The dialogs are held to the window's height, so not over a page that scrolls past its edge.
+    f.l.go(Screen::Profiles);
     for dialog in [
         Dialog::ProfileName {
             id: None,

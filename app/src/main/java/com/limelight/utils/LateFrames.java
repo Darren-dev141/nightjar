@@ -68,6 +68,9 @@ public final class LateFrames implements AutoCloseable {
     /** The host sends timing reports: frames wait for theirs. */
     private boolean reports;
     private int count;
+    private long worstUs;
+    /** How late the last tick's latest frame was. */
+    private volatile long worstMs;
 
     private final Stalls stalls;
     private volatile ChannelScan.Beat channelScan;
@@ -188,6 +191,7 @@ public final class LateFrames implements AutoCloseable {
                 long lateUs = receiveUs - lastReceiveUs - hostUs - hostStepUs;
                 if (lateUs >= thresholdUs(fps)) {
                     count++;
+                    worstUs = Math.max(worstUs, lateUs);
                     if (stalls != null) stalls.stall(receiveUs - lateUs, lateUs);
                 }
             }
@@ -216,6 +220,8 @@ public final class LateFrames implements AutoCloseable {
             settle(nowUs);
             late = count;
             count = 0;
+            worstMs = worstUs / 1000;
+            worstUs = 0;
         }
         // Outside the lock: once a minute this looks at the whole minute, and frames keep arriving.
         if (stalls != null && nowUs >= 0) channelScan = stalls.tick(nowUs);
@@ -225,6 +231,11 @@ public final class LateFrames implements AutoCloseable {
     /** The beat of a router that keeps leaving its channel, as of the last {@link #tick(long)}; null without one. */
     public ChannelScan.Beat channelScan() {
         return channelScan;
+    }
+
+    /** How late the latest frame of the last {@link #tick(long)} was, in milliseconds; 0 when none was late. */
+    public long worstMs() {
+        return worstMs;
     }
 
     @Override public void close() {

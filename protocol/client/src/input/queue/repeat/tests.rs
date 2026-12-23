@@ -133,6 +133,15 @@ fn send_pad(q: &mut InputQueue, buttons: u32, x: i16) {
         .unwrap();
 }
 
+/// Lets the datagram with what is new leave: when the first copy is due, or at once while ENet
+/// holds the messages back.
+fn first_datagram(q: &mut InputQueue, messages_left: bool) {
+    let next = q.poll_repeat(Instant::now(), messages_left).unwrap();
+    if messages_left {
+        q.poll_repeat(next, true).unwrap();
+    }
+}
+
 #[test]
 fn a_press_is_repeated_until_the_host_confirms_it() {
     let (mut q, mut pc) = pair(1, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
@@ -143,15 +152,21 @@ fn a_press_is_repeated_until_the_host_confirms_it() {
     q.poll(t0, false, &mut out);
     assert_eq!(out.len(), 1);
     assert!(pc.nothing_more(), "ENet's datagram goes first");
-    let again = q.poll_repeat(t0).unwrap();
-    assert_eq!(again, t0 + Duration::from_millis(4));
+    let first = q.poll_repeat(t0, true).unwrap();
+    assert_eq!(first, t0 + Duration::from_millis(2));
     assert!(q.has_work() && !q.needs_wake());
+    assert!(
+        pc.nothing_more(),
+        "and alone: Wi-Fi may hold two together back"
+    );
+    let again = q.poll_repeat(first, true).unwrap();
     let _lost = pc.next().unwrap();
 
     // Nothing new: the control thread's timer repeats it, no earlier.
-    assert_eq!(q.poll_repeat(t0 + Duration::from_millis(2)), Some(again));
+    let early = again - Duration::from_millis(1);
+    assert_eq!(q.poll_repeat(early, true), Some(again));
     assert!(pc.nothing_more());
-    assert!(q.poll_repeat(again).is_some());
+    assert!(q.poll_repeat(again, true).is_some());
     let second = pc.next().unwrap();
     let seq = second.0;
     assert_eq!(pc.direct(second), [pad(0x1000, 0)]);
@@ -159,8 +174,103 @@ fn a_press_is_repeated_until_the_host_confirms_it() {
     q.repeat_confirmed(pc.receiver.confirmed());
     assert_eq!(pc.receiver.confirmed(), seq);
     assert!(!q.has_work());
-    assert_eq!(q.poll_repeat(again + Duration::from_secs(1)), None);
+    assert_eq!(q.poll_repeat(again + Duration::from_secs(1), false), None);
     assert!(pc.nothing_more());
+}
+
+/// A button and a trigger pulled with it come as two events a moment apart. Neither gets a
+/// datagram right behind it, and the first one's copy does not wait any longer.
+#[test]
+fn two_presses_together_leave_as_one_packet_each() {
+    let (mut q, mut pc) = pair(12, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
+    let t0 = Instant::now();
+    let ms = Duration::from_millis;
+    let mut out = Vec::new();
+    send_pad(&mut q, 0x1000, 0);
+    q.poll(t0, false, &mut out);
+    assert_eq!(q.poll_repeat(t0, true), Some(t0 + ms(2)));
+    send_pad(&mut q, 0x3000, 0);
+    q.poll(t0 + ms(1), false, &mut out);
+    assert_eq!(q.poll_repeat(t0 + ms(1), true), Some(t0 + ms(2)));
+    assert!(pc.nothing_more());
+    // A third one at the very moment does not put the copy off, or a drum roll had none.
+    send_pad(&mut q, 0x7000, 0);
+    q.poll(t0 + ms(2), false, &mut out);
+    assert_eq!(q.poll_repeat(t0 + ms(2), true), Some(t0 + ms(4)));
+    let datagram = pc.next().unwrap();
+    assert_eq!(
+        pc.direct(datagram),
+        [pad(0x1000, 0), pad(0x3000, 0), pad(0x7000, 0)]
+    );
+    // It has its second copy as soon as any other.
+    assert_eq!(q.poll_repeat(t0 + ms(4), true), Some(t0 + ms(8)));
+    let _lost = pc.next().unwrap();
+    // Later, with those still unconfirmed, a press leaves alone all the same.
+    send_pad(&mut q, 0, 0);
+    q.poll(t0 + ms(6), false, &mut out);
+    assert_eq!(q.poll_repeat(t0 + ms(6), true), Some(t0 + ms(8)));
+    assert!(pc.nothing_more());
+    // And so does the next after a confirmation that came between the two copies.
+    assert!(q.poll_repeat(t0 + ms(8), true).is_some());
+    let datagram = pc.next().unwrap();
+    assert_eq!(pc.direct(datagram), [pad(0, 0)]);
+    q.repeat_confirmed(pc.receiver.confirmed());
+    assert!(!q.has_work());
+    send_pad(&mut q, 0x1000, 0);
+    q.poll(t0 + ms(60), false, &mut out);
+    assert_eq!(q.poll_repeat(t0 + ms(60), true), Some(t0 + ms(62)));
+    assert!(pc.nothing_more());
+}
+
+/// Without a socket for datagrams ENet carries everything, and no timer runs: one in the past
+/// would keep the control thread busy for the whole stream.
+#[test]
+fn without_a_direct_way_nothing_is_timed() {
+    let mut q = InputQueue::new(&caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
+    q.drain(Instant::now(), false, &mut Vec::new());
+    let t0 = Instant::now();
+    let mut out = Vec::new();
+    send_pad(&mut q, 0x1000, 0);
+    q.poll(t0, false, &mut out);
+    assert_eq!(out.len(), 1);
+    for messages_left in [true, false] {
+        for wait in [0, 50] {
+            let now = t0 + Duration::from_millis(wait);
+            assert_eq!(q.poll_repeat(now, messages_left), None);
+        }
+    }
+}
+
+#[test]
+fn a_press_after_a_refused_copy_does_not_wait_as_long_as_that_one() {
+    let (mut q, mut pc) = pair(13, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
+    let t0 = Instant::now();
+    let ms = Duration::from_millis;
+    pc.contact_lost.store(true, Ordering::Relaxed);
+    send_pad(&mut q, 0x1000, 0);
+    q.poll(t0, false, &mut Vec::new());
+    assert_eq!(q.poll_repeat(t0, true), Some(t0 + ms(2)));
+    assert_eq!(q.poll_repeat(t0 + ms(2), true), Some(t0 + ms(2) + SILENT));
+    pc.contact_lost.store(false, Ordering::Relaxed);
+    send_pad(&mut q, 0, 0);
+    q.poll(t0 + ms(10), false, &mut Vec::new());
+    assert_eq!(q.poll_repeat(t0 + ms(10), true), Some(t0 + ms(12)));
+    assert!(q.poll_repeat(t0 + ms(12), true).is_some());
+    let datagram = pc.next().unwrap();
+    assert_eq!(pc.direct(datagram), [pad(0x1000, 0), pad(0, 0)]);
+}
+
+/// ENet's window is full, so the message waits there: only a datagram can bring the press now.
+#[test]
+fn a_press_enet_holds_back_leaves_in_a_datagram_at_once() {
+    let (mut q, mut pc) = pair(11, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
+    let now = Instant::now();
+    send_pad(&mut q, 0x1000, 0);
+    q.poll(now, false, &mut Vec::new());
+    let next = q.poll_repeat(now, false);
+    assert_eq!(next, Some(now + Duration::from_millis(4)));
+    let datagram = pc.next().unwrap();
+    assert_eq!(pc.direct(datagram), [pad(0x1000, 0)]);
 }
 
 #[test]
@@ -171,7 +281,7 @@ fn a_moving_stick_carries_the_lost_press_and_wakes_the_control_thread_rarely() {
     send_pad(&mut q, 0x1000, 0);
     q.poll(Instant::now(), false, &mut out);
     assert_eq!(out.len(), 2);
-    q.poll_repeat(Instant::now());
+    q.poll_repeat(Instant::now(), false);
     let _lost = pc.next().unwrap();
     // The stick moves: straight to the wire, with the press in front.
     send_pad(&mut q, 0x1000, 5000);
@@ -187,7 +297,7 @@ fn a_moving_stick_carries_the_lost_press_and_wakes_the_control_thread_rarely() {
     // before its timer don't.
     send_pad(&mut q, 0x1000, 6000);
     assert!(q.needs_wake());
-    q.poll_repeat(Instant::now()).unwrap();
+    q.poll_repeat(Instant::now(), false).unwrap();
     send_pad(&mut q, 0x1000, 7000);
     assert!(!q.needs_wake());
     // Released to the middle: that must arrive, so it is an event.
@@ -253,48 +363,52 @@ fn a_trigger_held_halfway_is_not_pulled_again_and_again() {
 /// must not take them for news after a datagram already brought what followed.
 #[test]
 fn nothing_on_a_numbered_channel_arrives_after_what_followed_it() {
-    let (mut q, mut pc) = pair(10, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
-    let mut out = Vec::new();
-    for (event, x) in [
-        (touch_event::DOWN, 0.1),
-        (touch_event::MOVE, 0.2),
-        (touch_event::UP, 0.3),
-    ] {
-        q.send_controller_touch(0, event, 0, 0, x, 0.1, 1.0)
-            .unwrap();
+    for messages_left in [true, false] {
+        let (mut q, mut pc) = pair(10, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
+        let mut out = Vec::new();
+        for (event, x) in [
+            (touch_event::DOWN, 0.1),
+            (touch_event::MOVE, 0.2),
+            (touch_event::UP, 0.3),
+        ] {
+            q.send_controller_touch(0, event, 0, 0, x, 0.1, 1.0)
+                .unwrap();
+        }
+        q.poll(Instant::now(), false, &mut out);
+        first_datagram(&mut q, messages_left);
+        let datagram = pc.next().unwrap();
+        let events: Vec<u8> = pc
+            .direct(datagram)
+            .iter()
+            .map(|input| match input {
+                Input::ControllerTouch { event, .. } => *event,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            events,
+            [touch_event::DOWN, touch_event::MOVE, touch_event::UP]
+        );
+        assert_eq!(out.len(), 3);
+        assert_eq!(pc.enet(&out), [], "ENet's copies come second");
     }
-    q.poll(Instant::now(), false, &mut out);
-    q.poll_repeat(Instant::now());
-    let datagram = pc.next().unwrap();
-    let events: Vec<u8> = pc
-        .direct(datagram)
-        .iter()
-        .map(|input| match input {
-            Input::ControllerTouch { event, .. } => *event,
-            other => panic!("{other:?}"),
-        })
-        .collect();
-    assert_eq!(
-        events,
-        [touch_event::DOWN, touch_event::MOVE, touch_event::UP]
-    );
-    assert_eq!(out.len(), 3);
-    assert_eq!(pc.enet(&out), [], "ENet's copies come second");
 }
 
 #[test]
 fn a_new_report_after_a_confirmation_is_watched_again() {
-    let (mut q, mut pc) = pair(8, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
-    send_pad(&mut q, 0, 0);
-    q.poll(Instant::now(), false, &mut Vec::new());
-    q.poll_repeat(Instant::now()).unwrap();
-    let datagram = pc.next().unwrap();
-    pc.direct(datagram);
-    // Confirmed before the armed repeat fell due: the control thread forgets about it.
-    q.repeat_confirmed(pc.receiver.confirmed());
-    assert!(!q.has_work());
-    send_pad(&mut q, 0, 5000);
-    assert!(q.needs_wake());
+    for messages_left in [true, false] {
+        let (mut q, mut pc) = pair(8, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
+        send_pad(&mut q, 0, 0);
+        q.poll(Instant::now(), false, &mut Vec::new());
+        first_datagram(&mut q, messages_left);
+        let datagram = pc.next().unwrap();
+        pc.direct(datagram);
+        // Confirmed before the armed repeat fell due: the control thread forgets about it.
+        q.repeat_confirmed(pc.receiver.confirmed());
+        assert!(!q.has_work());
+        send_pad(&mut q, 0, 5000);
+        assert!(q.needs_wake());
+    }
 }
 
 #[test]
@@ -340,69 +454,79 @@ fn a_click_takes_the_unconfirmed_pointer_along() {
 
 #[test]
 fn a_silent_host_gets_no_datagram_and_later_everything() {
-    let (mut q, mut pc) = pair(4, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
-    let t0 = Instant::now();
-    let mut out = Vec::new();
-    pc.contact_lost.store(true, Ordering::Relaxed);
-    q.send_keyboard(0x41, true, 0, 0).unwrap();
-    q.poll(t0, false, &mut out);
-    assert_eq!(q.poll_repeat(t0), Some(t0 + SILENT), "no busy loop");
-    assert!(pc.nothing_more());
-    // A stick report finds no direct way either and stays in the queue.
-    q.send_mouse_move(5, 5).unwrap();
-    assert!(!q.is_empty());
-    pc.contact_lost.store(false, Ordering::Relaxed);
-    q.poll(t0, false, &mut out);
-    let _ = q.poll_repeat(t0 + SILENT);
-    let mut inputs = Vec::new();
-    while !pc.nothing_more() {}
-    q.poll_repeat(t0 + 4 * SILENT);
-    let last = pc.next().unwrap();
-    inputs.extend(pc.direct(last));
-    assert_eq!(inputs.len(), 2, "{inputs:?}");
-    assert!(matches!(
-        inputs[0],
-        Input::Keyboard {
-            key: 0x41,
-            down: true,
-            ..
+    for messages_left in [true, false] {
+        let (mut q, mut pc) = pair(4, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
+        let t0 = Instant::now();
+        let mut out = Vec::new();
+        pc.contact_lost.store(true, Ordering::Relaxed);
+        q.send_keyboard(0x41, true, 0, 0).unwrap();
+        q.poll(t0, false, &mut out);
+        let mut tried = t0;
+        let mut next = q.poll_repeat(t0, messages_left).unwrap();
+        if messages_left {
+            tried = next;
+            next = q.poll_repeat(tried, true).unwrap();
         }
-    ));
-    assert_eq!(inputs[1], Input::Relative { x: 5, y: 5 });
+        assert_eq!(next, tried + SILENT, "no busy loop");
+        assert!(pc.nothing_more());
+        // A stick report finds no direct way either and stays in the queue.
+        q.send_mouse_move(5, 5).unwrap();
+        assert!(!q.is_empty());
+        pc.contact_lost.store(false, Ordering::Relaxed);
+        q.poll(t0, false, &mut out);
+        let _ = q.poll_repeat(t0 + SILENT, messages_left);
+        let mut inputs = Vec::new();
+        while !pc.nothing_more() {}
+        q.poll_repeat(t0 + 4 * SILENT, messages_left);
+        let last = pc.next().unwrap();
+        inputs.extend(pc.direct(last));
+        assert_eq!(inputs.len(), 2, "{inputs:?}");
+        assert!(matches!(
+            inputs[0],
+            Input::Keyboard {
+                key: 0x41,
+                down: true,
+                ..
+            }
+        ));
+        assert_eq!(inputs[1], Input::Relative { x: 5, y: 5 });
+    }
 }
 
 #[test]
 fn a_controller_that_left_does_not_come_back_with_a_repeat() {
-    let (mut q, mut pc) = pair(5, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
-    let mut out = Vec::new();
-    q.send_controller(1, 3, 0, 0, 0, (0, 0), (0, 0)).unwrap();
-    q.poll(Instant::now(), false, &mut out);
-    q.send_controller(1, 3, 0, 0, 0, (900, 0), (0, 0)).unwrap();
-    let _lost = pc.next().unwrap();
-    q.send_controller(0, 1, 0, 0, 0, (0, 0), (0, 0)).unwrap();
-    q.poll(Instant::now(), false, &mut out);
-    q.poll_repeat(Instant::now());
-    let datagram = pc.next().unwrap();
-    let inputs = pc.direct(datagram);
-    assert!(
-        matches!(
-            inputs.as_slice(),
-            [
-                Input::Controller {
-                    id: 1,
-                    active: 3,
-                    sticks: [0, 0, 0, 0],
-                    ..
-                },
-                Input::Controller {
-                    id: 0,
-                    active: 1,
-                    ..
-                }
-            ]
-        ),
-        "{inputs:?}"
-    );
+    for messages_left in [true, false] {
+        let (mut q, mut pc) = pair(5, &caps(vec![INPUT_REPEAT_MESSAGE_TYPE]));
+        let mut out = Vec::new();
+        q.send_controller(1, 3, 0, 0, 0, (0, 0), (0, 0)).unwrap();
+        q.poll(Instant::now(), false, &mut out);
+        q.send_controller(1, 3, 0, 0, 0, (900, 0), (0, 0)).unwrap();
+        let _lost = pc.next().unwrap();
+        q.send_controller(0, 1, 0, 0, 0, (0, 0), (0, 0)).unwrap();
+        q.poll(Instant::now(), false, &mut out);
+        first_datagram(&mut q, messages_left);
+        let datagram = pc.next().unwrap();
+        let inputs = pc.direct(datagram);
+        assert!(
+            matches!(
+                inputs.as_slice(),
+                [
+                    Input::Controller {
+                        id: 1,
+                        active: 3,
+                        sticks: [0, 0, 0, 0],
+                        ..
+                    },
+                    Input::Controller {
+                        id: 0,
+                        active: 1,
+                        ..
+                    }
+                ]
+            ),
+            "{inputs:?}"
+        );
+    }
 }
 
 #[test]
@@ -440,7 +564,7 @@ fn a_host_that_does_not_list_the_message_gets_plain_input() {
         q.poll(Instant::now(), false, &mut out);
         assert!(out.iter().all(|p| !p.numbered));
         assert_eq!(decode(&out[0].data).unwrap(), pad(0x1000, 0));
-        assert_eq!(q.poll_repeat(Instant::now()), None);
+        assert_eq!(q.poll_repeat(Instant::now(), false), None);
         assert!(!q.has_work());
     }
 }

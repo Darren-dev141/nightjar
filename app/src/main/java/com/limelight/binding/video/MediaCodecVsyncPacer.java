@@ -77,6 +77,22 @@ final class MediaCodecVsyncPacer {
     /** What it added to the last frame; -1 for one it did not time. Decoder thread. */
     private long externalHoldNs = -1;
     private boolean externalHoldLogged;
+    /**
+     * How long a picture takes from here to the compositor, on top of the deadline Android names. A picture that gets a
+     * refresh by the clock alone needs it. Android names 15.7 ms at 60 Hz; on a handheld (Android 13) 128 of 135
+     * pictures handed over 16 to 16.5 ms before their refresh came one later, and about 2 in 100 of those 17.5 to
+     * 18 ms before it. A TV (Android 14) is alike. Android does not tell the app: the handheld reports the time asked
+     * for as the time shown.
+     */
+    static final long BEAT_HANDOFF_NS = 1_700_000;
+    /**
+     * The rule is for screens up to about 60 Hz. At 120 Hz that hand-over is not enough: of the pictures handed over 12
+     * to 13 ms before their refresh, where Android names 10.3 ms, 119 of 287 came one later, and the rule showed no gain.
+     */
+    static final long BEAT_MIN_REFRESH_NS = 16_000_000;
+    /** Whether the game's own rhythm ({@link SourceBeat}) was asked for the last picture. Decoder thread. */
+    private boolean beatAsked;
+    private boolean beatLogged;
 
     // Immutable cached FramePacingPolicy snapshots so Decoder, Choreographer, and Main threads never
     // tear 64-bit longs or read mismatched key/value pairs.
@@ -275,6 +291,7 @@ final class MediaCodecVsyncPacer {
         missedDueVsync = false;
         ExternalHold hold = externalHold;
         if (hold != null) hold.reset();
+        r.sourceBeat.reset();
         if (r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY) resetLatencyRecovery();
     }
 
@@ -328,6 +345,69 @@ final class MediaCodecVsyncPacer {
     boolean willHoldForExternalDisplay(int fps, float displayHz) {
         return holdsForExternalDisplay() && !r.prefs.vulkanRender && fps > 0 && displayHz > 0f &&
                 cachedRefreshSlotsApplies(cachedFrameIntervalNs(fps * 1000), (long) (1000000000.0 / displayHz));
+    }
+
+    /**
+     * Whether a slower game is evened out on this screen at all, by the app or by the PC: only on the device's own, at a
+     * fixed refresh rate up to about 60 Hz. Not with a stream above that rate, whose pictures don't go by the refreshes:
+     * some TVs report 60 Hz and show 120. Not with Vulkan, where nothing follows the screen's rate here, nor with Lowest
+     * latency: no device has shown yet that it is worth the wait there. Any thread, without a lock.
+     */
+    private boolean evensOutSlowerGames() {
+        return r.outputVsyncAvailable && r.vsyncIntervalNs >= BEAT_MIN_REFRESH_NS &&
+                r.prefs.framePacing != PreferenceConfiguration.FRAME_PACING_MIN_LATENCY &&
+                !r.prefs.vrr && !adaptiveInUse() && !r.hostFrameTimes && r.vulkanRenderer == null &&
+                !streamExceedsDisplayRefresh();
+    }
+
+    /** Whether this stream lets the app do it, by the game's rhythm ({@link #beatDisplayNs}). Any thread, without a lock. */
+    private boolean beatFits() {
+        return evensOutSlowerGames() && r.sourceBeatEnabled && r.upscaler == null &&
+                AvSyncOffset.appliedOffsetMs() == 0;
+    }
+
+    /** Whether the PC is to do it for now, because the app can't or finds no rhythm. Any thread. */
+    boolean leavesSlowerGamesToPc() {
+        return evensOutSlowerGames() && !(beatFits() && r.sourceBeat.keeps());
+    }
+
+    /**
+     * A game that runs steadily below the screen's rate, 30 fps on 60 Hz for one: the time to release this picture with
+     * so that it stays as long as the game meant it to ({@link SourceBeat}), or 0 where the pacing mode's own rule
+     * applies. Asked once for every picture, before that rule. Decoder thread.
+     */
+    long beatDisplayNs(long ptsUs, long releaseNs) {
+        long vsyncNs, intervalNs, leadNs;
+        boolean grid;
+        synchronized (r.vsyncMonitor) {
+            grid = beatFits() && r.vsyncTimeNs > 0;
+            vsyncNs = r.vsyncTimeNs;
+            intervalNs = r.vsyncIntervalNs;
+            leadNs = r.vsyncPresentationDeadlineNs + BEAT_HANDOFF_NS;
+        }
+        int fpsMilliHz = r.streamFrameRateMilliHz;
+        long hostUs = grid ? r.hostFrameClock.hostUsFor(ptsUs) : -1;
+        if (hostUs < 0 || fpsMilliHz < 1000 || fpsMilliHz > 1_000_000) {
+            if (beatAsked) r.sourceBeat.reset();
+            beatAsked = false;
+            return 0;
+        }
+        beatAsked = true;
+        long previousTargetNs = refreshSlot.vsyncNs != 0 ? refreshSlot.targetNs : 0;
+        if (!r.sourceBeat.plan(r.refreshSlots, hostUs * 1000, releaseNs, cachedFrameIntervalNs(fpsMilliHz), vsyncNs,
+                intervalNs, leadNs, false, refreshSlot)) {
+            return 0;
+        }
+        if (holdStampActive) holdStampNs(releaseNs, 1, false);
+        // Never before the picture that still waits for its refresh.
+        refreshSlot.targetNs = Math.max(refreshSlot.targetNs, previousTargetNs + 1);
+        refreshSlotsActive = true;
+        if (!beatLogged) {
+            beatLogged = true;
+            LimeLog.info(String.format(Locale.US, "Frame pacing: the game runs steadily below the screen's %.2f Hz, its" +
+                    " pictures keep the game's own rhythm and wait one refresh at most for it", 1e9 / intervalNs));
+        }
+        return refreshSlot.targetNs;
     }
 
     /** Lowest latency's release time, or on an external display Balanced's. Decoder thread. */

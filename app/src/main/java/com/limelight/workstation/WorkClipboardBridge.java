@@ -35,7 +35,8 @@ import androidx.annotation.Nullable;
  * grants ({@link WorkHostState.Grants#clipboardRead} for host-to-device pastes and
  * {@link WorkHostState.Grants#clipboardWrite} for device-to-host copies) on every poll and
  * change, suppresses echo loops using host revision tracking and last-applied text, and detaches
- * the platform listener immediately on detach, revocation, handoff or isolation loss. Clipboard
+ * the platform listener immediately on focus loss, detach, revocation, handoff or isolation loss.
+ * What came from the host stays on the device through a mere focus loss ({@link #pause}). Clipboard
  * contents are never logged or included in string representations.
  *
  * <p>{@link LocalClipboard} is injectable so JVM/Robolectric tests never touch Android IPC.
@@ -132,7 +133,6 @@ public final class WorkClipboardBridge {
         }
     }
 
-    private static final String CLIP_OWNER_KEY = "com.limelight.workstation.CLIP_OWNER";
     private static final int MAX_ENCODED_IMAGE_BYTES = 32 * 1024 * 1024;
     private static final Executor DEFAULT_IMAGE_DECODER = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "nightjar-work-clipboard");
@@ -151,6 +151,8 @@ public final class WorkClipboardBridge {
     private long localClipboardFenceRevision;
     @Nullable private LastSyncedSelection lastSyncedSelection;
     private boolean applyingRemote;
+    /** A copy from the host may still be on the device's clipboard although the exchange is paused or off. */
+    private boolean keptWhilePaused;
 
     /** Before the first look at the local clipboard. */
     private static final long STAMP_UNKNOWN = -1L;
@@ -260,15 +262,24 @@ public final class WorkClipboardBridge {
                                   boolean readToggle, boolean writeToggle) {
         boolean read = grants != null && grants.clipboardRead && readToggle;
         boolean write = grants != null && grants.clipboardWrite && writeToggle;
-        updateGrants(read, write);
+        updateGrants(read, write, grants != null && grants.clipboardRead);
     }
 
-    /** Enables or disables the two clipboard directions; disables detach the platform listener. */
+    /** As {@link #updateGrants(boolean, boolean, boolean)}, where only the PC turns reading off. */
     public synchronized void updateGrants(boolean read, boolean write) {
+        updateGrants(read, write, read);
+    }
+
+    /**
+     * Enables or disables the two clipboard directions; disables detach the platform listener. What came from
+     * the host goes when the PC no longer allows it, not when somebody only turns the exchange off here.
+     */
+    public synchronized void updateGrants(boolean read, boolean write, boolean readAllowed) {
         // What is copied without permission to send it never goes out later.
         if (!write) forgetLocalCopies();
-        if (readGranted == read && writeGranted == write) return;
-        boolean wasRead = readGranted;
+        boolean wasRead = readGranted || keptWhilePaused;
+        keptWhilePaused = wasRead && !read && readAllowed;
+        if (readGranted == read && writeGranted == write && (wasRead == read || keptWhilePaused)) return;
         readGranted = read;
         writeGranted = write;
         if (!read && !write) {
@@ -298,7 +309,7 @@ public final class WorkClipboardBridge {
             if (lastSyncedSelection != null && lastSyncedSelection.fromRemote) {
                 lastSyncedSelection = null;
             }
-            if (wasRead) {
+            if (wasRead && !keptWhilePaused) {
                 try {
                     clipboard.clearOwnedClipboard();
                 } catch (RuntimeException ignored) {
@@ -509,8 +520,26 @@ public final class WorkClipboardBridge {
         });
     }
 
+    /**
+     * Another window is in front: nothing goes either way, but what came from the host stays for
+     * pasting it there. {@link #detach} takes it back when Work is left.
+     */
+    public synchronized void pause() {
+        keptWhilePaused |= readGranted;
+        stop();
+    }
+
     /** Detaches the platform listener, clears only session-owned clips/files and resets tracking. */
     public synchronized void detach() {
+        keptWhilePaused = false;
+        stop();
+        try {
+            clipboard.clearOwnedClipboard();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void stop() {
         listenerGeneration.incrementAndGet();
         if (listening) {
             clipboard.clearListener();
@@ -518,10 +547,6 @@ public final class WorkClipboardBridge {
         }
         readGranted = false;
         writeGranted = false;
-        try {
-            clipboard.clearOwnedClipboard();
-        } catch (RuntimeException ignored) {
-        }
         clearTracking();
     }
 
@@ -612,10 +637,6 @@ public final class WorkClipboardBridge {
             return text == null || text.isEmpty() ? 0L : text.hashCode() & 0xFFFFFFFFL;
         }
 
-        private File workClipboardDir() {
-            return new File(new File(context.getCacheDir(), "clipboard"), "work");
-        }
-
         @Override
         @Nullable
         public String readText() {
@@ -642,7 +663,7 @@ public final class WorkClipboardBridge {
                         com.limelight.BuildConfig.BRAND_NAME, text);
                 PersistableBundle extras = new PersistableBundle();
                 extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
-                extras.putString(CLIP_OWNER_KEY, sessionOwnerMarker);
+                WorkClipboardLeftovers.mark(extras, sessionOwnerMarker);
                 clip.getDescription().setExtras(extras);
                 manager.setPrimaryClip(clip);
                 return true;
@@ -753,14 +774,9 @@ public final class WorkClipboardBridge {
                 Bitmap bitmap = Bitmap.createBitmap(argb, image.width, image.height,
                         Bitmap.Config.ARGB_8888);
                 try {
-                    File directory = workClipboardDir();
+                    File directory = WorkClipboardLeftovers.pictures(context);
                     if (!directory.isDirectory() && !directory.mkdirs()) return false;
-                    File[] old = directory.listFiles();
-                    if (old != null) {
-                        for (File stale : old) {
-                            if (stale.isFile()) stale.delete();
-                        }
-                    }
+                    WorkClipboardLeftovers.deletePictures(context);
                     png = File.createTempFile("work-clipboard-", ".png", directory);
                     try (FileOutputStream out = new FileOutputStream(png)) {
                         if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
@@ -776,7 +792,7 @@ public final class WorkClipboardBridge {
                         BuildConfig.BRAND_NAME, uri);
                 PersistableBundle extras = new PersistableBundle();
                 extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
-                extras.putString(CLIP_OWNER_KEY, sessionOwnerMarker);
+                WorkClipboardLeftovers.mark(extras, sessionOwnerMarker);
                 clip.getDescription().setExtras(extras);
                 manager.setPrimaryClip(clip);
                 ownedImageUri = uri;
@@ -796,25 +812,15 @@ public final class WorkClipboardBridge {
                 try {
                     ClipDescription description = manager.getPrimaryClipDescription();
                     if (description != null && isOwnedByCurrentSession(description)) {
-                        if (Build.VERSION.SDK_INT >= 28) {
-                            manager.clearPrimaryClip();
-                        } else {
-                            manager.setPrimaryClip(ClipData.newPlainText("", ""));
-                        }
+                        WorkClipboardLeftovers.empty(manager);
                     }
                 } catch (RuntimeException ignored) {
                 }
             }
             revokeOwnedImage();
-            if (context != null) {
-                File dir = workClipboardDir();
-                File[] files = dir.listFiles();
-                if (files != null) {
-                    for (File file : files) {
-                        if (file.isFile()) file.delete();
-                    }
-                }
-            }
+            if (context != null) WorkClipboardLeftovers.deletePictures(context);
+            // Not readable without the focus: WorkClipboardLeftovers looks again.
+            WorkClipboardLeftovers.retire(sessionOwnerMarker);
             sessionOwnerMarker = UUID.randomUUID().toString();
         }
 
@@ -823,10 +829,7 @@ public final class WorkClipboardBridge {
         }
 
         private boolean isOwnedByCurrentSession(@NonNull ClipDescription description) {
-            PersistableBundle extras = description.getExtras();
-            if (extras == null) return false;
-            String owner = extras.getString(CLIP_OWNER_KEY);
-            return sessionOwnerMarker.equals(owner);
+            return sessionOwnerMarker.equals(WorkClipboardLeftovers.ownerOf(description));
         }
 
         private void revokeOwnedImage() {

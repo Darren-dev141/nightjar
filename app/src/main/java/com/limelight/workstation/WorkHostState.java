@@ -774,13 +774,27 @@ public final class WorkHostState {
     @Nullable private volatile String role;
     @Nullable private NativeWorkstation.AttachmentTicket lastTicket;
     @Nullable private RetainedContinuity retainedContinuity;
+    /** This device's own entry as the controller, as the PC named it while attached. */
+    @Nullable private Member ownVisit;
+    private boolean lossOpen;
     @Nullable private AttachmentIdentity continuedAttachmentIdentity;
     @Nullable private NativeWorkstation.Refused lastRefusal;
     @Nullable private String lastMessage;
     @Nullable private String lastError;
     private long requestId;
     private long latestAttachRequest;
+    /**
+     * Disconnect, handoff or end, asked on this visit and not answered yet. When the connection goes
+     * before the answer, that is no dropout: the PC ends a visit before it says so.
+     */
+    @Nullable private String leaving;
+    /**
+     * The PC refused, or the question failed. It can have ended the visit all the same, so only a
+     * status that still names the visit shows that it goes on.
+     */
+    private boolean leavingFailed;
     private long latestStatusRequest;
+    private boolean statusAsked;
 
     private long displaysRevision;
     private List<Display> displays = Collections.emptyList();
@@ -1246,6 +1260,24 @@ public final class WorkHostState {
     /** True while detached state is retained for an explicit, binding-checked resume. */
     public boolean hasRetainedResumeState() {
         return retainedContinuity != null;
+    }
+
+    /**
+     * The connection was lost and the PC hasn't said what became of Work: it gives no answer, or
+     * still names the lost visit.
+     */
+    public boolean isLossOpen() {
+        return lossOpen && retainedContinuity != null;
+    }
+
+    /** Somebody asked to leave this visit, or the one whose connection was lost before the PC's answer. */
+    boolean isLeaving() {
+        return leaving != null;
+    }
+
+    private void leave(String action) {
+        leaving = action;
+        leavingFailed = false;
     }
 
     /** Fingerprint of the paired host, pinned certificate and local client identity. */
@@ -2018,14 +2050,24 @@ public final class WorkHostState {
     /** Called by the controller on a transient transport loss; keeps file entries resumable. */
     public void markTransportLost() {
         retainedContinuity = captureContinuity();
+        lossOpen = true;
         continuedAttachmentIdentity = null;
         invalidateAttachmentState();
         attachmentToken = null;
         lastTicket = null;
         phase = "detached";
         presentationKind = PresentationKind.APPS;
-        lastMessage = text("ws_msg_connection_lost_resume",
-                "Connection lost. Resume to reconnect.");
+        if ("disconnect".equals(leaving) || "handoff".equals(leaving)) {
+            // The visit is over either way, as somebody wanted.
+            boolean handoff = "handoff".equals(leaving);
+            if (handoff) discardRetainedResumeState();
+            lastError = null;
+            lastMessage = handoff ? text("ws_msg_handed_off", "Control handed off.")
+                    : text("ws_msg_disconnected", "Disconnected; work keeps running.");
+        } else {
+            lastMessage = text("ws_msg_connection_lost_resume",
+                    "Connection lost. Resume to reconnect.");
+        }
         inputReleased = false;
         notifyChanged();
     }
@@ -2991,14 +3033,30 @@ public final class WorkHostState {
 
     /** Refreshes authenticated host status and invokes {@code onFreshStatus} on success. */
     public void refreshStatusThen(@Nullable Runnable onFreshStatus) {
+        askStatus(onFreshStatus, null);
+    }
+
+    private void askStatus(@Nullable Runnable onFreshStatus, @Nullable String errorToKeep) {
         final long call = ++latestStatusRequest;
         final long expectedEpoch = attachmentEpoch;
-        run("status", client::workstationStatusJson, json -> {
-            if (call != latestStatusRequest || attachmentEpoch != expectedEpoch) return;
-            applyStatus(json);
+        statusAsked = true;
+        runForAttachment("status", null, client::workstationStatusJson, json -> {
+            if (call != latestStatusRequest) return;
+            statusAsked = false;
+            // An answer from before the attachment changed says nothing, but nobody waits for it now.
+            boolean current = attachmentEpoch == expectedEpoch;
+            if (current) applyStatus(json);
+            if (errorToKeep != null) lastError = errorToKeep;
             notifyChanged();
-            if (onFreshStatus != null) onFreshStatus.run();
+            if (current && onFreshStatus != null) onFreshStatus.run();
+        }, () -> {
+            if (call == latestStatusRequest) statusAsked = false;
         });
+    }
+
+    /** The newest question for the status has neither an answer nor failed yet. */
+    boolean isStatusAsked() {
+        return statusAsked;
     }
 
     /** POST /workstation/session start. Explicit user action only. */
@@ -3100,6 +3158,7 @@ public final class WorkHostState {
                             attachment, gen, request, expectedGen, expectedRevision)),
                     reply -> applySessionReply(reply, "handoff"));
         } else {
+            leave("handoff");
             run("handoff", () -> client.workstationSession(NativeWorkstation.SessionRequest.handoff(
                     attachment, gen, request, expectedGen, expectedRevision)),
                     reply -> applySessionReply(reply, "handoff"));
@@ -3116,6 +3175,7 @@ public final class WorkHostState {
         latestAttachRequest = 0;
         final long request = nextRequestId();
         final long gen = generation != 0 ? generation : 1;
+        leave("disconnect");
         run("disconnect", () -> client.workstationSession(NativeWorkstation.SessionRequest.disconnect(
                 attachment, gen, request, generation, revision)),
                 reply -> applySessionReply(reply, "disconnect"));
@@ -3145,6 +3205,7 @@ public final class WorkHostState {
         latestAttachRequest = 0;
         final long request = nextRequestId();
         final long gen = generation != 0 ? generation : 1;
+        leave("end");
         run("end", () -> client.workstationSession(NativeWorkstation.SessionRequest.end(
                 attachment, gen, request, generation, revision, confirmEnd)),
                 reply -> applySessionReply(reply, "end"));
@@ -3870,12 +3931,24 @@ public final class WorkHostState {
     }
 
     private void reportError(String action, NativeApiException error) {
-        lastError = error.getMessage() == null
-                ? text("ws_err_action_failed", "Workstation action failed.")
-                : error.getMessage();
-        lastMessage = null;
+        // No answer is part of the lost connection, and that message already says what to do.
+        if (!("status".equals(action) && isLossOpen()
+                && error.getKind() == NativeApiException.Kind.NETWORK)) {
+            lastError = error.getMessage() == null
+                    ? text("ws_err_action_failed", "Workstation action failed.")
+                    : error.getMessage();
+            lastMessage = null;
+        }
         notifyError(action, error);
         notifyChanged();
+        askWhetherLeft(action);
+    }
+
+    /** Asks once whether the visit goes on, and lets the reason for the question stand. */
+    private void askWhetherLeft(String action) {
+        if (!action.equals(leaving) || !hasAttachment()) return;
+        leavingFailed = true;
+        askStatus(null, lastError);
     }
 
     void failLocal(String action, String message) {
@@ -3919,6 +3992,7 @@ public final class WorkHostState {
 
     private void applySessionReply(NativeWorkstation.SessionReply reply, String action) {
         if (reply.isTicket() && reply.ticket != null) {
+            leaving = null;
             NativeWorkstation.AttachmentTicket ticket = reply.ticket;
             boolean callerRelease = "handoff".equals(action) && isReleasedTicket(ticket);
             boolean disconnect = "disconnect".equals(action);
@@ -3977,6 +4051,8 @@ public final class WorkHostState {
                         attachmentEpoch, ticket.generation, filesPolicyRevision,
                         ticket.role, ticket.scope);
                 currentIdentity = newIdentity;
+                ownVisit = null;
+                lossOpen = false;
                 continuedAttachmentIdentity = continued ? newIdentity : null;
                 if (!continued && discard) notifyRetainedFilesDiscarded();
                 presentationKind = NativeWorkstation.PRESENTATION_DESKTOP.equals(ticket.scope)
@@ -4019,6 +4095,7 @@ public final class WorkHostState {
             lastMessage = null;
         }
         notifyChanged();
+        if (reply.isRefused()) askWhetherLeft(action);
     }
 
     private void applyStatus(Json.Obj json) {
@@ -4034,6 +4111,7 @@ public final class WorkHostState {
         phase = json.optString("phase", "unknown");
         ready = json.optBoolean("ready", false);
         controller = parseMember(json.optObject("controller"), 0);
+        followOwnVisit();
         // A label and join time are display metadata. Only retain a known
         // visit from the same authoritative audience, never across revisions.
         List<Member> previousViewers = previousGeneration == generation
@@ -4108,6 +4186,31 @@ public final class WorkHostState {
                 rawTelemetry.optInt("bitrate_kbps", 0),
                 rawTelemetry.optLong("sample_age_ms", 0));
         reconcileRetainedContinuityAfterStatus();
+    }
+
+    /**
+     * Right after a lost connection the PC may not have noticed it yet and names this device as
+     * before. That is neither somebody else's visit nor the end of the offer to resume.
+     */
+    private void followOwnVisit() {
+        lossOpen = false;
+        if (hasAttachment()) {
+            if (leavingFailed && isOwnVisit(controller)) leaving = null;
+            // The first entry only: a later one can belong to somebody who took over.
+            if (ownVisit == null && currentIdentity != null
+                    && "control".equals(currentIdentity.role)) {
+                ownVisit = controller;
+            }
+        } else if (retainedContinuity != null && "active".equals(phase) && isOwnVisit(controller)) {
+            lossOpen = true;
+            phase = "detached";
+            controller = null;
+        }
+    }
+
+    private boolean isOwnVisit(@Nullable Member named) {
+        return ownVisit != null && named != null && ownVisit.device.equals(named.device)
+                && ownVisit.sinceUnixMs == named.sinceUnixMs;
     }
 
     private void reconcileRetainedContinuityAfterStatus() {

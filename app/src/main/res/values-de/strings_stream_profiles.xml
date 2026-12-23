@@ -113,7 +113,7 @@
     <string name="game_preset_title">Vorgabe</string>
     <string name="game_preset_competitive">Wettkampf</string>
     <string name="game_preset_competitive_summary">Setzt das Frame-Pacing auf die niedrigste Latenz. Sonst ändert sich nichts.</string>
-    <string name="game_preset_smoothness">Flüssigkeit</string>
+    <string name="game_preset_smoothness">Flüssige Bewegung</string>
     <string name="game_preset_smoothness_summary">Setzt das flüssigste Frame-Pacing, das Bilder zurückhält und die Verzögerung erhöht, und schaltet „Variable Bildwiederholrate“ für dieses Spiel aus. Die Bitrate bleibt unverändert.</string>
     <string name="game_preset_quality">Qualität</string>
     <string name="game_preset_quality_summary" formatted="false">Setzt die Bitrate auf 150 % des Werts für diesen PC, oder der Haupteinstellungen, wenn der PC keinen hat, höchstens bis zum Limit des PCs. Frame-Pacing und „Variable Bildwiederholrate“ bleiben unverändert; bei schwacher Verbindung können die größeren Bilder die Verzögerung erhöhen.</string>

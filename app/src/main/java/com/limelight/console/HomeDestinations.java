@@ -36,6 +36,8 @@ import java.util.function.Supplier;
 public final class HomeDestinations {
     /** Real host-backed actions exposed inside the Work destination without inventing backend state. */
     public interface Actions {
+        /** This PC, also while it doesn't answer, unless another one was chosen. */
+        default ComputerDetails hostUnlessOtherChosen(String uuid) { return null; }
         default boolean canOpenDetails(ComputerDetails pc) { return false; }
         default void openDetails(ComputerDetails pc) { }
         default void recheck(ComputerDetails pc) { }
@@ -100,6 +102,8 @@ public final class HomeDestinations {
     private SessionHost sessionHost = new SessionHost(this);
     private final KeptWorkSession kept;
     private String uuid;
+    /** The PC the page was last shown for. */
+    private String displayed;
     private boolean listening;
     private boolean available;
     private boolean showingWork;
@@ -173,7 +177,9 @@ public final class HomeDestinations {
                 choose(false);
             }
             @Override public void onPcs() {
-                ComputerDetails pc = activeWorkPc();
+                // Another PC can be chosen also while Work waits for its own.
+                ComputerDetails waiting = shown();
+                ComputerDetails pc = awaited(waiting) ? waiting : activeWorkPc();
                 if (pc != null && HomeDestinations.this.actions.canOpenPcs()) {
                     HomeDestinations.this.actions.openPcs(pc);
                 }
@@ -316,7 +322,12 @@ public final class HomeDestinations {
     /** Recheck even for polls that leave all games unchanged. */
     public void refresh() {
         if (!listening) return;
-        ComputerDetails pc = current.get();
+        ComputerDetails pc = shown();
+        if (awaited(pc)) {
+            retirePanel();
+            controller.setAgentControlAllowed(false);
+            return;
+        }
         String next = pc == null ? null : pc.uuid;
         if (!Objects.equals(uuid, next)) {
             // Both PCs can remember Work. Drop the old page, including its scroll position,
@@ -344,8 +355,38 @@ public final class HomeDestinations {
         if (available) choose(false);
     }
 
+    /**
+     * The PC of the Work session in front doesn't answer at the moment, or hasn't listed its features
+     * again since. That ends nothing: the session itself says when it is over.
+     */
+    private boolean awaited(ComputerDetails pc) {
+        return listening && workOpen() && pc != null && Objects.equals(controllerUuid, pc.uuid)
+                && pc.serverCert != null && pc.pairState != PairingManager.PairState.NOT_PAIRED
+                && KnownCapabilities.of(pc.uuid) != null
+                && (pc.state != ComputerDetails.State.ONLINE || KnownCapabilities.current(pc.uuid) == null);
+    }
+
+    /** Work is in front, attached or offering to resume, and nobody asked for Games. */
+    private boolean workOpen() {
+        return showingWork && !preferGames && controller != null && controller.isKept();
+    }
+
+    /**
+     * The PC in the selector. That names another one by itself when a PC stops or starts answering;
+     * open Work stays with its own PC until somebody chooses another.
+     */
+    private ComputerDetails shown() {
+        ComputerDetails own = openWorkPc();
+        return own != null ? own : current.get();
+    }
+
+    /** The PC of the open Work, or null without one or once another PC was chosen. */
+    ComputerDetails openWorkPc() {
+        return workOpen() ? actions.hostUnlessOtherChosen(controllerUuid) : null;
+    }
+
     private ComputerDetails activeWorkPc() {
-        ComputerDetails pc = current.get();
+        ComputerDetails pc = shown();
         if (!listening || !available || !showingWork || !offered(pc) || !pc.uuid.equals(uuid)) {
             refresh();
             return null;
@@ -355,8 +396,8 @@ public final class HomeDestinations {
 
     private void choose(boolean selectWork) {
         // A click can have been queued for a PC or a permission that is no longer current.
-        ComputerDetails pc = current.get();
-        if (!listening || !available || !offered(pc) || !pc.uuid.equals(uuid)) {
+        ComputerDetails pc = shown();
+        if (!listening || !available || !(offered(pc) || !selectWork && awaited(pc)) || !pc.uuid.equals(uuid)) {
             refresh();
             return;
         }
@@ -471,6 +512,9 @@ public final class HomeDestinations {
                 if (!workspacesOffered(pc)) retirePanel();
                 bindWorkView(pc);
             }
+            // The page stays, but the selector above it has to name this PC.
+            if (selected && !Objects.equals(displayed, uuid)) changed.run();
+            displayed = uuid;
             return;
         }
         boolean switching = available && eligible && showingWork != selected;
@@ -479,6 +523,7 @@ public final class HomeDestinations {
         boolean usingController = !tabs.isInTouchMode();
         available = eligible;
         showingWork = selected;
+        displayed = uuid;
         // Move off the retiring Work controls before their removal can send focus to the shell.
         if (eligible && !selected && restoreFocus && usingController) games.requestFocus();
         if (!selected) {
@@ -515,7 +560,7 @@ public final class HomeDestinations {
         if (!listening || !showingWork || !Objects.equals(uuid, hostUuid)) return;
         refresh();
         if (!showingWork || !Objects.equals(uuid, hostUuid)) return;
-        if (!workspacesOffered(current.get())) {
+        if (!workspacesOffered(shown())) {
             clearPanel();
             return;
         }

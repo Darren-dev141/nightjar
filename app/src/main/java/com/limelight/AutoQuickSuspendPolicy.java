@@ -8,6 +8,8 @@ package com.limelight;
 public final class AutoQuickSuspendPolicy {
     /** Maximum time the background stop thread waits for an in-flight sleep-suspend before closing ENet. */
     public static final long STOP_WAIT_MS = 1_500L;
+    /** How often a stream screen that waits for the unlock looks whether the lock screen has gone. */
+    static final long UNLOCK_CHECK_MS = 250L;
 
     private AutoQuickSuspendPolicy() {}
 
@@ -44,7 +46,7 @@ public final class AutoQuickSuspendPolicy {
 
     /**
      * Whether reconnecting or unfreezing an auto-suspended stream must wait until the lock screen
-     * is dismissed ({@code ACTION_USER_PRESENT}), preventing wake-ups when peeking notifications.
+     * is dismissed ({@code ACTION_USER_PRESENT}, or it no longer shows), preventing wake-ups when peeking notifications.
      */
     public static boolean shouldDeferResumeForKeyguard(boolean autoSuspendedForSleep, boolean keyguardLocked) {
         return autoSuspendedForSleep && keyguardLocked;

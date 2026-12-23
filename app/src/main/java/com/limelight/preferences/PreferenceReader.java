@@ -159,6 +159,9 @@ final class PreferenceReader {
         if (PreferenceMigrations.migrateDisableWarningsDefault(prefs)) {
             com.limelight.LimeLog.info("Hide connection warnings switched to its new default: on");
         }
+        if (PreferenceMigrations.migrateWifiKeepAwakeDefault(prefs)) {
+            com.limelight.LimeLog.info("Keep Wi-Fi awake switched to its new default: off");
+        }
         FoldedChoice.migrate(prefs);
         PreferenceConfiguration config = new PreferenceConfiguration();
 
@@ -502,7 +505,7 @@ final class PreferenceReader {
         config.clientRoaming = prefs.getBoolean(CLIENT_ROAMING_PREF_STRING, true);
         config.roamingMetered = prefs.getBoolean(ROAMING_METERED_PREF_STRING, false);
         config.jumboFrames = prefs.getBoolean(JUMBO_FRAMES_PREF_STRING, false);
-        config.wifiKeepAwake = prefs.getBoolean(WIFI_KEEPAWAKE_PREF_STRING, true);
+        config.wifiKeepAwake = prefs.getBoolean(WIFI_KEEPAWAKE_PREF_STRING, false);
         config.internetPlay = prefs.getBoolean(INTERNET_PLAY_PREF_STRING, true);
         config.wakeOnLan = prefs.getBoolean(WAKE_ON_LAN_PREF_STRING, true);
         config.virtualDisplay = prefs.getBoolean(VIRTUAL_DISPLAY_PREF_STRING, false);

@@ -35,4 +35,6 @@
     <string name="wifi_line_rhythm">Nhịp khựng: khoảng %1$s một lần</string>
     <string name="wifi_period_seconds">%1$d giây</string>
     <string name="wifi_period_minutes">%1$s phút</string>
+    <string name="stream_wifi_direct_stopped">Việc TV tìm thiết bị làm gián đoạn Wi-Fi của nó. Nightjar đã dừng việc tìm này.</string>
+    <string name="stream_wifi_direct_miracast">Tạm thời điện thoại (Miracast) và loa không dây mới có thể không tìm thấy TV.</string>
 </resources>

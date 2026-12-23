@@ -63,8 +63,7 @@ def text(version, present):
                if job not in present]
     if waiting:
         listed = waiting[0] if len(waiting) == 1 else f"{', '.join(waiting[:-1])} and {waiting[-1]}"
-        parts.append(f"**{listed}:** the {version} download follows here as soon as it is built and tested. "
-                     "Until then, the previous release has it.")
+        parts.append(f"**{listed}:** the {version} download follows here as soon as it is built and tested.")
     return f"{BEGIN}\n" + "\n\n".join(parts) + f"\n{END}"
 
 

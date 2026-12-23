@@ -62,7 +62,7 @@ public final class ShellPc {
     }
 
     public static boolean offersWork() {
-        return workOn != null && shown != null && workOn.equals(shown.uuid);
+        return workOn != null && shown != null && shown.online && workOn.equals(shown.uuid);
     }
 
     /** For tests: a process that has just started. */

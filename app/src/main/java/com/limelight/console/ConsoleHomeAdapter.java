@@ -527,6 +527,12 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
         return position == 0 || barFoot == 0 || metrics.phone() ? 0 : ShellFrame.fade(metrics);
     }
 
+    /** A TV's shelf is as high as its list. Where larger type leaves the list less than that, the covers stay whole. */
+    @Override
+    public int cardFirst() {
+        return television ? PageMetrics.ringReach(env.context) : -1;
+    }
+
     /** The laid-out card whose centre is the closest across to {@code from}'s. */
     static View nearestTo(RecyclerView cards, View from) {
         int[] where = new int[2];

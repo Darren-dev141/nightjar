@@ -167,6 +167,10 @@ pub(crate) fn connect(
                 packed_refused: false,
             })?;
         plan.record.check_server_id(&info.unique_id)?;
+        let automatic = plan.recovery.is_some();
+        if let Some(text) = failure_text::guest_stays_out(automatic, info.last_failure.as_deref()) {
+            return Err(text.into());
+        }
         plan.info = info;
         crate::hosts_types::merge_native(&mut plan.info, plan.native.as_ref());
     }

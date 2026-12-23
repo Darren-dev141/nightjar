@@ -15,6 +15,7 @@ import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.RenderNode;
 import android.graphics.Shader;
 import android.os.Build;
 import android.os.Handler;
@@ -24,6 +25,7 @@ import android.util.LruCache;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
 
+import androidx.annotation.RequiresApi;
 import androidx.core.graphics.ColorUtils;
 
 import com.google.android.material.color.MaterialColors;
@@ -40,8 +42,10 @@ import java.util.concurrent.TimeUnit;
  * numbers"). Wide art fills the end side over a blurred copy of itself and fades into the canvas; a game with only a cover, or with no
  * art at all, gives the blurred layer alone. It has no frame and no edge.
  *
- * <p>The blur is baked once per game on a worker thread at a few thousand pixels and drawn scaled up, so at rest the view is one
- * quad per layer and three gradients. A new game cross-fades over {@code motion.ambient}; a late picture never replaces a newer one.
+ * <p>The blur is baked once per game on a worker thread at a few thousand pixels and drawn scaled up. A game's blur, picture and
+ * scrims are painted once into a layer the GPU keeps ({@link Kept}), so at rest the view is one quad and in a fade it is two: five
+ * layers over two thirds of the screen took a TV's GPU 20 ms of every frame. A new game cross-fades over {@code motion.ambient}; a
+ * late picture never replaces a newer one.
  */
 public final class StageArt extends View {
     /** The blur of the layer under the picture, and how far it reaches past the box so no edge of it shows. */
@@ -73,10 +77,37 @@ public final class StageArt extends View {
         final Bitmap ambient;
         final Bitmap picture;
         Shader masked;
+        /** This game's finished stage from Android 10 on; null until it is drawn and after the box or its scrims changed. */
+        Kept kept;
 
         Layer(Bitmap ambient, Bitmap picture) {
             this.ambient = ambient;
             this.picture = picture;
+        }
+    }
+
+    /** A game's art under its scrims, painted once and kept by the GPU. It goes with its {@link Layer}, and its memory with the last draw. */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private static final class Kept {
+        private final RenderNode node = new RenderNode("stage-art");
+
+        Kept(StageArt art, Layer layer, int w, int h) {
+            node.setPosition(0, 0, w, h);
+            node.setUseCompositingLayer(true, null);
+            Canvas canvas = node.beginRecording(w, h);
+            try {
+                art.draw(canvas, layer, w, h, 1f);
+                art.drawScrims(canvas, w, h);
+            } finally {
+                node.endRecording();
+            }
+        }
+
+        static void draw(Canvas canvas, StageArt art, Layer layer, float alpha) {
+            // The platform empties a kept drawing when its window stops or its view is hidden.
+            if (layer.kept == null || !layer.kept.node.hasDisplayList()) layer.kept = new Kept(art, layer, art.getWidth(), art.getHeight());
+            layer.kept.node.setAlpha(alpha);
+            canvas.drawRenderNode(layer.kept.node);
         }
     }
 
@@ -265,6 +296,8 @@ public final class StageArt extends View {
 
     /** The scrims, shaded once for each size. */
     private void shade(int w, int h) {
+        if (now != null) now.kept = null;
+        if (before != null) before.kept = null;
         if (w <= 0 || h <= 0) return;
         float inset = topInset;
         float[] at = !bar ? new float[] {0, 12, 24} : phone ? new float[] {0, 34, 72, 112} : new float[] {0, 48, 84, 118, 150};
@@ -310,10 +343,20 @@ public final class StageArt extends View {
     protected void onDraw(Canvas canvas) {
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0 || (now == null && before == null)) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && canvas.isHardwareAccelerated()) {
+            if (before != null) Kept.draw(canvas, this, before, 1f);
+            if (now != null) Kept.draw(canvas, this, now, shown);
+            else canvas.drawColor(veil(shown));
+            return;
+        }
         if (before != null) draw(canvas, before, w, h, 1f);
-        if (now != null) draw(canvas, now, w, h, before == null && shown == 1f ? 1f : shown);
+        if (now != null) draw(canvas, now, w, h, shown);
         // Fading out to the plain canvas: the old layer sinks into it.
         else canvas.drawColor(veil(shown));
+        drawScrims(canvas, w, h);
+    }
+
+    private void drawScrims(Canvas canvas, int w, int h) {
         if (!phone) canvas.drawRect(0, 0, w, h, startScrim);
         if (bar || topInset > 0) canvas.drawRect(0, 0, w, Math.min(h, topReach), topScrim);
         canvas.drawRect(0, h * (phone ? .56f : .52f), w, h, bottomScrim);

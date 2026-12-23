@@ -1660,6 +1660,11 @@ impl Streaming {
         self.plan.http_port()
     }
 
+    /// Why the PC ended this stream, when the session asked it after a silence.
+    pub fn host_reason(&self) -> Option<String> {
+        lock(&self.shared.host_reason).clone()
+    }
+
     /// The app this stream started or joined.
     pub fn app(&self) -> &App {
         &self.plan.app

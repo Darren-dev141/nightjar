@@ -3,7 +3,7 @@
 //! with live SDL3 OS clipboard (`SDL_GetClipboardText`/`SDL_SetClipboardText`
 //! and `SDL_GetClipboardData`/`SDL_SetClipboardData` PNG/BMP codecs), revision
 //! tracking, echo suppression, live grant + capability gating, and immediate
-//! zeroizing wipe on revoke, detach, handoff, focus loss, or drop.
+//! zeroizing wipe on revoke, detach, handoff, or drop.
 //!
 //! File offers carry only display names and opaque share/source/version/hash
 //! metadata—never filesystem paths—and always require explicit user acceptance
@@ -15,6 +15,7 @@ use std::fmt;
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 use nightjar_core::work_clipboard::{
@@ -23,6 +24,7 @@ use nightjar_core::work_clipboard::{
 use rubylight_protocol::clipboard_sync::content_hash_rgba;
 use sdl3_sys::everything::*;
 
+use super::clipboard_os::{OsClipboard, Sdl};
 use super::{volatile_zero_bytes, volatile_zero_bytes_vec_full, volatile_zero_string};
 use crate::clipboard::bmp;
 
@@ -75,19 +77,22 @@ struct TextFingerprint {
     h2: u64,
 }
 
+/// The same for a text with CRLF and with LF: Windows' clipboard turns one into the other.
 fn text_fingerprint(text: &str) -> TextFingerprint {
+    let mut len = 0;
     let mut h1 = 0xcbf2_9ce4_8422_2325u64;
     let mut h2 = 0x8422_2325_cbf2_9ce4u64;
-    for &b in text.as_bytes() {
+    let bytes = text.as_bytes();
+    for (at, &b) in bytes.iter().enumerate() {
+        if b == b'\r' && bytes.get(at + 1) == Some(&b'\n') {
+            continue;
+        }
+        len += 1;
         h1 ^= u64::from(b);
         h1 = h1.wrapping_mul(0x0000_0100_0000_01b3);
         h2 = h2.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ u64::from(b);
     }
-    TextFingerprint {
-        len: text.len(),
-        h1,
-        h2,
-    }
+    TextFingerprint { len, h1, h2 }
 }
 
 // The OS clipboard and its history outlive a Work runtime. Keep only bounded fingerprints
@@ -146,6 +151,9 @@ pub trait WorkClipboardBackend {
     /// Clears any local session bridge state on teardown or revocation, wiping the OS
     /// clipboard ONLY if it is still owned by Workstation.
     fn clear_session_state(&mut self) {}
+    /// Finishes [`Self::clear_session_state`] when another program had the clipboard open then.
+    /// Asked all the time, so it waits longer after each failure.
+    fn retry_clear(&mut self, _now: Instant) {}
 }
 
 struct ZeroizingClipboardImage {
@@ -176,11 +184,28 @@ enum SdlPublishedOwnership {
 /// tracking OS clipboard ownership so teardown never wipes another application's newer
 /// clipboard content, and volatile-zeroizing encoded buffers on wipe or drop.
 #[derive(Default)]
-pub struct SdlWorkClipboard {
+pub struct SdlWorkClipboard<O: OsClipboard = Sdl> {
+    os: O,
     published: SdlPublishedOwnership,
+    /// [`OsClipboard::change_number`] after the last copy from Work: while it stays, that copy is there.
+    number: Option<u64>,
     pending_self_updates: u32,
     local_change_seq: u64,
+    /// When to try clearing it again, and how long to wait after that. Set while it is still to do.
+    clearing: Option<(Instant, Duration)>,
 }
+
+/// Whose content the OS clipboard has.
+#[derive(PartialEq, Eq)]
+enum Held {
+    FromWork,
+    Other,
+    /// Another program has the clipboard open.
+    Unknown,
+}
+
+const FIRST_CLEAR_RETRY: Duration = Duration::from_millis(250);
+const LONGEST_CLEAR_RETRY: Duration = Duration::from_secs(10);
 
 impl SdlWorkClipboard {
     pub fn new() -> Self {
@@ -188,53 +213,84 @@ impl SdlWorkClipboard {
     }
 }
 
-impl WorkClipboardBackend for SdlWorkClipboard {
+impl<O: OsClipboard> SdlWorkClipboard<O> {
+    fn note_published(&mut self, published: SdlPublishedOwnership) {
+        self.published = published;
+        self.number = self.os.change_number();
+        self.pending_self_updates = self.pending_self_updates.saturating_add(1);
+        self.clearing = None;
+    }
+
+    fn held(&self) -> Held {
+        let number = self.os.change_number();
+        let from_work = match &self.published {
+            SdlPublishedOwnership::None => false,
+            _ if number.is_some() && number == self.number => true,
+            // SDL hears of another program's copy only with the next focus.
+            SdlPublishedOwnership::Image { .. } if number.is_some() => false,
+            SdlPublishedOwnership::Image { live } => live.load(Ordering::SeqCst),
+            // If an image is now present, our text no longer owns the clipboard.
+            SdlPublishedOwnership::Text(_) if !self.os.ready() || self.os.has_image() => false,
+            SdlPublishedOwnership::Text(expected) => match self.get_text() {
+                Ok(Some(mut current)) => {
+                    let matches = text_fingerprint(&current) == *expected;
+                    volatile_zero_string(&mut current);
+                    matches
+                }
+                Ok(None) => false,
+                Err(_) => return Held::Unknown,
+            },
+        };
+        if from_work {
+            Held::FromWork
+        } else {
+            Held::Other
+        }
+    }
+
+    /// Clears the OS clipboard ONLY while Workstation still owns the current selection, never a
+    /// newer unrelated one of another application. What can't be told or done now is tried again
+    /// after `wait`.
+    fn clear_own(&mut self, now: Instant, wait: Duration) {
+        let done = match self.held() {
+            Held::Other => true,
+            Held::FromWork => self.os.clear(),
+            Held::Unknown => false,
+        };
+        if done {
+            self.published = SdlPublishedOwnership::None;
+            self.pending_self_updates = 0;
+            self.clearing = None;
+            return;
+        }
+        if let SdlPublishedOwnership::Image { live } = &mut self.published {
+            // SDL let go of the picture although it is still there. Another program's copy says so.
+            *live = Arc::new(AtomicBool::new(true));
+        }
+        self.clearing = Some((now + wait, (wait * 2).min(LONGEST_CLEAR_RETRY)));
+    }
+}
+
+impl<O: OsClipboard> WorkClipboardBackend for SdlWorkClipboard<O> {
     fn get_text(&self) -> Result<Option<String>, String> {
-        // SAFETY: SDL clipboard APIs require video subsystem initialization on the main thread.
-        unsafe {
-            if SDL_WasInit(SDL_INIT_VIDEO) == 0 {
-                return Ok(None);
+        if !self.os.ready() || !self.os.has_text() {
+            return Ok(None);
+        }
+        match self.os.text()? {
+            Some(text) if text.is_empty() => {
+                Err("another program has the clipboard open".to_owned())
             }
-            if !SDL_HasClipboardText() {
-                return Ok(None);
-            }
-            let ptr = SDL_GetClipboardText();
-            if ptr.is_null() {
-                return Err(crate::sdl::error());
-            }
-            // M4: enforce the 1 MiB UTF-16 byte cap BEFORE cloning the SDL text buffer,
-            // and volatile-zeroize the SDL-owned copy BEFORE calling `SDL_free`.
-            let len = CStr::from_ptr(ptr).to_bytes().len();
-            let raw = std::slice::from_raw_parts_mut(ptr.cast::<u8>(), len);
-            let owned = validate_utf8_text_within_utf16_limit(raw)
-                .ok()
-                .map(str::to_owned);
-            volatile_zero_bytes(raw);
-            SDL_free(ptr.cast());
-            Ok(owned)
+            text => Ok(text),
         }
     }
 
     fn set_text(&mut self, text: &str) -> Result<(), String> {
         validate_utf8_text_within_utf16_limit(text.as_bytes()).map_err(str::to_owned)?;
-        // SAFETY: SDL clipboard APIs require video subsystem initialization on the main thread.
-        unsafe {
-            if SDL_WasInit(SDL_INIT_VIDEO) == 0 {
-                return Ok(());
-            }
+        if self.os.ready() {
+            self.os.set_text(text)?;
+            self.note_published(SdlPublishedOwnership::Text(text_fingerprint(text)));
         }
-        // M4: build a manually zeroized NUL-terminated buffer instead of an unzeroized `CString`.
-        let mut nul_buf = build_zeroizable_nul_buffer(text)?;
-        // SAFETY: `nul_buf` is a valid NUL-terminated UTF-8 buffer copied by SDL3 on the main thread.
-        let ok = unsafe { SDL_SetClipboardText(nul_buf.as_ptr().cast()) };
-        volatile_zero_bytes_vec_full(&mut nul_buf);
-        if ok {
-            self.published = SdlPublishedOwnership::Text(text_fingerprint(text));
-            self.pending_self_updates = self.pending_self_updates.saturating_add(1);
-            Ok(())
-        } else {
-            Err(crate::sdl::error())
-        }
+        Ok(())
     }
 
     fn get_image_rgba(&self) -> Result<Option<(u32, u32, Vec<u8>)>, String> {
@@ -369,8 +425,7 @@ impl WorkClipboardBackend for SdlWorkClipboard {
                 },
             );
             if set {
-                self.published = SdlPublishedOwnership::Image { live };
-                self.pending_self_updates = self.pending_self_updates.saturating_add(1);
+                self.note_published(SdlPublishedOwnership::Image { live });
                 Ok(())
             } else if error.is_empty() {
                 Err("the clipboard image could not be set".into())
@@ -381,7 +436,11 @@ impl WorkClipboardBackend for SdlWorkClipboard {
     }
 
     fn note_external_clipboard_update(&mut self) {
-        if self.pending_self_updates > 0 {
+        if self.os.change_number().is_some() {
+            if self.held() == Held::FromWork {
+                return;
+            }
+        } else if self.pending_self_updates > 0 {
             self.pending_self_updates -= 1;
             return;
         }
@@ -396,53 +455,23 @@ impl WorkClipboardBackend for SdlWorkClipboard {
     }
 
     fn owns_current_os_clipboard(&self) -> bool {
-        match &self.published {
-            SdlPublishedOwnership::None => false,
-            SdlPublishedOwnership::Image { live } => live.load(Ordering::SeqCst),
-            SdlPublishedOwnership::Text(expected_fp) => {
-                // SAFETY: SDL clipboard queries run on the main thread when video is initialized.
-                let video_ready = unsafe { SDL_WasInit(SDL_INIT_VIDEO) != 0 };
-                if !video_ready {
-                    return false;
-                }
-                // If an image is now present, our text no longer owns the clipboard.
-                // SAFETY: static NUL-terminated MIME literals on initialized SDL video thread.
-                let has_image = unsafe {
-                    SDL_HasClipboardData(c"image/png".as_ptr())
-                        || SDL_HasClipboardData(c"image/bmp".as_ptr())
-                };
-                if has_image {
-                    return false;
-                }
-                match self.get_text() {
-                    Ok(Some(mut current)) => {
-                        let matches = text_fingerprint(&current) == *expected_fp;
-                        volatile_zero_string(&mut current);
-                        matches
-                    }
-                    _ => false,
-                }
-            }
-        }
+        self.held() == Held::FromWork
     }
 
     fn clear_session_state(&mut self) {
-        let still_owned = self.owns_current_os_clipboard();
-        self.published = SdlPublishedOwnership::None;
-        self.pending_self_updates = 0;
-        if still_owned {
-            // SAFETY: clear OS clipboard ONLY when Workstation still owns the current selection,
-            // never wiping a newer unrelated local clipboard owned by another application.
-            unsafe {
-                if SDL_WasInit(SDL_INIT_VIDEO) != 0 {
-                    SDL_ClearClipboardData();
-                }
-            }
+        self.clear_own(Instant::now(), FIRST_CLEAR_RETRY);
+    }
+
+    fn retry_clear(&mut self, now: Instant) {
+        if let Some((due, wait)) = self.clearing
+            && now >= due
+        {
+            self.clear_own(now, wait);
         }
     }
 }
 
-impl Drop for SdlWorkClipboard {
+impl<O: OsClipboard> Drop for SdlWorkClipboard<O> {
     fn drop(&mut self) {
         self.clear_session_state();
     }
@@ -571,17 +600,6 @@ pub fn decode_os_clipboard_image(
 
 fn wipe_string(s: &mut String) {
     volatile_zero_string(s);
-}
-
-/// Builds a NUL-terminated UTF-8 byte buffer that can be volatile-zeroized before drop (M4).
-fn build_zeroizable_nul_buffer(text: &str) -> Result<Vec<u8>, String> {
-    if text.as_bytes().contains(&0) {
-        return Err("clipboard text contains embedded NUL".to_owned());
-    }
-    let mut buf = Vec::with_capacity(text.len() + 1);
-    buf.extend_from_slice(text.as_bytes());
-    buf.push(0);
-    Ok(buf)
 }
 
 /// Lifecycle state of an inbound clipboard file offer (H8): stays actionable until the host
@@ -1100,7 +1118,8 @@ impl WorkClipboardAdapter {
             wipe_string(&mut text);
             return Ok(None);
         }
-        if matches!(&self.last_synced, Some(LastSyncedSelection::Text(prev)) if prev == &text) {
+        if matches!(&self.last_synced, Some(LastSyncedSelection::Text(prev)) if text_fingerprint(prev) == text_fingerprint(&text))
+        {
             wipe_string(&mut text);
             return Ok(None);
         }
@@ -1291,6 +1310,209 @@ impl Drop for WorkClipboardAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A computer's clipboard as SDL shows it on Windows.
+    #[derive(Default)]
+    struct FakeOs {
+        text: Option<String>,
+        busy: bool,
+        clears: u32,
+        /// Windows and macOS count every change.
+        number: Option<u64>,
+        /// SDL still lists the picture that Work copied before.
+        old_picture: bool,
+    }
+
+    impl FakeOs {
+        fn copied(&mut self, text: &str) {
+            self.text = Some(text.into());
+            self.number = self.number.map(|number| number + 1);
+        }
+    }
+
+    impl OsClipboard for FakeOs {
+        fn ready(&self) -> bool {
+            true
+        }
+        fn has_text(&self) -> bool {
+            self.text.is_some()
+        }
+        fn text(&self) -> Result<Option<String>, String> {
+            let text = self.text.clone().unwrap_or_default();
+            Ok(Some(if self.busy { String::new() } else { text }))
+        }
+        fn has_image(&self) -> bool {
+            self.old_picture
+        }
+        fn set_text(&mut self, text: &str) -> Result<(), String> {
+            self.copied(&text.replace("\r\n", "\n").replace('\n', "\r\n"));
+            Ok(())
+        }
+        fn clear(&mut self) -> bool {
+            self.clears += 1;
+            if !self.busy {
+                self.text = None;
+            }
+            !self.busy
+        }
+        fn change_number(&self) -> Option<u64> {
+            self.number
+        }
+    }
+
+    /// Work's clipboard on Windows or a Mac, where each change has a number.
+    fn counting() -> SdlWorkClipboard<FakeOs> {
+        let mut work = SdlWorkClipboard::<FakeOs>::default();
+        work.os.number = Some(7);
+        work
+    }
+
+    fn a_picture_is_copied_in_work(work: &mut SdlWorkClipboard<FakeOs>) {
+        work.os.number = work.os.number.map(|number| number + 1);
+        work.note_published(SdlPublishedOwnership::Image {
+            live: Arc::new(AtomicBool::new(true)),
+        });
+    }
+
+    #[test]
+    fn a_copy_that_sdl_has_not_heard_of_yet_stays() {
+        let mut work = counting();
+        a_picture_is_copied_in_work(&mut work);
+        // In another program, with Work in the background: no window of Nightjar got the focus.
+        work.os.copied("mine");
+        assert!(!work.owns_current_os_clipboard());
+        work.clear_session_state();
+        assert_eq!(work.os.text.as_deref(), Some("mine"));
+
+        a_picture_is_copied_in_work(&mut work);
+        assert!(work.owns_current_os_clipboard());
+        let clears = work.os.clears;
+        work.clear_session_state();
+        assert_eq!(work.os.clears, clears + 1);
+    }
+
+    #[test]
+    fn text_from_work_goes_although_sdl_still_lists_an_earlier_picture() {
+        let mut work = counting();
+        a_picture_is_copied_in_work(&mut work);
+        work.set_text("from Work").unwrap();
+        work.os.old_picture = true;
+        assert!(work.owns_current_os_clipboard());
+        work.clear_session_state();
+        assert_eq!(work.os.text, None);
+    }
+
+    #[test]
+    fn with_change_numbers_one_event_is_never_taken_for_another() {
+        let mut work = counting();
+        work.set_text("from Work").unwrap();
+        // SDL reports Work's own copy with the next focus, once or not at all.
+        let before = work.local_change_seq();
+        work.note_external_clipboard_update();
+        work.note_external_clipboard_update();
+        assert_eq!(work.local_change_seq(), before);
+        assert!(work.owns_current_os_clipboard());
+        // Somebody's own copy counts with its first event, even without one for Work's before it.
+        work.set_text("again from Work").unwrap();
+        work.os.copied("mine");
+        work.note_external_clipboard_update();
+        assert_ne!(work.local_change_seq(), before);
+        work.clear_session_state();
+        assert_eq!(work.os.text.as_deref(), Some("mine"));
+        // A clipboard manager that writes Work's text back doesn't make it theirs.
+        work.set_text("from Work").unwrap();
+        work.os.copied("from Work");
+        work.note_external_clipboard_update();
+        work.clear_session_state();
+        assert_eq!(work.os.text, None);
+    }
+
+    #[test]
+    fn text_from_work_goes_once_another_program_lets_go_of_the_clipboard() {
+        let mut work = SdlWorkClipboard::<FakeOs>::default();
+        work.set_text("from Work").unwrap();
+        work.os.busy = true;
+        assert!(
+            work.get_text().is_err(),
+            "a busy clipboard is not an empty one"
+        );
+        let left = Instant::now();
+        work.clear_session_state();
+        work.retry_clear(left + Duration::from_secs(1));
+        work.os.busy = false;
+        work.retry_clear(left + Duration::from_secs(1));
+        assert!(work.os.text.is_some(), "not before the next try is due");
+        work.retry_clear(left + Duration::from_secs(2));
+        assert!(work.os.text.is_none());
+
+        // Nothing is left to do for what comes later.
+        work.os.text = Some("from Work".into());
+        work.retry_clear(left + Duration::from_secs(60));
+        assert!(work.os.text.is_some());
+    }
+
+    #[test]
+    fn what_another_program_copied_meanwhile_stays() {
+        let later = Instant::now() + Duration::from_secs(60);
+        let mut work = SdlWorkClipboard::<FakeOs>::default();
+        work.set_text("from Work").unwrap();
+        work.os.busy = true;
+        work.clear_session_state();
+        (work.os.busy, work.os.text) = (false, Some("mine".into()));
+        work.retry_clear(later);
+        assert_eq!(work.os.text.as_deref(), Some("mine"));
+
+        // A picture can't be compared: SDL's word that somebody copied counts.
+        for (copied, clears) in [(false, 2), (true, 1)] {
+            work.os = FakeOs {
+                busy: true,
+                ..Default::default()
+            };
+            work.published = SdlPublishedOwnership::Image {
+                live: Arc::new(AtomicBool::new(true)),
+            };
+            work.clear_session_state();
+            work.os.busy = false;
+            if copied {
+                work.note_external_clipboard_update();
+            }
+            work.retry_clear(later);
+            assert_eq!(work.os.clears, clears);
+        }
+    }
+
+    #[test]
+    fn a_new_copy_from_work_ends_an_old_try_to_clear() {
+        let mut work = SdlWorkClipboard::<FakeOs>::default();
+        work.set_text("old").unwrap();
+        work.os.busy = true;
+        work.clear_session_state();
+        work.os.busy = false;
+        work.set_text("new").unwrap();
+        work.retry_clear(Instant::now() + Duration::from_secs(60));
+        assert_eq!(work.os.text.as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn text_with_bare_line_feeds_is_recognised_after_windows_changed_them() {
+        let mut work = SdlWorkClipboard::<FakeOs>::default();
+        let mut adapter = WorkClipboardAdapter::new();
+        adapter.set_access(Access {
+            read: true,
+            write: true,
+            ..Default::default()
+        });
+        let revision = adapter.current_revision();
+        adapter
+            .accept_remote_item(revision, Item::Text("one\ntwo\n".into()))
+            .unwrap();
+        assert!(adapter.publish_inbound_to_os(&mut work).unwrap());
+        assert_eq!(work.os.text.as_deref(), Some("one\r\ntwo\r\n"));
+        // It isn't sent back as a new copy, and it goes when Work is left.
+        assert_eq!(adapter.read_outbound_from_os(&work).unwrap(), None);
+        adapter.teardown_with_backend(&mut work);
+        assert!(work.os.text.is_none());
+    }
 
     #[derive(Default)]
     struct FakeClipboardBackend {
@@ -1846,11 +2068,11 @@ mod tests {
     #[test]
     fn m4_zeroizable_nul_buffer_and_full_capacity_zeroization() {
         // Interior NUL is rejected without panic.
-        assert!(build_zeroizable_nul_buffer("bad\0text").is_err());
+        assert!(validate_utf8_text_within_utf16_limit(b"bad\0text").is_err());
 
         // Valid secret text builds a NUL-terminated Vec<u8>, and volatile_zero_bytes_vec_full
         // zeroes the ENTIRE backing capacity (including spare capacity past `len()`).
-        let mut buf = build_zeroizable_nul_buffer("top-secret-password-12345").unwrap();
+        let mut buf = super::super::clipboard_os::nul_terminated("top-secret-password-12345");
         assert_eq!(buf.last(), Some(&0u8));
         buf.reserve(64);
         let cap = buf.capacity();

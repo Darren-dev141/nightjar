@@ -70,9 +70,9 @@
     <string name="doctor_technical_show">顯示技術測量數據</string>
     <string name="doctor_technical_hide">隱藏技術測量數據</string>
     <string name="doctor_technical_host">電腦：%2$d 張畫面中有 %1$d 張太晚\n損失時間（ms）：擷取 %3$s，色彩轉換 %4$s，編碼 %5$s，封包化 %6$s，傳送 %7$s\n編碼器：%8$s</string>
-    <string name="doctor_remedy_wifi_keepawake">讓 Wi-Fi 保持喚醒（本次串流）</string>
-    <string name="doctor_undo_wifi_keepawake">復原「讓 Wi-Fi 保持喚醒」</string>
-    <string name="doctor_advice_wifi_keepawake">如果 Wi-Fi 省電機制仍持續將影格成批傳送，請在設定中開啟「讓 Wi-Fi 保持喚醒」。</string>
+    <string name="doctor_remedy_wifi_keepawake">保持 Wi-Fi 喚醒（本次串流）</string>
+    <string name="doctor_undo_wifi_keepawake">復原「保持 Wi-Fi 喚醒」</string>
+    <string name="doctor_advice_wifi_keepawake">如果 Wi-Fi 省電機制仍持續將影格成批傳送，請在設定中開啟「保持 Wi-Fi 喚醒」。</string>
     <string name="doctor_advice_router_scan">大約每 %1$d 秒，Wi-Fi 會短暫停頓幾次，每次約 %2$d ms。這通常是路由器在查看其他頻道。在路由器設定中固定 Wi-Fi 頻道可能會解決此問題。</string>
     <string name="doctor_advice_stop_scans">在此裝置上：在設定 → 位置 → 定位服務中，關閉 Wi-Fi 掃描和藍牙掃描。</string>
 </resources>

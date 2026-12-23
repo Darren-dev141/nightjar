@@ -132,6 +132,8 @@ public class HomeShelvesTest {
         assertEquals("its foot is not pushed out for that", -20, ShelfLayoutManager.rowShift(60, 400, 72, 16, 420));
         assertEquals("a row higher than the list starts under the bar", -12, ShelfLayoutManager.rowShift(60, 460, 72, 16, 420));
         assertEquals("one under the list comes up to its foot", 30, ShelfLayoutManager.rowShift(250, 450, 72, 16, 420));
+        assertEquals("with the keys on its heading that stands clear of it too", -28, ShelfLayoutManager.rowShift(60, 460, 96, 72, 16, 420));
+        assertEquals("and stays there", 0, ShelfLayoutManager.rowShift(88, 488, 96, 72, 16, 420));
     }
 
     @Test
@@ -350,6 +352,26 @@ public class HomeShelvesTest {
         ConsoleHomeAdapter.ShelfHolder shelf = holder(0);
         assertEquals(shelf.title.getText().toString(), shelf.cards.getContentDescription().toString());
         assertEquals(shelf.cards.getId(), shelf.title.getLabelFor());
+    }
+
+    /** Larger type leaves a TV's list less than a shelf's height: the foot of the covers was cut, and their ring with it. */
+    @Test
+    public void aShelfTooHighForATvShowsItsCardWholeAndItsHeadingWhenTheKeysAreOnThat() {
+        android.widget.LinearLayout.LayoutParams low = (android.widget.LinearLayout.LayoutParams) list.getLayoutParams();
+        low.height = 400;
+        low.weight = 0;
+        list.setLayoutParams(low);
+        layout();
+        View card = card(1, 0);
+        assertTrue(card.requestFocus());
+        layout();
+        android.graphics.Rect at = new android.graphics.Rect(0, 0, card.getWidth(), card.getHeight());
+        list.offsetDescendantRectToMyCoords(card, at);
+        assertTrue("the shelf is too high for this list", list.findContainingItemView(card).getHeight() > 400);
+        assertEquals("the card ends over the list's foot by its ring", 400 - com.limelight.ui.PageMetrics.ringReach(activity), at.bottom);
+        View heading = press(card, View.FOCUS_UP);
+        assertEquals(R.id.shelf_head, heading.getId());
+        assertEquals("the heading stands at the list's top", 0, list.findContainingItemView(heading).getTop());
     }
 
     @Test

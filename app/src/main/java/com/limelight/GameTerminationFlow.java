@@ -129,11 +129,16 @@ final class GameTerminationFlow {
         });
     }
 
-    static void connectionTerminated(Game game, GameConnection conn, final int reportedErrorCode) {
+    static void connectionTerminated(Game game, GameConnection conn, final int toldErrorCode) {
         LimeLog.info("Stream disconnected");
         game.streamTerminated = true;
         final boolean exitRequested = game.hostExitRequested;
         conn.streamFailed |= !exitRequested;
+        // Before a reconnect: the PC may have ended the stream itself meanwhile, such as a guest's.
+        final boolean askAfterSilence = toldErrorCode == -1 && !exitRequested && game.conn != null && MoonBridge.hostGaveUp();
+        final String silenceReason = askAfterSilence ? game.conn.hostFailureReason() : null;
+        final int reportedErrorCode = askAfterSilence
+                ? NightjarPolicyJni.exitCodeAfterSilence(silenceReason) : toldErrorCode;
         if (reportedErrorCode == MoonBridge.ML_ERROR_GRACEFUL_TERMINATION) {
             LimeLog.info("Connection terminated: the PC ended the stream");
         } else if (exitRequested) {
@@ -167,7 +172,7 @@ final class GameTerminationFlow {
         final NativeApiClient moveClient = movedTo != null ? game.conn.nativeApiClient() : null;
         if (movedTo != null) LimeLog.info("Connection terminated: the stream moved to " + movedTo);
         final String hostFailure = !exitRequested && NightjarPolicyJni.exitHostEndedStream(errorCode)
-                && game.conn != null ? game.conn.hostFailureReason() : null;
+                && game.conn != null ? silenceReason != null ? silenceReason : game.conn.hostFailureReason() : null;
         if (hostFailure != null) LimeLog.severe("The PC reported: " + hostFailure);
         final boolean guestEnded = NativeGuests.ended(hostFailure);
 

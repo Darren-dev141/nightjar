@@ -9,7 +9,18 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+/// How long [`HostClient::failure_reason`] waits: a stream's end waits for it.
+const REASON_WAIT: Duration = Duration::from_secs(3);
+
 impl HostClient {
+    /// Why the PC ended this device's latest stream (`RustHostLastFailure`), if it says so within
+    /// [`REASON_WAIT`].
+    pub fn failure_reason(&self) -> Option<String> {
+        self.server_info_https_strict(REASON_WAIT, 65_536)
+            .ok()?
+            .last_failure
+    }
+
     /// Strict pinned HTTPS serverinfo with a whole-call deadline and explicit byte limit
     /// (for remote access probing, without HTTP fallback).
     pub fn server_info_https_strict(

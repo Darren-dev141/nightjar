@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag such as v8.0.3 or v8.0.3-rc.12 (empty takes the latest release)
+        description: Release tag such as v8.1.0 or v8.1.0-rc.12 (empty takes the latest release)
         type: string
         default: ''
       wait_for_tests:

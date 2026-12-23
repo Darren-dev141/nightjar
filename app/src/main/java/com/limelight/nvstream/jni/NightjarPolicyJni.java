@@ -268,6 +268,7 @@ public final class NightjarPolicyJni {
     public static native boolean exitTerminationNeedsAction(int errorCode, boolean portTestBlocked,
                                                               boolean networkGraceGaveUp, boolean recoveryExhausted);
     public static native boolean exitHostEndedStream(int errorCode);
+    public static native int exitCodeAfterSilence(String reason);
     public static native boolean exitRefusedInHandshake(String stage);
 
     public static native int inputOnlyMode(boolean anyHostEnabled, boolean remoteSessionTiles, boolean hostListsInputOnly);
@@ -288,6 +289,7 @@ public final class NightjarPolicyJni {
     public static final int PACING_SLAB_ARR_HALF_RATE = 2;
     public static final int PACING_SLAB_CONTENT_RATE_VOTE = 3;
     public static final int PACING_SLAB_EXTERNAL_HOLD = 4;
+    public static final int PACING_SLAB_SOURCE_BEAT = 5;
 
     public static native long pacingSlabCreate(int kind);
     public static native void pacingSlabDestroy(int kind, long handle);
@@ -316,6 +318,10 @@ public final class NightjarPolicyJni {
     public static native boolean externalHoldRelease(long handle, long ptsUs, long nowNs, long intervalNs,
                                                      long frameNs, long[] out);
     public static native long externalHoldOp(int op, long handle, long a, long b);
+
+    public static native boolean sourceBeatPlan(long handle, long slotsHandle, long sourceNs, long readyNs, long frameNs,
+                                                long vsyncNs, long intervalNs, long leadNs, boolean gentle, long[] out);
+    public static native long sourceBeatOp(int op, long handle);
 
     public static native int displayIntGate(int op, int a, int b, int c, int d, int e, int f, boolean flag, float hz);
     public static native boolean displayBoolGate(int op, int sdk, boolean a, boolean b, boolean c,

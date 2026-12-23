@@ -12,10 +12,10 @@ Each stable release makes them from its own checksums and keeps them as the work
 # Nightjar, in this folder's parent
 python3 scripts/gen_packages.py --version 8.0.1 --sha256sums SHA256SUMS-8.0.1.txt --out packages
 # Rubylight, in its own repository
-python3 rust/release/packages.py --version 8.0.3 --sha256sums SHA256SUMS --out packages
+python3 rust/release/packages.py --version 8.1.0 --sha256sums SHA256SUMS --out packages
 ```
 
-Rubylight needs a release whose setup knows `--installed-by` (8.0.3); for an older one the script stops. After a release signed at home, run the script by hand, as signing changes the checksums.
+Rubylight needs a release whose setup knows `--installed-by` (8.1); for an older one the script stops. After a release signed at home, run the script by hand, as signing changes the checksums.
 
 ## What to submit where
 

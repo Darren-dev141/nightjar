@@ -97,7 +97,7 @@ pub fn save(
     // the two would be one in the file.
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis());
+        .map_or(0, |since| since.as_nanos());
     shortcuts
         .save_chord(id, name, chord, &format!("desktop-{now:x}"))
         .map(drop)

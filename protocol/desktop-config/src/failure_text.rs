@@ -10,7 +10,7 @@ use nightjar_policy::connect_text::{
 };
 use nightjar_policy::doctor_v2::Platform;
 use nightjar_policy::hosts::DEFAULT_HTTP_PORT;
-use nightjar_policy::http::{GuestNotice, guest_notice};
+use nightjar_policy::http::{GuestNotice, guest_ended, guest_notice};
 use nightjar_policy::recovery::transport_termination;
 
 use crate::strings::{en, tr, trf};
@@ -170,6 +170,15 @@ pub fn guest_text(message: &str) -> Option<&'static str> {
             "You can only join a game someone is playing on this PC. Ask them to start one, then select it here.",
         ),
     })
+}
+
+/// Why a reconnect ends before it asks the PC to resume: the PC says (`RustHostLastFailure`) that
+/// the player or the game ended this guest's place while the connection was lost. Only an
+/// `automatic` one ends; a person who presses may ask to join again, as the PC's settings say.
+pub fn guest_stays_out(automatic: bool, reason: Option<&str>) -> Option<&'static str> {
+    reason
+        .filter(|reason| automatic && guest_ended(reason))
+        .and_then(guest_text)
 }
 
 /// A launch or resume the PC refused with a status `code` and its own `message`.
@@ -340,6 +349,30 @@ mod tests {
             "{ended}"
         );
         assert!(!ended.contains("0x"), "{ended}");
+    }
+
+    #[test]
+    fn only_a_person_brings_a_removed_guest_back() {
+        let removed = Some("The player removed you from the game");
+        let text = guest_stays_out(true, removed).expect("a reconnect ends");
+        assert!(text.starts_with("The person playing removed you"), "{text}");
+        for ended in [
+            "The player does not let you join this game",
+            "Your time as a guest in this game ended",
+            "The game you joined ended",
+        ] {
+            assert!(guest_stays_out(true, Some(ended)).is_some(), "{ended}");
+        }
+        assert_eq!(guest_stays_out(false, removed), None);
+        // Anything else is no reason to stay out, a lost connection least of all.
+        for other in [
+            None,
+            Some(""),
+            Some(rubylight_protocol::control::DEVICE_LOST),
+            Some("Encoder failed"),
+        ] {
+            assert_eq!(guest_stays_out(true, other), None, "{other:?}");
+        }
     }
 
     #[test]

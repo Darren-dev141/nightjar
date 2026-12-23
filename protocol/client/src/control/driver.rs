@@ -71,6 +71,13 @@ const DISCONNECT_PROCESS_WAIT: Duration = Duration::from_secs(1);
 /// A host silent this long at the stop gets no linger: it will not acknowledge the disconnect. A
 /// short blip toward a live host stays below it, so a clean stop still reaches it.
 const SILENT_STOP_AFTER: Duration = Duration::from_secs(2);
+/// A PC gives a silent device up after ten seconds and says so with its general failure code. After
+/// a silence this long that code is the silence's, not a failure of the PC's own
+/// ([`speaks_of_silence`]).
+const LOST_AFTER_SILENCE: Duration = Duration::from_secs(5);
+/// How long after such a silence the message may still come: ENet waits longer between its resends
+/// the longer they stay unanswered.
+const SILENCE_NEWS_WAIT: Duration = Duration::from_secs(5);
 /// Longest sleep between control-thread services. A datagram ends the wait at once and ENet's own
 /// resend and ping deadlines end it when sooner; this cap only bounds what neither reports, such
 /// as a timer that moved after the wait began.
@@ -97,6 +104,12 @@ fn service_wait(now: Instant, enet: Option<Duration>, timers: [Option<Instant>; 
 /// (ENet's pings go out several times a second) will not acknowledge the disconnect either.
 fn lingers_for_nothing(last_receive: Option<Instant>, now: Instant) -> bool {
     last_receive.is_some_and(|at| now.saturating_duration_since(at) >= SILENT_STOP_AFTER)
+}
+
+/// Whether a failure the PC reports at `now` may only be that it lost this device: the network was
+/// away for longer than [`LOST_AFTER_SILENCE`] and is just back.
+fn speaks_of_silence(back_from_silence: Option<Instant>, now: Instant) -> bool {
+    back_from_silence.is_some_and(|at| now.saturating_duration_since(at) < SILENCE_NEWS_WAIT)
 }
 
 /// Whether an [`Event::Disconnect`] at `now` is the host's goodbye: a host disconnect went to ENet
@@ -257,6 +270,7 @@ pub fn connect(
         held_unsequenced: false,
         reinject: None,
         last_receive: None,
+        back_from_silence: None,
         disconnect_handed: None,
         marking: Some(marking),
         marked: true,
@@ -308,6 +322,7 @@ pub fn connect(
         contact_lost: Arc::new(AtomicBool::new(false)),
         rtt: Mutex::new(None),
         goodbye: AtomicBool::new(false),
+        gave_up: AtomicBool::new(false),
         roaming,
         roam_request: Mutex::new(None),
         roam_held: AtomicBool::new(false),
@@ -544,10 +559,11 @@ impl ControlClient {
             self.host.flush();
         }
         // After ENet's datagram, so events that travel over ENet alone keep their place.
+        let messages_left = !self.host.peer(self.peer).has_unsent_reliable();
         let repeat_wake = self
             .shared
             .input_for_transmit(false)
-            .and_then(|mut input| input.queue.poll_repeat(Instant::now()));
+            .and_then(|mut input| input.queue.poll_repeat(Instant::now(), messages_left));
         [input_wake, session_wake, repeat_wake]
             .into_iter()
             .flatten()
@@ -564,7 +580,16 @@ impl ControlClient {
             let mut session = lock(&self.shared.session);
             match event {
                 Event::Receive { packet, .. } => {
+                    let back = self.host.socket().back_from_silence;
+                    session.set_after_silence(speaks_of_silence(back, now));
                     let _ = session.handle_datagram(now, packet.data());
+                    if session.gave_up() {
+                        // Before the termination it brings, as for a goodbye below.
+                        self.shared.gave_up.store(true, Ordering::SeqCst);
+                        self.config.warn.say(
+                            "The PC ended the stream while the network was away: it counts as a lost connection unless the PC names another reason",
+                        );
+                    }
                     confirmed = confirmed.max(session.take_input_confirmed());
                 }
                 Event::Disconnect { .. } => {

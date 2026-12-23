@@ -56,7 +56,7 @@ impl Seen {
     }
 }
 
-/// `early` false is the rule before 8.0.3: a path only starts where a round waits for it.
+/// `early` false is the rule before 8.1: a path only starts where a round waits for it.
 fn watch(poller: Poller, pc: Pc, early: bool, until: u64) -> Seen {
     let mut state = PollTupleState::default();
     let mut seen = Seen::default();

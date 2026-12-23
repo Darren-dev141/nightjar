@@ -183,13 +183,19 @@ public final class StreamMenuHint {
     public static boolean hasGamepad() {
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice device = InputDevice.getDevice(id);
-            if (device == null || device.isVirtual()) continue;
-            int api = android.os.Build.VERSION.SDK_INT;
-            // A TV remote outside the TV can claim the gamepad bit too, some even with a face button.
-            if (isPad(device.getSources(), api, api >= android.os.Build.VERSION_CODES.Q && device.isExternal()
-                    && !com.limelight.binding.input.ControllerHandler.looksLikeRemote(device))) return true;
+            if (device != null && isPad(device)) return true;
         }
         return false;
+    }
+
+    static boolean isPad(InputDevice device) {
+        if (device.isVirtual()) return false;
+        int api = android.os.Build.VERSION.SDK_INT, sources = device.getSources();
+        // A TV's Bluetooth remote can claim to be a joystick and has no stick.
+        if (!com.limelight.binding.input.ControllerHandler.isController(device)) sources &= ~InputDevice.SOURCE_JOYSTICK;
+        // A TV remote outside the TV can claim the gamepad bit too, some even with a face button.
+        return isPad(sources, api, api >= android.os.Build.VERSION_CODES.Q && device.isExternal()
+                && !com.limelight.binding.input.ControllerHandler.looksLikeRemote(device));
     }
 
     /**

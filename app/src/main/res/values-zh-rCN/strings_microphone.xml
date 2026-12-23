@@ -44,4 +44,6 @@
     <string name="mic_input_sheet_bt_sco_active">经典蓝牙耳机麦克风已启用（游戏音频当前为单声道通话模式）。</string>
     <string name="mic_input_sheet_bt_blocked">请在下方开启“允许使用蓝牙耳机麦克风”以从经典蓝牙耳机录音。</string>
     <string name="mic_input_sheet_bt_tradeoff">开启后可使用经典蓝牙耳机录音，但未静音时经典蓝牙音频会从立体声（A2DP）降为单声道（HFP）。LE Audio 仍保持立体声。</string>
+    <string name="title_mic_permission_hand_back">交还麦克风权限</string>
+    <string name="summary_mic_permission_hand_back">只要 Nightjar 可以使用麦克风，Android 就可能在串流期间降低蓝牙耳机的音质。为此 Nightjar 会关闭，约一分钟后生效。</string>
 </resources>

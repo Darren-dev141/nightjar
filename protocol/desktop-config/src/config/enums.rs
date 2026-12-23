@@ -1,5 +1,6 @@
 //! Desktop settings choice enums and localized label helpers.
 
+use nightjar_policy::video_pacing::FramePacingMode;
 use serde::{Deserialize, Serialize};
 
 use super::labels;
@@ -89,7 +90,7 @@ pub enum AnalogScrolling {
 
 /// The controller chord that leaves the stream (V+ PC's gamepad quit combo). Off by default, as on
 /// Android: Start+Select+LB+RB opens the Control Center on every client unless it is chosen here
-/// ([`crate::gamepad_types::menu_also_mask`]). Settings saved before 8.0.3 keep it as their choice.
+/// ([`crate::gamepad_types::menu_also_mask`]). Settings saved before 8.1 keep it as their choice.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GamepadQuitCombo {
     #[default]
@@ -313,6 +314,17 @@ pub enum FramePacing {
     /// V-Sync, every picture in turn, one a refresh: a picture is skipped only once it is more
     /// than a frame old and a newer one is due.
     Smoothness,
+}
+
+impl From<FramePacing> for FramePacingMode {
+    fn from(pacing: FramePacing) -> Self {
+        match pacing {
+            FramePacing::Latency => Self::MinLatency,
+            FramePacing::Balanced => Self::Balanced,
+            FramePacing::CapFps => Self::CapFps,
+            FramePacing::Smoothness => Self::MaxSmoothness,
+        }
+    }
 }
 
 impl Default for FramePacing {

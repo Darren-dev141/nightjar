@@ -35,4 +35,6 @@
     <string name="wifi_line_rhythm">Rytm przycięć: mniej więcej co %1$s</string>
     <string name="wifi_period_seconds">%1$d s</string>
     <string name="wifi_period_minutes">%1$s min</string>
+    <string name="stream_wifi_direct_stopped">Wyszukiwanie urządzeń przez telewizor przerywało jego Wi-Fi. Nightjar je zatrzymał.</string>
+    <string name="stream_wifi_direct_miracast">Telefony (Miracast) i nowe głośniki bezprzewodowe mogą na razie nie znaleźć telewizora.</string>
 </resources>

@@ -191,7 +191,13 @@ public class WorkSessionControllerMediaTest {
         int clearListenerCalls;
         int writeCalls;
         int imageWriteCalls;
+        int clears;
         WorkClipboardBridge.Image image;
+
+        @Override
+        public void clearOwnedClipboard() {
+            clears++;
+        }
 
         @Override
         @Nullable
@@ -450,6 +456,38 @@ public class WorkSessionControllerMediaTest {
                 beginAudioBefore, countContaining(bridge.controlOps, "begin_audio"));
         assertEquals(beginClipboardBefore,
                 countContaining(bridge.controlOps, "begin_clipboard"));
+    }
+
+    @Test
+    public void textFromWorkOutlivesTheFocusAndGoesWhenWorkIsLeft() {
+        Fixture fixture = createController();
+        attach(fixture);
+        bridge.clipboard = new WorkSessionBridge.ClipboardText(3, "host clip");
+        fixture.controller.pollLive();
+        assertEquals("host clip", clipboard.text);
+        clipboard.clears = 0;
+
+        // The notification shade, a file picker or the other half of a split screen, and the way back.
+        fixture.controller.onFocusLost();
+        bridge.pollEvent = "stopped";
+        bridge.pollService = "clipboard";
+        fixture.controller.pollLive();
+        bridge.pollEvent = null;
+        bridge.pollService = null;
+        assertFalse("Nothing is exchanged behind another window", fixture.clipboardBridge.isReadGranted());
+        assertFalse(fixture.clipboardBridge.isListening());
+        fixture.controller.onPause();
+        fixture.controller.onResume();
+        fixture.controller.onFocusGained();
+        fixture.controller.pollLive();
+        assertTrue(fixture.clipboardBridge.isReadGranted());
+        assertEquals("It has to be there for pasting", 0, clipboard.clears);
+
+        fixture.controller.onFocusLost();
+        fixture.controller.onPause();
+        assertEquals(0, clipboard.clears);
+        fixture.controller.release();
+        assertTrue("Left while another window is in front", clipboard.clears > 0);
     }
 
     @Test
@@ -857,6 +895,261 @@ public class WorkSessionControllerMediaTest {
         assertFalse(fixture.clipboardBridge.isListening());
         assertEquals(1, bridge.detachCount);
         assertNull(fixture.controller.attachedTicketToken());
+    }
+
+    @Test
+    public void aCopyFromWorkStaysWhileResumingIsOfferedAndGoesWhenWorkIsOver() {
+        String detached = STATUS_ACTIVE.replace("\"phase\":\"active\"", "\"phase\":\"detached\"")
+                .replaceFirst("\"controller\":\\{[^}]*\\},", "").replace("\"revision\":7", "\"revision\":8");
+        String[] ends = {
+                detached.replace("\"phase\":\"detached\"", "\"phase\":\"ended\""),
+                STATUS_ACTIVE.replace("\"revision\":7", "\"revision\":8").replace("\"device\":\"Laptop\"", "\"device\":\"Somebody else's\""),
+                detached.replace("\"clipboard_read\":true", "\"clipboard_read\":false"),
+        };
+        bridge.reconnectSupported = true;
+        for (String end : ends) {
+            Fixture fixture = createController();
+            attach(fixture);
+            int before = clipboard.clears;
+            bridge.connected = false;
+            fixture.controller.pollLive();
+            assertTrue(fixture.controller.state().isDetached());
+            for (int i = 0; i < 2; i++) {
+                transport.reply("pc", "workstation.status", NativeApiFixtures.ok(detached));
+                fixture.controller.refresh(true);
+                assertEquals(before, clipboard.clears);
+            }
+            transport.reply("pc", "workstation.status", NativeApiFixtures.ok(end));
+            fixture.controller.refresh(true);
+            assertEquals(end, before + 1, clipboard.clears);
+            fixture.controller.release();
+        }
+        // Closing Nightjar's Work without an answer to the offer is leaving it too.
+        Fixture fixture = createController();
+        attach(fixture);
+        bridge.connected = false;
+        fixture.controller.pollLive();
+        int before = clipboard.clears;
+        fixture.controller.release();
+        assertTrue("Closing Work takes its copy back", clipboard.clears > before);
+    }
+
+    @Test
+    public void aCopyFromWorkStaysWhileThePcHasNotNoticedTheLostConnection() {
+        String detached = STATUS_ACTIVE.replace("\"phase\":\"active\"", "\"phase\":\"detached\"")
+                .replaceFirst("\"controller\":\\{[^}]*\\},", "").replace("\"revision\":7", "\"revision\":8");
+        // The same name on another visit is somebody else, or this device's Work on another screen.
+        String takenOver = STATUS_ACTIVE.replace("\"revision\":7", "\"revision\":8")
+                .replace("1792303200000", "1792303260000");
+        bridge.reconnectSupported = true;
+        for (String then : new String[]{detached, takenOver}) {
+            Fixture fixture = createController();
+            List<Runnable> later = new ArrayList<>();
+            fixture.controller.setLaterForTest((step, delayMs) -> later.add(step));
+            attach(fixture);
+            transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE));
+            fixture.controller.refresh(true);
+            assertTrue(later.isEmpty());
+            int before = clipboard.clears;
+            bridge.connected = false;
+            fixture.controller.pollLive();
+            transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE));
+            fixture.controller.refresh(true);
+            for (int i = 0; i < 2; i++) {
+                assertTrue("Work still offers to resume", fixture.controller.state().isDetached());
+                assertTrue(fixture.controller.state().hasRetainedResumeState());
+                assertEquals(before, clipboard.clears);
+                assertEquals("One question at a time", 1, later.size());
+                if (i == 0) later.remove(0).run();
+            }
+            transport.reply("pc", "workstation.status", NativeApiFixtures.ok(then));
+            later.remove(0).run();
+            boolean over = then.equals(takenOver);
+            assertEquals(then, over ? before + 1 : before, clipboard.clears);
+            assertEquals(!over, fixture.controller.state().hasRetainedResumeState());
+            assertTrue("The PC has answered", later.isEmpty());
+            fixture.controller.release();
+        }
+    }
+
+    /** Wi-Fi is gone for a while: the PC gives no answer, comes back and Work is resumed. */
+    @Test
+    public void workCanBeResumedAfterTheNetworkWasAwayAndItsCopyStays() {
+        String none = "{\"error\":{\"kind\":\"network\",\"message\":\"timed out\"}}";
+        String detached = STATUS_ACTIVE.replace("\"phase\":\"active\"", "\"phase\":\"detached\"")
+                .replaceFirst("\"controller\":\\{[^}]*\\},", "").replace("\"revision\":7", "\"revision\":8");
+        bridge.reconnectSupported = true;
+        Fixture fixture = createController();
+        WorkSessionController controller = fixture.controller;
+        List<Runnable> later = new ArrayList<>();
+        List<Long> waits = new ArrayList<>();
+        controller.setLaterForTest((step, delayMs) -> {
+            later.add(step);
+            waits.add(delayMs);
+        });
+        controller.setRefreshStatusAfterTransitionsForTest(true);
+        attach(fixture);
+        int before = clipboard.clears;
+        bridge.connected = false;
+        transport.reply("pc", "workstation.status", none);
+        controller.pollLive();
+        for (int i = 0; i < 5; i++) {
+            assertTrue("Work still offers to resume", controller.state().isDetached());
+            assertTrue(controller.isKept());
+            assertEquals("Connection lost. Resume to reconnect.", controller.state().lastMessage());
+            assertEquals(before, clipboard.clears);
+            assertEquals(1, later.size());
+            // Somebody taps Resume too early.
+            transport.reply("pc", "workstation.session", none);
+            if (i == 4) controller.state().resume();
+            assertTrue(controller.isKept());
+            if (i < 4) later.remove(0).run();
+        }
+        assertEquals(java.util.Arrays.asList(2000L, 4000L, 8000L, 10000L, 10000L), waits);
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(detached));
+        later.remove(0).run();
+        assertTrue("The PC has answered", later.isEmpty());
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                TICKET_JSON.replace("opaque-attachment", "second-attachment")));
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(
+                STATUS_ACTIVE.replace("\"revision\":7", "\"revision\":9")));
+        controller.state().resume();
+        assertTrue(controller.isConnected());
+        assertTrue(controller.state().attachmentContinuedRetainedState(
+                controller.state().currentAttachmentIdentity()));
+        assertEquals("The same Work goes on", before, clipboard.clears);
+        controller.release();
+    }
+
+    @Test
+    public void aQuestionAfterALossWaitsForTheAnswerToTheOneBefore() {
+        List<Runnable> answers = new ArrayList<>();
+        bridge.reconnectSupported = true;
+        Fixture fixture = createController(answers::add);
+        List<Runnable> later = new ArrayList<>();
+        fixture.controller.setLaterForTest((step, delayMs) -> later.add(step));
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE));
+        fixture.controller.refresh(true);
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        fixture.controller.start();
+        while (!answers.isEmpty()) answers.remove(0).run();
+        assertTrue(fixture.controller.isConnected());
+        bridge.connected = false;
+        fixture.controller.pollLive();
+        while (!answers.isEmpty()) answers.remove(0).run();
+        assertEquals(1, later.size());
+        transport.reply("pc", "workstation.status", "{\"error\":{\"kind\":\"network\",\"message\":\"timed out\"}}");
+        later.remove(0).run();
+        assertEquals("the answer is on its way", 1, answers.size());
+        assertTrue(later.isEmpty());
+        while (!answers.isEmpty()) answers.remove(0).run();
+        assertEquals(1, later.size());
+
+        // Somebody else asked, such as the loss itself or a press on Refresh.
+        fixture.controller.state().refreshStatus();
+        assertEquals(1, answers.size());
+        later.remove(0).run();
+        assertEquals("no second question beside it", 1, answers.size());
+        assertTrue(later.isEmpty());
+        while (!answers.isEmpty()) answers.remove(0).run();
+        assertEquals("its answer leads to the next one", 1, later.size());
+        fixture.controller.release();
+    }
+
+    /** The PC ends the visit before it answers, so the lost connection can be noticed first. */
+    @Test
+    public void whoAskedToLeaveHasLeftWhenTheConnectionGoesBeforeTheAnswer() {
+        String none = "{\"error\":{\"kind\":\"network\",\"message\":\"timed out\"}}";
+        String refused = NativeApiFixtures.ok("{\"result\":\"refused\",\"request_id\":2,"
+                + "\"reason\":\"revision_conflict\",\"message\":\"Look again.\"}");
+        String released = NativeApiFixtures.ok(HANDOFF_RELEASED_JSON);
+        String lost = "Connection lost. Resume to reconnect.";
+        String disconnected = "Disconnected; work keeps running.";
+        String broken = "{\"error\":{\"kind\":\"malformed\",\"message\":\"not readable\"}}";
+        String named = NativeApiFixtures.ok(STATUS_ACTIVE);
+        // What was asked, what is said after the loss, whether Work was left, then the PC's answer and status for
+        // each time it was asked. Without a status the answer comes after the loss.
+        Object[][] cases = {
+                {"disconnect", disconnected, true, released, null},
+                {"disconnect", disconnected, true, none, null},
+                {"handoff", "Control handed off.", true, released, null},
+                {"end", lost, true, released, null},
+                {"disconnect", disconnected, true, none, none},
+                {"disconnect", disconnected, true, broken, none},
+                {"disconnect", disconnected, true, refused, none},
+                {"disconnect", disconnected, true, none, none, refused, none},
+                {"disconnect", lost, false, none, named},
+                {"disconnect", lost, false, broken, named},
+                {"disconnect", lost, false, refused, named},
+                {"disconnect", lost, false, none, none, refused, named},
+        };
+        bridge.reconnectSupported = true;
+        for (Object[] c : cases) {
+            String name = java.util.Arrays.toString(c);
+            List<Runnable> answers = new ArrayList<>();
+            Runnable hear = () -> {
+                while (!answers.isEmpty()) answers.remove(0).run();
+            };
+            Fixture fixture = createController(answers::add);
+            fixture.controller.setLaterForTest((step, delayMs) -> { });
+            WorkHostState state = fixture.controller.state();
+            transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE));
+            fixture.controller.refresh(true);
+            hear.run();
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+            fixture.controller.start();
+            hear.run();
+            assertTrue(name, fixture.controller.isConnected());
+            // The PC names this visit.
+            fixture.controller.refresh(true);
+            hear.run();
+            int before = clipboard.clears;
+            for (int i = 3; i < c.length; i += 2) {
+                transport.reply("pc", "workstation.session", (String) c[i]);
+                if (c[i + 1] != null) transport.reply("pc", "workstation.status", (String) c[i + 1]);
+                if ("handoff".equals(c[0])) state.handoff();
+                else if ("end".equals(c[0])) state.end(true);
+                else state.disconnect();
+                assertEquals(name, 1, answers.size());
+                if (c[i + 1] == null) continue;
+                hear.run();
+                assertNotNull("the reason stays readable: " + name, state.lastError());
+            }
+            assertTrue(name, fixture.controller.isConnected());
+            assertEquals(name, before, clipboard.clears);
+            bridge.connected = false;
+            fixture.controller.pollLive();
+            for (int i = 0; i < 2; i++) {
+                boolean left = (boolean) c[2];
+                assertEquals(name, left, clipboard.clears > before);
+                assertEquals(name, c[1], state.lastMessage());
+                assertTrue(name, state.isDetached());
+                assertEquals(name, !"handoff".equals(c[0]), state.hasRetainedResumeState());
+                // The answer comes late and changes nothing.
+                hear.run();
+            }
+            fixture.controller.release();
+        }
+    }
+
+    @Test
+    public void onlyAMissingNetworkKeepsTheOfferToReconnect() {
+        for (String kind : new String[]{"network", "tls"}) {
+            bridge.reconnectSupported = true;
+            Fixture fixture = createController();
+            attach(fixture);
+            bridge.connected = false;
+            fixture.controller.pollLive();
+            transport.reply("pc", "workstation.status",
+                    "{\"error\":{\"kind\":\"" + kind + "\",\"message\":\"no answer\"}}");
+            fixture.controller.state().refreshStatus();
+            boolean kept = kind.equals("network");
+            assertEquals(kind, kept, fixture.controller.isKept());
+            assertEquals(kind, kept ? null : "no answer", fixture.controller.state().lastError());
+            assertEquals(kind, kept ? "Connection lost. Resume to reconnect." : null,
+                    fixture.controller.state().lastMessage());
+            fixture.controller.release();
+        }
     }
 
     @Test

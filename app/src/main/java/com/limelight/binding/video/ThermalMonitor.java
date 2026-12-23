@@ -1,6 +1,7 @@
 package com.limelight.binding.video;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -21,6 +22,7 @@ public final class ThermalMonitor {
     private static final int FORECAST_SECONDS = 10;
 
     private final PowerManager powerManager;
+    private final boolean television;
     private long lastPollMs = -POLL_MS;
     private int level = NORMAL;
     private float headroom = Float.NaN;
@@ -29,6 +31,7 @@ public final class ThermalMonitor {
     public ThermalMonitor(Context context) {
         powerManager = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ?
                 (PowerManager) context.getSystemService(Context.POWER_SERVICE) : null;
+        television = context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
     }
 
     public synchronized int level() {
@@ -43,8 +46,9 @@ public final class ThermalMonitor {
                 if (!Float.isNaN(forecast)) headroom = forecast;
             }
             int status = powerManager.getCurrentThermalStatus();
-            level = levelFor(headroom, status);
-            throttled = throttles(headroom, status);
+            float counted = believable(headroom, status, television) ? headroom : Float.NaN;
+            level = levelFor(counted, status);
+            throttled = throttles(counted, status);
         } catch (RuntimeException ignored) {
         }
         return level;
@@ -57,6 +61,15 @@ public final class ThermalMonitor {
 
     static boolean throttles(float headroom, int status) {
         return status >= PowerManager.THERMAL_STATUS_SEVERE || headroom >= 1f;
+    }
+
+    /**
+     * Whether a TV's headroom can be true beside its status. 1.0 is where severe throttling begins, so a TV that reports no heat at
+     * all at that point has no limits behind its headroom: a TCL TV gives over 1.0 all day, at 67 °C and with no limit named. On a
+     * phone the headroom always counts: some never report a status, and over 1.0 they are at their hottest.
+     */
+    static boolean believable(float headroom, int status, boolean television) {
+        return !television || !(headroom >= 1f) || status > PowerManager.THERMAL_STATUS_NONE;
     }
 
     /** Last forecast headroom, or NaN when the phone does not report one. */

@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use nightjar_core::http::native_api::workstation::{
     AttachmentTicket, ClientDisplay, Displays, FilesOperation, MAX_REAUTHORIZE_VIEWERS,
-    PresentationTarget, RefusalReason, SessionAction, SessionReply, SessionRequest,
+    MemberSummary, PresentationTarget, RefusalReason, SessionAction, SessionReply, SessionRequest,
     ViewersOperation, ViewersRequest, WorkOrientation, WorkRole as WireRole,
 };
 use nightjar_core::work_clipboard::FileEntry as ClipboardFileEntry;
@@ -460,6 +460,18 @@ impl QueuedFileTransferOp {
     }
 }
 
+/// Somebody asked to leave Work, and the PC has not answered yet. When the connection goes before
+/// the answer, that is no dropout: the PC ends a visit before it says so.
+struct Leaving {
+    host_id: u64,
+    request_id: u64,
+    /// Control was given away, so there is nothing to resume.
+    handed_over: bool,
+    /// The PC refused, or the question failed. It can have ended the visit all the same, so only
+    /// a status that still names the visit shows that it goes on.
+    failed: bool,
+}
+
 #[derive(Default)]
 struct HostWorkState {
     request_ids: RequestIdGenerator,
@@ -473,6 +485,8 @@ struct HostWorkState {
     /// B5: Authoritative `(generation, revision)` from the latest `GET /workstation/status`
     /// (`Some((0, rev))` is distinct from `None` = unknown baseline).
     latest_status: Option<(u64, u64)>,
+    /// This device's own entry as the controller, as the PC named it while attached.
+    own_visit: Option<MemberSummary>,
 }
 
 /// Top-level desktop coordinator for Workstation Mode, owned by `App`.
@@ -558,6 +572,11 @@ pub struct WorkCoordinator {
     /// Latest synced desktop `work_shortcut_mode` applied to `runtime.media_input_mut()`.
     shortcut_mode: nightjar_desktop_media::workstation::input::WorkShortcutMode,
     local_clipboard_dirty: bool,
+    /// The PC lets this device have what is copied in Work.
+    clipboard_read_allowed: bool,
+    /// The PC whose lost connection Work offers to resume: its copies stay until that is over.
+    clipboard_kept_for: Option<u64>,
+    leaving: Option<Leaving>,
     clipboard_upload_route_held: bool,
     /// Suppresses Workstation's stereo SDL audio sink while a GameStream is connecting or active
     /// so SDL3 releases the 2-channel physical device before surround GameStream audio opens (#299).
@@ -678,6 +697,9 @@ impl WorkCoordinator {
             clipboard_backend,
             shortcut_mode: nightjar_desktop_media::workstation::input::WorkShortcutMode::Smart,
             local_clipboard_dirty: false,
+            clipboard_read_allowed: false,
+            clipboard_kept_for: None,
+            leaving: None,
             clipboard_upload_route_held: false,
             stream_audio_suppressed: false,
             #[cfg(test)]
@@ -1054,7 +1076,7 @@ impl WorkCoordinator {
             let _ = rt.handle_release_input(&mut self.video_sink);
             let _ = self.video_sink.flush_to_windows(rt.windows_mut());
         }
-        self.flush_local_media_teardown();
+        self.pause_local_media();
         self.overlay_dirty = true;
     }
 
@@ -1333,20 +1355,51 @@ impl WorkCoordinator {
         }
     }
 
-    fn flush_local_media_teardown(&mut self) {
+    /// Another app is in front, or input was released: sound, microphone and unsent copies stop. Text and
+    /// pictures from Work stay on this device's clipboard, for pasting them elsewhere, until Work is left.
+    fn pause_local_media(&mut self) {
         self.audio_sink.flush_and_stop();
         self.mic_source.flush_and_stop();
-        if let Some(rt) = self.runtime.as_mut() {
-            rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
-        } else {
-            // H5: Only clear OS clipboard if Nightjar still owns it; never wipe another app's copy.
-            if self.clipboard_backend.owns_current_os_clipboard() {
-                self.clipboard_backend.clear_session_state();
-            }
-        }
         self.local_clipboard_dirty = false;
         self.pen_contact = None;
         self.pending_panic_modifiers.clear();
+    }
+
+    /// The last Work window lost the focus to something else than Work.
+    fn focus_left_work(&mut self) {
+        if let Some(rt) = self.runtime.as_mut() {
+            let _ = rt.handle_focus_loss(&mut self.video_sink);
+            let _ = self.video_sink.flush_to_windows(rt.windows_mut());
+        }
+        self.pause_local_media();
+    }
+
+    /// The connection to `host_id` was lost. While Work offers to resume, nobody has left it, unless
+    /// they had asked to.
+    fn flush_local_media_lost(&mut self, host_id: u64) {
+        let leaving = self.leaving.take().filter(|l| l.host_id == host_id);
+        if leaving.as_ref().is_some_and(|l| l.handed_over) {
+            self.detached_sessions.remove(&host_id);
+        }
+        if leaving.is_none() && self.detached_sessions.contains_key(&host_id) {
+            self.pause_local_media();
+            self.clipboard_kept_for = Some(host_id);
+        } else {
+            self.flush_local_media_teardown();
+        }
+    }
+
+    /// Work was left: closed, disconnected, handed over, signed out or refused. What came from it goes too.
+    fn flush_local_media_teardown(&mut self) {
+        self.pause_local_media();
+        self.clipboard_kept_for = None;
+        self.leaving = None;
+        if let Some(rt) = self.runtime.as_mut() {
+            rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
+        } else {
+            // H5: It only clears what Nightjar still owns, never another app's copy.
+            self.clipboard_backend.clear_session_state();
+        }
     }
 
     /// Drains all queued [`HostWorkIntent`]s, toolbar/window intents, dropped file
@@ -2840,7 +2893,11 @@ impl WorkCoordinator {
         }
         match dispatch {
             DispatchedWorkAction::Api(api) => {
+                let leaving = self.note_leaving(host_id, &api);
                 let dispatched = self.send_api_request(host_id, api, hosts);
+                if !dispatched && let Some(request_id) = leaving {
+                    self.leaving_failed(host_id, request_id);
+                }
                 if !dispatched
                     && let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut())
                 {
@@ -2856,6 +2913,41 @@ impl WorkCoordinator {
                 }
                 launcher.toast(message);
             }
+        }
+    }
+
+    /// Remembers that `request` leaves the attached Work, and returns its number.
+    fn note_leaving(&mut self, host_id: u64, request: &WorkApiRequest) -> Option<u64> {
+        let WorkApiRequest::Session(req) = request else {
+            return None;
+        };
+        let identity = self
+            .active_identity
+            .as_ref()
+            .filter(|identity| identity.host_id == host_id)?;
+        let handed_over = matches!(req.action, SessionAction::Handoff {});
+        // Without control of its own, this device asks for it with a handoff.
+        let leaves = matches!(
+            req.action,
+            SessionAction::Disconnect {} | SessionAction::End { .. }
+        ) || (handed_over && self.is_live_controller(identity));
+        if !leaves {
+            return None;
+        }
+        self.leaving = Some(Leaving {
+            host_id,
+            request_id: req.request_id,
+            handed_over,
+            failed: false,
+        });
+        Some(req.request_id)
+    }
+
+    fn leaving_failed(&mut self, host_id: u64, request_id: u64) {
+        if let Some(leaving) = self.leaving.as_mut()
+            && (leaving.host_id, leaving.request_id) == (host_id, request_id)
+        {
+            leaving.failed = true;
         }
     }
 
@@ -3072,7 +3164,7 @@ impl WorkCoordinator {
                     let _ = rt.handle_release_input(&mut self.video_sink);
                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
                 }
-                self.flush_local_media_teardown();
+                self.pause_local_media();
                 launcher.toast(en("Workstation input released locally."));
             }
             WorkLocalAction::TogglePinApp { app_id, pinned } => {
@@ -3904,8 +3996,13 @@ impl WorkCoordinator {
         rt.set_os_clipboard_sync(os_read_allowed, os_write_allowed);
         rt.sync_clipboard_grant(access);
         if !access.read && !access.write {
-            rt.teardown_os_clipboard(self.clipboard_backend.as_mut());
+            rt.media_clipboard_mut().teardown();
             self.local_clipboard_dirty = false;
+        }
+        let allowed = work.grants.can_clipboard_read();
+        if std::mem::replace(&mut self.clipboard_read_allowed, allowed) && !allowed {
+            // The PC took the permission back. Turning the sync off here only ends the exchange.
+            self.clipboard_backend.clear_session_state();
         }
     }
 
@@ -3947,6 +4044,24 @@ impl WorkCoordinator {
                 if status_is_newer {
                     entry.latest_status = Some((status.generation, status.revision));
                 }
+                if entry.own_visit.is_some() && status.controller == entry.own_visit {
+                    self.leaving.take_if(|l| l.host_id == host_id && l.failed);
+                }
+                // The first entry only: a later one can belong to somebody who took over.
+                if status_is_newer
+                    && entry.own_visit.is_none()
+                    && entry.extras.local_role == Some(WorkRole::Control)
+                    && self
+                        .runtime
+                        .as_ref()
+                        .is_some_and(|rt| rt.host_id() == host_id)
+                {
+                    entry.own_visit = status.controller.clone();
+                }
+                // Right after a lost connection the PC may not have noticed it yet and names this
+                // device as before. The next check of the PC asks again.
+                let nobody_else =
+                    status.controller.is_none() || status.controller == entry.own_visit;
                 let status_running = matches!(
                     status.phase,
                     nightjar_core::http::native_api::workstation::WorkPhase::Active
@@ -4009,7 +4124,7 @@ impl WorkCoordinator {
                     if offered
                         && continuous
                         && status.caller.control
-                        && status.controller.is_none()
+                        && nobody_else
                         && matches!(
                             status.phase,
                             nightjar_core::http::native_api::workstation::WorkPhase::Detached
@@ -4027,6 +4142,9 @@ impl WorkCoordinator {
                         self.detached_sessions.remove(&host_id);
                     }
                     self.clear_host_session_ui_snapshots(host_id, hosts);
+                }
+                if self.clipboard_kept_for == Some(host_id) && !status.caller.clipboard_read {
+                    self.flush_local_media_teardown();
                 }
                 // If the host ended or blocked the workstation while we had a live runtime, tear down immediately.
                 let live_phase = hosts
@@ -4220,6 +4338,7 @@ impl WorkCoordinator {
                     if origin_req_id != 0 && request_id != origin_req_id {
                         return;
                     }
+                    self.leaving_failed(host_id, request_id);
                     let pending = self
                         .hosts
                         .get_mut(&host_id)
@@ -4297,6 +4416,7 @@ impl WorkCoordinator {
                     // so a delayed `Unknown` for an invalidated request can NEVER consume a fresh
                     // same-action request!
                     let req_id = origin_req_id;
+                    self.leaving_failed(host_id, req_id);
                     let Some(pending) = self
                         .hosts
                         .get_mut(&host_id)
@@ -4344,6 +4464,7 @@ impl WorkCoordinator {
                     // so a delayed `Err` for an invalidated request can NEVER consume a fresh
                     // same-action request!
                     let req_id = origin_req_id;
+                    self.leaving_failed(host_id, req_id);
                     let Some(pending) = self
                         .hosts
                         .get_mut(&host_id)
@@ -4729,7 +4850,11 @@ impl WorkCoordinator {
                         _ => {}
                     }
                 }
-                self.flush_local_media_teardown();
+                if is_reset_disconnect {
+                    self.flush_local_media_lost(host_id);
+                } else {
+                    self.flush_local_media_teardown();
+                }
                 self.sync_webauthn_banner(launcher);
                 self.clear_host_session_ui_snapshots(host_id, hosts);
                 if let Some(entry) = self.hosts.get_mut(&host_id) {
@@ -4752,6 +4877,9 @@ impl WorkCoordinator {
                 // Request was sent while detached (e.g. End/Restart from detached Overview).
                 if !matches!(action, SessionAction::Disconnect {}) {
                     self.detached_sessions.remove(&host_id);
+                }
+                if self.clipboard_kept_for == Some(host_id) {
+                    self.flush_local_media_teardown();
                 }
                 self.clear_host_session_ui_snapshots(host_id, hosts);
                 if let Some(entry) = self.hosts.get_mut(&host_id) {
@@ -4926,7 +5054,12 @@ impl WorkCoordinator {
             }
             self.clear_host_session_ui_snapshots(old_host, hosts);
         }
-        self.flush_local_media_teardown();
+        if retained && self.clipboard_kept_for == Some(host_id) {
+            // The same Work goes on, unless connecting fails.
+            self.pause_local_media();
+        } else {
+            self.flush_local_media_teardown();
+        }
 
         let (Some(identity), Some(host)) = (hosts.identity().cloned(), hosts.get(host_id)) else {
             launcher.toast(en("Client identity or paired PC is unavailable."));
@@ -4973,6 +5106,7 @@ impl WorkCoordinator {
                     .is_some_and(|w| w.grants.can_files_read() || w.grants.can_files_write());
                 let entry = self.hosts.entry(host_id).or_default();
                 entry.ticket = Some(ticket.clone());
+                entry.own_visit = None;
                 entry.pending_viewers = None;
                 entry.extras.local_role = Some(role);
                 entry.extras.ticket_scope = Some(ticket.scope.clone());
@@ -5001,6 +5135,8 @@ impl WorkCoordinator {
                 let new_identity = AttachmentIdentity::from_ticket(host_id, epoch, &ticket);
                 self.active_identity = Some(new_identity.clone());
                 self.runtime = Some(rt);
+                self.clipboard_kept_for = None;
+                self.leaving = None;
                 self.sync_work_input_settings(launcher, hosts);
                 self.sync_runtime_capabilities_and_peripherals(host_id, hosts);
                 self.sync_clipboard_access(host_id, hosts);
@@ -5236,7 +5372,7 @@ impl WorkCoordinator {
                     }
                 }
             }
-            self.flush_local_media_teardown();
+            self.flush_local_media_lost(host_id);
         } else if loss.is_some() {
             self.detached_sessions.remove(&host_id);
         }
@@ -5306,6 +5442,16 @@ impl WorkCoordinator {
     }
 
     fn poll_runtime_mode(&mut self, media_fast: bool) -> WorkMediaPoll {
+        if !media_fast {
+            self.clipboard_backend.retry_clear(Instant::now());
+            // Resuming is no longer offered: Work was ended, taken over or unpaired.
+            if self
+                .clipboard_kept_for
+                .is_some_and(|host_id| !self.detached_sessions.contains_key(&host_id))
+            {
+                self.flush_local_media_teardown();
+            }
+        }
         let Some(rt) = self.runtime.as_mut() else {
             return WorkMediaPoll {
                 state_changed: if media_fast {
@@ -5392,8 +5538,8 @@ impl WorkCoordinator {
                     entry.extras.ticket_scope = None;
                     entry.last_video_display_layout = None;
                 }
+                self.flush_local_media_lost(host_id);
             }
-            self.flush_local_media_teardown();
             self.pending_ui_state_changed = media_fast;
             return WorkMediaPoll {
                 state_changed: true,
@@ -5683,11 +5829,15 @@ impl WorkCoordinator {
     /// H3: Emergency `Ctrl+Alt+Shift+R` (`ReleaseInput`) is intercepted BEFORE
     /// toolbar/GUI modal dispatch so no open dialog or text box can ever swallow it.
     pub fn handle_sdl_event(&mut self, event: &SDL_Event) -> bool {
-        let Some(rt) = self.runtime.as_mut() else {
-            return false;
-        };
         // SAFETY: `SDL_Event` union's common `r#type` header is valid for every SDL event.
         let kind = SDL_EventType(unsafe { event.r#type });
+        let Some(rt) = self.runtime.as_mut() else {
+            // Work was left, but clearing its copy may still wait: another program's stays.
+            if kind == SDL_EVENT_CLIPBOARD_UPDATE {
+                self.clipboard_backend.note_external_clipboard_update();
+            }
+            return false;
+        };
         if kind == SDL_EVENT_CLIPBOARD_UPDATE {
             // H5: Record external OS clipboard change even in receive-only mode so a stale
             // inbound clipboard update arriving after a newer local copy can NEVER overwrite
@@ -5769,7 +5919,7 @@ impl WorkCoordinator {
                     self.overlay_dirty = true;
                     let _ = rt.handle_release_input(&mut self.video_sink);
                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                    self.flush_local_media_teardown();
+                    self.pause_local_media();
                     return true;
                 }
                 if is_release_input_chord(scancode, mods) {
@@ -5780,7 +5930,7 @@ impl WorkCoordinator {
                     self.overlay_dirty = true;
                     let _ = rt.handle_release_input(&mut self.video_sink);
                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                    self.flush_local_media_teardown();
+                    self.pause_local_media();
                     return true;
                 }
             }
@@ -5957,7 +6107,7 @@ impl WorkCoordinator {
             return true;
         }
 
-        let mut soft_torn_down = false;
+        let (mut input_released, mut focus_left_work) = (false, false);
         let mut close_app_id: Option<u64> = None;
         // SAFETY: SDL_Event union fields are accessed strictly under their matching `kind` discriminant.
         let consumed = unsafe {
@@ -6029,9 +6179,7 @@ impl WorkCoordinator {
                             self.pen_contact = None;
                             self.pending_panic_modifiers.clear();
                             if focus_loss_leaves_work(handle, current_focus) {
-                                let _ = rt.handle_focus_loss(&mut self.video_sink);
-                                let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                                soft_torn_down = true;
+                                focus_left_work = true;
                             }
                         }
                         _ => {}
@@ -6077,7 +6225,7 @@ impl WorkCoordinator {
                                 .is_some()
                             {
                                 let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                                soft_torn_down = true;
+                                input_released = true;
                             }
                         }
                     }
@@ -6092,7 +6240,7 @@ impl WorkCoordinator {
                         .is_some()
                     {
                         let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                        soft_torn_down = true;
+                        input_released = true;
                     }
                     true
                 }
@@ -6138,7 +6286,7 @@ impl WorkCoordinator {
                                     .is_some()
                                 {
                                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                                    soft_torn_down = true;
+                                    input_released = true;
                                 }
                             }
                         }
@@ -6176,7 +6324,7 @@ impl WorkCoordinator {
                                     .is_some()
                                 {
                                     let _ = self.video_sink.flush_to_windows(rt.windows_mut());
-                                    soft_torn_down = true;
+                                    input_released = true;
                                 }
                             }
                         }
@@ -6201,8 +6349,10 @@ impl WorkCoordinator {
             self.pending_toolbar_intents
                 .push((identity, WorkIntent::CloseAppWindow { app_id }));
         }
-        if soft_torn_down {
-            self.flush_local_media_teardown();
+        if focus_left_work {
+            self.focus_left_work();
+        } else if input_released {
+            self.pause_local_media();
         }
         consumed
     }

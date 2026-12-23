@@ -90,14 +90,18 @@ final class GameAdaptation {
                 game.messages.alert(R.string.stream_device_hot, Toast.LENGTH_LONG);
             }
             game.decoderRenderer.setStreamBitrateKbps(game.currentBitrate == 0 ? game.prefConfig.bitrate : game.currentBitrate);
+            game.streamConnection.tellSlowerGames();
             if (game.foreground && !game.hostActionInProgress) {
                 // A hanging decoder holds the locks this sample reads for seconds: never on the main thread.
                 MediaCodecDecoderRenderer renderer = game.decoderRenderer;
                 int fps = game.streamFps;
+                com.limelight.utils.WifiDirectListening wifiDirect = game.wifiDirect;
                 if (!streamHealthSampler().sample(() -> {
                     long rtt = MoonBridge.getEstimatedRttInfo();
-                    return renderer.healthSample(SystemClock.uptimeMillis(), fps,
-                            rtt == -1 ? -1 : (float) (rtt & 0xffffffffL));
+                    com.limelight.utils.StreamHealth.Sample taken = renderer.healthSample(SystemClock.uptimeMillis(),
+                            fps, rtt == -1 ? -1 : (float) (rtt & 0xffffffffL));
+                    if (wifiDirect != null) wifiDirect.second(taken.receivedFps, renderer.worstLateMs());
+                    return taken;
                 }, sample -> {
                     game.streamHealth.add(sample);
                     game.streamTips.sample(sample);

@@ -9,7 +9,9 @@ use nightjar_desktop_config::failure_text::no_video_text;
 use nightjar_desktop_config::failure_text::{
     self as shared, app_did_not_start_text, unreachable_text,
 };
-pub(super) use nightjar_desktop_config::failure_text::{declined_text, refused_text};
+pub(super) use nightjar_desktop_config::failure_text::{
+    declined_text, guest_stays_out, refused_text,
+};
 
 /// A request to the PC that failed before the stream's own connections were made.
 pub(super) fn request_text(error: &HttpError) -> String {

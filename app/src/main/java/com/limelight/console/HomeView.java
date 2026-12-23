@@ -67,16 +67,14 @@ public final class HomeView {
         this.order = order;
     }
 
-    /** How wide Home's covers are against the medium one here. Under a TV's stage at its full height nothing larger than that fits. */
+    /** How wide Home's covers are against the medium one here. */
     float coverScale(Context context) {
-        if (size != Size.LARGE || GlassForm.of(context) != GlassForm.TELEVISION) return size.scale;
-        return lowStage(context) ? LARGE_ON_TV : Size.MEDIUM.scale;
+        return lowStage(context) ? LARGE_ON_TV : size.scale;
     }
 
-    /** Whether a TV's stage gives up height for large covers. Larger type needs all of it for the stage's own words. */
+    /** Whether a TV's stage gives up height for large covers. With larger type it needs some of it back, and the heading gives way. */
     boolean lowStage(Context context) {
-        return size == Size.LARGE && GlassForm.of(context) == GlassForm.TELEVISION
-                && context.getResources().getConfiguration().fontScale <= 1f;
+        return size == Size.LARGE && GlassForm.of(context) == GlassForm.TELEVISION;
     }
 
     /** The look Home had before it could be changed: the phone's grid, the TV's shelves per store. */

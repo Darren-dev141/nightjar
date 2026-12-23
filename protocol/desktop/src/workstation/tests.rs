@@ -716,7 +716,6 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
     struct SpyClipState {
         os_text: Option<String>,
         sets: u64,
-        clears: u64,
         owned: bool,
     }
     struct SpyClip(Arc<Mutex<SpyClipState>>);
@@ -738,9 +737,7 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
             self.0.lock().unwrap().owned
         }
         fn clear_session_state(&mut self) {
-            let mut g = self.0.lock().unwrap();
-            g.clears += 1;
-            g.owned = false;
+            self.0.lock().unwrap().owned = false;
         }
     }
 
@@ -870,7 +867,42 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
     assert_eq!(clip_state.lock().unwrap().sets, 1);
     assert!(clip_state.lock().unwrap().owned);
 
-    // ReleaseInput immediately wipes persistent video_sink, flushes audio_sink, and clears clipboard!
+    // Turning the sync off here only ends the exchange.
+    let mut read_on = |coord: &mut WorkCoordinator, on: bool| {
+        let work = hosts.get_mut(id).unwrap().native.work.as_mut().unwrap();
+        work.device_settings.clipboard_write_enabled = true;
+        work.device_settings.clipboard_read_enabled = on;
+        assert!(work.grants.can_clipboard_read() && work.grants.can_clipboard_write());
+        coord.sync_clipboard_access(id, &hosts);
+    };
+    for on in [true, false, true] {
+        read_on(&mut coord, on);
+        assert!(clip_state.lock().unwrap().owned);
+    }
+    // The PC takes the right to read back and leaves the one to write: the text goes at once.
+    let mut withdrawn = work_status(WorkPhase::Active, true);
+    withdrawn.revision += 1;
+    withdrawn.caller.clipboard_read = false;
+    let mut withdraw = |coord: &mut WorkCoordinator| {
+        withdrawn.revision += 1;
+        let status = WorkstationEvent::Status(Ok(withdrawn.clone()));
+        coord.handle_event(id, status, &mut launcher, &mut hosts);
+        assert!(coord.has_active_session());
+    };
+    withdraw(&mut coord);
+    assert!(!clip_state.lock().unwrap().owned);
+    // Only at that moment: a code copied since stays.
+    clip_state.lock().unwrap().owned = true;
+    withdraw(&mut coord);
+    assert!(clip_state.lock().unwrap().owned);
+
+    // Another app in front: sound stops, but the text can still be pasted there.
+    coord.focus_left_work();
+    assert!(coord.runtime.as_ref().unwrap().is_soft_suspended());
+    assert!(!audio_state.lock().unwrap().active);
+    assert!(clip_state.lock().unwrap().owned);
+
+    // ReleaseInput wipes the persistent video_sink and flushes audio_sink. Work goes on, so its text stays.
     let client_display = ClientDisplay {
         width: 1920,
         height: 1080,
@@ -888,7 +920,7 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
     assert_eq!(coord.video_sink.active_decoder_count(), 0);
     assert!(!audio_state.lock().unwrap().active);
     assert!(audio_state.lock().unwrap().flushes >= 1);
-    assert!(clip_state.lock().unwrap().clears >= 1);
+    assert!(clip_state.lock().unwrap().owned);
 
     // Server disconnect tears down session cleanly on next poll_runtime.
     let _ = done_tx.send(());
@@ -899,6 +931,328 @@ fn coordinator_persistent_sinks_decode_drain_audio_sync_clipboard_and_wipe_on_re
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(!coord.has_active_session());
+    // The connection was lost while another app was in front, and Work offers to resume.
+    assert!(coord.detached_sessions.contains_key(&id));
+    assert!(clip_state.lock().unwrap().owned);
+    coord.shutdown();
+    assert!(!clip_state.lock().unwrap().owned);
+}
+
+/// What came from Work stays on the clipboard until somebody has really left Work.
+#[test]
+fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
+    use std::sync::atomic::AtomicU32;
+    struct Clip(Arc<AtomicU32>);
+    impl WorkClipboardBackend for Clip {
+        fn get_text(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn set_text(&mut self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn clear_session_state(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Then {
+        Ended,
+        TakenOver,
+        ReadWithdrawn,
+        Unpaired,
+        EndedFromHere,
+        Resumed,
+        NightjarCloses,
+        // Without a lost connection.
+        Disconnected,
+        ResetForAFile,
+        // Asked before the connection went, and not answered.
+        DisconnectAsked,
+        HandoffAsked,
+        EndAsked,
+        DisconnectFailed,
+        // The answer got lost, and the PC no longer names this visit.
+        DisconnectFailedAndUnnamed,
+        // The answer got lost, and the second question comes too late.
+        DisconnectRefusedAfterFailed,
+        // The PC's next status still names this visit.
+        DisconnectRefused,
+        DisconnectFailedAndWorkWentOn,
+    }
+    use Then::*;
+    for then in [
+        Ended,
+        TakenOver,
+        ReadWithdrawn,
+        Unpaired,
+        EndedFromHere,
+        Resumed,
+        NightjarCloses,
+        Disconnected,
+        ResetForAFile,
+        DisconnectAsked,
+        HandoffAsked,
+        EndAsked,
+        DisconnectFailed,
+        DisconnectFailedAndUnnamed,
+        DisconnectRefusedAfterFailed,
+        DisconnectRefused,
+        DisconnectFailedAndWorkWentOn,
+    ] {
+        let (mut hosts, id, identity) = setup_host(true);
+        let clears = Arc::new(AtomicU32::new(0));
+        let mut coord = WorkCoordinator::new();
+        coord.clipboard_backend = Box::new(Clip(Arc::clone(&clears)));
+        let mut launcher = test_launcher();
+        let mut status = work_status(WorkPhase::Active, true);
+        // Two visits of one device: the name alone doesn't tell them apart.
+        let visit = |since_unix_ms| {
+            Some(MemberSummary {
+                role: WireRole::Control,
+                device: "Laptop".into(),
+                since_unix_ms,
+            })
+        };
+        let mut say = |coord: &mut WorkCoordinator,
+                       launcher: &mut Launcher,
+                       hosts: &mut Hosts,
+                       phase,
+                       controller,
+                       clipboard_read| {
+            status.revision += 1;
+            status.phase = phase;
+            status.controller = controller;
+            status.caller.clipboard_read = clipboard_read;
+            let event = WorkstationEvent::Status(Ok(status.clone()));
+            coord.handle_event(id, event, launcher, hosts);
+            let _ = coord.poll_runtime();
+        };
+        say(
+            &mut coord,
+            &mut launcher,
+            &mut hosts,
+            WorkPhase::Active,
+            None,
+            true,
+        );
+        let mut server = PassiveLoopbackServer::spawn(&identity, "kept_1", 7);
+        let ticket = control_ticket("kept_1", 7, "desktop", server.port());
+        let start = SessionAction::Start {};
+        deliver_ticket(&mut coord, &mut launcher, &mut hosts, id, 1, start, ticket);
+        server.wait_accepted();
+        // Somebody can take over before this device hears that its connection is gone.
+        let last = if then == TakenOver { 6 } else { 5 };
+        for named in [visit(5), visit(last)] {
+            say(
+                &mut coord,
+                &mut launcher,
+                &mut hosts,
+                WorkPhase::Active,
+                named,
+                true,
+            );
+        }
+        let since = clears.load(Ordering::SeqCst);
+        let gone = || clears.load(Ordering::SeqCst) - since;
+        if matches!(then, Disconnected | ResetForAFile) {
+            if then == ResetForAFile {
+                coord.pending_file_transport_reset = Some(PendingFileTransportReset {
+                    host_id: id,
+                    generation: 7,
+                    revision: 4,
+                    stage: FileTransportResetStage::Disconnecting {
+                        disconnect_request_id: 2,
+                    },
+                    queued_ops: VecDeque::new(),
+                });
+            }
+            let released = control_ticket("released", 7, "desktop", 0);
+            let action = SessionAction::Disconnect {};
+            deliver_ticket(
+                &mut coord,
+                &mut launcher,
+                &mut hosts,
+                id,
+                2,
+                action,
+                released,
+            );
+            let _ = coord.poll_runtime();
+            assert!(coord.detached_sessions.contains_key(&id), "{then:?}");
+            assert_eq!(gone(), u32::from(then == Disconnected), "{then:?}");
+            server.close();
+            coord.shutdown();
+            continue;
+        }
+        let asked = match then {
+            HandoffAsked => Some(WorkIntent::Handoff),
+            EndAsked => Some(WorkIntent::EndConfirmed {
+                expected_generation: 7,
+                expected_revision: 3,
+            }),
+            DisconnectAsked
+            | DisconnectFailed
+            | DisconnectFailedAndUnnamed
+            | DisconnectRefusedAfterFailed
+            | DisconnectRefused
+            | DisconnectFailedAndWorkWentOn => Some(WorkIntent::Disconnect),
+            _ => None,
+        };
+        if let Some(intent) = asked {
+            let display = ClientDisplay {
+                width: 1920,
+                height: 1080,
+                refresh_millihz: 60_000,
+                hdr: false,
+            };
+            // The PC's answers, one for each time it is asked: true for a refusal.
+            let answers: &[bool] = match then {
+                DisconnectFailed | DisconnectFailedAndUnnamed | DisconnectFailedAndWorkWentOn => {
+                    &[false]
+                }
+                DisconnectRefused => &[true],
+                DisconnectRefusedAfterFailed => &[false, true],
+                _ => &[],
+            };
+            if answers.is_empty() {
+                coord.dispatch_intent(id, intent.clone(), &mut launcher, &mut hosts, display);
+            }
+            for refused in answers {
+                coord.dispatch_intent(id, intent.clone(), &mut launcher, &mut hosts, display);
+                let request_id = coord.leaving.as_ref().expect("asked to leave").request_id;
+                let result = if *refused {
+                    Ok(SessionReply::Refused {
+                        request_id,
+                        reason: RefusalReason::RevisionConflict,
+                        message: "Look again.".into(),
+                    })
+                } else {
+                    Err("timed out".into())
+                };
+                let action = SessionAction::Disconnect {};
+                coord.register_pending_session_request_for_test(id, request_id, action.clone());
+                let event = WorkstationEvent::Session {
+                    request_id,
+                    action,
+                    result,
+                };
+                coord.handle_event(id, event, &mut launcher, &mut hosts);
+            }
+            let status = match then {
+                DisconnectRefused | DisconnectFailedAndWorkWentOn => {
+                    Some((WorkPhase::Active, visit(5)))
+                }
+                DisconnectFailedAndUnnamed => Some((WorkPhase::Detached, None)),
+                _ => None,
+            };
+            if let Some((phase, named)) = status {
+                say(&mut coord, &mut launcher, &mut hosts, phase, named, true);
+            }
+            assert!(coord.has_active_session());
+            assert_eq!(gone(), 0, "{then:?}: Work goes on until the PC answers");
+        }
+        server.close();
+        let deadline = Instant::now() + std::time::Duration::from_secs(3);
+        while Instant::now() < deadline && coord.has_active_session() {
+            let _ = coord.poll_runtime();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!coord.has_active_session());
+        if matches!(
+            then,
+            DisconnectAsked
+                | HandoffAsked
+                | EndAsked
+                | DisconnectFailed
+                | DisconnectFailedAndUnnamed
+                | DisconnectRefusedAfterFailed
+        ) {
+            assert_ne!(gone(), 0, "{then:?}: they have left");
+            let resumable = coord.detached_sessions.contains_key(&id);
+            assert_eq!(resumable, then != HandoffAsked, "{then:?}");
+            coord.shutdown();
+            continue;
+        }
+        // The PC notices the loss a moment later, and names this device until then.
+        let unnoticed = [
+            (WorkPhase::Active, visit(5)),
+            (WorkPhase::Active, visit(5)),
+            (WorkPhase::Detached, None),
+        ];
+        for (phase, named) in unnoticed.into_iter().filter(|_| then != TakenOver) {
+            say(&mut coord, &mut launcher, &mut hosts, phase, named, true);
+            assert!(coord.detached_sessions.contains_key(&id), "{then:?}");
+            assert_eq!(gone(), 0, "{then:?}: Work still offers to resume");
+        }
+        match then {
+            Ended => say(
+                &mut coord,
+                &mut launcher,
+                &mut hosts,
+                WorkPhase::Ended,
+                None,
+                true,
+            ),
+            TakenOver => say(
+                &mut coord,
+                &mut launcher,
+                &mut hosts,
+                WorkPhase::Active,
+                visit(6),
+                true,
+            ),
+            ReadWithdrawn => say(
+                &mut coord,
+                &mut launcher,
+                &mut hosts,
+                WorkPhase::Detached,
+                None,
+                false,
+            ),
+            Unpaired => {
+                coord.teardown_host_session(id, Some(LossReason::Revoked));
+                let _ = coord.poll_runtime();
+            }
+            EndedFromHere => {
+                let released = control_ticket("released", 7, "desktop", 0);
+                let action = SessionAction::End { confirm_end: true };
+                deliver_ticket(
+                    &mut coord,
+                    &mut launcher,
+                    &mut hosts,
+                    id,
+                    3,
+                    action,
+                    released,
+                );
+            }
+            Resumed => {
+                let mut server = PassiveLoopbackServer::spawn(&identity, "kept_2", 7);
+                let ticket = control_ticket("kept_2", 7, "desktop", server.port());
+                let resume = SessionAction::Resume {};
+                deliver_ticket(&mut coord, &mut launcher, &mut hosts, id, 3, resume, ticket);
+                server.wait_accepted();
+                let _ = coord.poll_runtime();
+                assert!(coord.has_active_session());
+                assert_eq!(gone(), 0, "the same Work goes on");
+                coord.shutdown();
+                server.close();
+            }
+            NightjarCloses | DisconnectRefused | DisconnectFailedAndWorkWentOn => coord.shutdown(),
+            Disconnected
+            | ResetForAFile
+            | DisconnectAsked
+            | HandoffAsked
+            | EndAsked
+            | DisconnectFailed
+            | DisconnectFailedAndUnnamed
+            | DisconnectRefusedAfterFailed => {
+                unreachable!()
+            }
+        }
+        assert_ne!(gone(), 0, "{then:?}");
+        coord.shutdown();
+    }
 }
 
 #[test]
@@ -6327,4 +6681,47 @@ fn zero_generation_idle_status_tears_down_live_runtime_and_clears_cached_display
         assert_eq!(work.readiness.ready, ready);
         pc.coord.shutdown();
     }
+}
+
+/// The clipboard calls that a coordinator without a session still makes.
+#[test]
+fn clearing_the_clipboard_goes_on_after_work_was_left() {
+    use std::sync::Mutex;
+    #[derive(Default)]
+    struct Calls {
+        retries: u32,
+        updates: u32,
+    }
+    struct Left(Arc<Mutex<Calls>>);
+    impl WorkClipboardBackend for Left {
+        fn get_text(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn set_text(&mut self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn retry_clear(&mut self, _: Instant) {
+            self.0.lock().unwrap().retries += 1;
+        }
+        fn note_external_clipboard_update(&mut self) {
+            self.0.lock().unwrap().updates += 1;
+        }
+    }
+    let calls = Arc::new(Mutex::new(Calls::default()));
+    let mut coord = WorkCoordinator::new();
+    coord.clipboard_backend = Box::new(Left(Arc::clone(&calls)));
+    let _ = coord.poll_runtime_media_step();
+    assert_eq!(
+        calls.lock().unwrap().retries,
+        0,
+        "sound and picture don't wait"
+    );
+    let _ = coord.poll_runtime();
+    assert_eq!(calls.lock().unwrap().retries, 1);
+
+    // SAFETY: `SDL_Event` is a plain C union; zero-initializing and setting `r#type` is sound.
+    let mut event: SDL_Event = unsafe { std::mem::zeroed() };
+    event.r#type = SDL_EVENT_CLIPBOARD_UPDATE.0;
+    assert!(!coord.handle_sdl_event(&event));
+    assert_eq!(calls.lock().unwrap().updates, 1);
 }

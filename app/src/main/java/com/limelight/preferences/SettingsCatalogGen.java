@@ -267,6 +267,7 @@ public class SettingsCatalogGen {
     static final String PC_PROFILES_OVERRIDES_PREF_STRING = "pc_profiles_overrides";
     static final String AUTO_RECONNECT_DEFAULT_ON_PREF_STRING = "auto_reconnect_default_on";
     static final String DISABLE_WARNINGS_DEFAULT_ON_PREF_STRING = "disable_warnings_default_on";
+    static final String WIFI_KEEPAWAKE_DEFAULT_OFF_PREF_STRING = "wifi_keepawake_default_off";
     static final String OVERLAY_MODE_PREF_STRING = "performance_overlay_mode";
     static final String OVERLAY_POSITION_PREF_STRING = "performance_overlay_position";
     static final String OVERLAY_OPACITY_PREF_STRING = "performance_overlay_opacity";
@@ -432,6 +433,7 @@ public class SettingsCatalogGen {
             {"checkbox_spatial_sound", "3d sound", "3d audio", "head tracking", "virtual surround", "airpods", "galaxy buds"},
             {"checkbox_host_audio", "no sound on pc", "mute pc", "pc speakers", "sound on both"},
             {"checkbox_enable_mic", "voice chat", "headset", "discord", "talk"},
+            {"mic_permission_hand_back", "bluetooth", "earbuds", "sound quality"},
             {"list_mic_echo_cancel", "hear myself", "feedback"},
             {"checkbox_mic_noise_suppression", "background noise", "fan noise", "keyboard noise"},
             {"audio_output_device", "headphones", "speakers", "wrong speaker", "bluetooth audio"},

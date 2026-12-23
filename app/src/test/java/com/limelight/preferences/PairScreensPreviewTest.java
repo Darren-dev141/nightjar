@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.Application;
 import android.app.Dialog;
 import android.content.Context;
-import android.content.pm.PackageManager;
 import android.preference.PreferenceManager;
 import android.util.DisplayMetrics;
 
@@ -23,7 +22,6 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
-import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
@@ -42,8 +40,7 @@ public class PairScreensPreviewTest {
 
     @Before public void captures() {
         directory = ScreenShots.directory("pair");
-        Shadows.shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
-                .setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true);
+        com.limelight.TestCamera.plugIn();
     }
 
     @After public void restore() {

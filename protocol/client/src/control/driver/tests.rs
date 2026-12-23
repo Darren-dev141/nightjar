@@ -54,6 +54,7 @@ fn control_socket(
         held_unsequenced: false,
         reinject: None,
         last_receive: None,
+        back_from_silence: None,
         disconnect_handed: None,
         marked: marking.is_some(),
         marking,

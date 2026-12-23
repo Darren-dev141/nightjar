@@ -47,6 +47,7 @@
         <item>checkbox_spatial_sound</item>
         <item>checkbox_host_audio</item>
         <item>checkbox_enable_mic</item>
+        <item>mic_permission_hand_back</item>
         <item>checkbox_mic_button</item>
     </string-array>
     <string-array name="settings_tier_streaming" translatable="false">

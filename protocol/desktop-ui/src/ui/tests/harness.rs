@@ -68,6 +68,9 @@ pub(super) struct Frames {
     pub(super) shapes: Vec<egui::epaint::ClippedShape>,
     /// The display's scale (1 everywhere but in screenshots).
     pub(super) native_ppp: f32,
+    /// The monitor's and the window's size in points at 100 %, where a test names them.
+    pub(super) monitor: Option<egui::Vec2>,
+    pub(super) window: Option<egui::Vec2>,
     /// The last frame's AccessKit tree, once a test turned AccessKit on.
     pub(super) access: Option<egui::accesskit::TreeUpdate>,
     /// Keeps every texture for `shoot` (screenshots at any scale, 100 % too).
@@ -125,11 +128,12 @@ impl Frames {
             focused: true,
             ..Default::default()
         };
-        input
-            .viewports
-            .entry(egui::ViewportId::ROOT)
-            .or_default()
-            .native_pixels_per_point = Some(self.native_ppp);
+        let viewport = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+        viewport.native_pixels_per_point = Some(self.native_ppp);
+        viewport.monitor_size = self.monitor;
+        viewport.inner_rect = self
+            .window
+            .map(|size| Rect::from_min_size(Pos2::ZERO, size));
         let mut commands = Vec::new();
         let output = self.ctx.run_ui(input, |ui| {
             commands = self.l.ui(
@@ -188,6 +192,8 @@ impl Frames {
             textures: Default::default(),
             shapes: Vec::new(),
             native_ppp: 1.0,
+            monitor: None,
+            window: None,
             access: None,
             shots: false,
             film: None,

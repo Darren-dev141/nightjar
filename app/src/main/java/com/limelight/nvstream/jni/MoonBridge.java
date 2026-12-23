@@ -1056,6 +1056,11 @@ public class MoonBridge implements MoonBridgeConstants {
         return NightjarJni.isAvailable() && NightjarJni.hostSaidGoodbye();
     }
 
+    /** Whether the PC ended this session's stream in a long silence, which is reported as a lost connection. */
+    public static boolean hostGaveUp() {
+        return NightjarJni.isAvailable() && NightjarJni.hostGaveUp();
+    }
+
     /** The address the running stream connected to (as text, no DNS), or null without one. */
     public static String getHostAddress() {
         return NightjarJni.isAvailable() ? NightjarJni.getHostAddress() : null;
@@ -1104,8 +1109,12 @@ public class MoonBridge implements MoonBridgeConstants {
         return NightjarJni.isAvailable() ? NightjarJni.sendMicrophonePcm(pcm, samples) : -1;
     }
 
-    public static boolean sendHostTimingRequest(boolean enabled) {
-        return NightjarJni.isAvailable() && NightjarJni.sendHostTimingRequest(enabled);
+    /**
+     * Also says what a game slower than the stream needs with this frame pacing (Rust's slower_games). leftToPc: this
+     * device leaves evening out such a game to the PC.
+     */
+    public static boolean sendHostTimingRequest(boolean enabled, int framePacing, boolean leftToPc) {
+        return NightjarJni.isAvailable() && NightjarJni.sendHostTimingRequest(enabled, framePacing, leftToPc);
     }
 
     public static boolean sendLinkNoticeRequest(boolean enabled) {

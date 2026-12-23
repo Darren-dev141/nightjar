@@ -233,7 +233,7 @@ use nightjar_policy::stats::{LossWindow, Stats};
 use rubylight_protocol::capture_latency::{CaptureClockTracker, CaptureLatencyTracker};
 use rubylight_protocol::control::{
     CLOCK_SYNC_MESSAGE_TYPE, HOST_TIMING_MESSAGE_TYPE, HostTimingRequest, LINK_NOTICE_MESSAGE_TYPE,
-    LinkNotice, LinkNoticeRequest, LinkState, RECONFIGURE_MESSAGE_TYPE, Reconfigure,
+    LinkNotice, LinkNoticeRequest, LinkState, RECONFIGURE_MESSAGE_TYPE, Reconfigure, SlowerGames,
 };
 use rubylight_protocol::pipeline_rates::{
     PIPELINE_RATES_MESSAGE_TYPE, PipelineRatesReport, PipelineRatesRequest, UNKNOWN,
@@ -396,6 +396,8 @@ pub struct Streaming {
     /// True once at least one phase-lock report was sent in the current fixed-refresh stretch,
     /// so switching back to active VRR or turning V-Sync off sends [`Report::RELEASE`] once.
     phase_reported: bool,
+    /// What the PC was told this display needs of a game slower than the stream.
+    slower_games: SlowerGames,
     /// Whether racing the display's beam can work here, once the beam race is on and a picture is
     /// shown; on a VRR stream that tears, whether the display refreshes on present (`sync_vrr`).
     race_probe: Option<race_probe::RaceProbe>,

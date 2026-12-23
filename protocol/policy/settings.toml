@@ -17,7 +17,7 @@ deadzone_max = 50
 mic_gain_min = 25
 mic_gain_max = 400
 mic_gain_step = 5
-ui_zoom_steps = [85, 100, 115, 130, 150, 200, 250]
+ui_zoom_steps = [85, 100, 115, 130, 150, 200, 250, 300, 400]
 control_center_scale_steps = [75, 85, 100, 115, 130, 150]
 error_correction_percentages = [10, 20, 30, 50]
 decode_queue_frames_default = 15
@@ -2147,6 +2147,12 @@ type = "String"
 value = "disable_warnings_default_on"
 
 [[android_const]]
+name = "WIFI_KEEPAWAKE_DEFAULT_OFF_PREF_STRING"
+vis = "package"
+type = "String"
+value = "wifi_keepawake_default_off"
+
+[[android_const]]
 name = "OVERLAY_MODE_PREF_STRING"
 vis = "package"
 type = "String"
@@ -2508,7 +2514,7 @@ xml_default = "latency"
 scope = "layer"
 desktop_key = "frame_pacing"
 shown_while = { parent = "checkbox_vrr", on = false }
-advice = "Lowest latency by default; a main row of Display & image. Lowest latency for response; Balanced for cadence, showing only the newest frame at each refresh; Balanced with FPS limit to cap pacing; Smoothest video to retain frames at the cost of delay. On Android 13 and later, when the stream matches a fixed refresh rate, Lowest latency can delay a frame by one refresh so the previous frame stays visible. At about 120 Hz and above this can happen the first time two frames compete for the same refresh. Slower screens require repeated conflicts. With a PC that takes phase-lock reports (Rubylight), frames are timed to the screen (the overlay's and problem report's “Timed to your screen”) except with Balanced on the vsync queue, an upscaler, Render through Vulkan, Frame Warp or an adaptive refresh screen. Hidden while Variable refresh rate is on."
+advice = "Lowest latency by default; a main row of Display & image. Lowest latency for response; Balanced for cadence, showing only the newest frame at each refresh; Balanced with FPS limit to cap pacing; Smoothest video to retain frames at the cost of delay. On Android 13 and later, when the stream matches a fixed refresh rate, Lowest latency can delay a frame by one refresh so the previous frame stays visible. At about 120 Hz and above this can happen the first time two frames compete for the same refresh. Slower screens require repeated conflicts. On a screen of up to about 60 Hz, a game that runs steadily at an even fraction of the refresh rate, such as 30 fps on 60 Hz, keeps its own rhythm in every mode but Lowest latency, so its pictures mostly stay on the screen for the same time. A picture waits one refresh at most for that, usually a few milliseconds on average, but up to three quarters of a refresh for minutes where pictures keep coming right at the last moment for one. It is not used with an upscaler, Render through Vulkan, PC frame timing or a Bluetooth sound delay. On such a screen, with an upscaler or a Bluetooth sound delay, or after 10 seconds without such a rhythm, Rubylight 8.1 evens slower games out by sending their latest picture again in between. In all other cases it sends each picture once. With a PC that takes phase-lock reports (Rubylight), frames are timed to the screen (the overlay's and problem report's “Timed to your screen”) except with Balanced on the vsync queue, an upscaler, Render through Vulkan, Frame Warp or an adaptive refresh screen. Hidden while Variable refresh rate is on."
 
 [[android_setting]]
 key = "more_display"
@@ -3625,6 +3631,15 @@ desktop_key = "microphone"
 advice = "Enable to talk in games and chat apps on the PC. Asks for microphone access; if it is not allowed, the setting stays off. The PC hears it as its streaming microphone. Mute it from the Control Center; the overlay shows whether it is sending."
 
 [[android_setting]]
+key = "mic_permission_hand_back"
+search = ["bluetooth", "earbuds", "sound quality"]
+category = "category_audio_main"
+tier = "main"
+kind = "action"
+scope = "global"
+advice = "Shown on Android 13 or newer while Bluetooth LE Audio earbuds are connected, Microphone forwarding is off and Nightjar still has Android's microphone permission: Android can then open the earbuds' microphone for a stream's sound and lower all sound to 32 kHz. Selecting it gives the permission back and closes Nightjar; Android takes it about a minute later. Not offered while a stream, Workstation or Microphone only runs. Turning forwarding on, Workstation and Microphone only ask for the microphone again."
+
+[[android_setting]]
 key = "checkbox_mic_button"
 category = "category_audio_main"
 tier = "main"
@@ -3942,10 +3957,10 @@ search = ["wifi drops", "lag spikes", "power saving"]
 category = "category_streaming_connection"
 tier = "more"
 kind = "bool"
-xml_default = "true"
+xml_default = "false"
 scope = "global"
 desktop_key = "wifi_keepawake"
-advice = "On by default. On Wi-Fi streams to a PC that supports it, asks the PC to fill idle gaps between video frames with tiny 4-byte packets so aggressive Wi-Fi power saving does not batch the stream into choppy bursts. Uses slightly more Wi-Fi battery and negligible bandwidth during quiet scenes; turn off if you prefer maximum battery on a Wi-Fi network that already streams smoothly."
+advice = "Off by default. On Wi-Fi streams to a PC that supports it, asks the PC to fill idle gaps between video frames with tiny 4-byte packets so aggressive Wi-Fi power saving does not batch the stream into choppy bursts. Sends up to 500 of them a second and uses slightly more Wi-Fi battery. Turn it on only if **Why did my stream stutter?** offers it and the stream is smoother with it."
 
 [[android_setting]]
 key = "checkbox_internet_play"
@@ -4455,7 +4470,7 @@ advice = "Open to create, rename, duplicate or delete named profiles (sets of st
 [[desktop_setting]]
 key = "settings_version"
 rust_type = "u32"
-default_expr = "4"
+default_expr = "5"
 scope = "migration"
 override_allowed = false
 
@@ -5176,7 +5191,7 @@ android_key = "jumbo_frames"
 [[desktop_setting]]
 key = "wifi_keepawake"
 rust_type = "bool"
-default_expr = "true"
+default_expr = "false"
 scope = "layer"
 override_allowed = true
 android_key = "checkbox_wifi_keepawake"

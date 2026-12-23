@@ -197,6 +197,7 @@ public class WorkSessionAgentTakeoverTest {
                 manualWorker, Runnable::run);
 
         assertEquals(controller, WorkSessionController.forState(controller.state()));
+        assertTrue(WorkSessionController.isAnyLive());
 
         controller.setAgentControlAllowed(true);
         controller.refresh(true, true);

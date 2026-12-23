@@ -33,8 +33,8 @@ use nightjar_core::timing_record as record;
 
 use report::{distribution, IdrProbe, Measurements};
 use rubylight_protocol::control::{
-    HostTimingRequest, LinkNoticeRequest, CLOCK_SYNC_MESSAGE_TYPE, HOST_TIMING_MESSAGE_TYPE,
-    LINK_NOTICE_MESSAGE_TYPE,
+    HostTimingRequest, LinkNoticeRequest, SlowerGames, CLOCK_SYNC_MESSAGE_TYPE,
+    HOST_TIMING_MESSAGE_TYPE, LINK_NOTICE_MESSAGE_TYPE,
 };
 
 use harness::*;
@@ -393,24 +393,23 @@ fn run() -> i32 {
     let c = &state.counters;
     // With a timing CSV, ask for host timing reports and probe the clock offset four times a
     // second, when the host announced them.
-    let announced = |message_type| {
-        state.record.is_some()
-            && session
-                .outcome()
-                .host_control_messages
-                .contains(&message_type)
+    let listed = |message_type| {
+        session
+            .outcome()
+            .host_control_messages
+            .contains(&message_type)
     };
-    if announced(HOST_TIMING_MESSAGE_TYPE) {
+    let announced = |message_type| state.record.is_some() && listed(message_type);
+    if listed(HOST_TIMING_MESSAGE_TYPE) {
+        // Each picture once, also of a steady game at half the rate: a measurement counts the
+        // game's own pictures, with or without a CSV.
         let _ = session.send(ClientMessage::HostTimingRequest(HostTimingRequest {
-            enabled: true,
+            enabled: state.record.is_some(),
+            slower_games: SlowerGames::Even,
         }));
     }
     // The host's notice that it lowered the bitrate for the network is printed, with or without a CSV.
-    if session
-        .outcome()
-        .host_control_messages
-        .contains(&LINK_NOTICE_MESSAGE_TYPE)
-    {
+    if listed(LINK_NOTICE_MESSAGE_TYPE) {
         let _ = session.send(ClientMessage::LinkNoticeRequest(LinkNoticeRequest {
             enabled: true,
         }));

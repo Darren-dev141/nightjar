@@ -3,8 +3,9 @@
 //!
 //! Android's `LaunchPolicy.java`, `StreamExitPolicy.java` and `InputOnlyPolicy.java`. [`Role`] and
 //! [`Control`] mirror Android's `NvApp` enums (the desktop client's `AppRole` and `AppControl`), so
-//! this crate stays free of the protocol crates.
+//! those stay out of here.
 
+use rubylight_protocol::control::DEVICE_LOST;
 use serde_json::Value;
 
 use crate::trace::{Args, Subject};
@@ -98,6 +99,20 @@ pub fn host_ended_stream(error_code: i32) -> bool {
         error_code,
         UNEXPECTED_EARLY_TERMINATION | PROTECTED_CONTENT | FRAME_CONVERSION
     ) || error_code < -0xFFFF
+}
+
+const HOST_FAILED: i32 = 0x8000_4005_u32 as i32;
+const DISCONNECTED: i32 = -1;
+
+/// The code of a stream whose PC, just back from a long silence, said that it failed: a lost
+/// connection, which reconnects, unless `reason` (`RustHostLastFailure`) names something else that
+/// ended it meanwhile, such as the player removing a guest. A PC that gives no reason, or no answer
+/// in time, only lost this device.
+pub fn code_after_silence(reason: Option<&str>) -> i32 {
+    match reason.map(str::trim) {
+        None | Some("" | DEVICE_LOST) => DISCONNECTED,
+        Some(_) => HOST_FAILED,
+    }
 }
 
 /// Whether a start failed in the RTSP handshake, where a PC that refuses the stream keeps why for
@@ -326,6 +341,35 @@ mod tests {
             false,
             false
         ));
+    }
+
+    #[test]
+    fn after_a_silence_only_a_reason_of_the_pcs_own_ends_the_stream() {
+        use crate::http::guest_ended;
+        use crate::recovery::recovers_termination;
+        for lost in [
+            None,
+            Some(""),
+            Some(" "),
+            Some("the client's control stream timed out"),
+        ] {
+            let code = code_after_silence(lost);
+            assert!(recovers_termination(code, true), "{lost:?}");
+        }
+        // A guest who was removed or whose time is up.
+        let removed = "The player removed you from the game";
+        let expired = "Your time as a guest in this game ended";
+        assert!(guest_ended(removed) && guest_ended(expired));
+        // And failures of the PC's own.
+        let (capture, window) = (
+            "the capture failed: device removed",
+            "the streamed window closed",
+        );
+        for ended in [removed, expired, capture, window] {
+            let code = code_after_silence(Some(ended));
+            assert!(!recovers_termination(code, true), "{ended}");
+            assert!(host_ended_stream(code), "{ended}: its text is shown");
+        }
     }
 
     #[test]

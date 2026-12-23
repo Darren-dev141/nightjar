@@ -50,6 +50,14 @@ final class ShelfLayoutManager extends LinearLayoutManager {
             return 0;
         }
 
+        /**
+         * How far the ring of a card reaches past its foot where a row too high for the list shows its card whole and gives up its
+         * heading, in pixels; less than 0 where it starts with its heading.
+         */
+        default int cardFirst() {
+            return -1;
+        }
+
         /** What Up from the first row {@code row} goes to, or null to leave it to the search. */
         default View aboveFirst(RecyclerView rows, View row, View from) {
             return null;
@@ -111,7 +119,12 @@ final class ShelfLayoutManager extends LinearLayoutManager {
 
     /** The same with {@code clear} more over the row, as far as the space has it to spare. */
     static int rowShift(int top, int bottom, int start, int clear, int end) {
-        return rowShift(top, bottom, Math.max(start, Math.min(start + clear, end - (bottom - top))), end);
+        return rowShift(top, bottom, bottom - top, start, clear, end);
+    }
+
+    /** The same where only the row's first {@code height} pixels have to be in the space: its heading, while the keys are on that. */
+    static int rowShift(int top, int bottom, int height, int start, int clear, int end) {
+        return rowShift(top, bottom, Math.max(start, Math.min(start + clear, end - height)), end);
     }
 
     /**
@@ -129,10 +142,16 @@ final class ShelfLayoutManager extends LinearLayoutManager {
     public boolean requestChildRectangleOnScreen(RecyclerView parent, View child, Rect rect, boolean immediate,
                                                  boolean focusedChildVisible) {
         int row = cards || rowFocus == null ? 0 : getPosition(child);
+        int room = getHeight() - getPaddingBottom() - getPaddingTop();
+        // The keys are on the row's heading, not on a card under it.
+        boolean onHeading = !cards && !rect.isEmpty() && rect.bottom <= child.getHeight() / 2;
         int shift = cards
                 ? cardShift(child.getLeft(), child.getRight(), getPaddingLeft(), getWidth() - getPaddingRight())
-                : rowShift(child.getTop(), child.getBottom(), Math.max(getPaddingTop(), rowFocus == null ? 0 : rowFocus.topOf(row)),
+                : rowShift(child.getTop(), child.getBottom(), onHeading ? rect.bottom : child.getHeight(), Math.max(getPaddingTop(), rowFocus == null ? 0 : rowFocus.topOf(row)),
                         rowFocus == null ? 0 : rowFocus.clearOf(row), getHeight() - getPaddingBottom());
+        // The heading itself, when the keys are on it, stands at the row's top and needs no more than that.
+        int under = cards || rowFocus == null ? -1 : rowFocus.cardFirst();
+        if (under >= 0 && rect.bottom + under > room) shift = child.getTop() + rect.bottom + under - room - getPaddingTop();
         if (shift == 0) return false;
         int dx = cards ? shift : 0;
         int dy = cards ? 0 : shift;

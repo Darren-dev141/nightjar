@@ -44,7 +44,7 @@ Nothing changes by itself, nothing shows during a stream and nothing leaves the 
 
 ## Colors of HDR games
 
-Some games ask the graphics card's driver for an HDR display instead of asking Windows, among them Elden Ring, Sekiro, Armored Core VI, the Resident Evil 2 and 3 remakes and Atomfall. On a virtual display their HDR switch stays gray. On a real HDR display it works, but Windows still calls the picture an ordinary one, so the stream can look washed out. A PC that recognizes this (Rubylight 8.0.3) says so on the first page of the Control Center and in the Stream Doctor, with one button right under the text:
+Some games ask the graphics card's driver for an HDR display instead of asking Windows, among them Elden Ring, Sekiro, Armored Core VI, the Resident Evil 2 and 3 remakes and Atomfall. On a virtual display their HDR switch stays gray. On a real HDR display it works, but Windows still calls the picture an ordinary one, so the stream can look washed out. A PC that recognizes this (Rubylight 8.1) says so on the first page of the Control Center and in the Stream Doctor, with one button right under the text:
 
 - **Read as HDR10**: the PC reads this stream's picture as HDR10. It is a guess from the picture, so nothing changes until you press it. If the colors look wrong afterwards, press **Undo**. It lasts for this stream.
 - **Play on** the PC's HDR display **next time**: from the game's next start, the PC plays it on its real HDR display. Turn HDR on in the game then. The PC saves this for the game, and **Undo** puts the game's earlier settings back. It needs **Host control** for this device in the PC's web UI.
@@ -104,8 +104,18 @@ Nightjar recognises this from two distances that stay the same for minutes: from
 
 What helps: choose a fixed Wi-Fi channel in the router's settings instead of an automatic one, or use a cable. No setting on this device stops it, so the doctor does not offer **Keep Wi-Fi awake** then.
 
+## A TV that listens for other devices
+
+Some TVs listen for Wi-Fi Direct devices, such as a phone that shares its screen or a wireless speaker, from the moment they wake. Each time their Wi-Fi leaves the stream for about a tenth of a second. A TCL TV with Android 14, measured on 22 December 2026 with a 4K stream at 60 fps and 40 Mbit/s, had 54 pauses of more than 60 ms a minute, and 3 a minute after Nightjar had stopped the listening. In the next stream, where Nightjar asked at the start, there were none in the 35 seconds measured.
+
+On a TV with Android 13 or later, Nightjar watches for this while a stream runs over Wi-Fi. When at least 14 of 20 seconds bring such a pause, it asks Android once to stop listening. If the pauses end, it says so once, remembers it for this TV and asks at the start of every later stream. If they stay, it forgets it and asks no more in that stream. Nightjar asks only during a stream, and Android shows no question for it.
+
+The listening then stays off, also after the stream and also when stopping it did not help, until the TV starts it again by itself. Until then, phones may not find the TV for Miracast, and a new wireless speaker may not find it either. What is connected already stays connected. On an older TV, or to avoid all of this, connect the TV with a network cable.
+
 ## Frames in bursts
 
 Some Wi-Fi links hold video back for a few tens of milliseconds and then deliver several frames at once. The picture then hitches once per burst. Nightjar compares each frame's arrival with the host's timestamps: a frame that comes at least three quarters of a frame interval (8 ms at the least) later than its timestamp says, after the frame before it, is late. Frames whose timestamps step as far as their arrivals, such as a still desktop, a game that slows down or a capture stall, do not count. The timestamps are taken at capture, so a frame the host itself sent later than the frame before (a slower encode, a wait for its turn, slower sending after a loss) also arrives late. When the host sends timing reports, Nightjar matches each frame with its report and takes off how much later after its capture the host sent its first packet than the frame before's; a frame counts only if it is still late after that. A frame whose report is missing, or a host without timing reports, takes off the change in the frame header's host processing time instead. A sample with late frames is a vote; a run of up to 10 such samples in a row counts as 2 votes, because a launch or a switch to fullscreen holds frames back for a few seconds once and is not reported. When the votes reach 6 and a third of the samples, the report adds **Bursts**.
+
+Wi-Fi power saving is one cause: on some devices the radio sleeps for about 40 ms at a time even while a stream runs. On Wi-Fi the doctor then offers **Keep Wi-Fi awake (this stream)**, if the PC supports it. The PC fills the pauses between frames with tiny packets, up to 500 a second. With a 30 fps game the doctor may not notice the sleep; then try the setting yourself. If the stream is smoother with it, turn on **Keep Wi-Fi awake** under **Settings → Streaming → Connection**. It is off by default since 8.1, and the update from 8.0 turns it off once, also where you had turned it on. If it changes nothing, take it back with **Undo keep Wi-Fi awake**: a crowded Wi-Fi can bunch frames too.
 
 [Documentation](index.md) · [Video and latency](video-and-latency.md) · [Troubleshooting](TROUBLESHOOTING.md)

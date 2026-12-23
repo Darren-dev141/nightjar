@@ -1,6 +1,6 @@
 //! Home's stage and the shelves under it: their place in every window, the one ruby control, the focus
 //! order, the states without art and without games, and screenshots:
-//! `NIGHTJAR_SHOTS=<dir> cargo test -p nightjar-desktop-ui --lib hero_stage_screenshots -- --ignored`.
+//! `NIGHTJAR_SHOTS=<dir> cargo test -p nightjar-desktop-ui --lib hero_stage_ -- --ignored`.
 
 use super::*;
 use crate::config::Theme;
@@ -587,10 +587,33 @@ fn the_scrim_makes_the_words_readable_over_any_art() {
     crate::theme::own_palette();
 }
 
-/// Home in each look and window, with wide art, with a cover, without art, and with no games at all.
+// One test for each look: together they took 147 to 180 s on GitHub's Macs, three minutes at most are allowed.
 #[test]
 #[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
-fn hero_stage_screenshots() {
+fn hero_stage_night_screenshots() {
+    hero_stage_shots("night", Theme::Dark, false);
+}
+
+#[test]
+#[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
+fn hero_stage_day_screenshots() {
+    hero_stage_shots("day", Theme::Light, false);
+}
+
+#[test]
+#[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
+fn hero_stage_oled_screenshots() {
+    hero_stage_shots("oled", Theme::Oled, false);
+}
+
+#[test]
+#[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
+fn hero_stage_high_contrast_screenshots() {
+    hero_stage_shots("high-contrast", Theme::Dark, true);
+}
+
+/// Home in one look and each window, with wide art, with a cover, without art, and with no games at all.
+fn hero_stage_shots(look_name: &str, theme: Theme, high: bool) {
     const WINDOWS: [(&str, [f32; 2], f32, bool); 8] = [
         ("1280x800", [1280.0, 800.0], 1.5, false),
         ("1920x1080", [1920.0, 1080.0], 1.0, false),
@@ -601,45 +624,37 @@ fn hero_stage_screenshots() {
         ("tablet", [834.0, 1194.0], 1.0, false),
         ("phone", [393.0, 852.0], 2.0, false),
     ];
-    const LOOKS: [(&str, Theme, bool); 4] = [
-        ("night", Theme::Dark, false),
-        ("day", Theme::Light, false),
-        ("oled", Theme::Oled, false),
-        ("high-contrast", Theme::Dark, true),
-    ];
     let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else {
         return;
     };
     std::fs::create_dir_all(&dir).expect("the folder for the screenshots");
     let only = std::env::var("NIGHTJAR_SHOTS_ONLY").unwrap_or_default();
-    for (look_name, theme, high) in LOOKS {
-        for (window_name, size, ppp, tv) in WINDOWS {
-            for state in ["art", "cover", "no-art", "no-games"] {
-                let name = format!("hero-{state}-{look_name}-{window_name}");
-                if !(only.is_empty() || only.split(',').any(|p| name.contains(p))) {
-                    continue;
-                }
-                let size = Vec2::from(size);
-                let mut f = match state {
-                    "art" => demo_frames(size),
-                    "cover" => demo_with_a_cover(size),
-                    "no-art" => demo_without_art(size),
-                    _ => home_with_stores(&[]),
-                };
-                f.size = size;
-                f.native_ppp = ppp;
-                f.l.tv = tv;
-                if tv {
-                    f.l.input_source = crate::input_source::InputSource::Remote;
-                }
-                f.l.settings.theme = theme;
-                f.l.settings.high_contrast = high;
-                // Past every fade and spring: what the page looks like at rest.
-                for _ in 0..6 {
-                    f.settle();
-                }
-                f.shoot(&dir, &name);
+    for (window_name, size, ppp, tv) in WINDOWS {
+        for state in ["art", "cover", "no-art", "no-games"] {
+            let name = format!("hero-{state}-{look_name}-{window_name}");
+            if !(only.is_empty() || only.split(',').any(|p| name.contains(p))) {
+                continue;
             }
+            let size = Vec2::from(size);
+            let mut f = match state {
+                "art" => demo_frames(size),
+                "cover" => demo_with_a_cover(size),
+                "no-art" => demo_without_art(size),
+                _ => home_with_stores(&[]),
+            };
+            f.size = size;
+            f.native_ppp = ppp;
+            f.l.tv = tv;
+            if tv {
+                f.l.input_source = crate::input_source::InputSource::Remote;
+            }
+            f.l.settings.theme = theme;
+            f.l.settings.high_contrast = high;
+            // Past every fade and spring: what the page looks like at rest.
+            for _ in 0..6 {
+                f.settle();
+            }
+            f.shoot(&dir, &name);
         }
     }
 }

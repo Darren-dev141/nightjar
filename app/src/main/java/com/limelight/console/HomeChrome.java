@@ -31,6 +31,9 @@ final class HomeChrome {
     private static final int INTO_STAGE_DP = 12;
     /** A stream tip over a TV's art: it keeps to the half without the stage's words. */
     private static final int TV_TIP_DP = 380;
+    /** A heading's words are gone once this much of their line is over a TV's list: no more than the air over their letters. */
+    static final int HEADING_FADE_DP = 4;
+    static final float HEADING_GONE = .001f;
 
     private final Activity activity;
     private final PageMetrics metrics;
@@ -79,7 +82,10 @@ final class HomeChrome {
             // Nothing on Home clips its children, for the focus rings: the list does, at its own top, so its rows never draw over the stage.
             list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 list.setClipBounds(new Rect(0, 0, r - l, b - t - list.getPaddingBottom() + underRing));
-                if (b - t != ob - ot) list.post(() -> page.setShelfHeight(b - t));
+                if (b - t != ob - ot) list.post(() -> {
+                    page.setShelfHeight(b - t);
+                    bringFocusIn();
+                });
             });
             fixedStage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 if (b - t != ob - ot) v.post(this::placeUnderStage);
@@ -118,6 +124,10 @@ final class HomeChrome {
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView view, int dx, int dy) {
                 followList();
+            }
+
+            @Override public void onScrollStateChanged(RecyclerView view, int state) {
+                if (fixedStage != null && state == RecyclerView.SCROLL_STATE_IDLE) fadeHeadings();
             }
         });
         list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> followList());
@@ -176,9 +186,15 @@ final class HomeChrome {
         boolean television = fixedStage != null;
         page.placeStage(left, frame.windowTop(), right, top, left + side, right + side);
         // A TV's row ends over the hints with its ring, and what comes after it does not show under them.
-        int foot = bottom + (television ? HomeHints.foot(metrics) + underRing : metrics.phone() ? metrics.px(UNDER_LAST_DP) : HomeHints.room(metrics));
+        int foot = bottom + (television ? HomeHints.foot(metrics, hints) + underRing : metrics.phone() ? metrics.px(UNDER_LAST_DP) : HomeHints.room(metrics));
         list.setPadding(left + side, television || page.hasStageRow() ? 0 : top + metrics.px(GAP_DP), right + side, foot);
         if (television) placeUnderStage();
+    }
+
+    /** The stage took more of the screen, or gave some back, after a card got the focus: the card comes in whole again. */
+    private void bringFocusIn() {
+        View card = list.hasFocus() ? list.findFocus() : null;
+        if (card != null && card != list) card.requestRectangleOnScreen(new Rect(0, 0, card.getWidth(), card.getHeight()));
     }
 
     /** A TV's list has what the stage leaves of the window. */
@@ -291,6 +307,7 @@ final class HomeChrome {
         RecyclerView.LayoutManager rows = list.getLayoutManager();
         View start = rows == null ? null : rows.findViewByPosition(0);
         boolean empty = list.getChildCount() == 0 || list.getVisibility() != View.VISIBLE || destinations.showingWork();
+        if (fixedStage != null) fadeHeadings();
         if (fixedStage == null) {
             frame.setScroll(empty ? 0 : start == null ? Integer.MAX_VALUE
                     : Math.max(0, list.getPaddingTop() + (page.hasStageRow() ? 0 : cardRoom) - start.getTop() + topMargin(start)));
@@ -305,6 +322,24 @@ final class HomeChrome {
         card.offsetTopAndBottom(cardTop - card.getTop());
         // A remote does not land on a button that is under the bar or the search.
         setCardReachable(!searching() && (at + card.getHeight() / 2f > top || empty));
+    }
+
+    /**
+     * Under a TV's stage a heading shows whole or not at all: with larger type the covers may need its place. It goes over a few pixels
+     * of a scroll and never stands in between. Gone it keeps a trace, for a screen reader passes over what has none.
+     */
+    private void fadeHeadings() {
+        Rect at = new Rect();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View row = list.getChildAt(i), line = shelves ? row.findViewById(R.id.shelf_line) : row;
+            View words = row.findViewById(shelves ? R.id.shelf_title : R.id.section_title);
+            if (line == null || words == null) continue;
+            at.set(0, 0, words.getWidth(), words.getHeight());
+            list.offsetDescendantRectToMyCoords(words, at);
+            float shown = 1f + (float) at.top / metrics.px(HEADING_FADE_DP);
+            if (list.getScrollState() == RecyclerView.SCROLL_STATE_IDLE) shown = shown >= .5f ? 1f : 0f;
+            line.setAlpha(Math.max(HEADING_GONE, Math.min(1f, shown)));
+        }
     }
 
     private boolean searching() {

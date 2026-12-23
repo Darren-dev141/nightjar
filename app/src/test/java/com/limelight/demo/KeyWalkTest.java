@@ -56,6 +56,9 @@ public class KeyWalkTest {
     private static final String[] PAGES = {
             "state=home host=native", "state=home host=native view=grid,store,medium", "state=home host=native view=list,none,medium",
             "state=home host=native view=grid,store,large", "state=home host=native view=rows,store,large",
+            "state=home host=native view=grid,store,medium font=1.3", "state=home host=native view=rows,store,medium font=1.3",
+            "state=home host=native view=grid,store,large font=1.3", "state=home host=native view=rows,store,large font=1.3",
+            "state=home host=native view=grid,store,large font=1.5", "state=home host=native view=rows,store,large font=1.5",
             "state=allgames host=native", "state=detail host=native app=3", "state=library host=native", "state=hosts",
             "state=settings", "state=settings page=simple", "state=settings page=video", "state=settings page=display",
             "state=settings page=input", "state=settings page=controller", "state=settings page=audio", "state=settings page=streaming",
@@ -63,7 +66,10 @@ public class KeyWalkTest {
             "open=backup.BackupSyncActivity", "open=pin.PinLockSettingsActivity", "open=RemoteSetupActivity", "open=HelpTopicsActivity",
             "open=LatencyBenchmarkActivity", "open=preferences.RadialWheelActivity", "open=preferences.StreamHotkeysActivity",
             "open=preferences.KeyboardShortcutsActivity", "open=preferences.StreamProfilesActivity", "open=preferences.ColorLutSettings",
+            "open=preferences.AddComputerManually",
     };
+    /** The one page that is there to type in: it opens on its field. */
+    private static final String TYPED = "open=preferences.AddComputerManually";
     /** No page has more stops in one direction than this many presses reach. */
     private static final int PRESSES = 60;
 
@@ -120,7 +126,7 @@ public class KeyWalkTest {
             View first = stop(screen);
             if (empty(first) || !within(screen.findViewById(android.R.id.content), first)) {
                 problems.add(page + ": opened with keys, nothing has the focus");
-            } else if (first instanceof EditText || within(screen.findViewById(R.id.shell_top), first)
+            } else if (first instanceof EditText != page.equals(TYPED) || within(screen.findViewById(R.id.shell_top), first)
                     || within(screen.findViewById(R.id.shell_bottom), first)) {
                 problems.add(page + ": opened with keys, the focus is not on the page but on " + name(first));
             }
@@ -217,6 +223,10 @@ public class KeyWalkTest {
         Canvas canvas = new Canvas(drawn);
         canvas.translate(-crop.left, -crop.top);
         canvas.clipRect(0, 0, width, height);
+        // What rests is judged, not the first frame after a change: drawn in software, a heading that is back at full alpha goes through a
+        // layer of its own size once more (View's PFLAG3_VIEW_IS_ANIMATING_ALPHA), which cut a ring in it. The screen's own drawing does not.
+        screen.getWindow().getDecorView().draw(canvas);
+        drawn.eraseColor(Color.TRANSPARENT);
         screen.getWindow().getDecorView().draw(canvas);
         int ring = MaterialColors.getColor(stop, R.attr.glassRing, Color.WHITE);
         for (View shape : shapes) {

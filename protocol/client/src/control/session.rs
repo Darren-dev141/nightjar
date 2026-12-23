@@ -96,6 +96,10 @@ pub struct ControlSession {
     started: bool,
     stopped: bool,
     terminated: Option<i32>,
+    /// The host is just back from a long silence.
+    after_silence: bool,
+    /// The host gave this device up in one ([`ControlSession::gave_up`]).
+    gave_up: bool,
     transmit: VecDeque<Outgoing>,
     events: Vec<ControlEvent>,
 
@@ -152,6 +156,8 @@ impl ControlSession {
             started: false,
             stopped: false,
             terminated: None,
+            after_silence: false,
+            gave_up: false,
             transmit: VecDeque::new(),
             events: Vec::new(),
             idr_requested: false,
@@ -219,6 +225,19 @@ impl ControlSession {
 
     pub fn is_stopped(&self) -> bool {
         self.stopped || self.terminated.is_some()
+    }
+
+    /// Whether the host is just back from a silence in which it may have given this device up.
+    /// Its [`HOST_FAILED`](events::termination::HOST_FAILED) then counts as a lost connection,
+    /// which reconnects by itself. Every other reason keeps its meaning.
+    pub(super) fn set_after_silence(&mut self, after_silence: bool) {
+        self.after_silence = after_silence;
+    }
+
+    /// Whether the stream ended with [`HOST_FAILED`](events::termination::HOST_FAILED) after such a
+    /// silence. The host may know another reason than the silence.
+    pub(super) fn gave_up(&self) -> bool {
+        self.gave_up
     }
 
     /// The termination code, once the stream has ended.
@@ -561,7 +580,12 @@ impl ControlSession {
             }
             ptype::TERMINATION => {
                 if let Some(error) = events::termination_error(p, self.last_seen_frame != 0) {
-                    self.terminate(error);
+                    self.gave_up = self.after_silence && error == events::termination::HOST_FAILED;
+                    self.terminate(if self.gave_up {
+                        events::termination::DISCONNECTED
+                    } else {
+                        error
+                    });
                 }
                 None
             }

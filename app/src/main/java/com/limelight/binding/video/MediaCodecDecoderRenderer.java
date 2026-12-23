@@ -70,7 +70,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     /** PyroWave follows the PC's frame times above the refresh rate Android reports (FramePacingPolicy.pyroWaveMode). */
     private volatile boolean pyroWaveOffRefresh;
     Thread rendererThread;
-    boolean adaptivePlayback, refFrameInvalidationHevc, refFrameInvalidationHevc10, refFrameInvalidationAv110, refFrameInvalidationActive, coveringRefused, wantVulkan, vulkanHdr10Plus, vulkanHandedBack, restartRecreates, refreshSlotsEnabled, directHdr10Plus, directHdr10PlusProfileSupported, directHdr10PlusParamRefused, hdr10PlusProfileRefused;
+    boolean adaptivePlayback, refFrameInvalidationHevc, refFrameInvalidationHevc10, refFrameInvalidationAv110, refFrameInvalidationActive, coveringRefused, wantVulkan, vulkanHdr10Plus, vulkanHandedBack, restartRecreates, refreshSlotsEnabled, sourceBeatEnabled, directHdr10Plus, directHdr10PlusProfileSupported, directHdr10PlusParamRefused, hdr10PlusProfileRefused;
     volatile boolean outputHasArrSupport, directHdr10PlusParamApplied, directHdr10PlusOutputConfirmed;
     int videoFormat, consecutiveCrashCount, codecRecoveryThreadQuiescedFlags, pyroWaveUnavailableReason, requiredInputBufferSize, heldIndex, lastFrameNumber, hdrStaticInfoOutputs, numSpsIn, numPpsIn, numVpsIn;
     volatile int initialWidth, initialHeight, renderWidth, renderHeight, codecRecoveryAttempts, hangResetGeneration;
@@ -136,6 +136,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     volatile int outputBufferQueueLimit = 1;
     volatile int configuredOutputBufferQueueLimit = 1;
     final RefreshSlots refreshSlots = new RefreshSlots();
+    final SourceBeat sourceBeat = new SourceBeat();
     final NanoPacer nanoPacer = new NanoPacer();
     final NanoPacer.LatestOutput nanoLatest = new NanoPacer.LatestOutput();
     final PyroWaveDisplayClock pyroWaveDisplayClock = new PyroWaveDisplayClock();
@@ -243,6 +244,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public float getDecodeTimeMs() { return telemetry.getDecodeTimeMs(); }
     public com.limelight.utils.StreamHealth.Sample healthSample(long nowMs, int fps, float jitterMs) { return telemetry.healthSample(nowMs, fps, jitterMs); }
     public void skipHealthSample() { telemetry.skipHealthSample(); }
+    /** How late the latest frame of the last sample came, in milliseconds. */
+    public long worstLateMs() { return lateFrames.worstMs(); }
     public LatencyProbe getLatencyProbe() { return frameLatencyStats.latencyProbe; }
     public int getThermalLevel() { return thermalLevel; }
     /** True once after heat began to slow this device down. */
@@ -579,6 +582,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     static long nextVsyncTimeNs(long nowNs, long vsyncNs, long intervalNs, long presentationDeadlineNs) { return MediaCodecVsyncPacer.nextVsyncTimeNs(nowNs, vsyncNs, intervalNs, presentationDeadlineNs); }
     static long latchSlackNs(long readyNs, long vsyncNs, long intervalNs, long presentationDeadlineNs) { return MediaCodecVsyncPacer.latchSlackNs(readyNs, vsyncNs, intervalNs, presentationDeadlineNs); }
     public boolean applyOutputPacingFallback() { return vsyncPacer.applyOutputPacingFallback(); }
+    public boolean leavesSlowerGamesToPc() { return vsyncPacer.leavesSlowerGamesToPc(); }
     public boolean willHoldForExternalDisplay(int fps, float displayHz) {
         return vsyncPacer.willHoldForExternalDisplay(fps, displayHz);
     }
@@ -666,6 +670,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         hostPhaseLock = prefs.phaseLock
                 && MoonBridge.hostSupportsControlMessage(MoonBridge.CONTROL_MESSAGE_PHASE_LOCK);
         refreshSlotsEnabled = MediaCodecHelper.debugSwitch("refresh_slots", true);
+        sourceBeatEnabled = MediaCodecHelper.debugSwitch("source_beat", true);
         startHostFrameClock(trackContentRate, clockSync);
         if (asyncMode.isActive()) {
             asyncMode.commitMode();

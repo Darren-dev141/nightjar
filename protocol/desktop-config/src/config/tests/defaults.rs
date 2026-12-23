@@ -326,13 +326,14 @@ fn zoom_steps_stay_inside_the_range_and_odd_values_snap() {
     assert_eq!(step_zoom(100, -1), 85);
     assert_eq!(step_zoom(150, 1), 200, "150 % is no longer the top");
     assert_eq!(step_zoom(200, 1), 250);
-    assert_eq!(step_zoom(250, 1), 250, "the top step stays");
+    assert_eq!(step_zoom(300, 1), 400);
+    assert_eq!(step_zoom(400, 1), 400, "the top step stays");
     assert_eq!(step_zoom(250, -1), 200);
     assert_eq!(nearest_zoom(230), 250);
     assert_eq!(nearest_zoom(170), 150);
     assert_eq!(step_zoom(85, -1), 85, "the bottom step stays");
     assert_eq!(nearest_zoom(0), 0, "Auto stays Auto");
-    assert_eq!(nearest_zoom(9999), 250);
+    assert_eq!(nearest_zoom(9999), 400);
     assert_eq!(nearest_zoom(120), 115);
     assert_eq!(step_zoom(120, 1), 130);
     let set: Settings = serde_json::from_str("{\"ui_zoom\":250}").unwrap();
@@ -351,7 +352,7 @@ fn the_old_default_zoom_moves_to_auto_once() {
     std::fs::write(dir.join("settings.json"), r#"{"ui_zoom":100}"#).unwrap();
     let mut old = store.settings();
     assert_eq!(old.ui_zoom, 0, "the old default 100 % becomes Auto");
-    assert_eq!(old.settings_version, 4);
+    assert_eq!(old.settings_version, 5);
     old.ui_zoom = 100;
     store.save_settings(&old).unwrap();
     assert_eq!(
@@ -377,7 +378,7 @@ fn the_old_default_zoom_moves_to_auto_once() {
     assert_eq!(Settings::default().ui_zoom, 0, "new installs start on Auto");
     assert_eq!(
         Settings::default().settings_version,
-        4,
+        5,
         "and do not migrate their choice later"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -402,7 +403,7 @@ fn the_old_default_captured_mouse_mode_moves_to_automatic_once() {
         MouseMode::Automatic,
         "the old default Captured becomes Automatic"
     );
-    assert_eq!(old.settings_version, 4);
+    assert_eq!(old.settings_version, 5);
     old.mouse_mode = MouseMode::Capture;
     store.save_settings(&old).unwrap();
     assert_eq!(
@@ -448,7 +449,7 @@ fn the_old_default_hide_connection_warnings_moves_to_on_once() {
         old.hide_connection_warnings,
         "the old default false becomes true once on upgrade"
     );
-    assert_eq!(old.settings_version, 4);
+    assert_eq!(old.settings_version, 5);
     old.hide_connection_warnings = false;
     store.save_settings(&old).unwrap();
     assert!(
@@ -460,7 +461,7 @@ fn the_old_default_hide_connection_warnings_moves_to_on_once() {
         Settings::default().hide_connection_warnings,
         "new installs hide automatic stream warnings by default"
     );
-    assert_eq!(Settings::default().settings_version, 4);
+    assert_eq!(Settings::default().settings_version, 5);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -487,7 +488,7 @@ fn a_saved_lowest_latency_stays_and_is_asked_about_once_unless_it_was_chosen() {
     let load = |json: &str| {
         std::fs::write(dir.join("settings.json"), json).unwrap();
         let settings = store.settings();
-        assert_eq!(settings.settings_version, 4, "{json}");
+        assert_eq!(settings.settings_version, 5, "{json}");
         (settings.frame_pacing, settings.balanced_pacing_notice)
     };
     let latency = FramePacing::Latency;
@@ -549,6 +550,72 @@ fn a_saved_lowest_latency_stays_and_is_asked_about_once_unless_it_was_chosen() {
         (latency, false)
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 8.0.0 to 8.0.2 had Keep Wi-Fi awake on by default and saved it with all settings.
+#[test]
+fn keep_wifi_awake_goes_off_once_unless_it_was_chosen_before_it_was_the_default() {
+    use crate::config::backup::{Contents, apply_pending, collect};
+    let folder = |name: &str| {
+        let dir = std::env::temp_dir().join(format!("nightjar-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        (dir.clone(), Store::at(dir).unwrap())
+    };
+    assert!(!Settings::default().wifi_keepawake, "a new install");
+
+    let (dir, store) = folder("wifi-awake");
+    let load = |json: &str| {
+        std::fs::write(dir.join("settings.json"), json).unwrap();
+        store.settings().wifi_keepawake
+    };
+    for (json, wanted) in [
+        // Before 7.9.6, which brought the setting.
+        (r#"{"settings_version":2,"fps":90}"#, false),
+        // 7.9.6 and 7.9.7 had it off: this one was chosen.
+        (r#"{"settings_version":2,"wifi_keepawake":true}"#, true),
+        (r#"{"settings_version":2,"wifi_keepawake":false}"#, false),
+        // 8.0.0 and 8.0.1, then 8.0.2.
+        (r#"{"settings_version":3,"wifi_keepawake":true}"#, false),
+        (r#"{"settings_version":4,"wifi_keepawake":true}"#, false),
+        (r#"{"settings_version":4,"wifi_keepawake":false}"#, false),
+    ] {
+        assert_eq!(load(json), wanted, "{json}");
+    }
+
+    // Turned on again, it stays on over every later start.
+    let of_802 = r#"{"settings_version":4,"wifi_keepawake":true}"#;
+    assert!(!load(of_802));
+    let mut settings = store.settings();
+    settings.wifi_keepawake = true;
+    store.save_settings(&settings).unwrap();
+    for _ in 0..2 {
+        settings = store.settings();
+        assert!(settings.wifi_keepawake);
+        store.save_settings(&settings).unwrap();
+    }
+
+    // A backup counts as the version that made it: one of 8.0.2 goes off, one with the choice stays.
+    let (old, _) = folder("wifi-awake-backup");
+    for (json, wanted) in [
+        (of_802, false),
+        (r#"{"settings_version":5,"wifi_keepawake":true}"#, true),
+    ] {
+        std::fs::write(old.join("settings.json"), json).unwrap();
+        let backup = collect(&old, false, "8.0.2", 1).unwrap();
+        let contents = Contents::parse(&backup, |_| true).unwrap();
+        contents.stage(&dir, false).unwrap();
+        assert!(apply_pending(&dir).unwrap());
+        assert_eq!(store.settings().wifi_keepawake, wanted, "{json}");
+    }
+
+    // What one PC was given is a choice of its own.
+    let host: HostRecord =
+        serde_json::from_str(r#"{"address":"pc.local","settings":{"wifi_keepawake":true}}"#)
+            .unwrap();
+    assert!(host.settings(&Settings::default()).wifi_keepawake);
+    for dir in [dir, old] {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]
@@ -856,7 +923,7 @@ fn files_round_trip() {
     // A settings file from an older version keeps the new fields' defaults.
     std::fs::write(dir.join("settings.json"), r#"{"fps": 90}"#).unwrap();
     assert_eq!(store.settings().fps, 90);
-    assert_eq!(store.settings().settings_version, 4);
+    assert_eq!(store.settings().settings_version, 5);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

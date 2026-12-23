@@ -149,6 +149,8 @@ public final class NightjarJni {
 
     public static native boolean hostSaidGoodbye();
 
+    public static native boolean hostGaveUp();
+
     public static native String getHostAddress();
 
     public static native long hostLossWatchCreate();
@@ -307,7 +309,7 @@ public final class NightjarJni {
 
     public static native boolean requestReconfigure(int width, int height, int fpsMillihz);
 
-    public static native boolean sendHostTimingRequest(boolean enabled);
+    public static native boolean sendHostTimingRequest(boolean enabled, int framePacing, boolean leftToPc);
 
     public static native boolean sendLinkNoticeRequest(boolean enabled);
 

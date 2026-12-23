@@ -912,6 +912,11 @@
             android:summary="@string/settings_needs_host_support"
             android:dialogMessage="@string/summary_checkbox_enable_mic"
             android:defaultValue="false" />
+        <Preference
+            android:key="mic_permission_hand_back"
+            android:title="@string/title_mic_permission_hand_back"
+            android:summary="@string/summary_mic_permission_hand_back"
+            android:persistent="false" />
         <com.limelight.preferences.MaterialSwitchPreference
             android:key="checkbox_mic_button"
             android:title="@string/title_checkbox_mic_button"
@@ -1108,7 +1113,7 @@
             android:key="checkbox_wifi_keepawake"
             android:title="@string/title_wifi_keepawake"
             android:dialogMessage="@string/summary_wifi_keepawake"
-            android:defaultValue="true" />
+            android:defaultValue="false" />
         <!-- Last resort after the local network, IPv6 and a forwarded port (InternetPlay, nightjar-core internet.rs). -->
         <com.limelight.preferences.MaterialSwitchPreference
             android:key="checkbox_internet_play"

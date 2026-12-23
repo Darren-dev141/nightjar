@@ -44,4 +44,6 @@
     <string name="mic_input_sheet_bt_sco_active">Активний мікрофон класичної Bluetooth-гарнітури (звук гри в моно-режимі HFP).</string>
     <string name="mic_input_sheet_bt_blocked">Увімкніть нижче \"Дозволити мікрофон Bluetooth-гарнітури\", щоб записувати з класичної Bluetooth-гарнітури.</string>
     <string name="mic_input_sheet_bt_tradeoff">Дозволяє запис із класичних Bluetooth-гарнітур, перемикаючи їх звук зі стерео (A2DP) на моно (HFP), поки мікрофон увімкнений. LE Audio залишається стерео.</string>
+    <string name="title_mic_permission_hand_back">Повернути дозвіл на мікрофон</string>
+    <string name="summary_mic_permission_hand_back">Поки Nightjar може використовувати мікрофон, Android може погіршувати звук Bluetooth-навушників під час трансляції. Для цього Nightjar закриється, і зміна подіє приблизно за хвилину.</string>
 </resources>

@@ -446,6 +446,7 @@ final class GameStreamUiSetup {
                 .setRefreshRate(streamRefreshRate)
                 .setApp(game.app)
                 .setResumeOnly(game.streamRecovery.isResumeOnlyStream())
+                .setAutomaticReconnect(game.streamRecovery.isRecoveryAttempt())
                 .setResumePacketSize(game.getIntent().getIntExtra(GameRecovery.EXTRA_RECOVERY_PACKET_SIZE, -1),
                         game.getIntent().getLongExtra(GameRecovery.EXTRA_RECOVERY_PACKET_NETWORK, 0))
                 .setJoinRunning(game.streamRecovery.isJoinRunningStream())

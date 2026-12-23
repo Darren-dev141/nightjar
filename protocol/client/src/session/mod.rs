@@ -376,6 +376,14 @@ pub trait Listener: Send + Sync {
     /// failure, a video timeout or a socket error. Called once, on its own thread, so it may
     /// stop the session.
     fn connection_terminated(&self, _error: i32) {}
+    /// Why the PC says this device's last stream failed (`RustHostLastFailure`), asked of the PC
+    /// now; None without an answer. Called before [`Listener::connection_terminated`], on its
+    /// thread's behalf, when the PC ended the stream in a long silence
+    /// ([`Session::host_gave_up`]): only it knows whether it merely lost this device. May block; a
+    /// late answer is not waited for.
+    fn host_failure(&self) -> Option<String> {
+        None
+    }
     /// Everything else the host sends or the control stream notices: connection status,
     /// rumble, trigger rumble, motion requests, LEDs, adaptive triggers, HDR mode, controller
     /// haptics and audio, host timing, clock sync replies and cursor shapes. Called on the
@@ -570,6 +578,13 @@ impl Session {
     /// ([`ControlHandle::said_goodbye`]).
     pub fn host_said_goodbye(&self) -> bool {
         self.control_opt().is_some_and(|control| control.said_goodbye())
+    }
+
+    /// Whether the PC said that the stream failed, just back from a long silence
+    /// ([`ControlHandle::gave_up`]). For the Android app, which asks the PC itself instead of in
+    /// [`Listener::host_failure`].
+    pub fn host_gave_up(&self) -> bool {
+        self.control_opt().is_some_and(|control| control.gave_up())
     }
 
     /// Readies the check after the host's goodbye ([`crate::host_loss`]): `port` is the PC's HTTPS

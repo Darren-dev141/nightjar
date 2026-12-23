@@ -50,6 +50,9 @@ final class HostCapsule {
         /** Shows only this PC's games on the screen ({@code uuid}), or every PC's (null), and saves the choice. */
         void setHostFilter(String uuid);
 
+        /** The PC to name whichever else answers, or null. */
+        default ComputerDetails openWorkPc() { return null; }
+
         /** All paired PCs currently known to the screen, even when a host filter is active. */
         default List<ComputerDetails> allHosts() { return Collections.emptyList(); }
     }
@@ -82,9 +85,17 @@ final class HostCapsule {
         return shown;
     }
 
+    private HomeModel.HostCard named(HomeModel model) {
+        ComputerDetails work = screen.openWorkPc();
+        for (HomeModel.HostCard card : model.hosts) {
+            if (work != null && card.uuid.equals(work.uuid)) return card;
+        }
+        return shownHost(model);
+    }
+
     /** Names the PC of {@code model}; hidden while there is none. The pages without PCs of their own show the same one from now on. */
     void show(HomeModel model) {
-        HomeModel.HostCard shown = shownHost(model);
+        HomeModel.HostCard shown = named(model);
         final HomeModel.HostCard only = model.hosts.size() == 1 ? shown : null;
         PcPicker.own(capsule);
         PcPicker.show(capsule, shown, v -> {
@@ -96,7 +107,7 @@ final class HostCapsule {
 
     private List<HostSheet.Row> rowsOf(HomeModel model) {
         List<HostSheet.Row> rows = new ArrayList<>();
-        HomeModel.HostCard current = shownHost(model);
+        HomeModel.HostCard current = named(model);
         for (HomeModel.HostCard card : model.hosts) {
             rows.add(HostSheet.rowOf(activity, card, screen.host(card.uuid), runningGameOf(model, card.uuid), card == current));
         }

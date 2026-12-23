@@ -112,6 +112,32 @@ public class SettingsRailFoldTest {
         } finally { controller.pause().stop().destroy(); }
     }
 
+    /** Seen on a TV: the rows that came in under More settings brought the list's fade over the foot of its ring. */
+    @Test @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    public void unfoldedWithTheRemoteMoreSettingsStandsClearOfTheFadeUnderIt() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false);
+        try {
+            ActivityController<StreamSettings> controller = open(null);
+            try {
+                StreamSettings screen = controller.get();
+                ListView list = rail(screen).getView().findViewById(android.R.id.list);
+                assertTrue(list.requestFocus());
+                list.setSelection(StreamSettings.RootFragment.positionOf(list, StreamSettings.RAIL_MORE_KEY));
+                settle(screen);
+                choose(screen, StreamSettings.RAIL_MORE_KEY);
+                settle(screen);
+                assertEquals(ALL, rows(screen));
+                assertEquals("the keys stay on it", StreamSettings.RootFragment.positionOf(list, StreamSettings.RAIL_MORE_KEY), list.getSelectedItemPosition());
+                assertTrue("there is more under it", list.canScrollList(1));
+                int foot = list.getSelectedView().getBottom() + com.limelight.ui.PageMetrics.ringReach(screen);
+                int fade = list.getHeight() - list.getVerticalFadingEdgeLength();
+                assertTrue("the ring ends at " + foot + ", the fade starts at " + fade, foot <= fade);
+            } finally { controller.pause().stop().destroy(); }
+        } finally {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
+        }
+    }
+
     @Test
     public void theChoiceIsKeptForTheNextVisit() {
         ActivityController<StreamSettings> first = open(null);

@@ -35,4 +35,6 @@
     <string name="wifi_line_rhythm">卡顿节奏：约每 %1$s 一次</string>
     <string name="wifi_period_seconds">%1$d 秒</string>
     <string name="wifi_period_minutes">%1$s 分钟</string>
+    <string name="stream_wifi_direct_stopped">电视搜索设备时会中断自己的 Wi-Fi。Nightjar 已停止搜索。</string>
+    <string name="stream_wifi_direct_miracast">手机（Miracast）和新的无线音箱暂时可能找不到电视。</string>
 </resources>

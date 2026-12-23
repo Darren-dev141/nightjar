@@ -139,7 +139,11 @@ public class PcViewTvLayoutTest {
             assertEquals(1, grid.getSelectedItemPosition());
             TextView hint = screen.findViewById(R.id.pc_options_hint);
             assertTrue(hint.getText().toString().contains(screen.getString(R.string.pcview_menu_pair_pc)));
+            org.robolectric.shadows.ShadowView card = org.robolectric.Shadows.shadowOf(grid.getSelectedView());
+            card.clearWasInvalidated();
             TvScreensPreviewTest.key(screen, KeyEvent.KEYCODE_DPAD_RIGHT);
+            // Seen on a TV: only the button was drawn again, and the ring stayed around the whole card.
+            assertTrue("the card draws its ring again, now around More", card.wasInvalidated());
             preview(screen, "options");
             assertFalse(hint.getText().toString().contains(screen.getString(R.string.pcview_menu_pair_pc)));
             assertTrue(hint.getText().toString().contains(screen.getString(R.string.console_hint_options)));

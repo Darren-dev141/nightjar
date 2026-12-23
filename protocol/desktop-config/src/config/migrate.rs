@@ -41,7 +41,7 @@ pub(super) fn mcp_max_actions_per_sec<'de, D: serde::Deserializer<'de>>(
 impl Settings {
     /// What every load does to settings saved by an earlier version. Idempotent.
     pub(crate) fn migrate(&mut self) {
-        self.settings_version = self.settings_version.max(4);
+        self.settings_version = self.settings_version.max(5);
         normalize_values(&mut SettingsValues(self));
     }
 }
@@ -50,9 +50,9 @@ impl Settings {
 /// [`Settings`]: folds pre-7.2 retired keys (`adaptive_bitrate`/`client_hint_bitrate`/`keep_bitrate`
 /// -> `lower_bitrate`, `experimental_packed_444` -> `prefer_yuv444`), runs one-time default
 /// transitions (`auto_reconnect`, `ui_zoom` 100% -> Auto, `mouse_mode` Capture -> Automatic, and
-/// `hide_connection_warnings` false -> true) using `settings_version`, notes a Lowest latency frame
-/// pacing that may only be the old default, and drops retired keys so old files load cleanly
-/// without `.bad` backups.
+/// `hide_connection_warnings` false -> true, `wifi_keepawake` true -> false) using
+/// `settings_version`, notes a Lowest latency frame pacing that may only be the old default, and
+/// drops retired keys so old files load cleanly without `.bad` backups.
 pub(super) fn migrate_raw_settings(values: &mut serde_json::Map<String, serde_json::Value>) {
     let version = values
         .get("settings_version")
@@ -109,6 +109,20 @@ pub(super) fn migrate_raw_settings(values: &mut serde_json::Map<String, serde_js
             values.insert("balanced_pacing_notice".to_owned(), true.into());
         }
         values.insert("settings_version".to_owned(), 4.into());
+    }
+    if version < 5 {
+        // Keep Wi-Fi awake is off again unless it is turned on. 8.0.0 to 8.0.2 (versions 3 and 4)
+        // had it on and saved that with all settings, so an "on" of theirs goes off once. One from
+        // before was chosen: it was off by default then. A PC's, game's or profile's own stays.
+        if version >= 3
+            && values
+                .get("wifi_keepawake")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+        {
+            values.insert("wifi_keepawake".to_owned(), false.into());
+        }
+        values.insert("settings_version".to_owned(), 5.into());
     }
     fold_sharp_color(values);
     fold_lower_bitrate(values);
