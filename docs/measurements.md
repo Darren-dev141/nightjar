@@ -160,16 +160,17 @@ is for. The last two rows were measured without the half millisecond. The last o
 costs up to one refresh, 16.7 ms at 60 Hz.
 
 A refresh of reserve costs more on a slower screen. There **Balanced** keeps it while frames need it
-until it has added 2 ms to each frame on average, 10 seconds of it ahead, and then gives it back after
-0.3 seconds until half of that is made up for. In one whole pass through the refresh at 60 Hz, two
-minutes with a game at the stream's rate, 29 frames a minute were shown twice without the reserve and 6
-with it, for 0.9 ms more. Frames that keep arriving just before the latest moment use the limit up: by a
-model of the rule, at 1.5 ms before it, still 269 a minute are shown twice instead of 319, for 2 ms
-more. **Balanced** doesn't count the half millisecond there: at the stream's rate, without the reserve,
-that took 133 and 101 repeats a minute to 40 and 36 for 2 ms more, over the limit of 1 ms set for it
-before the run. Asking the PC 2 ms earlier helps it all the same, in games faster than the stream. The
-same handheld at 60 Hz, 42 s per run; the first two pairs of runs in the first row had a PC, in all
-others the app played the frames from a file. They were measured without the reserve:
+until it has added 2 ms to each frame in the long run; at a stretch that is about 11 seconds of reserve
+at 60 Hz. Then it gives it back after 0.3 seconds until half of what it added is made up for. In one
+whole pass through the refresh at 60 Hz, two minutes with a game at the stream's rate, 29 frames a
+minute were shown twice without the reserve and 6 with it, for 0.9 ms more. Frames that keep arriving
+just before the latest moment use the limit up: by a model of the rule, at 1.5 ms before it, still 269 a
+minute are shown twice instead of 319, for 2 ms more. **Balanced** doesn't count the half millisecond
+there: at the stream's rate, without the reserve, that took 133 and 101 repeats a minute to 40 and 36
+for 2 ms more, over the limit of 1 ms set for it before the run. Asking the PC 2 ms earlier helps it all
+the same, in games faster than the stream. The same handheld at 60 Hz, 42 s per run; the first two pairs
+of runs in the first row had a PC, in all others the app played the frames from a file. They were
+measured without the reserve:
 
 | **Balanced** at 60 Hz: game, connection | Shown twice a minute, 8.1.0 | Now | Decoder to screen, 8.1.0 | Now |
 | --- | --- | --- | --- | --- |
