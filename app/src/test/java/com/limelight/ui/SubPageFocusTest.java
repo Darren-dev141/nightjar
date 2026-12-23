@@ -172,8 +172,11 @@ public class SubPageFocusTest {
         if (view == focus || view.getVisibility() != View.VISIBLE) return words;
         if (view instanceof ViewGroup) {
             for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) words.addAll(wordsUnder(ring, ((ViewGroup) view).getChildAt(i), focus));
-        } else if (view instanceof TextView && !(view instanceof MaterialButton) && view.getGlobalVisibleRect(box) && Rect.intersects(box, ring)) {
-            words.add(((TextView) view).getText());
+        } else if (view instanceof TextView && !(view instanceof MaterialButton) && view.getGlobalVisibleRect(box)) {
+            // A heading holds its distance to the group before it inside itself: only its letters count.
+            box.top += ((TextView) view).getTotalPaddingTop();
+            box.bottom -= ((TextView) view).getTotalPaddingBottom();
+            if (Rect.intersects(box, ring)) words.add(((TextView) view).getText());
         }
         return words;
     }
