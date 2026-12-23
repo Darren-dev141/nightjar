@@ -79,6 +79,8 @@ public class SplitScreenService extends Service implements InputManager.InputDev
     private int share = 50;
     private String layout;
     private boolean selector;
+    /** When the split screen served here was started ({@link SplitScreen#EXTRA_STARTED}). */
+    private long started;
     private final String[] games = {"", ""};
     /** The side the one Control Center shows, the side whose inputs drive it, and the side it was asked to show next. */
     private int panel = NO_SIDE, driver = NO_SIDE, moving = NO_SIDE;
@@ -106,6 +108,7 @@ public class SplitScreenService extends Service implements InputManager.InputDev
         int side = msg.arg1 == 1 ? 1 : 0;
         switch (msg.what) {
             case MSG_HELLO:
+                beginAnew(msg.getData().getLong(SplitScreen.EXTRA_STARTED, 0));
                 sides[side] = msg.replyTo;
                 ended[side] = false;
                 asks[side] = false;
@@ -166,6 +169,23 @@ public class SplitScreenService extends Service implements InputManager.InputDev
                 return true;
             default:
                 return false;
+        }
+    }
+
+    /**
+     * A split screen started in the place of the one before finds this coordinator still at work, as the sides are bound to
+     * it all along: with the first of them nothing of the one before holds any more, neither its layout, its share and
+     * who played where, nor that a side of it had ended.
+     */
+    private void beginAnew(long at) {
+        if (at <= started) return;
+        started = at;
+        placed = null;
+        setPanel(NO_SIDE);
+        for (int side = 0; side < 2; side++) {
+            sides[side] = null;
+            ended[side] = asks[side] = false;
+            games[side] = "";
         }
     }
 

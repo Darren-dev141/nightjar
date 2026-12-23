@@ -223,8 +223,10 @@ public class SplitSideStateTest {
     @Test public void aCoordinatorMadeAgainHearsWhoPlaysWhereNow() throws Exception {
         String moved = "[[\"keyboard_mouse\",0],[\"pad:21\",1],[\"pad:22\",1]]";
         state.putString(SplitScreenService.KEY_PLACED, moved);
+        side.getIntent().putExtra(SplitScreen.EXTRA_STARTED, 7L);
         say();
         Bundle hello = hello().getData();
+        assertEquals("which split screen it is of", 7, hello.getLong(SplitScreen.EXTRA_STARTED));
         assertEquals(moved, hello.getString(SplitScreen.EXTRA_PLACED));
         assertFalse("the selector was closed", hello.getBoolean(SplitScreen.EXTRA_SELECTOR, true));
     }
@@ -264,6 +266,16 @@ public class SplitSideStateTest {
         assertEquals(Arrays.asList(0, 28_000), sent);
         ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
         assertEquals("once", 2, sent.size());
+    }
+
+    @Test public void aBitrateSetForTheShareBeforeDoesNotComeBack() throws Exception {
+        side.sessionManualBitrate = 16_000;
+        side.adaptation.startStreamBitrate(new StreamRateChanges((serial, kbps, mhz) -> true));
+        side.adaptation.streamBitrateKnown(side.rateChanges, 16_000);
+        state.putInt(SplitScreenService.KEY_SHARE, 70);
+        say();
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        assertEquals("until the PC has answered", 0, side.sessionManualBitrate);
     }
 
     @Test public void aNewControllerIsNobodysUntilItWasPlaced() throws Exception {
@@ -371,6 +383,49 @@ public class SplitSideStateTest {
         }
 
         @Override public void linkToDeath(IBinder.DeathRecipient recipient, int flags) { watch = recipient; }
+    }
+
+    /** The two sides of one split screen say hello, with what it was started with. */
+    private static void hello(Messenger service, int which, long started, int share, String layout, Messenger to) throws Exception {
+        Bundle data = new Bundle();
+        data.putLong(SplitScreen.EXTRA_STARTED, started);
+        data.putInt(SplitScreen.EXTRA_SHARE, share);
+        data.putString(SplitScreen.EXTRA_LAYOUT, layout);
+        data.putString(SplitScreen.EXTRA_PLACED, "[[\"keyboard_mouse\"," + (started > 1 ? 1 : 0) + "]]");
+        Message message = Message.obtain(null, SplitScreenService.MSG_HELLO, which, 0);
+        message.setData(data);
+        message.replyTo = to;
+        service.send(message);
+        ShadowLooper.idleMainLooper();
+    }
+
+    /** The sides stay bound to the coordinator while another split screen takes their place, so it serves both. */
+    @Test public void anotherSplitScreenTakesNothingOfTheOneBefore() throws Exception {
+        Messenger service = new Messenger(Robolectric.buildService(SplitScreenService.class).create().get().onBind(null));
+        List<Integer> alone = new ArrayList<>();
+        Bundle[] last = new Bundle[1];
+        Messenger to = new Messenger(new Handler(Looper.getMainLooper(), message -> {
+            if (message.what == SplitScreenService.MSG_ALONE) alone.add(message.what);
+            if (message.what == SplitScreenService.MSG_STATE) last[0] = new Bundle(message.getData());
+            return true;
+        }));
+        hello(service, 0, 1, 30, "side_by_side", to);
+        hello(service, 1, 1, 30, "side_by_side", to);
+        service.send(Message.obtain(null, SplitScreenService.MSG_SHARE, 40, 0));
+        // A side that reconnects takes the split screen as it is now, not as it began.
+        hello(service, 0, 1, 30, "side_by_side", to);
+        assertEquals(40, last[0].getInt(SplitScreenService.KEY_SHARE));
+        service.send(Message.obtain(null, SplitScreenService.MSG_ENDED, 1, 0));
+        ShadowLooper.idleMainLooper();
+        assertEquals(1, alone.size());
+        // The side left starts split screen again, in its own place.
+        for (int which = 0; which < 2; which++) {
+            hello(service, which, 2, 70, "top_bottom", to);
+            assertEquals(70, last[0].getInt(SplitScreenService.KEY_SHARE));
+            assertEquals("top_bottom", last[0].getString(SplitScreenService.KEY_LAYOUT));
+            assertTrue(last[0].getString(SplitScreenService.KEY_PLACED).contains("[\"keyboard_mouse\",1]"));
+        }
+        assertEquals("no side of this one has ended", 1, alone.size());
     }
 
     @Test public void aSideThatCrashedAsTheStateWentOutStillEnds() throws Exception {

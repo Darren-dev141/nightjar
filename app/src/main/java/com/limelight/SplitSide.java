@@ -38,7 +38,9 @@ import java.util.Map;
  * binds {@link SplitScreenService}, keeps which inputs are this side's, hands the other side's input
  * straight to it, plays the input the other side hands here, tells the stream when the other side ended or
  * the bitrate share moved, and shares the one Control Center with the other side: it shows one side at a time, driven
- * by the inputs of the side that opened it, while the other side's inputs play on. Main thread only.
+ * by the inputs of the side that opened it, while the other side's inputs play on. Main thread only, but for
+ * {@link #ownsPad}: the connection's thread asks it too, as it prepares the controllers for the game's start
+ * ({@code ControllerSlotRouter.prepareControllersForLaunch}).
  */
 final class SplitSide implements ServiceConnection {
     /** Who an input belongs to: no side said, so whichever side receives it plays it. */
@@ -52,8 +54,8 @@ final class SplitSide implements ServiceConnection {
     private boolean bound;
     /**
      * {input key, side}: "keyboard_mouse" or "pad:<id>", as the shared rules write them. Never changed, only
-     * replaced: whoever asks {@link #ownsPad} on another thread sees who played before or who plays now, never half
-     * a list, in which every pad is nobody's.
+     * replaced: the connection's thread, which asks {@link #ownsPad}, sees who played before or who plays now, never
+     * half a list, in which every pad is nobody's.
      */
     private volatile Map<String, Integer> placed = Collections.emptyMap();
     /** The same as it came, for the next stream's start and for a coordinator made again. */
@@ -134,6 +136,7 @@ final class SplitSide implements ServiceConnection {
         hello.putString(SplitScreen.EXTRA_LAYOUT, SplitScreen.layout(game.getIntent()).key);
         hello.putString(SplitScreen.EXTRA_PLACED, placedJson);
         hello.putBoolean(SplitScreen.EXTRA_SELECTOR, selector);
+        hello.putLong(SplitScreen.EXTRA_STARTED, game.getIntent().getLongExtra(SplitScreen.EXTRA_STARTED, 0));
         hello.putString(SplitScreenService.KEY_GAMES, game.getIntent().getStringExtra(Game.EXTRA_APP_NAME));
         Message msg = Message.obtain(null, SplitScreenService.MSG_HELLO, side, 0);
         msg.replyTo = mine;

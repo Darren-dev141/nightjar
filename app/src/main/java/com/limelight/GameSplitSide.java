@@ -212,6 +212,8 @@ public abstract class GameSplitSide extends Game {
         if (full == null) return;
         int kbps = SplitScreen.sideStream(SplitScreen.layout(getIntent()), full[0], full[1], prefConfig.fps,
                 getIntent().getIntExtra(SplitScreen.EXTRA_BITRATE, 0), split.share(), split.side())[2];
+        // One the player had set was for the share before: a reconnect before the PC answers does not bring it back.
+        sessionManualBitrate = 0;
         adaptation.applyBitrateFromMenu(kbps);
     }
 

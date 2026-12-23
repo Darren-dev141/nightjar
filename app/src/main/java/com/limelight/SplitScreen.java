@@ -39,6 +39,8 @@ final class SplitScreen {
     static final String EXTRA_SELECTOR = "nightjar.split.selector";
     /** The stream profile the side uses; absent for the usual rules (screen, network, the one in use). */
     static final String EXTRA_PROFILE = "nightjar.split.profile";
+    /** When split screen was started, the same on both sides: {@link SplitScreenService} may still serve the one before. */
+    static final String EXTRA_STARTED = "nightjar.split.started";
     /** The side streams alone, across the whole screen, after the other side ended. */
     static final String EXTRA_ALONE = "nightjar.split.alone";
 

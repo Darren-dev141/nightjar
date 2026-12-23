@@ -605,6 +605,7 @@ public final class SplitScreenSetup {
         }
         String placed = placedAtStart();
         boolean selector = anyPad();
+        long started = System.currentTimeMillis();
         sheet.dismiss();
         if (beforeStart != null) beforeStart.run();
         ServerHelper.startSplitScreen(activity, new NvApp[] {sides[0].app, sides[1].app},
@@ -619,7 +620,8 @@ public final class SplitScreenSetup {
                                 .putExtra(SplitScreen.EXTRA_AUDIO_OUTPUT, side.audioOutput)
                                 .putExtra(SplitScreen.EXTRA_MICROPHONE, side.microphone)
                                 .putExtra(SplitScreen.EXTRA_PLACED, placed)
-                                .putExtra(SplitScreen.EXTRA_SELECTOR, selector);
+                                .putExtra(SplitScreen.EXTRA_SELECTOR, selector)
+                                .putExtra(SplitScreen.EXTRA_STARTED, started);
                         if (side.profile != null) intents[i].putExtra(SplitScreen.EXTRA_PROFILE, side.profile);
                     }
                     // The side already streaming resumes its game where it is.
