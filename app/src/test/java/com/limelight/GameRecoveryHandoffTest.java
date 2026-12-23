@@ -256,6 +256,10 @@ public class GameRecoveryHandoffTest {
     public void aDropAfterVideoHoldsTheLastFrameUnderABannerInsteadOfTheReconnectScreen() throws Exception {
         Game game = establishedGame();
         showPicture(game, android.view.PixelCopy.SUCCESS);
+        // The first attempt starts at once: a PC that answers would have the next screen take over at any moment.
+        game.setIntent(new Intent().putExtra(Game.EXTRA_HOST, "pc.test"));
+        Game.RouteProbe silent = (host, port) -> NightjarJni.ROUTE_SILENT;
+        ReflectionHelpers.setField(game.streamRecovery, "routeProbe", silent);
         android.widget.TextView overlay = game.notificationOverlayView;
         // The longest silence a stream may have before it counts as lost: not how long its picture may stand still.
         game.prefConfig.networkGraceSeconds = 60;
