@@ -2,9 +2,10 @@
 //! log's line at the stream's end and the problem report. A game that stutters and a way to the
 //! screen that does look the same to the eye; here they are two figures.
 //!
-//! The PC stamps each picture with its time (RTP, 90 kHz), and the compositor reports when it showed
-//! one (`wl_presentation`). From one shown picture to the next the screen should have taken as long as
-//! the PC did: the difference is what the network, the decoder, the pacing and the display added. The
+//! The PC stamps each picture with the time the game showed it there (RTP, 90 kHz), and the compositor
+//! reports when it showed one (`wl_presentation`). From one shown picture to the next the screen should
+//! have taken as long as the game did: the difference is what came after the game, which is the PC's
+//! capture, encoding and sending as well as the network, the decoder, the pacing and the display. The
 //! intervals of the PC's own times say what the game did.
 //!
 //! Every figure goes into a histogram made with the stream: a picture costs a few additions.
@@ -81,6 +82,8 @@ pub struct Evenness {
     off_half: u64,
     /// That refresh, as of the last picture (0 while unknown).
     refresh_us: u64,
+    /// The window came here from another display, whose figures are not in these.
+    moved: bool,
 }
 
 impl Evenness {
@@ -121,9 +124,14 @@ impl Evenness {
         self.off_half += u64::from(refresh_us > 0 && off_us * 2 > refresh_us);
     }
 
-    /// The window moved to another display: no interval runs from one to the other.
+    /// The window moved to another display: the figures start over, as two displays' in one say
+    /// nothing about either, and the line says so.
     pub fn new_display(&mut self) {
-        self.shown = None;
+        let moved = self.moved || self.pc.n > 0 || self.off.n > 0;
+        *self = Self {
+            moved,
+            ..Self::default()
+        };
     }
 
     /// The figures in one line, None before the display told of two pictures. `floor_hz` is the
@@ -133,7 +141,12 @@ impl Evenness {
             return None;
         }
         let mut line = format!(
-            "from picture to picture the screen was off the PC's timing by {}",
+            "{}from picture to picture the screen was off the PC's timing by {}",
+            if self.moved {
+                "since the window came to this screen, "
+            } else {
+                ""
+            },
             self.off.line()
         );
         if self.refresh_us > 0 {
@@ -294,6 +307,38 @@ mod tests {
         even.presented(8, 1_399);
         assert_eq!(even.pc.n, 2);
         assert!((16_660..=16_670).contains(&percentile(&even.pc.counts, 2, 99)));
+    }
+
+    /// Uneven on one screen, even on the next: the line is about the one the window is on.
+    #[test]
+    fn another_display_starts_the_figures_over_and_the_line_says_so() {
+        let mut even = stream((0..500_u64).map(|frame| {
+            let at_us = 1_000_000 + frame * 16_670;
+            (at_us, at_us + if frame % 2 == 0 { 14_000 } else { 9_000 })
+        }));
+        let before = even.line(None).unwrap();
+        assert!(
+            before.starts_with("from picture to picture the screen was"),
+            "{before}"
+        );
+        even.new_display();
+        assert_eq!(even.line(None), None, "nothing shown here yet");
+        for frame in 500..600_u32 {
+            let at_us = 1_000_000 + u64::from(frame) * 16_670;
+            even.presented(frame, rtp(at_us));
+            even.answered(&answer(frame, rtp(at_us), at_us + 9_000), REFRESH_US);
+        }
+        let line = even.line(None).unwrap();
+        assert!(
+            line.starts_with("since the window came to this screen, from picture to picture"),
+            "{line}"
+        );
+        assert!(line.contains(", 0.0% of 99 by more than half"), "{line}");
+        assert!(line.contains(" ms over 99"), "{line}");
+        // The display told once more before the first picture is no move.
+        let mut even = Evenness::default();
+        even.new_display();
+        assert!(!even.moved);
     }
 
     #[test]

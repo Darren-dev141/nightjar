@@ -1001,8 +1001,7 @@ fn the_edid_says_how_low_vrr_goes() {
 #[test]
 fn split_screen_puts_each_side_on_a_plane_of_its_own_under_the_overlay() {
     // An Intel-like pipe: a primary and three sprites, all with NV12 and ARGB.
-    let all =
-        || -> [(u32, &'static [u64]); 2] { [(NV12, &[MOD_LINEAR]), (ARGB8888, &[MOD_LINEAR])] };
+    let all = || -> [(u32, &'static [u64]); 2] { [(NV12, &[MOD_LINEAR]), (ARGB8888, &[MOD_LINEAR])] };
     let planes = [
         plane(31, PlaneKind::Primary, &all(), z(0, 3, 0)),
         plane(40, PlaneKind::Overlay, &all(), z(0, 3, 1)),
@@ -1023,18 +1022,10 @@ fn split_screen_puts_each_side_on_a_plane_of_its_own_under_the_overlay() {
     );
     // Every layout has two picture planes, never the same one twice.
     assert!(layouts.iter().all(|l| l.peer.is_some_and(|p| p != l.video)));
-    assert!(
-        layouts
-            .iter()
-            .all(|l| l.overlay != l.peer && l.overlay != Some(l.video))
-    );
+    assert!(layouts.iter().all(|l| l.overlay != l.peer && l.overlay != Some(l.video)));
     // The first side on the primary comes after every layout over a black primary with an overlay.
     let on_primary = layouts.iter().position(|l| l.video == 31).unwrap();
-    assert!(
-        layouts[..on_primary]
-            .iter()
-            .all(|l| l.background == Some(31))
-    );
+    assert!(layouts[..on_primary].iter().all(|l| l.background == Some(31)));
     // Without an overlay plane last.
     let first_without = layouts.iter().position(|l| l.overlay.is_none()).unwrap();
     assert!(layouts[first_without..].iter().all(|l| l.overlay.is_none()));

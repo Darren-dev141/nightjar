@@ -154,16 +154,20 @@ the PC's timestamps and writes one line to its log when a stream ends, `evenness
 made during a stream has the same line, with the figures so far. It holds two things:
 
 - **How far the screen was off the PC's timing** from frame to frame: the median, the 95th and 99th
-  percentile, and the share that was off by more than half a refresh. This is what the network, the
-  decoder, the delay and the desktop added.
-- **How long the PC took from frame to frame,** with the same percentiles. On a VRR screen that states
-  its range, it also gives the share of these intervals that was longer than the screen can wait. The
-  graphics driver repeats a frame there, however evenly the frames arrive.
+  percentile, and the share that was off by more than half a refresh. The timestamp is the moment the
+  game presented the frame, so this is all that came after the game: the PC's capture, encoding and
+  sending, the network, the decoder, the delay and the desktop with its screen.
+- **How long the game took from frame to frame,** by the same timestamps and with the same
+  percentiles. On a VRR screen that states its range, it also gives the share of these intervals that
+  was longer than the screen can wait. The graphics driver repeats a frame there, however evenly the
+  frames arrive.
 
-Large figures in the first and small ones in the second mean that the game ran evenly and the way to
-the screen did not. The other way round, the game itself was uneven. A frame the screen never showed
-is in neither: the `presentation:` line counts those as discarded. An interval of the PC's over 100 ms,
-such as a loading screen, is counted as a pause.
+Large figures in the first and small ones in the second mean that the game ran evenly and something
+after it did not: the PC's own work on the frames, the network or this device. The line does not say
+which. The other way round, the game itself was uneven. A frame the screen never showed is in neither:
+the `presentation:` line counts those as discarded. An interval of the game's over 100 ms, such as a
+loading screen, is counted as a pause. When the window moves to another screen the figures start over,
+and the line begins with `since the window came to this screen`.
 
 ## Measured
 
