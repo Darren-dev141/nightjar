@@ -128,14 +128,16 @@ final class PackedHdr10Plus implements AutoCloseable {
      * @param asked      this stream's ANNOUNCE asked for it, so the PC offers it
      * @param colorLut   a colour LUT is applied to the picture
      * @param state      the presenter's, null before there is one
+     * @param ended      the stream is over: these are the words for all of it
      */
-    static String describe(boolean hdr10Only, boolean screen, boolean asked, boolean colorLut, State state) {
+    static String describe(boolean hdr10Only, boolean screen, boolean asked, boolean colorLut, State state,
+                           boolean ended) {
         if (hdr10Only) return "HDR10 (HDR10 only is chosen)";
         if (!screen) return "HDR10, this screen reports no HDR10+";
         if (!asked) return "HDR10, this PC sends no HDR10+ with packed 4:4:4";
         if (state == State.REFUSED) return "HDR10, this device's window does not take HDR10+ from an app";
         if (colorLut) return "HDR10, the color LUT leaves HDR10+ out";
-        return state == State.PASSED ? "HDR10+" : "HDR10, no HDR10+ in the stream yet";
+        return state == State.PASSED ? "HDR10+" : "HDR10, no HDR10+ in the stream" + (ended ? "" : " yet");
     }
 
     /** The ANativeWindow behind a Surface (jni/window-dataspace/hdr10plus_surface_jni.cpp). */

@@ -437,9 +437,12 @@ mod tests {
             says(|c| c.packed_engine = false).as_deref(),
             Some("HDR goes before native 4:4:4; packed 4:4:4 failed earlier in this session")
         );
+        assert_eq!(
+            says(|c| c.pyrowave = true).as_deref(),
+            Some("PyroWave is chosen, so no other 4:4:4 is asked for")
+        );
         // What nobody asked for, and a 4:4:4 stream, need no reason.
         assert_eq!(says(|c| c.sharp_color = false), None);
-        assert_eq!(says(|c| c.pyrowave = true), None);
         assert_eq!(
             says(|c| {
                 c.initial_formats = VIDEO_FORMAT_H265 | VIDEO_FORMAT_H265_REXT8_444;

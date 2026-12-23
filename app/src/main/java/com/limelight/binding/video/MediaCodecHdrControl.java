@@ -70,6 +70,7 @@ final class MediaCodecHdrControl {
             if (r.stopping) {
                 return;
             }
+            if (!enabled) MediaCodecOverlayReport.noteHdrBeforeSdr(r);
             if (r.packing != null) {
                 r.currentHdrMode = enabled;
                 r.currentHdrMetadata = enabled && hdrMetadata != null ? hdrMetadata.clone() : null;
@@ -93,7 +94,6 @@ final class MediaCodecHdrControl {
             boolean vulkanUnchanged = !firstReport
                     && previousMode == enabled
                     && java.util.Arrays.equals(r.currentHdrMetadata, metadata);
-            if (!enabled) r.vulkanHelper.noteHdr10PlusSeen();
             r.currentHdrMode = enabled;
             if (!enabled) {
                 r.directHdr10PlusNoted = null;

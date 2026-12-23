@@ -178,12 +178,15 @@ pub fn decide_and_say(input: &Input, device_packed: impl FnOnce() -> u8) -> (Pic
 
 /// Why a stream that asked for 4:4:4 starts without it, in a problem report's words: what ruled out
 /// the codec's own and what ruled out packed, since it is often not the same side ([`Why`] names
-/// one, for the notice). None with 4:4:4 and for what the player chose: Off, and PyroWave, whose
-/// 4:4:4 is a codec choice of its own. `device_modes`: what the packed check answered, None where
-/// [`decide`] did not run it.
+/// one, for the notice). None with 4:4:4 and for Off. `device_modes`: what the packed check answered,
+/// None where [`decide`] did not run it.
 pub fn without_444(input: &Input, device_modes: Option<u8>) -> Option<String> {
-    if !input.auto || input.pyrowave {
+    if !input.auto {
         return None;
+    }
+    // PyroWave's own 4:4:4 is a format of that codec, and nothing here rules it out.
+    if input.pyrowave {
+        return Some("PyroWave is chosen, so no other 4:4:4 is asked for".to_owned());
     }
     let native = if input.hdr {
         "HDR goes before native 4:4:4".to_owned()
@@ -377,11 +380,22 @@ mod tests {
         (pick, asked)
     }
 
+    /// Its name, the stream, the packed modes this device decodes, the way the stream gets, whether
+    /// the packed check ran, and the reason in a problem report.
+    type Case = (&'static str, Input, u8, Pick, bool, Option<&'static str>);
+
     #[test]
     fn each_case_picks_its_way_and_says_why() {
-        let cases: Vec<(&str, Input, u8, Pick, bool, Option<&str>)> = vec![
+        let cases: Vec<Case> = vec![
             ("off", Input { auto: false, ..auto() }, HEVC_8, Pick::Without(Why::Off), false, None),
-            ("PyroWave", Input { pyrowave: true, ..auto() }, HEVC_8, Pick::Without(Why::PyroWave), false, None),
+            (
+                "PyroWave",
+                Input { pyrowave: true, ..auto() },
+                HEVC_8,
+                Pick::Without(Why::PyroWave),
+                false,
+                Some("PyroWave is chosen, so no other 4:4:4 is asked for"),
+            ),
             ("native accepted", auto(), HEVC_8, Pick::Native { formats: HEVC | VIDEO_FORMAT_H265_REXT8_444 }, false, None),
             (
                 "native refused by the decoder, then packed",
@@ -558,6 +572,13 @@ mod tests {
             row(unsaid, 0, VIDEO_FORMAT_H265, None),
             "4:2:0 8-bit (4:4:4 not used: this device decodes no native 4:4:4; no packed mode passed this device's check), SDR"
         );
+        // PyroWave chosen: a PC without it streams HEVC, and PyroWave's own 4:4:4 needs no reason.
+        let pyrowave = Input { pyrowave: true, ..auto() };
+        assert_eq!(
+            row(pyrowave.clone(), HEVC_8, VIDEO_FORMAT_H265, None),
+            "4:2:0 8-bit (4:4:4 not used: PyroWave is chosen, so no other 4:4:4 is asked for), SDR"
+        );
+        assert_eq!(row(pyrowave, HEVC_8, VIDEO_FORMAT_PYROWAVE_444, None), "4:4:4 8-bit, SDR");
     }
 
     #[test]

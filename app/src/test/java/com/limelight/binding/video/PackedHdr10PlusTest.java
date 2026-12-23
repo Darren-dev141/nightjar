@@ -131,18 +131,21 @@ public class PackedHdr10PlusTest {
 
     @Test
     public void theStreamDetailsSayWhyThereIsNoHdr10Plus() {
-        assertEquals("HDR10+", PackedHdr10Plus.describe(false, true, true, false, State.PASSED));
+        assertEquals("HDR10+", PackedHdr10Plus.describe(false, true, true, false, State.PASSED, false));
         assertEquals("HDR10, no HDR10+ in the stream yet",
-                PackedHdr10Plus.describe(false, true, true, false, State.NONE));
-        assertEquals("HDR10, no HDR10+ in the stream yet", PackedHdr10Plus.describe(false, true, true, false, null));
+                PackedHdr10Plus.describe(false, true, true, false, State.NONE, false));
+        assertEquals("HDR10, no HDR10+ in the stream yet",
+                PackedHdr10Plus.describe(false, true, true, false, null, false));
+        assertEquals("a finished stream has no yet", "HDR10, no HDR10+ in the stream",
+                PackedHdr10Plus.describe(false, true, true, false, State.NONE, true));
         assertEquals("HDR10, the color LUT leaves HDR10+ out",
-                PackedHdr10Plus.describe(false, true, true, true, State.NONE));
+                PackedHdr10Plus.describe(false, true, true, true, State.NONE, false));
         assertEquals("HDR10, this device's window does not take HDR10+ from an app",
-                PackedHdr10Plus.describe(false, true, true, false, State.REFUSED));
+                PackedHdr10Plus.describe(false, true, true, false, State.REFUSED, false));
         assertEquals("HDR10, this PC sends no HDR10+ with packed 4:4:4",
-                PackedHdr10Plus.describe(false, true, false, false, null));
+                PackedHdr10Plus.describe(false, true, false, false, null, false));
         assertEquals("HDR10, this screen reports no HDR10+",
-                PackedHdr10Plus.describe(false, false, false, false, null));
-        assertEquals("HDR10 (HDR10 only is chosen)", PackedHdr10Plus.describe(true, true, false, false, null));
+                PackedHdr10Plus.describe(false, false, false, false, null, false));
+        assertEquals("HDR10 (HDR10 only is chosen)", PackedHdr10Plus.describe(true, true, false, false, null, false));
     }
 }
