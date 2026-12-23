@@ -1650,7 +1650,7 @@ fn a_new_window_does_not_open_black_while_work_is_paused() {
     let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
-    let mut draw = |rt: &mut WorkSessionRuntime<FakeWindowBackend>, list| {
+    let draw = |rt: &mut WorkSessionRuntime<FakeWindowBackend>, list| {
         let window = window_key(20, list);
         assert!(rt.windows.upload_decoded_frame(window, &picture(window)));
     };
