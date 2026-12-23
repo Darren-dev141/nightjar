@@ -1,7 +1,5 @@
 package com.limelight.preferences;
 
-import com.limelight.ui.BitrateSlider;
-
 import org.junit.Test;
 
 import static org.junit.Assert.*;
@@ -81,25 +79,11 @@ public class SeekBarPreferenceTest {
         int to = SeekBarPreference.logValueToPosition(80_000, MIN, pyroMax);
         assertTrue("10–80 Mbps keeps >20% of the log slider even at 8 Gbps max",
                 to - from > SeekBarPreference.LOG_POSITIONS * 20 / 100);
-        for (int kbps : new int[] {20_000, 100_000, 1_500_000, 2_750_000, 5_000_000, 8_000_000}) {
+        for (int kbps : new int[] {20_000, 100_000, 1_500_000, 2_800_000, 5_000_000, 8_000_000}) {
             int pos = SeekBarPreference.logValueToPosition(kbps, MIN, pyroMax);
             assertEquals(kbps, SeekBarPreference.positionToLogValue(pos, MIN, pyroMax));
         }
         assertEquals(pyroMax, SeekBarPreference.nudge(pyroMax, true, true, 500, MIN, pyroMax));
-    }
-
-    /** Above 2 Gbps the row steps like the slider in the stream menu, whose steps are the desktop's. */
-    @Test
-    public void above2GbpsTheStepsAreTheStreamMenus() {
-        int pyroMax = com.limelight.nvstream.StreamConfiguration.PYROWAVE_MAX_BITRATE_KBPS;
-        int from = 2_000_000, steps = 0;
-        while (from < pyroMax) {
-            int next = BitrateSlider.kbps(BitrateSlider.progress(from, true) + 1, true);
-            assertEquals(next, SeekBarPreference.nudge(from, true, true, 500, MIN, pyroMax));
-            assertEquals(from, SeekBarPreference.nudge(next, false, true, 500, MIN, pyroMax));
-            from = next;
-            steps++;
-        }
-        assertEquals("250 Mbps up to 4 Gbps, 500 Mbps from there", 16, steps);
+        assertEquals(2_900_000, SeekBarPreference.nudge(2_800_000, true, true, 500, MIN, pyroMax));
     }
 }

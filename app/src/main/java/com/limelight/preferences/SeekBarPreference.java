@@ -232,8 +232,7 @@ public class SeekBarPreference extends DialogPreference
         else if (value < 2000000) {
             return 50000;
         }
-        // Only PyroWave goes on from here: the steps of the stream menu's slider and of the desktop (BitrateSlider.PYROWAVE_SEGMENTS).
-        return value < 4000000 ? 250000 : 500000;
+        return 100000;
     }
 
     static int clamp(int value, int min, int max) {
