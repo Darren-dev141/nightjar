@@ -7,8 +7,8 @@ use std::{
     sync::atomic::{AtomicU16, Ordering},
 };
 
-/// The ports stay taken until this is dropped. Nothing listens on them: taken is taken, and a
-/// listener for every network would have Windows ask about its firewall.
+/// The ports stay taken until this is dropped. On Windows nothing listens on them: taken is taken
+/// there, and a listener for every network would have it ask about its firewall.
 pub struct Held {
     tcp: Vec<Socket>,
     udp: Vec<Socket>,
@@ -62,8 +62,16 @@ fn everywhere(port: u16, kind: Type) -> Option<Socket> {
     let socket = Socket::new(Domain::IPV4, kind, None).ok()?;
     #[cfg(windows)]
     refuse_to_share(&socket);
+    // As every listener here: connections that closed a moment ago don't count. Two such sockets may
+    // share a port until one listens.
+    #[cfg(unix)]
+    socket.set_reuse_address(kind == Type::STREAM).ok()?;
     let every: SocketAddr = (Ipv4Addr::UNSPECIFIED, port).into();
     socket.bind(&SockAddr::from(every)).ok()?;
+    #[cfg(unix)]
+    if kind == Type::STREAM {
+        socket.listen(1).ok()?;
+    }
     Some(socket)
 }
 

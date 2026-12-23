@@ -1,7 +1,7 @@
 //! A whole stream over a direct path ("Play over the internet") on a device where another program
 //! may hold the PC's port numbers on every address, as on a Windows PC that runs Rubylight itself.
 
-use std::net::{IpAddr, SocketAddr, TcpListener};
+use std::net::{IpAddr, SocketAddr, TcpListener, UdpSocket};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -186,12 +186,21 @@ fn a_stream_runs_over_a_path_with_the_usual_port_numbers() {
         control: 47999,
         mic: 48002,
     };
-    let free = Held::take(
-        &[named.http, named.https, named.rtsp],
-        &[named.video, named.audio, named.control, named.mic],
-    );
-    eprintln!("usual ports free here: {}", free.is_some());
-    let beside = free.is_none();
-    drop(free);
+    // Asked at an address no path has: at the path's own, connections of a run just before this one
+    // may linger, which stop no path.
+    let taken = |bound: std::io::Result<()>| {
+        bound.is_err_and(|error| {
+            use std::io::ErrorKind::{AddrInUse, PermissionDenied};
+            matches!(error.kind(), AddrInUse | PermissionDenied)
+        })
+    };
+    let at = |port| SocketAddr::from(([127, 79, 200, 200], port));
+    let beside = [named.http, named.https, named.rtsp]
+        .into_iter()
+        .any(|port| taken(TcpListener::bind(at(port)).map(drop)))
+        || [named.video, named.audio, named.control, named.mic]
+            .into_iter()
+            .any(|port| taken(UdpSocket::bind(at(port)).map(drop)));
+    eprintln!("usual ports free here: {}", !beside);
     streams_over_a_path("path-usual-ports", named, beside);
 }
