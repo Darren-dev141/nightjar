@@ -21,7 +21,7 @@ import java.util.List;
  * viewer reads or focuses in the overscan band a TV may cut off (5%: 48 x 27 dp at 960 x 540 dp). A view that runs off the screen edge is a
  * row scrolling past it, a peek by design, and only text that sits wholly on screen is held to the band.
  *
- * <p>The frame's bar stands higher (client/design/README.md, "The frame"): its 48 dp targets start 12 dp under the edge, so the line of
+ * <p>The frame's bar stands higher (client/design/README.md, "The frame"): its 40 dp targets start 16 dp under the edge, so the line of
  * words in their middle begins at 26 dp and stays readable on a TV that cuts 5%; only the top of a focus ring would be lost there.
  */
 public final class TvAudit {
@@ -30,7 +30,7 @@ public final class TvAudit {
     /** The 13 sp chip labels (CardChip, TvChip) sit on their own scrim or pill and are the one deliberate exception. */
     public static final float MIN_CHIP_SP = 13f;
     /** Where the targets of the frame's bar start. */
-    private static final int BAR_TOP_DP = 12;
+    private static final int BAR_TOP_DP = 16;
 
     private TvAudit() {
     }
