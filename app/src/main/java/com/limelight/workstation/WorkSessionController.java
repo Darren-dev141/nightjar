@@ -4076,7 +4076,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
             WorkHostState.App found = null;
             for (WorkHostState.App app : apps) if (app.appId == appId) found = app;
             if (found == null || !"running".equals(found.state)) {
-                state.launchApp(appId);
+                // Without control the PC refuses a start, and that refusal ends the whole visit.
+                if (state.grants().control) state.launchApp(appId);
                 return;
             }
             boolean open = found.presentation != null;

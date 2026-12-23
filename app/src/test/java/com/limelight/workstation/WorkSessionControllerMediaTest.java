@@ -746,6 +746,21 @@ public class WorkSessionControllerMediaTest {
         }
     }
 
+    /** The PC answers a start without control with 403, and that ends the visit. */
+    @Test
+    public void aVisitWithoutControlStartsNoProgram() {
+        Fixture fixture = createController();
+        attach(fixture);
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(
+                STATUS_ACTIVE.replace("\"control\":true", "\"control\":false")));
+        fixture.controller.refresh(true);
+        assertFalse(fixture.controller.state().grants().control);
+        transport.reply("pc", "workstation.apps", apps("closed", ""));
+        fixture.controller.openApp(101);
+        assertEquals("list", lastOperation());
+        assertNotNull(fixture.controller.attachedTicketToken());
+    }
+
     @Test
     public void lookingForAWindowDisturbsNeitherInputNorPicture() {
         Fixture fixture = createController();
