@@ -45,28 +45,34 @@ FILES = {
 }
 
 
-def problems(max_glibc="2.24", files=None, **reports):
+def problems(files=None, **reports):
     files = dict(FILES if files is None else files)
     shown = {files.get(checker.PROGRAM): reports.get("program", PROGRAM), files.get(checker.SDL): reports.get("sdl", SDL),
              files.get(checker.OPUS): reports.get("opus", OPUS)}
-    return checker.package_problems(files, max_glibc, inspect=lambda data: shown.get(data, SDL))
+    return checker.package_problems(files, inspect=lambda data: shown.get(data, SDL))
 
 
 class PackageProblemsTest(unittest.TestCase):
-    def test_both_real_packages_pass(self):
-        self.assertEqual(problems("2.24"), [])
-        self.assertEqual(problems("2.28", {name: data for name, data in FILES.items() if name != checker.OPUS}), [])
+    def test_a_real_package_passes(self):
+        self.assertEqual(problems(), [])
 
-    def test_opus_is_only_in_the_package_that_needs_it(self):
+    def test_older_tvs_need_the_packaged_opus(self):
         without = {name: data for name, data in FILES.items() if name != checker.OPUS}
-        self.assertEqual(problems("2.24", without), ["lib/libopus.so.0 is missing"])
-        self.assertEqual(problems("2.28"), ["lib/libopus.so.0 does not belong in this package"])
+        self.assertEqual(problems(without), ["lib/libopus.so.0 is missing"])
+
+    def test_a_program_that_hands_out_its_own_functions_is_refused(self):
+        # As the webOS 4 package of 8.1.0 did, linked with Zig 0.14.1.
+        handed_out = "".join(FUNCTION.format(number, 60, 12, name).replace("GLOBAL", "WEAK  ")
+                             for number, name in enumerate(("memcpy", "sin", "__aeabi_memcpy", "memset"), 2))
+        self.assertEqual(problems(program=PROGRAM + handed_out),
+                         ["nightjar exports 4 functions that would replace the TV's own, such as "
+                          "__aeabi_memcpy, memcpy, memset"])
 
     def test_a_missing_sdl_and_a_stray_library_are_named(self):
         files = {name: data for name, data in FILES.items() if name != checker.SDL}
         files["lib/libSDL2-2.0.so.0"] = b"\x7fELF stray"
-        self.assertEqual(problems("2.24", files), ["lib/backports/libSDL2-2.0.so.0 is missing",
-                                                   "lib/libSDL2-2.0.so.0 does not belong in this package"])
+        self.assertEqual(problems(files), ["lib/backports/libSDL2-2.0.so.0 is missing",
+                                           "lib/libSDL2-2.0.so.0 does not belong in this package"])
 
     def test_a_library_for_another_processor_or_calling_convention_is_refused(self):
         desktop = SDL.replace("ELF32", "ELF64").replace("  ARM\n", "  Advanced Micro Devices X86-64\n")

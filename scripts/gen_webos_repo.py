@@ -4,16 +4,14 @@
 Usage: gen_webos_repo.py --ipk <file.ipk> --ipk-url <https://...> --icon-url <https://...>
                          --manifest-url <https://...> --out-dir <dir>
                          [--version <version>] [--source-url <https://...>] [--icon <icon.png>]
-                         [--title <title>] [--note <text>] [--max-glibc <2.24>]
+                         [--max-glibc <2.24>]
 
 Reads appinfo.json directly from the .ipk's data.tar.gz so the manifest always matches the
 packaged archive, computes ipkHash.sha256 from the .ipk bytes, and writes both repo.json
 (with inline manifest and manifestUrl) and manifest.json for GitHub Pages hosting.
 
-Homebrew Channel lists every package of every repository on every TV, whatever its webOS version.
-So the package for webOS 4 has a repository of its own: --title and --note say on the TV which one
-a package is for, and --max-glibc refuses a package whose programs need a newer glibc than the
-TVs of that repository have.
+Homebrew Channel offers a package to every TV, whatever its webOS version. So --max-glibc refuses
+one whose programs need a newer glibc than the oldest TV Nightjar runs on has.
 """
 
 from __future__ import annotations
@@ -126,8 +124,6 @@ def build_repo_payload(
     manifest_url: str,
     expected_version: str | None = None,
     source_url: str = DEFAULT_SOURCE_URL,
-    title: str | None = None,
-    note: str | None = None,
     max_glibc: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], bytes | None]:
     """Builds (repo_json, manifest_json, icon_bytes) from an .ipk file."""
@@ -150,14 +146,12 @@ def build_repo_payload(
 
     sha256 = hashlib.sha256(ipk_path.read_bytes()).hexdigest()
     description = str(appinfo.get("appDescription") or "").strip()
-    if note is not None:
-        description = f"{description.rstrip('.')}. {note.strip()}" if description else note.strip()
 
     manifest: dict[str, Any] = {
         "id": appinfo["id"].strip(),
         "version": version,
         "type": appinfo["type"].strip(),
-        "title": (title or appinfo["title"]).strip(),
+        "title": appinfo["title"].strip(),
         "appDescription": description,
         "iconUri": icon_url,
         "sourceUrl": source_url,
@@ -199,8 +193,6 @@ def write_repo(
     expected_version: str | None = None,
     source_url: str = DEFAULT_SOURCE_URL,
     icon_path: Path | None = None,
-    title: str | None = None,
-    note: str | None = None,
     max_glibc: str | None = None,
 ) -> tuple[Path, Path]:
     """Generates repo.json, manifest.json and icon.png into out_dir."""
@@ -211,8 +203,6 @@ def write_repo(
         manifest_url=manifest_url,
         expected_version=expected_version,
         source_url=source_url,
-        title=title,
-        note=note,
         max_glibc=max_glibc,
     )
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -238,8 +228,6 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--version", help="expected version (verified against appinfo.json in the .ipk)")
     parser.add_argument("--source-url", default=DEFAULT_SOURCE_URL, help="public source repository URL")
     parser.add_argument("--icon", type=Path, help="optional icon PNG to copy as icon.png (defaults to the .ipk's icon)")
-    parser.add_argument("--title", help="name in Homebrew Channel (defaults to the .ipk's title)")
-    parser.add_argument("--note", help="sentence after the description, such as which TVs the package is for")
     parser.add_argument("--max-glibc", help="refuse a package that needs a glibc newer than MAJOR.MINOR")
     args = parser.parse_args(argv)
 
@@ -252,8 +240,6 @@ def main(argv: list[str] | None = None) -> None:
         expected_version=args.version,
         source_url=args.source_url,
         icon_path=args.icon,
-        title=args.title,
-        note=args.note,
         max_glibc=args.max_glibc,
     )
     print(f"Wrote {repo_file} and {manifest_file}")

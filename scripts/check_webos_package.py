@@ -6,7 +6,8 @@ Usage: check_webos_package.py <file.ipk> --max-glibc <2.24> [--version <version>
 A TV's loader refuses a program or library that was built for another processor or calling
 convention, needs a newer glibc, or needs a library the TV doesn't have, and it does so before
 Nightjar can say anything. A bundled library that lacks a function Nightjar looks up fails the
-same way. This reads the packed files themselves, so it also catches a wrong library or a stale
+same way. A program that exports functions hands them to LG's libraries in place of the TV's own.
+This reads the packed files themselves, so it also catches a wrong library or a stale
 file that got into the package after the build.
 """
 
@@ -30,8 +31,6 @@ LOADER = "/lib/ld-linux.so.3"
 # The C library's own parts. Everything else Nightjar uses on a TV (SDL, NDL, Opus, OpenGL ES) it
 # opens itself when it runs, so another name here means something was linked by accident.
 C_LIBRARY = {"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "ld-linux.so.3"}
-# webOS 5 has glibc 2.28 and its own Opus; older TVs have neither.
-FIRST_GLIBC_WITH_OPUS = (2, 28)
 
 
 def app_files(ipk: Path) -> dict[str, bytes]:
@@ -89,16 +88,18 @@ def exported(report: str) -> set[str]:
     return {name for section, name in symbols if section != "UND"}
 
 
-def package_problems(files: dict[str, bytes], max_glibc: str, *, inspect=readelf) -> list[str]:
+def package_problems(files: dict[str, bytes], *, inspect=readelf) -> list[str]:
     programs = {name: data for name, data in files.items() if data.startswith(b"\x7fELF")}
-    expected = {PROGRAM, SDL}
-    if tuple(int(part) for part in max_glibc.split(".")) < FIRST_GLIBC_WITH_OPUS:
-        expected.add(OPUS)
+    # TVs before webOS 5 have no Opus of their own.
+    expected = {PROGRAM, SDL, OPUS}
     problems = [f"{name} is missing" for name in sorted(expected - programs.keys())]
     problems += [f"{name} does not belong in this package" for name in sorted(programs.keys() - expected)]
     reports = {name: inspect(data) for name, data in sorted(programs.items())}
     for name, report in reports.items():
         problems += elf_problems(name, report)
+    if handed_out := sorted(exported(reports.get(PROGRAM, ""))):
+        problems.append(f"{PROGRAM} exports {len(handed_out)} functions that would replace the TV's own, "
+                        f"such as {', '.join(handed_out[:3])}")
     for name, prefix in ((SDL, b"SDL_"), (OPUS, b"opus_")):
         if name not in reports or PROGRAM not in programs:
             continue
@@ -113,7 +114,7 @@ def package_problems(files: dict[str, bytes], max_glibc: str, *, inspect=readelf
 
 def check(ipk: Path, max_glibc: str, version: str | None = None) -> None:
     """Raises ValueError with everything that is wrong with the package."""
-    problems = package_problems(app_files(ipk), max_glibc)
+    problems = package_problems(app_files(ipk))
     packed = gen_webos_repo.read_ipk_metadata(ipk)[0].get("version")
     if version is not None and packed != version:
         problems.append(f"it says version {packed}, not {version}")

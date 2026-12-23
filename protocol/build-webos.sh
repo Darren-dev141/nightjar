@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Builds Nightjar for LG webOS TVs and packages it as an .ipk for webOS Dev Manager (or
-# `ares-install`): protocol/target/webos/com.butterpollo.nightjar_<version>_arm.ipk.
+# `ares-install`): protocol/target/webos/com.butterpollo.nightjar_<version>_arm.ipk. One package
+# serves every TV; what a TV can do Nightjar finds out there (src/ndl.rs, src/decoder_limit.rs).
 #
-# Needs rustup with the armv7-unknown-linux-gnueabi target and zig, which compiles the C parts
-# (ring) and links against a glibc older than any webOS 24-26 TV's. No LG SDK or sysroot: the
-# app opens SDL2, NDL DirectMedia and libopus at run time.
+# Needs rustup with the armv7-unknown-linux-gnueabi target, cmake, and zig, which compiles the C
+# parts (ring, Opus) and links against the glibc of webOS 4 (2.24), older than any later TV's.
+# With Zig 0.14.1 the program would export its own memcpy, sin and more, which LG's libraries
+# would then use in place of the TV's; 0.15.2 exports none, and check_webos_package.py looks.
+# No LG SDK or sysroot: the app opens SDL2, NDL DirectMedia and libopus at run time.
 #
 # SDL2 is webosbrew's SDL-webOS 2.30.12 (the build moonlight-tv ships), downloaded once from its
 # GitHub release, checked against the SHA-256 below and packaged in lib/backports/: LG's own
@@ -14,40 +17,25 @@
 # The TV's userland is 32-bit ARM with the soft-float calling convention (ld-linux.so.3), so the
 # target is armv7-unknown-linux-gnueabi; the code itself still uses the VFP unit.
 #
-# TVs older than webOS 5 have no system libopus, so a build against their glibc (below 2.28)
-# compiles Opus 1.5.2 from the pinned tarball below and ships it in lib/, where opus.rs looks
-# first. Newer TVs keep using their own libopus and the package does not grow.
+# TVs older than webOS 5 have no libopus, so Opus 1.5.2 is compiled from the pinned tarball below
+# and shipped in lib/, where opus.rs looks when the TV has none of its own.
 #
 # Optional environment:
-#   NIGHTJAR_WEBOS_OPUS=<libopus.so.0>       ship this libopus in lib/ instead of the TV's
+#   NIGHTJAR_WEBOS_OPUS=<libopus.so.0>       ship this libopus in lib/ instead of building one
 #   NIGHTJAR_WEBOS_SDL=<libSDL2-2.0.so.0>    ship this SDL build instead of SDL-webOS 2.30.12
 #   NIGHTJAR_WEBOS_SDL=system                ship none and use the TV's own SDL
-#   NIGHTJAR_WEBOS_GLIBC=2.28                the glibc version linked against
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/.."
 target=armv7-unknown-linux-gnueabi
-glibc="${NIGHTJAR_WEBOS_GLIBC:-2.28}"
-# Isolate non-default glibc builds in their own Cargo target directory even when
-# CARGO_TARGET_DIR is overridden, normalizing any existing -glibc-X.Y suffix and
-# resolving relative paths so zig-cc/zig-ar work from nested Cargo build scripts.
-base_target_dir="${CARGO_TARGET_DIR:-$here/target}"
-case "$base_target_dir" in
+glibc=2.24
+# Absolute, so that zig-cc and zig-ar work from nested Cargo build scripts.
+target_root="${CARGO_TARGET_DIR:-$here/target}"
+case "$target_root" in
     /*) ;;
-    *) base_target_dir="$(pwd)/$base_target_dir" ;;
+    *) target_root="$(pwd)/$target_root" ;;
 esac
-while [[ "$base_target_dir" == */ && "$base_target_dir" != "/" ]]; do
-    base_target_dir="${base_target_dir%/}"
-done
-if [[ "$base_target_dir" =~ ^(.+)-glibc-[0-9]+\.[0-9]+$ ]]; then
-    base_target_dir="${BASH_REMATCH[1]}"
-fi
-if [ "$glibc" = "2.28" ]; then
-    target_root="$base_target_dir"
-else
-    target_root="$base_target_dir-glibc-$glibc"
-fi
 export CARGO_TARGET_DIR="$target_root"
 tools="$target_root/webos-tools"
 out="$target_root/webos"
@@ -77,7 +65,7 @@ chmod +x "$tools/zig-cc" "$tools/zig-ar"
 export CC_armv7_unknown_linux_gnueabi="$tools/zig-cc"
 export AR_armv7_unknown_linux_gnueabi="$tools/zig-ar"
 export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_LINKER="$tools/zig-cc"
-# Cortex-A9 is the oldest core webOS 5+ TVs have; -soft-float keeps the soft-float calling
+# Cortex-A9 is the oldest core these TVs have; -soft-float keeps the soft-float calling
 # convention but lets the compiler use the FPU, as plx-native's shipping webOS Rust app does.
 export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_RUSTFLAGS="-C target-cpu=cortex-a9 -C target-feature=-neon,-soft-float"
 
@@ -86,7 +74,7 @@ cargo build --manifest-path "$here/Cargo.toml" -p nightjar-webos --profile webos
 sdl_release=release-2.30.12-webos.8
 sdl_archive=SDL2-2.30.12-webos.tar.gz
 sdl_sha256=451e636e88d52bdec15f1702a6903f4024748eff2727edf425f5aabbf2508960
-sdl_dir="$base_target_dir/webos-deps/sdl2-2.30.12-webos.8"
+sdl_dir="$target_root/webos-deps/sdl2-2.30.12-webos.8"
 sdl_lib="$sdl_dir/x/lib/libSDL2-2.0.so.0.3000.12"
 fetch_sdl() {
     if [ ! -f "$sdl_lib" ]; then
@@ -125,7 +113,7 @@ fetch_opus() {
             exit 1
         }
         tar --no-same-owner -xzf "$opus_dir/$opus_archive" -C "$opus_dir" --strip-components=1
-        # Fixed point and no intrinsics: the oldest TVs this variant targets may lack NEON,
+        # Fixed point and no intrinsics: the oldest TVs, which need this copy, may lack NEON,
         # and stereo decode is cheap either way. -s keeps debug sections out of the package.
         cmake -S "$opus_dir" -B "$opus_dir/build" -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm \
@@ -143,7 +131,7 @@ version="$(sed -n 's/.*versionName "\(.*\)".*/\1/p' "$root/app/build.gradle" | h
 extra=()
 if [ -n "${NIGHTJAR_WEBOS_OPUS:-}" ]; then
     extra+=(--lib "$NIGHTJAR_WEBOS_OPUS")
-elif [ "$(printf '%s\n' "$glibc" 2.28 | sort -V | head -1)" != "2.28" ]; then
+else
     fetch_opus
     extra+=(--lib "$opus_lib" --notice "$opus_dir/opus-COPYING")
 fi

@@ -105,7 +105,7 @@ class GenWebosRepoTest(unittest.TestCase):
         )
         self.assertNotIn("\r", repo_file.read_text(encoding="utf-8"))
 
-    def test_a_repository_for_older_tvs_says_so_and_refuses_a_newer_package(self):
+    def test_a_package_that_does_not_start_on_the_oldest_tvs_is_refused(self):
         def repo(binary: bytes, **options):
             return gen_webos_repo.build_repo_payload(
                 ipk_path=self.build_sample_ipk(binary=binary),
@@ -116,13 +116,7 @@ class GenWebosRepoTest(unittest.TestCase):
             )
 
         old, new = b"\x7fELF\0GLIBC_2.4\0GLIBC_2.24\0", b"\x7fELF\0GLIBC_2.4\0GLIBC_2.28\0"
-        catalog, manifest, _ = repo(old, max_glibc="2.24", title="Nightjar (webOS 4)", note="For webOS 4.")
-        entry = catalog["packages"][0]
-        self.assertEqual((entry["id"], entry["title"]), ("com.butterpollo.nightjar", "Nightjar (webOS 4)"))
-        # Homebrew Channel shows shortDescription on the package's page.
-        self.assertTrue(entry["shortDescription"].endswith("Moonlight hosts. For webOS 4."), entry["shortDescription"])
-        self.assertEqual(entry["manifest"], manifest)
-        self.assertEqual(manifest["title"], entry["title"])
+        repo(old, max_glibc="2.24")
         with self.assertRaisesRegex(ValueError, "needs glibc 2.28, above 2.24"):
             repo(new, max_glibc="2.24")
         repo(new, max_glibc="2.28")
