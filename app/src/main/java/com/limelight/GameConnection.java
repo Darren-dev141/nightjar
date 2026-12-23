@@ -86,7 +86,7 @@ final class GameConnection {
     static final long CONTROLLER_BACK_MS = 1500;
     private final Runnable sayControllerLost = this::sayControllerLost;
     /** What {@link #tellSlowerGames} last told this connection's PC, null before. Main thread. */
-    private Boolean toldKeepsRhythm;
+    private Boolean toldLeftToPc;
     @VisibleForTesting static final int MOVE_WATCH_READS = 50;
 
     final LaunchCurtainController launchCurtain;
@@ -123,13 +123,13 @@ final class GameConnection {
 
     /** A new connection: the PC knows nothing of what an earlier one was told. */
     @VisibleForTesting void requestHostTiming() {
-        toldKeepsRhythm = null;
+        toldLeftToPc = null;
         tellSlowerGames();
     }
 
     /**
-     * Asks the PC for its timing of each picture, and says with it who evens out a game slower than the stream, this
-     * device or the PC: when the stream starts, and again when that changed. Main thread.
+     * Asks the PC for its timing of each picture, and says with it whether this device leaves evening out a game slower
+     * than the stream to the PC: when the stream starts, and again when that changed. Main thread.
      */
     void tellSlowerGames() {
         ComputerDetails host = game.conn == null ? null : game.conn.getHostDetails();
@@ -137,16 +137,16 @@ final class GameConnection {
                 || !MoonBridge.hostSupportsControlMessage(MoonBridge.CONTROL_MESSAGE_HOST_TIMING)) {
             return;
         }
-        boolean keepsRhythm = game.decoderRenderer != null && game.decoderRenderer.keepsSlowerGamesRhythm();
-        if (toldKeepsRhythm != null && toldKeepsRhythm == keepsRhythm
-                || !MoonBridge.sendHostTimingRequest(true, game.prefConfig.framePacing, keepsRhythm)) {
+        boolean leftToPc = game.decoderRenderer != null && game.decoderRenderer.leavesSlowerGamesToPc();
+        if (toldLeftToPc != null && toldLeftToPc == leftToPc
+                || !MoonBridge.sendHostTimingRequest(true, game.prefConfig.framePacing, leftToPc)) {
             return;
         }
-        if (keepsRhythm || toldKeepsRhythm != null) {
-            LimeLog.info(keepsRhythm ? "Slower games: this device keeps their rhythm"
-                    : "Slower games: left to the PC, which may repeat their pictures");
+        if (leftToPc || toldLeftToPc != null) {
+            LimeLog.info(leftToPc ? "Slower games: left to the PC, which may repeat their pictures"
+                    : "Slower games: no longer left to the PC");
         }
-        toldKeepsRhythm = keepsRhythm;
+        toldLeftToPc = leftToPc;
     }
 
     private void requestLinkNotice() {

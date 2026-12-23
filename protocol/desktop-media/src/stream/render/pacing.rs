@@ -47,7 +47,7 @@ pub(in crate::stream) fn slower_games(
         PicturePath::X11
     };
     let waits = pacing == PacingMode::Vsync;
-    slower_games::slower_games(path, frame_pacing.into(), waits, false)
+    slower_games::slower_games(path, frame_pacing.into(), waits)
 }
 
 impl Streaming {

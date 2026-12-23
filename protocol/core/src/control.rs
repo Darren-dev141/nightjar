@@ -267,10 +267,11 @@ pub struct HostTimingRequest {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum SlowerGames {
-    /// Nothing said (Nightjar before 8.1): the host decides by the stream.
+    /// Nothing said (Nightjar before 8.1): as [`Self::Even`].
     #[default]
     Unsaid = 0,
-    /// Nothing: the client shows each picture as it comes, or keeps the game's rhythm itself.
+    /// Each picture once: the client shows it as it comes, keeps the game's rhythm itself, or would
+    /// gain nothing certain from repeats.
     Even = 1,
     /// The game's latest picture again on each beat of the stream that brings no new one. Its
     /// display takes one picture per refresh from a queue, which would run dry between them.

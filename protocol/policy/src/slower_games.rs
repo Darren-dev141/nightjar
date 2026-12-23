@@ -5,7 +5,8 @@
 //! A display that takes one picture per refresh from a queue shows such a game unevenly: the queue
 //! runs dry between two pictures, and one that arrives a little early or late moves by a whole
 //! refresh. With the pictures between it stays filled, as with a game at the stream's rate. They
-//! cost the stream's full bitrate, so a display without such a queue asks for none.
+//! cost the stream's full bitrate and a few milliseconds, so Nightjar asks for them only where a
+//! device showed the gain: on Android, on a screen of up to about 60 Hz.
 
 pub use rubylight_protocol::control::SlowerGames;
 
@@ -24,26 +25,18 @@ pub enum PicturePath {
     Apple,
 }
 
-/// What a client asks for. `waits` is whether a picture waits for the display's refresh: not where
-/// the display follows the pictures (variable refresh rate), nor without V-Sync. `keeps_rhythm` is
-/// whether the client evens out this stream's slower game by itself ([`OwnRhythm`]): only on a path
-/// where a device showed that to be more even than the PC's pictures between, which is Android.
-pub fn slower_games(
-    path: PicturePath,
-    mode: FramePacingMode,
-    waits: bool,
-    keeps_rhythm: bool,
-) -> SlowerGames {
+/// What a client asks for. `left_to_pc` is whether a slower game's pictures wait for the display's
+/// refresh, so not with a variable refresh rate, and the client doesn't keep the game's rhythm by
+/// itself ([`OwnRhythm`]). Android says so only for the device's own screen at up to about 60 Hz.
+pub fn slower_games(path: PicturePath, mode: FramePacingMode, left_to_pc: bool) -> SlowerGames {
     use FramePacingMode::*;
-    use PicturePath::*;
-    if !waits || keeps_rhythm {
-        return SlowerGames::Even;
-    }
     match (path, mode) {
-        // The newest picture at each refresh. Where the compositor, the display plane or the layer
-        // queues even then, the pictures between would make the default of these paths slower.
-        (Android | Windows | X11 | Wayland | Kms | Apple, MinLatency) => SlowerGames::Even,
-        (_, Balanced | CapFps | MaxSmoothness) => SlowerGames::Repeat,
+        (PicturePath::Android, Balanced | CapFps | MaxSmoothness) if left_to_pc => {
+            SlowerGames::Repeat
+        }
+        // Lowest latency shows the newest picture at each refresh: those between only make it slower.
+        // On the other paths, a Windows laptop showed no certain gain and the rest wasn't measured.
+        _ => SlowerGames::Even,
     }
 }
 
@@ -95,7 +88,8 @@ impl OwnRhythm {
         Self::default()
     }
 
-    /// What [`slower_games`] takes for `keeps_rhythm`, as long as the rule can be used at all.
+    /// Whether the client keeps the rhythm for now, as long as the rule can be used at all. If not, the
+    /// game is `left_to_pc` for [`slower_games`].
     pub fn keeps(&self) -> bool {
         !self.left_to_pc
     }
@@ -161,28 +155,18 @@ mod tests {
         //            Lowest latency, Balanced, frame rate limit, Smoothest.
         for (path, answers) in [
             (Android, [Even, Repeat, Repeat, Repeat]),
-            (Windows, [Even, Repeat, Repeat, Repeat]),
-            (X11, [Even, Repeat, Repeat, Repeat]),
-            (Wayland, [Even, Repeat, Repeat, Repeat]),
-            (Kms, [Even, Repeat, Repeat, Repeat]),
-            (Apple, [Even, Repeat, Repeat, Repeat]),
+            (Windows, [Even; 4]),
+            (X11, [Even; 4]),
+            (Wayland, [Even; 4]),
+            (Kms, [Even; 4]),
+            (Apple, [Even; 4]),
         ] {
             for (mode, answer) in [MinLatency, Balanced, CapFps, MaxSmoothness]
                 .into_iter()
                 .zip(answers)
             {
-                assert_eq!(
-                    slower_games(path, mode, true, false),
-                    answer,
-                    "{path:?} {mode:?}"
-                );
-                for (waits, keeps_rhythm) in [(false, false), (false, true), (true, true)] {
-                    assert_eq!(
-                        slower_games(path, mode, waits, keeps_rhythm),
-                        Even,
-                        "{path:?} {mode:?}, waits: {waits}, keeps the rhythm: {keeps_rhythm}"
-                    );
-                }
+                assert_eq!(slower_games(path, mode, true), answer, "{path:?} {mode:?}");
+                assert_eq!(slower_games(path, mode, false), Even, "{path:?} {mode:?}");
             }
         }
     }

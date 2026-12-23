@@ -31,7 +31,7 @@ import java.util.List;
 
 import static org.junit.Assert.*;
 
-/** Who evens out a game slower than the stream, as the PC is told when a stream starts and while it runs. */
+/** Whether the PC evens out a game slower than the stream, as it is told when a stream starts and while it runs. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 29, application = Application.class,
         shadows = GameHostTimingRequestTest.RecordingMoonBridge.class,
@@ -48,10 +48,10 @@ public class GameHostTimingRequestTest {
         @Implementation protected static boolean hostSupportsControlMessage(int type) {
             return supported && type == MoonBridge.CONTROL_MESSAGE_HOST_TIMING;
         }
-        @Implementation protected static boolean sendHostTimingRequest(boolean enabled, int framePacing, boolean keepsRhythm) {
+        @Implementation protected static boolean sendHostTimingRequest(boolean enabled, int framePacing, boolean leftToPc) {
             assertTrue(enabled);
             assertEquals(PreferenceConfiguration.FRAME_PACING_BALANCED, framePacing);
-            sent.add(keepsRhythm ? "this device" : "PC");
+            sent.add(leftToPc ? "PC" : "not the PC");
             return arrives;
         }
     }
@@ -91,22 +91,25 @@ public class GameHostTimingRequestTest {
 
     @Test public void thePcIsToldAtTheStartAndThenOnlyWhatChanged() {
         game.streamConnection.requestHostTiming();
-        assertSent("this device");
+        assertSent("not the PC");
         game.streamConnection.tellSlowerGames();
-        assertSent("this device");
+        assertSent("not the PC");
+        ReflectionHelpers.setField(renderer, "sourceBeatEnabled", false);
+        game.streamConnection.tellSlowerGames();
+        game.streamConnection.tellSlowerGames();
+        assertSent("not the PC", "PC");
         ReflectionHelpers.setField(renderer, "vsyncIntervalNs", AT_120_HZ);
         game.streamConnection.tellSlowerGames();
+        assertSent("not the PC", "PC", "not the PC");
+        ReflectionHelpers.setField(renderer, "sourceBeatEnabled", true);
         game.streamConnection.tellSlowerGames();
-        assertSent("this device", "PC");
-        ReflectionHelpers.setField(renderer, "vsyncIntervalNs", AT_60_HZ);
-        game.streamConnection.tellSlowerGames();
-        assertSent("this device", "PC", "this device");
+        assertSent("not the PC", "PC", "not the PC");
     }
 
     @Test public void aNewConnectionIsToldAgainThoughNothingChanged() {
         game.streamConnection.requestHostTiming();
         game.streamConnection.requestHostTiming();
-        assertSent("this device", "this device");
+        assertSent("not the PC", "not the PC");
     }
 
     @Test public void whatDidNotGoOutIsSentAgain() {
@@ -115,15 +118,15 @@ public class GameHostTimingRequestTest {
         RecordingMoonBridge.arrives = true;
         game.streamConnection.tellSlowerGames();
         game.streamConnection.tellSlowerGames();
-        assertSent("this device", "this device");
+        assertSent("not the PC", "not the PC");
     }
 
     @Test public void theCheckEverySecondTellsThePc() {
         game.connected = true;
         game.streamConnection.requestHostTiming();
-        ReflectionHelpers.setField(renderer, "vsyncIntervalNs", AT_120_HZ);
+        ReflectionHelpers.setField(renderer, "sourceBeatEnabled", false);
         game.adaptation.sampleStreamHealth.run();
-        assertSent("this device", "PC");
+        assertSent("not the PC", "PC");
     }
 
     @Test public void aPcThatDoesNotKnowTheMessageGetsNone() {

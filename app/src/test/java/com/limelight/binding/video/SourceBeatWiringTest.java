@@ -130,7 +130,7 @@ public class SourceBeatWiringTest {
                     assertEquals("mode " + pacing + ", picture " + i, 2 * REFRESH, refreshes[i] - refreshes[i - 1], 2);
                 }
             }
-            assertTrue("mode " + pacing + ": the PC hears so", renderer.keepsSlowerGamesRhythm());
+            assertFalse("mode " + pacing + ": the PC hears so", renderer.leavesSlowerGamesToPc());
         }
     }
 
@@ -205,11 +205,14 @@ public class SourceBeatWiringTest {
     @Test public void aGameAtTheStreamsRateKeepsTheModesOwnRule() {
         MediaCodecDecoderRenderer renderer = renderer(FRAME_PACING_BALANCED, REFRESH);
         for (long refresh : refreshes(renderer, REFRESH)) assertEquals(0, refresh);
-        assertTrue("no reason to leave slower games to the PC", renderer.keepsSlowerGamesRhythm());
+        assertFalse("no reason to leave slower games to the PC", renderer.leavesSlowerGamesToPc());
     }
 
-    /** Where the rule can't be used the pictures keep the mode's own rule, and slower games are the PC's from the start. */
-    @Test public void otherClocksLowestLatencyAndFastScreensLeaveSlowerGamesToThePc() {
+    /**
+     * Where the rule can't be used the pictures keep the mode's own rule. The PC has slower games from the start then, but
+     * only on the device's own screen at a fixed refresh rate up to about 60 Hz, and not with Lowest latency.
+     */
+    @Test public void onlyOnItsOwnSlowScreenAreSlowerGamesLeftToThePc() {
         MediaCodecDecoderRenderer vrr = renderer(FRAME_PACING_BALANCED, REFRESH);
         vrr.prefs.vrr = true;
         MediaCodecDecoderRenderer hostTimes = renderer(FRAME_PACING_BALANCED, REFRESH);
@@ -221,12 +224,14 @@ public class SourceBeatWiringTest {
         ReflectionHelpers.setField(externalScreen, "outputVsyncAvailable", false);
         MediaCodecDecoderRenderer aboveTheScreen = renderer(FRAME_PACING_BALANCED, REFRESH);
         aboveTheScreen.setStreamFrameRateMilliHz(120_000);
-        MediaCodecDecoderRenderer[] renderers = {vrr, hostTimes, off, lowestLatency, externalScreen, aboveTheScreen,
-                renderer(FRAME_PACING_BALANCED, 1_000_000_000L / 90),
+        MediaCodecDecoderRenderer offOnAFastScreen = renderer(FRAME_PACING_BALANCED, 1_000_000_000L / 120);
+        offOnAFastScreen.sourceBeatEnabled = false;
+        MediaCodecDecoderRenderer[] renderers = {hostTimes, off, aboveTheScreen, vrr, lowestLatency, externalScreen,
+                offOnAFastScreen, renderer(FRAME_PACING_BALANCED, 1_000_000_000L / 90),
                 renderer(FRAME_PACING_BALANCED, 1_000_000_000L / 120),
                 renderer(FRAME_PACING_BALANCED, 0)};
         for (int i = 0; i < renderers.length; i++) {
-            assertFalse("renderer " + i, renderers[i].keepsSlowerGamesRhythm());
+            assertEquals("renderer " + i, i < 3, renderers[i].leavesSlowerGamesToPc());
             long periodNs = renderers[i].vsyncIntervalNs == 1_000_000_000L / 90 ? 3_000_000_000L / 90 : 2 * REFRESH;
             if (renderers[i].vsyncIntervalNs == 0) continue;
             for (long refresh : refreshes(renderers[i], periodNs)) assertEquals("renderer " + i, 0, refresh);
@@ -236,22 +241,25 @@ public class SourceBeatWiringTest {
     /** These can also begin in the middle of a stream. */
     @Test public void anUpscalerVulkanOrABluetoothDelayLeavesSlowerGamesToThePcAtOnce() throws Exception {
         MediaCodecDecoderRenderer renderer = renderer(FRAME_PACING_BALANCED, REFRESH);
-        assertTrue(renderer.keepsSlowerGamesRhythm());
+        assertFalse(renderer.leavesSlowerGamesToPc());
         renderer.upscaler = unconstructed(GlesUpscaler.class);
-        assertFalse("upscaler", renderer.keepsSlowerGamesRhythm());
+        assertTrue("upscaler", renderer.leavesSlowerGamesToPc());
         renderer.upscaler = null;
         renderer.vulkanRenderer = new VulkanRendererBridge(0);
-        assertFalse("Vulkan", renderer.keepsSlowerGamesRhythm());
+        assertTrue("Vulkan", renderer.leavesSlowerGamesToPc());
+        renderer.vsyncIntervalNs = 1_000_000_000L / 120;
+        assertFalse("Vulkan on a faster screen", renderer.leavesSlowerGamesToPc());
+        renderer.vsyncIntervalNs = REFRESH;
         renderer.vulkanRenderer = null;
-        assertTrue(renderer.keepsSlowerGamesRhythm());
+        assertFalse(renderer.leavesSlowerGamesToPc());
         try {
             AvSyncOffset.updateAvOffset(true, 150);
-            assertFalse("Bluetooth delay", renderer.keepsSlowerGamesRhythm());
+            assertTrue("Bluetooth delay", renderer.leavesSlowerGamesToPc());
             for (long refresh : refreshes(renderer, 2 * REFRESH)) assertEquals(0, refresh);
         } finally {
             AvSyncOffset.clearAvOffset();
         }
-        assertTrue(renderer.keepsSlowerGamesRhythm());
+        assertFalse(renderer.leavesSlowerGamesToPc());
     }
 
     /** An uneven emulator: 25, 42 and 33 ms in turn, no rhythm to keep. */
@@ -266,17 +274,13 @@ public class SourceBeatWiringTest {
             showTimeline(renderer, readyNs);
             renderer.hostFrameClock.onQueued(i, 5_000_000L + hostNs / 1000);
             assertEquals(0, renderer.vsyncPacer.beatDisplayNs(i, readyNs));
-            if (leftNs == 0 && !renderer.keepsSlowerGamesRhythm()) leftNs = hostNs;
-            else if (leftNs != 0 && renderer.keepsSlowerGamesRhythm()) againNs = hostNs;
+            if (leftNs == 0 && renderer.leavesSlowerGamesToPc()) leftNs = hostNs;
+            else if (leftNs != 0 && !renderer.leavesSlowerGamesToPc()) againNs = hostNs;
         }
         assertEquals("left to the PC after 10 s", 10.5e9, leftNs, 0.5e9);
         assertEquals("tried again 30 s later", 30.1e9, againNs - leftNs, 0.1e9);
-        renderer.vsyncIntervalNs = 1_000_000_000L / 120;
-        assertFalse("a faster screen: at once", renderer.keepsSlowerGamesRhythm());
-        renderer.vsyncIntervalNs = REFRESH;
-        assertTrue(renderer.keepsSlowerGamesRhythm());
         renderer.vsyncPacer.resetPacingOnRecovery();
-        assertTrue("a new decoder", renderer.keepsSlowerGamesRhythm());
+        assertFalse("a new decoder", renderer.leavesSlowerGamesToPc());
     }
 
     /** Keeps the time stamp each picture is released with; there is never a newer output to take. */

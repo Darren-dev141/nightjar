@@ -348,19 +348,25 @@ final class MediaCodecVsyncPacer {
     }
 
     /**
-     * Whether this stream and screen let the app keep a slower game's rhythm by itself ({@link #beatDisplayNs}). Not with
-     * Lowest latency: there no device has shown yet that it is worth the wait. Any thread, without a lock.
+     * Whether a slower game is evened out on this screen at all, by the app or by the PC: only on the device's own, at a
+     * fixed refresh rate up to about 60 Hz. Not with Lowest latency: there no device has shown yet that it is worth the
+     * wait. Any thread, without a lock.
      */
-    private boolean beatFits() {
-        return r.sourceBeatEnabled && r.outputVsyncAvailable && r.vsyncIntervalNs >= BEAT_MIN_REFRESH_NS &&
+    private boolean evensOutSlowerGames() {
+        return r.outputVsyncAvailable && r.vsyncIntervalNs >= BEAT_MIN_REFRESH_NS &&
                 r.prefs.framePacing != PreferenceConfiguration.FRAME_PACING_MIN_LATENCY &&
-                !r.prefs.vrr && !adaptiveInUse() && !r.hostFrameTimes && r.upscaler == null &&
+                !r.prefs.vrr && !adaptiveInUse();
+    }
+
+    /** Whether this stream lets the app do it, by the game's rhythm ({@link #beatDisplayNs}). Any thread, without a lock. */
+    private boolean beatFits() {
+        return evensOutSlowerGames() && r.sourceBeatEnabled && !r.hostFrameTimes && r.upscaler == null &&
                 r.vulkanRenderer == null && !streamExceedsDisplayRefresh() && AvSyncOffset.appliedOffsetMs() == 0;
     }
 
-    /** Whether it does so for now; otherwise the PC evens such a game out. Any thread. */
-    boolean keepsSlowerGamesRhythm() {
-        return beatFits() && r.sourceBeat.keeps();
+    /** Whether the PC is to do it for now, because the app can't or finds no rhythm. Any thread. */
+    boolean leavesSlowerGamesToPc() {
+        return evensOutSlowerGames() && !(beatFits() && r.sourceBeat.keeps());
     }
 
     /**

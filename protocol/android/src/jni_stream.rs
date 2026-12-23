@@ -245,11 +245,10 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_sendHostTimin
     _: JClass,
     enabled: jboolean,
     frame_pacing: jint,
-    keeps_rhythm: jboolean,
+    left_to_pc: jboolean,
 ) -> jboolean {
-    // With variable refresh rate the pacing is always Lowest latency.
     let slower_games = FramePacingMode::from_ordinal(frame_pacing)
-        .map(|mode| slower_games(PicturePath::Android, mode, true, keeps_rhythm == JNI_TRUE))
+        .map(|mode| slower_games(PicturePath::Android, mode, left_to_pc == JNI_TRUE))
         .unwrap_or_default();
     jbool(engine::send(ClientMessage::HostTimingRequest(
         HostTimingRequest {
