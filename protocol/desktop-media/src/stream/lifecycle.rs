@@ -491,7 +491,7 @@ impl Streaming {
             curtain,
             pending_command: None,
             bitrate_busy: false,
-            bitrate_again: false,
+            bitrate_again: None,
             packed_hint_shown: false,
             bitrate_kbps,
             adaptive_bitrate: false,

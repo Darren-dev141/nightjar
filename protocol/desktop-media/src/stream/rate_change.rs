@@ -114,8 +114,9 @@ pub struct RateChange {
     fps_millihz: u32,
     /// The menu's fields.
     pub menu_kbps: u32,
-    /// The menu's last request: an answer to it moves the slider only if it still stands there.
-    asked_kbps: u32,
+    /// The menu's last request, its serial, bitrate and rate: only its answer moves the slider, and
+    /// only if the slider still stands there.
+    asked: (u32, u32, u32),
     pub menu_fps: f64,
 }
 
@@ -150,7 +151,7 @@ impl RateChange {
             bitrate_kbps,
             fps_millihz,
             menu_kbps: bitrate_kbps,
-            asked_kbps: bitrate_kbps,
+            asked: (0, bitrate_kbps, fps_millihz),
             menu_fps: f64::from(fps_millihz) / 1000.0,
         }
     }
@@ -383,7 +384,10 @@ impl RateChange {
         } else {
             0
         };
-        let fps = if fps_millihz != self.fps_millihz {
+        // A rate already on its way is not asked for again with a bitrate: the PC would answer the
+        // first request as superseded.
+        let on_its_way = self.menu_busy() && self.asked.2 == fps_millihz;
+        let fps = if fps_millihz != self.fps_millihz && !on_its_way {
             fps_millihz
         } else {
             0
@@ -399,8 +403,9 @@ impl RateChange {
         if !request.valid() {
             return Err(tr("This stream cannot use the requested size or frame rate.").to_owned());
         }
-        self.asked_kbps = self.menu_kbps;
-        Ok(self.request(Origin::Menu, bitrate, fps, now_ms))
+        let request = self.request(Origin::Menu, bitrate, fps, now_ms);
+        self.asked = (request.serial, self.menu_kbps, fps_millihz);
+        Ok(request)
     }
 
     /// Once a second during the stream: the controller's request, if it wants a change.
@@ -529,7 +534,8 @@ impl RateChange {
         if result.bitrate_kbps > 0 && newest {
             self.bitrate_serial = result.serial;
             self.bitrate_kbps = result.bitrate_kbps;
-            if origin != Origin::Menu || self.menu_kbps == self.asked_kbps {
+            let (serial, asked_kbps, _) = self.asked;
+            if origin != Origin::Menu || (serial, asked_kbps) == (result.serial, self.menu_kbps) {
                 self.menu_kbps = result.bitrate_kbps;
             }
             answer.bitrate_kbps = Some(result.bitrate_kbps);

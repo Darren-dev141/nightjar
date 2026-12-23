@@ -114,6 +114,64 @@ fn the_rate_change_entry_replaces_the_other_bitrate_and_rate_controls() {
     );
 }
 
+/// The slider moved twice before the PC answered: the first answer leaves it where the player put it.
+#[test]
+fn an_older_answer_does_not_move_the_slider_back() {
+    let mut rates = RateChange::new(20_000, 60_000, false, 0, 0);
+    let mut ask = |rates: &mut RateChange, kbps| {
+        rates.menu_kbps = kbps;
+        rates.menu_request(0).unwrap()
+    };
+    let first = ask(&mut rates, 200_000);
+    let second = ask(&mut rates, 350_000);
+    let applied = |request: &RateChangeRequest, kbps| {
+        result(request, kbps, 60_000, Outcome::APPLIED, Outcome::UNCHANGED)
+    };
+    rates.result(&applied(&first, 200_000), 10);
+    assert_eq!(rates.menu_kbps, 350_000);
+    rates.result(&applied(&second, 349_999), 20);
+    assert_eq!(rates.menu_kbps, 349_999, "the PC's own number");
+    // Moved on before the last answer: the slider keeps where it stands.
+    let third = ask(&mut rates, 100_000);
+    rates.menu_kbps = 90_000;
+    rates.result(&applied(&third, 100_000), 30);
+    assert_eq!(rates.menu_kbps, 90_000);
+}
+
+#[test]
+fn a_bitrate_moved_during_a_frame_rate_switch_does_not_ask_for_the_rate_again() {
+    let mut rates = RateChange::new(20_000, 60_000, false, 0, 0);
+    rates.menu_fps = 120.0;
+    let rate = rates.menu_request(0).unwrap();
+    assert_eq!((rate.bitrate_kbps, rate.fps_millihz), (0, 120_000));
+    rates.menu_kbps = 30_000;
+    let bitrate = rates.menu_request(10).unwrap();
+    assert_eq!((bitrate.bitrate_kbps, bitrate.fps_millihz), (30_000, 0));
+    // Refused, the rate can be asked for again.
+    rates.result(
+        &result(
+            &bitrate,
+            30_000,
+            60_000,
+            Outcome::APPLIED,
+            Outcome::UNCHANGED,
+        ),
+        20,
+    );
+    rates.result(
+        &result(
+            &rate,
+            20_000,
+            60_000,
+            Outcome::UNCHANGED,
+            Outcome::refused(Reason::EncoderLimit),
+        ),
+        30,
+    );
+    rates.menu_fps = 120.0;
+    assert_eq!(rates.menu_request(40).unwrap().fps_millihz, 120_000);
+}
+
 #[test]
 fn the_menu_asks_only_for_what_changed_and_shows_every_answer() {
     let mut rates = RateChange::new(20_000, 60_000, false, 0, 0);

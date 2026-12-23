@@ -19,6 +19,8 @@ impl Streaming {
                 notices.push(Notice::HistogramFailed(text));
             }
         }
+        // The bitrate the PC has just taken, as it was asked for.
+        let mut just_set = None;
         for notice in notices {
             match notice {
                 Notice::Terminated(code) => {
@@ -232,6 +234,7 @@ impl Streaming {
                     self.bitrate_busy = false;
                     match result {
                         Ok(kbps) => {
+                            just_set = Some(requested);
                             self.client_took_bitrate = true;
                             self.facts.bitrate_kbps = i32::try_from(kbps).unwrap_or(i32::MAX);
                             // Moved on since: the slider keeps where it stands.
@@ -303,7 +306,13 @@ impl Streaming {
                 | Notice::Started => {}
             }
         }
-        if self.bitrate_again && !self.bitrate_busy {
+        if let Some(kbps) = super::adaptation::waiting_bitrate(
+            &mut self.bitrate_again,
+            self.bitrate_busy,
+            self.adaptive_bitrate,
+            just_set,
+        ) {
+            self.bitrate_kbps = kbps;
             self.set_bitrate();
         }
         self.poll_guests();

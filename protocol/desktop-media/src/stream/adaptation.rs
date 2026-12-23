@@ -289,10 +289,10 @@ impl Streaming {
             return;
         }
         if self.bitrate_busy {
-            self.bitrate_again = true;
+            self.bitrate_again = Some(self.bitrate_kbps);
             return;
         }
-        self.bitrate_again = false;
+        self.bitrate_again = None;
         let client = lock(&self.shared.host_client)
             .clone()
             .expect("connected HTTP client");
@@ -746,6 +746,22 @@ impl Streaming {
     }
 }
 
+/// The bitrate that waited for the answer to another request, to send now: once, and not when the
+/// PC was just asked for that very number or automatic bitrate has taken over.
+pub(super) fn waiting_bitrate(
+    waiting: &mut Option<u32>,
+    busy: bool,
+    automatic: bool,
+    just_set: Option<u32>,
+) -> Option<u32> {
+    if busy {
+        return None;
+    }
+    waiting
+        .take()
+        .filter(|kbps| !automatic && just_set != Some(*kbps))
+}
+
 /// Clears client and host adaptive-bitrate state; returns `true` if a Foundation host ABR
 /// controller had already turned on and needs an asynchronous `AbrRequest::off()` stop.
 fn disable_abr_state(
@@ -789,6 +805,30 @@ mod tests {
     use super::*;
     use nightjar_policy::choices::LowerBitrate;
     use rubylight_protocol::control::LinkReason;
+
+    #[test]
+    fn a_bitrate_set_while_the_pc_answers_goes_out_once_afterwards() {
+        let mut waiting = Some(30_000);
+        assert_eq!(waiting_bitrate(&mut waiting, true, false, None), None);
+        assert_eq!(waiting, Some(30_000), "it waits for the answer");
+        // An answer, an error or the stream doctor's own bitrate: the player's goes out, once.
+        assert_eq!(
+            waiting_bitrate(&mut waiting, false, false, Some(20_000)),
+            Some(30_000)
+        );
+        assert_eq!(waiting_bitrate(&mut waiting, false, false, None), None);
+        // Moved away and back to what the PC has just set: nothing to send.
+        waiting = Some(20_000);
+        assert_eq!(
+            waiting_bitrate(&mut waiting, false, false, Some(20_000)),
+            None
+        );
+        assert_eq!(waiting, None);
+        // Automatic bitrate owns the bitrate from here on.
+        waiting = Some(30_000);
+        assert_eq!(waiting_bitrate(&mut waiting, false, true, None), None);
+        assert_eq!(waiting, None, "nor later");
+    }
 
     /// Disabling adaptive bitrate (including from `set_bitrate_kept(true)`) must succeed even
     /// while a start request is still in flight (`bitrate_busy == true`).

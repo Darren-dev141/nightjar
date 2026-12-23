@@ -1216,6 +1216,57 @@ mod tests {
         );
     }
 
+    /// A controller's A arrives as Enter: it opens the list, picks from it and closes it.
+    #[test]
+    fn enter_and_space_open_a_list_and_close_it_with_their_pick() {
+        for key in [Key::Enter, Key::Space] {
+            let ctx = egui::Context::default();
+            let mut picked = 0;
+            let mut frame = |pressed: Option<Key>| {
+                let events = pressed.map(|key| egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Default::default(),
+                });
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(700.0, 600.0))),
+                    events: events.into_iter().collect(),
+                    ..Default::default()
+                };
+                let mut list = None;
+                ctx.run_ui(input, |ui| {
+                    let shown =
+                        Combo::from_id_salt("side")
+                            .selected_text("Pick")
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut picked, 1, "Left");
+                                ui.selectable_value(&mut picked, 2, "Right");
+                            });
+                    list = Some(shown.response.id);
+                })
+                .textures_delta
+                .clear();
+                let list = list.expect("the list's button");
+                (list, egui::ComboBox::is_open(&ctx, list), picked)
+            };
+            let (button, ..) = frame(None);
+            ctx.memory_mut(|m| m.request_focus(button));
+            frame(None);
+            frame(Some(key));
+            frame(None);
+            assert!(frame(None).1, "{key:?} opens the list");
+            frame(Some(Key::ArrowDown));
+            frame(None);
+            frame(Some(key));
+            frame(None);
+            let (_, open, picked) = frame(None);
+            assert_eq!(picked, 2, "{key:?} picks the second entry");
+            assert!(!open, "{key:?} closes the list");
+        }
+    }
+
     #[test]
     fn a_tap_beside_an_open_list_only_closes_it_on_a_duo() {
         use super::super::safe_area::{Duo, MobileContext, set_mobile_context};

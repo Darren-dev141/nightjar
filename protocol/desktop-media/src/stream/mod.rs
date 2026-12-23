@@ -614,8 +614,9 @@ pub struct Streaming {
     curtain: Option<launch_curtain::StreamCurtain>,
     pub pending_command: Option<usize>,
     pub bitrate_busy: bool,
-    /// The bitrate was set again while the PC still answered: it goes out after the answer.
-    bitrate_again: bool,
+    /// The bitrate set while the PC still answered another request: it goes out after the answer.
+    /// Kept apart from the slider's, which the stream doctor's trial moves to its own.
+    bitrate_again: Option<u32>,
     /// The toast that packed full chroma's copies leave the decoder behind was shown (`doctor::packed_hint`).
     packed_hint_shown: bool,
     pub bitrate_kbps: u32,
