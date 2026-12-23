@@ -17,6 +17,7 @@ import android.view.View;
 import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.binding.video.MediaCodecHelper;
 import com.limelight.nvstream.http.LaunchConfirmation;
+import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.jni.NightjarJni;
 import com.limelight.ui.StreamPresentation;
 import com.limelight.ui.StreamView;
@@ -433,6 +434,29 @@ public class GameRecoveryHoldTest {
             ShadowLooper.idleMainLooper(RecoveryHold.HOLD_MS, TimeUnit.MILLISECONDS);
             assertNull("the reconnect screen stays away", second.spinner);
         } finally {
+            cleanupRecovery(second);
+            cleanupRecovery(first);
+        }
+    }
+
+    /** The banner is the stream's own as well: what the new one says before its first picture stays up after it. */
+    @Test public void aNoticeOfTheNewStreamOutlivesThePicture() throws Exception {
+        Game first = establishedGame();
+        showPicture(first, PixelCopy.SUCCESS);
+        Game second = establishedGame();
+        second.prefConfig.disableWarnings = false;
+        try {
+            nextScreen(second, dropped(first));
+            second.connected = true;
+            second.connectionStatusUpdate(MoonBridge.CONN_STATUS_POOR);
+            second.streamRecovery.endHold();
+            assertFalse(second.streamView.holdsPicture());
+            assertEquals(second.getString(R.string.poor_connection_msg),
+                    second.notificationOverlayView.getText().toString());
+            assertEquals(View.VISIBLE, second.notificationOverlayView.getVisibility());
+            assertEquals(View.VISIBLE, second.requestedNotificationOverlayVisibility);
+        } finally {
+            second.connected = false;
             cleanupRecovery(second);
             cleanupRecovery(first);
         }

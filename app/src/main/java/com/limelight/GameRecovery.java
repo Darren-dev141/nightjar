@@ -560,6 +560,8 @@ final class GameRecovery {
     private RecoveryHold hold;
     // Copies the video surface in place of PixelCopy (tests). Android 7 has no such class, so none is named here.
     StreamScreenshot.PixelCopier holdCopier;
+    // What the hold wrote in the banner; the new stream may write its own there before its first picture.
+    private String holdNotice;
     // The drop the running hold is for was a lost connection (the reconnect screen's word after it).
     private boolean holdDropped;
     // The route check's last word for the PC (silent, or no network), kept for the reconnect screen a hold hands over to.
@@ -636,8 +638,9 @@ final class GameRecovery {
         if (game.notificationOverlayView != null) {
             boolean sessionSwitch = endedForSessionSwitch
                     || game.getIntent().getBooleanExtra(EXTRA_RECOVERY_RELAUNCH, false);
-            game.notificationOverlayView.setText(game.getString(sessionSwitch
-                    ? R.string.stream_recovery_session_switch : R.string.stream_recovery_hold));
+            holdNotice = game.getString(sessionSwitch
+                    ? R.string.stream_recovery_session_switch : R.string.stream_recovery_hold);
+            game.notificationOverlayView.setText(holdNotice);
             game.requestedNotificationOverlayVisibility = android.view.View.VISIBLE;
             // Picture-in-picture hides it, and shows it again on the way out.
             if (!game.isHidingOverlays) game.notificationOverlayView.setVisibility(android.view.View.VISIBLE);
@@ -681,7 +684,7 @@ final class GameRecovery {
         return true;
     }
 
-    /** Ends the hold: the held picture and its banner go. */
+    /** Ends the hold: the held picture and its banner go, but not a notice of the stream's own that took its place. */
     void endHold() {
         if (hold == null) return;
         hold = null;
@@ -690,7 +693,8 @@ final class GameRecovery {
             game.streamView.removeCallbacks(holdPoll);
             game.streamView.holdPicture(null);
         }
-        if (game.notificationOverlayView != null) {
+        if (game.notificationOverlayView != null
+                && game.notificationOverlayView.getText().toString().equals(holdNotice)) {
             game.requestedNotificationOverlayVisibility = android.view.View.GONE;
             game.notificationOverlayView.setVisibility(android.view.View.GONE);
         }
