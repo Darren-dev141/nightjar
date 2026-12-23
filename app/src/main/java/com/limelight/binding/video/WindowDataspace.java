@@ -107,7 +107,7 @@ public final class WindowDataspace {
         return new Probe(nativeProbe(surface, BT2020_HLG, detail), detail);
     }
 
-    /** Loads libwindow-dataspace, which also holds PackedHdr10Plus's native side. */
+    /** Loads libwindow-dataspace, which also holds PackedHdr10Plus's and WrittenTimes' native sides. */
     static synchronized boolean load() {
         if (loaded == null) {
             try {

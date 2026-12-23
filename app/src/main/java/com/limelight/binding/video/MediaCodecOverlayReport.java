@@ -386,6 +386,8 @@ final class MediaCodecOverlayReport {
         }
         int leadUs = MoonBridge.getPhaseLockLeadUs();
         if (leadUs != Integer.MIN_VALUE) decode.append('\n').append(formatReadyLine(leadUs, r.vsyncPacer.reportedRoomNs()));
+        String writtenLine = mediaCodec ? r.writtenTimes.describe() : null;
+        if (writtenLine != null) decode.append('\n').append(writtenLine);
         String hostFrameLine = r.hostFrameTimes && mediaCodec ? r.hostFrameClock.overlayLine() : null;
         if (hostFrameLine != null) decode.append('\n').append(hostFrameLine);
         String schedulerLine = r.hostFrameTimes && mediaCodec ? r.presentScheduler.overlayLine() : null;

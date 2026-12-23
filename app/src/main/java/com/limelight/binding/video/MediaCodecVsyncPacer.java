@@ -28,7 +28,7 @@ import com.limelight.preferences.PreferenceConfiguration;
  * timing updates, fractional V-Sync hold grids, Balanced refresh slots, phase
  * lock reporting, and scheduled release pacing for {@link MediaCodecDecoderRenderer}.
  */
-final class MediaCodecVsyncPacer {
+final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
     private final MediaCodecDecoderRenderer r;
 
     private long nextFrameTimeNanos;
@@ -431,13 +431,16 @@ final class MediaCodecVsyncPacer {
      * configured deadline can be off, and the rule doesn't count the wait that costs. Decoder thread.
      */
     long beatDisplayNs(long ptsUs, long releaseNs) {
-        long vsyncNs, intervalNs, leadNs;
+        long vsyncNs, intervalNs, leadNs, handoffNs;
         boolean grid;
         synchronized (r.vsyncMonitor) {
             grid = beatFits() && r.vsyncTimeNs > 0 && (timelineStands > 0 || !lowestLatency());
             vsyncNs = r.vsyncTimeNs;
             intervalNs = r.vsyncIntervalNs;
-            leadNs = r.vsyncPresentationDeadlineNs;
+            // It is written while it is handed over: the longer of both counts, and the writing can't be done without.
+            long writeNs = writeLeadNs(0);
+            leadNs = r.vsyncPresentationDeadlineNs + writeNs;
+            handoffNs = Math.max(0, BEAT_HANDOFF_NS - writeNs);
         }
         int fpsMilliHz = r.streamFrameRateMilliHz;
         long hostUs = grid ? r.hostFrameClock.hostUsFor(ptsUs) : -1;
@@ -450,7 +453,7 @@ final class MediaCodecVsyncPacer {
         long previousTargetNs = refreshSlot.vsyncNs != 0 ? refreshSlot.targetNs : 0;
         // After a stall Lowest latency goes on with the newest picture, as it does without the rhythm.
         if (!r.sourceBeat.plan(r.refreshSlots, hostUs * 1000, releaseNs, cachedFrameIntervalNs(fpsMilliHz), vsyncNs,
-                intervalNs, leadNs, BEAT_HANDOFF_NS, lowestLatency(), refreshSlot)) {
+                intervalNs, leadNs, handoffNs, lowestLatency(), refreshSlot)) {
             return 0;
         }
         if (holdStampActive) holdStampNs(releaseNs, 1, false);
@@ -504,8 +507,9 @@ final class MediaCodecVsyncPacer {
      * scheduler's hold is the frame's lateness against its host time, which a capture the lock
      * moves keeps; only the vsync the hold lands on follows the new phase, and nothing it decides
      * changes readyNs. Without the report the capture phase drifted across the whole refresh.
+     * A picture the decoder gave out heldNs before readyNs may still be written then ({@link WrittenTimes}).
      */
-    void reportPhaseSlack(long readyNs) {
+    void reportPhaseSlack(long readyNs, long heldNs) {
         // Adaptive refresh has no fixed latch; an upscaled frame is not display-ready yet.
         // hostPhaseLock is read once at the stream start: with the host not taking reports, the
         // rest, and the bridge's locks, would only run to be turned down
@@ -529,11 +533,13 @@ final class MediaCodecVsyncPacer {
             if (r.vsyncTimeNs == 0 || r.vsyncIntervalNs <= 0) {
                 return;
             }
+            long writeLeadNs = writeLeadNs(heldNs);
+            roomNs += writeLeadNs;
             long anchorNs = heldAnchorNs;
             int refreshes = r.heldAnchorRefreshes;
             if (refreshes <= 1 || anchorNs == 0 || heldAnchorGen != displayTimingGen) {
                 intervalNs = r.vsyncIntervalNs;
-                if (!scheduled) roomNs = turnRoomNs(intervalNs);
+                if (!scheduled) roomNs = turnRoomNs(intervalNs, writeLeadNs);
                 slackNs = latchSlackNs(readyNs, r.vsyncTimeNs, intervalNs, r.vsyncPresentationDeadlineNs + roomNs);
             } else {
                 FramePacingPolicy.heldReportGrid(r.vsyncTimeNs, r.vsyncIntervalNs, anchorNs, refreshes, heldReportGridOut);
@@ -1254,15 +1260,21 @@ final class MediaCodecVsyncPacer {
      * then stood for two refreshes 7 and 10 times a minute there instead of 88 and 81, and came 1.6 and 0.3 ms later. Up to
      * about 60 Hz Lowest latency hands them over as they come and holds none behind a late one, so all of them pay for the
      * room and it is half as long, with "Lowest delay" too: 33 instead of 96 times a minute, for 0.9 ms. No device has shown
-     * yet what it brings that mode on other screens.
+     * yet what it brings that mode on other screens. A picture that is still being written needs {@code writeLeadNs}
+     * everywhere, half a refresh in all at most.
      */
-    private long turnRoomNs(long intervalNs) {
+    private long turnRoomNs(long intervalNs, long writeLeadNs) {
+        long roomNs = writeLeadNs;
         if (lowestLatency()) {
-            if (intervalNs >= BEAT_MIN_REFRESH_NS) return atScreenRate(intervalNs) ? TURN_ROOM_NS / 2 : 0;
-            return refreshSlotsActive && r.prefs.fractionalVsync && VsyncTimeline.about120Hz(intervalNs) ? TURN_ROOM_NS : 0;
+            if (intervalNs >= BEAT_MIN_REFRESH_NS) {
+                if (atScreenRate(intervalNs)) roomNs += TURN_ROOM_NS / 2;
+            } else if (refreshSlotsActive && r.prefs.fractionalVsync && VsyncTimeline.about120Hz(intervalNs)) {
+                roomNs += TURN_ROOM_NS;
+            }
+        } else if (refreshSlotsActive && wantsTurns()) {
+            roomNs = TURN_ROOM_NS + Math.max(turnHandoffNs(intervalNs), writeLeadNs);
         }
-        return refreshSlotsActive && wantsTurns() ?
-                Math.min(TURN_ROOM_NS + turnHandoffNs(intervalNs), intervalNs / 2) : 0;
+        return Math.min(roomNs, intervalNs / 2);
     }
 
     private boolean wantsTurns() {
@@ -1312,7 +1324,20 @@ final class MediaCodecVsyncPacer {
      * that much earlier, so that hardly one waits a refresh longer for it.
      */
     private long turnHandoffNs(long intervalNs) {
-        return r.hostPhaseLock && keepsReserve(intervalNs) ? TURN_HANDOFF_NS : 0;
+        return r.hostPhaseLock && keepsReserve(intervalNs) ? Math.max(TURN_HANDOFF_NS, writeLeadNs(0)) : 0;
+    }
+
+    /** How much earlier a picture has to go because it is still being written, half a refresh at most. */
+    private long writeLeadNs(long heldNs) {
+        return Math.min(r.writtenTimes.leadNs(heldNs, r.vsyncPresentationDeadlineNs), r.vsyncIntervalNs / 2);
+    }
+
+    @Override public long intervalNs() {
+        return r.vsyncIntervalNs;
+    }
+
+    @Override public long deadlineNs() {
+        return r.vsyncPresentationDeadlineNs;
     }
 
     private long stampRefreshSlot(long releaseNs, long vsyncNs, long intervalNs, long deadlineNs,
@@ -1430,6 +1455,7 @@ final class MediaCodecVsyncPacer {
         @Override public void release(long releaseNs, long dueNs, boolean planned, long holdNs, boolean late,
                                       int inFlightCount) {
             long nowNs = System.nanoTime();
+            long outputNs = r.frameLatencyStats.getOutputNs(r.heldIndex);
             if (r.upscaler == null) {
                 r.frameLatencyStats.onScheduledHandedOff(r.heldIndex, planned ? dueNs : 0, holdNs, late, inFlightCount,
                         nowNs, releaseNs, r.framePresenter.reportsRenderTimes());
@@ -1440,7 +1466,7 @@ final class MediaCodecVsyncPacer {
             r.framePresenter.releaseOutputFrame(r.heldIndex, releaseNs);
             // Sample the final output after any scheduler replacement and before codec handoff.
             // Never report 60 Hz phase slack when the stream runs above the reported display rate.
-            if (!streamExceedsDisplayRefresh()) reportPhaseSlack(nowNs);
+            if (!streamExceedsDisplayRefresh()) reportPhaseSlack(nowNs, outputNs > 0 ? nowNs - outputNs : 0);
         }
     }
 

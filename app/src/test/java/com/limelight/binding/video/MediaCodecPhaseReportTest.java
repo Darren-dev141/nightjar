@@ -1244,6 +1244,85 @@ public class MediaCodecPhaseReportTest {
                 ReflectionHelpers.ClassParameter.from(long.class, readyNs));
     }
 
+    /** A picture given out 2 ms before it is written makes its refresh only when the PC sends it that much earlier. */
+    @Test public void thePcIsToldWhenAPictureIsStillBeingWritten() {
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
+            MediaCodecDecoderRenderer renderer = renderer(controller.get(), false);
+            samplePhase(renderer);
+            report(renderer, VSYNC_NS - 5_000_000L);
+            renderer.writtenTimes.start(2_000_000L, null, renderer.vsyncPacer);
+            report(renderer, VSYNC_NS - 5_000_000L);
+            assertEquals("Debug still says when it came out", 2_000_000L, renderer.vsyncPacer.reportedRoomNs());
+            // One that waited here for 1.5 ms was written meanwhile, but for the rest.
+            renderer.vsyncPacer.reportPhaseSlack(VSYNC_NS - 5_000_000L, 1_500_000L);
+            assertEquals(java.util.Arrays.asList(3_000_000L, 1_000_000L, 2_500_000L), SlackBridge.slacks);
+
+            // On top of the room a mode asks for anyway: 1 ms with Lowest latency at 60 Hz, 2 ms where pictures have turns.
+            renderer.setStreamFrameRateMilliHz(60_000);
+            renderer.vsyncIntervalNs = 1_000_000_000L / 60;
+            SlackBridge.slacks.clear();
+            report(renderer, VSYNC_NS - 7_000_000L);
+            assertEquals(3_000_000L, renderer.vsyncPacer.reportedRoomNs());
+            renderer.prefs.framePacing = PreferenceConfiguration.FRAME_PACING_BALANCED;
+            ReflectionHelpers.setField(renderer.vsyncPacer, "refreshSlotsActive", true);
+            report(renderer, VSYNC_NS - 7_000_000L);
+            assertEquals(4_000_000L, renderer.vsyncPacer.reportedRoomNs());
+            assertEquals(java.util.Arrays.asList(2_000_000L, 1_000_000L), SlackBridge.slacks);
+
+            // Where every picture stays for two refreshes it is the writing alone.
+            ReflectionHelpers.setField(renderer.vsyncPacer, "heldAnchorNs", VSYNC_NS);
+            ReflectionHelpers.setField(renderer.vsyncPacer, "heldAnchorGen",
+                    ReflectionHelpers.<Integer>getField(renderer.vsyncPacer, "displayTimingGen"));
+            renderer.heldAnchorRefreshes = 2;
+            report(renderer, VSYNC_NS - 7_000_000L);
+            assertEquals(2_000_000L, renderer.vsyncPacer.reportedRoomNs());
+        }
+    }
+
+    /** On the way from the decoder to the screen: the stream's own figure counts from the output, whatever the pacing. */
+    @Test public void theOutputPathMeasuresWhenPicturesAreWritten() throws Exception {
+        for (int pacing : new int[] {PreferenceConfiguration.FRAME_PACING_MIN_LATENCY,
+                PreferenceConfiguration.FRAME_PACING_BALANCED, PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS}) {
+            try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
+                MediaCodecDecoderRenderer renderer = renderer(controller.get(), false);
+                renderer.prefs.framePacing = pacing;
+                renderer.setStreamFrameRateMilliHz((int) (1_000_000_000_000L / INTERVAL_NS));
+                samplePhase(renderer);
+                long[] answer = new long[3];
+                boolean[] answered = {true};
+                renderer.writtenTimes.start(0, new WrittenTimes.Probe() {
+                    @Override public boolean ask(int id) {
+                        answer[0] = id;
+                        return true;
+                    }
+
+                    @Override public boolean poll(long[] out) {
+                        if (answered[0]) return false;
+                        answered[0] = true;
+                        System.arraycopy(answer, 0, out, 0, 3);
+                        return true;
+                    }
+                }, renderer.vsyncPacer);
+                renderer.videoDecoder = MediaCodec.createDecoderByType("video/avc");
+                try {
+                    for (int i = 0; i < 8; i++) {
+                        long outNs = VSYNC_NS + i * INTERVAL_NS;
+                        renderer.framePresenter.noteDecoderOutput(i, i + 1L, outNs);
+                        // It is handed over a millisecond after it came out.
+                        releaseOutput(renderer, i, outNs + 1_000_000L);
+                        answer[1] = outNs + 4_000_000L;
+                        answer[2] = outNs + 6_000_000L;
+                        answered[0] = i == 0;
+                        renderer.writtenTimes.tick(outNs + 7_000_000L);
+                    }
+                } finally {
+                    renderer.videoDecoder.release();
+                }
+                assertEquals("pacing " + pacing, 4_000_000L, renderer.writtenTimes.lagNs());
+            }
+        }
+    }
+
     /** An instance whose constructor never ran (no GL thread): only its presence is read. */
     static <T> T unconstructed(Class<T> type) throws Exception {
         Field theUnsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");

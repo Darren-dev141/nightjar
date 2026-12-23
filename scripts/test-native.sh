@@ -54,7 +54,7 @@ export TEST_NATIVE_JOBS=${TEST_NATIVE_JOBS:-$(nproc 2>/dev/null || getconf _NPRO
 printf '%s\n' vulkan_frame_pacer vulkan_present_scheduler pyrowave_schedule pyrowave_present_timing \
     pyrowave_presentation pyrowave_device_path pyrowave_image_hold pyrowave_present_poll \
     vulkan_front_buffer vulkan_output_format vulkan_decoder_fence vulkan_hdr10plus vulkan_ycbcr_components \
-    window_dataspace frame_warp_mask lens_draw aaudio_queue dualsense_usb_audio aaudio_output |
+    window_dataspace written_time frame_warp_mask lens_draw aaudio_queue dualsense_usb_audio aaudio_output |
     xargs -P "$TEST_NATIVE_JOBS" -n 1 bash scripts/test-native.sh --case
 
 if [ "${TEST_NATIVE_SKIP_WORKSPACE_TESTS:-0}" != "1" ]; then

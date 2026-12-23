@@ -64,7 +64,7 @@ public class DecoderBenchmarkCompatibilityTest {
     @Test
     @Config(shadows = com.limelight.PcViewLifecycleTest.NoNativeMoonBridge.class,
             instrumentedPackages = "com.limelight.nvstream.jni")
-    public void automaticGoesByTheTimeUntilAPictureIsWritten() {
+    public void automaticGoesByTheTimeUntilAPictureIsWritten() throws Exception {
         ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
         MediaCodecHelper.forgetCodecList();
         android.media.MediaCodecInfo avc = decoder("c2.acme.avc.decoder", "video/avc");
@@ -84,6 +84,25 @@ public class DecoderBenchmarkCompatibilityTest {
             assertEquals(4000L, DecoderBenchmark.writtenLagUs(app, "c2.acme.hevc.decoder", "video/hevc"));
             assertEquals("the settings and the export say what they always said", "H.264 2.5 ms \u00b7 HEVC 2.0 ms",
                     DecoderBenchmark.summary(app));
+
+            // The stream starts with it: less for a smaller picture than the test's, the same for a larger one.
+            MediaCodecDecoderRenderer renderer = stream(activity.get());
+            renderer.configuredFormat = android.media.MediaFormat.createVideoFormat("video/hevc", 1920, 1080);
+            renderer.videoDecoder = android.media.MediaCodec.createByCodecName("c2.acme.hevc.decoder");
+            renderer.initialWidth = 1920;
+            renderer.initialHeight = 1080;
+            assertEquals("no output fence: what comes out is written", 0L,
+                    (long) ReflectionHelpers.callInstanceMethod(renderer, "benchmarkedLagNs"));
+            renderer.configuredFormat.setInteger("vendor.qti-ext-output-fence.enable", 1);
+            long[] expected = {4_000_000L, 1_777_777L, 4_000_000L};
+            int[] heights = {1080, 720, 2160};
+            for (int i = 0; i < heights.length; i++) {
+                renderer.initialWidth = heights[i] * 16 / 9;
+                renderer.initialHeight = heights[i];
+                assertEquals(expected[i], (long) ReflectionHelpers.callInstanceMethod(renderer, "benchmarkedLagNs"));
+            }
+            renderer.videoDecoder.release();
+            renderer.videoDecoder = null;
 
             // Not known of one of them: the two kinds of time don't compare.
             stored.edit().remove(DecoderBenchmark.WRITTEN_PREFIX + "video/avc|c2.acme.avc.decoder").commit();

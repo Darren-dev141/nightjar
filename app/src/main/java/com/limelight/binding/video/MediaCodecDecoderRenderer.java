@@ -129,6 +129,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     final DecoderQueuePolicy.InFlight inFlight = new DecoderQueuePolicy.InFlight();
     final DecoderQueuePolicy.Debt debt = new DecoderQueuePolicy.Debt();
     final CompositorWatch compositorWatch = new CompositorWatch();
+    final WrittenTimes writtenTimes = new WrittenTimes();
     Handler latencyHandler;
     volatile Handler renderCallbackHandler;
     BufferedWriter latencyCsv;
@@ -358,6 +359,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 + streamFrameRateMilliHz + "|" + prefs.framePacing;
     }
     public void setRenderTarget(Surface renderTarget, int width, int height) { this.renderTarget = renderTarget; renderWidth = width; renderHeight = height; }
+    /** The view behind the render target, null for a TextureView: the system tells it when a picture was written. */
+    public void setVideoView(android.view.SurfaceView view) { writtenTimes.setView(view); }
     public void updateRenderSize(int width, int height) { if (width > 0 && height > 0) { renderWidth = width; renderHeight = height; } }
     void noteFrameRendered() {
         pendingRenderedFrames.incrementAndGet();
@@ -617,7 +620,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public boolean willHoldForExternalDisplay(int fps, float displayHz) {
         return vsyncPacer.willHoldForExternalDisplay(fps, displayHz);
     }
-    private void reportPhaseSlack(long readyNs) { vsyncPacer.reportPhaseSlack(readyNs); }
+    private void reportPhaseSlack(long readyNs) { vsyncPacer.reportPhaseSlack(readyNs, 0); }
     private void updateDisplayTiming() { vsyncPacer.updateDisplayTiming(); }
     @Override public void doFrame(long frameTimeNanos) { vsyncPacer.doFrame(frameTimeNanos); }
     void onFrameTimeline(long frameTimeNanos, long expectedPresentNs, long deadlineNs) { vsyncPacer.onFrameTimeline(frameTimeNanos, expectedPresentNs, deadlineNs); }
@@ -703,6 +706,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         refreshSlotsEnabled = MediaCodecHelper.debugSwitch("refresh_slots", true);
         sourceBeatEnabled = MediaCodecHelper.debugSwitch("source_beat", true);
         startHostFrameClock(trackContentRate, clockSync);
+        writtenTimes.start(benchmarkedLagNs(), vsyncPacer);
         if (asyncMode.isActive()) {
             asyncMode.commitMode();
             asyncMode.startPerformanceHints();
@@ -710,6 +714,21 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             startRendererThread();
         }
         if (vulkanRenderer == null) vsyncPacer.startChoreographerThread();
+    }
+
+    /**
+     * What the decoder test found for this stream's decoder at 1080p. A smaller picture is written sooner; for a larger
+     * one it is the least it takes. Without its output fence a decoder gives out what it has written, and the test's
+     * figure is only the way to its reader.
+     */
+    private long benchmarkedLagNs() {
+        MediaCodec decoder = videoDecoder;
+        MediaFormat format = configuredFormat;
+        if (decoder == null || format == null || vulkanRenderer != null || upscaler != null) return 0;
+        if (!VendorLowLatencyKeys.asksForOutputFence(format)) return 0;
+        long lagNs = DecoderBenchmark.writtenLagUs(context, decoder.getName(), format.getString(MediaFormat.KEY_MIME)) * 1000;
+        long pixels = (long) initialWidth * initialHeight;
+        return Math.min(lagNs, lagNs * pixels / (DecoderBenchmark.CLIP_WIDTH * DecoderBenchmark.CLIP_HEIGHT));
     }
 
     void startHostFrameClock(boolean trackContentRate, boolean clockSync) {

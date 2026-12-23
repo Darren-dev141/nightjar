@@ -338,6 +338,28 @@ public class SourceBeatWiringTest {
         }
     }
 
+    /**
+     * Pictures out of the decoder 3 ms before the last moment for a refresh, in one stream written only 4 ms later. That
+     * is no hand-over a picture may just make: with Lowest latency too the first of the rhythm goes to the next one.
+     */
+    @Test public void aPictureStillBeingWrittenWaitsForTheRefreshItReaches() {
+        for (int pacing : MODES) {
+            long[] refresh = new long[2];
+            for (int written = 0; written < 2; written++) {
+                MediaCodecDecoderRenderer renderer = renderer(pacing, REFRESH);
+                renderer.writtenTimes.start(written * 4_000_000L, null, renderer.vsyncPacer);
+                for (int i = 0; i <= LEARNING; i++) {
+                    long readyNs = START - 3_000_000L + i * 2 * REFRESH;
+                    showTimeline(renderer, readyNs);
+                    renderer.hostFrameClock.onQueued(i, 5_000_000L + i * 2 * REFRESH / 1000);
+                    refresh[written] = renderer.vsyncPacer.beatDisplayNs(i, readyNs);
+                }
+                assertNotEquals("mode " + pacing, 0, refresh[written]);
+            }
+            assertEquals("mode " + pacing, REFRESH, refresh[1] - refresh[0], 2);
+        }
+    }
+
     @Test public void withoutItTheSamePicturesStayForOneAndThreeRefreshes() {
         long intervalNs = 1_000_000_000L / 60;
         RefreshSlots slots = new RefreshSlots();

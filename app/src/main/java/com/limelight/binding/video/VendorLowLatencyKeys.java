@@ -1,5 +1,7 @@
 package com.limelight.binding.video;
 
+import android.media.MediaFormat;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -45,6 +47,9 @@ final class VendorLowLatencyKeys {
     static final Collection<String> QUALCOMM_DECLARED_ONLY = Collections.unmodifiableList(Arrays.asList(
             "vendor.qti-ext-dec-info-misr.disable", "vendor.qti-ext-dec-instant-decode.enable",
             "vendor.qti-ext-dec-error-correction.conceal"));
+    // With either of them a Snapdragon decoder may give a picture out before it is written.
+    private static final String SOFTWARE_OUTPUT_FENCE = "vendor.qti-ext-output-sw-fence-enable.value";
+    private static final String OUTPUT_FENCE = "vendor.qti-ext-output-fence.enable";
     // Even unrelated decoders can list these keys. On the Lenovo Legion Tab Y700,
     // c2.dolby.decoder.hevc declares picture-order and the output-fence pair, but they
     // broke the picture into white line segments (issue 129).
@@ -59,8 +64,8 @@ final class VendorLowLatencyKeys {
         known.put("vendor.qti-ext-dec-low-latency.enable", 1);
         known.put("vendor.qti-ext-dec-picture-order.enable", 1);
         // Snapdragon 8 Gen 2 and newer hold output behind a fence; a software fence releases it sooner.
-        known.put("vendor.qti-ext-output-sw-fence-enable.value", 1);
-        known.put("vendor.qti-ext-output-fence.enable", 1);
+        known.put(SOFTWARE_OUTPUT_FENCE, 1);
+        known.put(OUTPUT_FENCE, 1);
         known.put("vendor.qti-ext-output-fence.fence_type", 1);
         // Moonlight V+ (qiin2333/moonlight-vplus, GPL-3.0) also asks Snapdragon decoders to skip
         // the per-frame MISR checksum, to decode without output batching and to conceal a lost
@@ -344,6 +349,11 @@ final class VendorLowLatencyKeys {
 
     static boolean isKnown(String key) {
         return containsIgnoreCase(KNOWN.keySet(), key);
+    }
+
+    /** Whether a decoder set up with this format was asked for its output fence. */
+    static boolean asksForOutputFence(MediaFormat format) {
+        return format.containsKey(SOFTWARE_OUTPUT_FENCE) || format.containsKey(OUTPUT_FENCE);
     }
 
     /** Keys that only switch the low-latency mode itself, kept on the last fallback try. */

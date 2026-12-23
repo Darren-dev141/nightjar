@@ -484,6 +484,7 @@ final class MediaCodecFramePresenter {
         r.recovery.noteOutput(ptsUs);
         r.reconfigure.noteOutput(ptsUs);
         r.vulkanHelper.recordFrameWarpPts(index, ptsUs);
+        r.writtenTimes.gaveOut(index, outputNs);
         long decodeNs = r.frameLatencyStats.onDecoderOutput(index, ptsUs, outputNs);
         KeyframeSafetyNet safetyNet = r.keyframeSafetyNet;
         if (safetyNet == null) return;
@@ -853,7 +854,7 @@ final class MediaCodecFramePresenter {
                 releaseOutputFrame(lastIndex, displayAtNs);
                 // A codec handoff may block past the latch. Report the time the frame was
                 // ready to submit, before that wait, just as on the Choreographer path.
-                if (!exceedsRefresh && !fastVsyncPaced) r.vsyncPacer.reportPhaseSlack(releaseNs);
+                if (!exceedsRefresh && !fastVsyncPaced) r.vsyncPacer.reportPhaseSlack(releaseNs, 0);
             }
         }
         // Artemis counts the frame it presents. Its decode time ended when the
@@ -1019,6 +1020,7 @@ final class MediaCodecFramePresenter {
     };
 
     private void releaseOutputFrameImmediate(int index, boolean zeroTimestamp) {
+        r.writtenTimes.handedOver(index, r.nowNs(), 0, r.latencyHandler);
         if (zeroTimestamp) {
             // Opt-in GPU Raw immediate release: bypasses future vsync timestamp gating.
             r.videoDecoder.releaseOutputBuffer(index, 0L);
@@ -1034,6 +1036,7 @@ final class MediaCodecFramePresenter {
         } else if (current == null && presentationTimeNs == 0L) {
             // Passing 0L to releaseOutputBuffer(int, long) stamps an epoch-0 timestamp, which
             // suppresses OnFrameRenderedListener and pacing on Qualcomm C2 (Rubylight #176).
+            r.writtenTimes.handedOver(index, r.nowNs(), 0, r.latencyHandler);
             r.videoDecoder.releaseOutputBuffer(index, true);
         } else {
             // Bluetooth A/V sync: the stream-latched constant shift of the shown frame's presentation
@@ -1042,6 +1045,7 @@ final class MediaCodecFramePresenter {
             // computed; only SurfaceFlinger presentation moves, by the same amount for every frame.
             // The epoch-0 branch above is reached before this, so that fallback is never shifted.
             long shiftedNs = AvSyncOffset.shiftedPresentationNs(presentationTimeNs);
+            if (current == null) r.writtenTimes.handedOver(index, r.nowNs(), shiftedNs, r.latencyHandler);
             r.videoDecoder.releaseOutputBuffer(index, current == null ? shiftedNs :
                     current.needsPts() ? current.releaseFrame(shiftedNs, r.vulkanHelper.frameWarpPtsUs(index)) :
                             current.releaseFrame(shiftedNs));

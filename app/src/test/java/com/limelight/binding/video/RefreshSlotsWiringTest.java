@@ -146,6 +146,18 @@ public class RefreshSlotsWiringTest {
         assertEquals("the vsync queue releases on the display's beat", SLOT + INTERVAL - INTERVAL / 2, stamp);
     }
 
+    /** A decoder that gives a picture out 3 ms before it is written: up to Android 12 the refresh needs it written. */
+    @Test public void aPictureStillBeingWrittenIsPlannedForTheRefreshItReaches() {
+        for (long before : new long[] {2_000_000L, 3_200_000L}) {
+            MediaCodecDecoderRenderer renderer = renderer(120_000, INTERVAL, true);
+            ReflectionHelpers.setField(renderer, "hostPhaseLock", true);
+            renderer.writtenTimes.start(3_000_000L, null, renderer.vsyncPacer);
+            assertEquals("handed over " + before + " before the deadline",
+                    SLOT + (before < 3_000_000L ? INTERVAL : 0) - INTERVAL / 2,
+                    renderer.vsyncPacer.planRefreshSlot(SLOT - LEAD - before));
+        }
+    }
+
     /** The vsync queue (other PCs) always releases as far ahead of the latch: slips must not stay for good (nightjar#7). */
     @Test public void theVsyncQueueGivesItBackByTheClock() {
         MediaCodecDecoderRenderer renderer = renderer(120_000, INTERVAL, true);

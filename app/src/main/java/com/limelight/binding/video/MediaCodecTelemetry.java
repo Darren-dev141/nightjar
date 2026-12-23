@@ -272,6 +272,7 @@ final class MediaCodecTelemetry {
                 public void run() {
                     r.latencyHandler.removeCallbacks(r.updateLatencyStats);
                     r.frameLatencyStats.discardPending("stream_ended");
+                    r.writtenTimes.stop();
                     if (r.latencyCsv == null && r.frameLatencyStats.hasCompletedFrames()) {
                         ensureLatencyCsvOpen(true);
                     }
