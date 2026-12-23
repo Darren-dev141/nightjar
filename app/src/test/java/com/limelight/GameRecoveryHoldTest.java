@@ -19,6 +19,7 @@ import com.limelight.binding.video.MediaCodecHelper;
 import com.limelight.nvstream.http.LaunchConfirmation;
 import com.limelight.nvstream.jni.NightjarJni;
 import com.limelight.ui.StreamPresentation;
+import com.limelight.ui.StreamView;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -371,6 +372,41 @@ public class GameRecoveryHoldTest {
             assertHolds("until its first picture", second);
         } finally {
             second.connected = false;
+            cleanupRecovery(second);
+            cleanupRecovery(first);
+        }
+    }
+
+    /** It lies over the video: it goes at the refresh after the new stream's first picture, not before and not later. */
+    @Test public void thePictureGoesWithTheFirstNewPictureOnTheScreen() throws Exception {
+        Game first = establishedGame();
+        showPicture(first, PixelCopy.SUCCESS);
+        Game second = establishedGame();
+        java.util.ArrayDeque<Runnable> refresh = new java.util.ArrayDeque<>();
+        try {
+            nextScreen(second, dropped(first));
+            StreamView view = new StreamView(second) {
+                @Override public void postOnAnimation(Runnable action) { refresh.add(action); }
+                @Override public boolean removeCallbacks(Runnable action) { return refresh.remove(action); }
+            };
+            second.streamView = view;
+            second.streamRecovery.showHold();
+            for (int i = 0; i < 3; i++) {
+                assertEquals("one look a refresh", 1, refresh.size());
+                refresh.remove().run();
+                assertHolds("no picture yet", second);
+            }
+            ReflectionHelpers.setField(second.decoderRenderer, "lastVideoFrameTimeMs", 1L);
+            refresh.remove().run();
+            assertHolds("received, not shown", second);
+            ReflectionHelpers.callInstanceMethod(second.decoderRenderer, "noteFrameRendered");
+            refresh.remove().run();
+            assertFalse(view.holdsPicture());
+            assertEquals(View.GONE, second.notificationOverlayView.getVisibility());
+            assertTrue("no more looks", refresh.isEmpty());
+            ShadowLooper.idleMainLooper(RecoveryHold.HOLD_MS, TimeUnit.MILLISECONDS);
+            assertNull("the reconnect screen stays away", second.spinner);
+        } finally {
             cleanupRecovery(second);
             cleanupRecovery(first);
         }

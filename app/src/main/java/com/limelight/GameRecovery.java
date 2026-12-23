@@ -642,19 +642,22 @@ final class GameRecovery {
             // Picture-in-picture hides it, and shows it again on the way out.
             if (!game.isHidingOverlays) game.notificationOverlayView.setVisibility(android.view.View.VISIBLE);
         }
-        game.bitrateHandler.removeCallbacks(holdPoll);
-        game.bitrateHandler.postDelayed(holdPoll, 100);
+        pollHeldFirstFrame();
     }
 
-    /** The new stream's first frame ends the hold. */
+    /**
+     * The new stream's first picture on the screen ends the hold: looked for once a refresh, so the held one covers it
+     * for no longer than that. A stream that stopped gets no more pictures.
+     */
     private void pollHeldFirstFrame() {
-        if (hold == null || game.isFinishing() || game.isDestroyed()) return;
+        if (hold == null || game.streamView == null || game.displayedFailureDialog || game.isFinishing() || game.isDestroyed()) return;
         MediaCodecDecoderRenderer renderer = game.decoderRenderer;
-        if (!game.displayedFailureDialog && game.connected && renderer != null && renderer.hasReceivedVideo()) {
+        if (renderer != null && renderer.hasShownVideo()) {
             endHold();
             return;
         }
-        game.bitrateHandler.postDelayed(holdPoll, 100);
+        game.streamView.removeCallbacks(holdPoll);
+        game.streamView.postOnAnimation(holdPoll);
     }
 
     /** The hold ran out with no stream back, or there is no picture: the reconnect screen, as without a hold. */
@@ -683,8 +686,10 @@ final class GameRecovery {
         if (hold == null) return;
         hold = null;
         game.bitrateHandler.removeCallbacks(holdExpired);
-        game.bitrateHandler.removeCallbacks(holdPoll);
-        if (game.streamView != null) game.streamView.holdPicture(null);
+        if (game.streamView != null) {
+            game.streamView.removeCallbacks(holdPoll);
+            game.streamView.holdPicture(null);
+        }
         if (game.notificationOverlayView != null) {
             game.requestedNotificationOverlayVisibility = android.view.View.GONE;
             game.notificationOverlayView.setVisibility(android.view.View.GONE);

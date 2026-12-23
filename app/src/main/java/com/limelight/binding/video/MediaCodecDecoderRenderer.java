@@ -91,6 +91,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     PerfOverlayListener perfListener;
     AtomicInteger codecRecoveryType = new AtomicInteger(CR_RECOVERY_TYPE_NONE);
     final AtomicInteger pendingRenderedFrames = new AtomicInteger();
+    /** A picture of this stream went to the screen ({@link #hasShownVideo}). */
+    volatile boolean pictureShown;
     final Object codecRecoveryMonitor = new Object(), vsyncMonitor = new Object();
     long hangResetTimeoutMs = MediaCodecRecovery.HANG_RESET_TIMEOUT_MS, streamStartMs = -1, streamStartUptimeMs, latencyCsvBytes, balancedOnOutput, balancedOnVsync, vulkanOutputs, phaseReports;
     volatile long vsyncTimeNs, vsyncIntervalNs, vsyncPresentationDeadlineNs, appVsyncOffsetNs;
@@ -233,6 +235,25 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public static String formatLatencyOverlay(Context context, double[][] summary, float decodeAverageMs) { return formatLatencyOverlay(context, summary, decodeAverageMs, false); }
     static String formatLatencyOverlay(Context context, double[][] summary, float decodeAverageMs, boolean pyroWave) { return MediaCodecTelemetry.formatLatencyOverlay(context, summary, decodeAverageMs, pyroWave); }
     public boolean hasReceivedVideo() { return lastVideoFrameTimeMs != 0; }
+
+    /**
+     * Whether a picture of this stream was given to the screen, not only received. Asked once a refresh until it is so.
+     */
+    public boolean hasShownVideo() {
+        if (pictureShown || !hasReceivedVideo()) return pictureShown;
+        VulkanRendererBridge vulkan = vulkanRenderer;
+        if (vulkan != null) {
+            // Only the statistics read this count otherwise, once a second: they get these pictures from us.
+            int presented = vulkan.takePresentedFrames();
+            pendingRenderedFrames.addAndGet(presented);
+            if (presented > 0) pictureShown = true;
+        } else if ((videoFormat & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0) {
+            pyroWaveRenderer.pollRenderedFrames(frameLatencyStats);
+            if (pyroWaveRenderer.hasShownPicture()) pictureShown = true;
+        }
+        return pictureShown;
+    }
+
     public boolean hasRecentVideoFrames(long nowMs) { return lastVideoFrameTimeMs != 0 && nowMs - lastVideoFrameTimeMs < 2000; }
     /** The last stats window's frame loss as measured, however few frames it had. */
     public float getMeasuredFrameLossPercent() { return telemetry.networkFrameLossPercent; }
@@ -332,7 +353,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     }
     public void setRenderTarget(Surface renderTarget, int width, int height) { this.renderTarget = renderTarget; renderWidth = width; renderHeight = height; }
     public void updateRenderSize(int width, int height) { if (width > 0 && height > 0) { renderWidth = width; renderHeight = height; } }
-    void noteFrameRendered() { pendingRenderedFrames.incrementAndGet(); }
+    void noteFrameRendered() {
+        pendingRenderedFrames.incrementAndGet();
+        if (!pictureShown) pictureShown = true;
+    }
     private void setupUpscaling() { vulkanHelper.setupUpscaling(); }
     static String pyroWaveModeName(UpscalingPolicy.Mode mode, String bilinearName) { return MediaCodecVulkanHelper.pyroWaveModeName(mode, bilinearName); }
 

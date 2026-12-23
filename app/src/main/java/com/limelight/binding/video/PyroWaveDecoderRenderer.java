@@ -36,6 +36,7 @@ public final class PyroWaveDecoderRenderer {
     private String driverStatus = "";
     private volatile long lastSubmissionDurationNs;
     private volatile float lastRecordLossPercent;
+    private volatile boolean pictureShown;
     private final long[] eventBuf = new long[128 * FrameLatencyStats.PYROWAVE_EVENT_STRIDE];
     // Native work that changes or needs the renderer (submit, early chunks, event polling, HDR and Frame Warp
     // setup) runs under nativeLock; the object monitor guards only the cheap state the getters read (handle,
@@ -456,8 +457,22 @@ public final class PyroWaveDecoderRenderer {
             if (n == 0) break;
             int count = n < 0 ? -n : n;
             stats.applyPyroWaveEvents(eventBuf, count, System.nanoTime());
+            if (!pictureShown && showsPicture(eventBuf, count)) pictureShown = true;
             if (n > 0) break;
         }
+    }
+
+    /** Whether one of these events is a picture given to the screen: a newer one may replace it before that. */
+    static boolean showsPicture(long[] events, int eventCount) {
+        for (int i = 0; i < eventCount; i++) {
+            int base = i * FrameLatencyStats.PYROWAVE_EVENT_STRIDE;
+            if (events[base] == FrameLatencyStats.PYROWAVE_EVENT_QUEUED && (events[base + 3] & 1L) != 0) return true;
+        }
+        return false;
+    }
+
+    boolean hasShownPicture() {
+        return pictureShown;
     }
 
     private static boolean setSubmissionThreadPriority(int priority) {

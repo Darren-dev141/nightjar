@@ -863,6 +863,7 @@ final class MediaCodecVulkanHelper {
         VulkanRendererBridge vulkan = r.vulkanRenderer;
         if (vulkan != null) {
             int presented = vulkan.takePresentedFrames();
+            if (presented > 0) r.pictureShown = true;
             r.activeWindowVideoStats.totalFramesRendered += presented;
             long windowMs = SystemClock.uptimeMillis() - r.activeWindowVideoStats.measurementStartTimestamp;
             if (vulkanPace.window(r.activeWindowVideoStats.totalFramesReceived, presented, windowMs,
