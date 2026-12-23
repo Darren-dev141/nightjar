@@ -146,8 +146,8 @@ public class ClipboardSyncTest {
         manager.setPrimaryClip(image);
         assertNull(first.readSnapshot(true).clip);
         manager.setPrimaryClip(ClipData.newPlainText("Example", "copied here"));
-        other.focusChanged(true);
-        assertEquals(Collections.singletonList("copied here"), otherPc.sent);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals("the change notice alone sends it", Collections.singletonList("copied here"), otherPc.sent);
         other.stop();
     }
 
