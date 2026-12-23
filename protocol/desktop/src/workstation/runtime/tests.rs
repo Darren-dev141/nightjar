@@ -1494,9 +1494,11 @@ fn had_a_picture(rt: &WorkSessionRuntime<FakeWindowBackend>, surface: SurfaceKey
         .is_some_and(|window| window.presented_revision.is_some())
 }
 
-/// A tenth of a second in which the app could ask for something.
+/// A tenth of a second in which the app could ask for something. On a slow PC a nap of 5 ms can take
+/// many times as long.
 fn poll_a_while(rt: &mut WorkSessionRuntime<FakeWindowBackend>, sink: &mut NoopVideoSink) {
-    for _ in 0..20 {
+    let over = Instant::now() + Duration::from_millis(100);
+    while Instant::now() < over {
         let _ = rt.poll_channels_or_teardown(sink);
         std::thread::sleep(Duration::from_millis(5));
     }

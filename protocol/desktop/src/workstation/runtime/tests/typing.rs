@@ -342,6 +342,34 @@ fn letters_for_the_window_before_never_reach_a_new_one_and_the_person_hears_of_i
     work.end();
 }
 
+/// The PC doesn't say which window it has in front. A second window of a program can open behind the
+/// first one, and the person goes on typing where they are.
+#[test]
+fn whoever_types_on_beside_a_new_window_does_not_wait_for_it() {
+    let mut work = Work::with(&[&[10, 20], &[10, 20, 30]]);
+    work.next_list();
+    work.gets_a_picture(30);
+    work.types(&[A]);
+    work.polls();
+    assert_eq!(work.rt.pending_input_surface, None, "it doesn't show yet");
+    let on_the_screen = Instant::now();
+    work.opens(30);
+    assert!(work.rt.new_window_opened >= Some(on_the_screen));
+    work.types(&[B]);
+    work.polls();
+    assert_eq!(
+        work.rt.pending_input_surface, None,
+        "the focus can still move"
+    );
+    work.rt.new_window_opened = Some(Instant::now() - NEW_FOCUS_SOON);
+    work.types(&[C]);
+    let _ = work.rt.poll_channels_or_teardown(&mut work.sink);
+    assert_eq!(work.rt.pending_input_surface, Some(work.window(20)));
+    work.has_input(20);
+    work.got(&[&[Got::Asked(20)], &typed(20, &[A, B, C])[..]].concat());
+    work.end();
+}
+
 #[test]
 fn a_shift_that_stays_down_through_a_gap_goes_down_again_with_what_follows() {
     const LISTS: [&[u64]; 5] = [&[10, 20]; 5];

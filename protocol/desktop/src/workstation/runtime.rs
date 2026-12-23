@@ -88,8 +88,11 @@ use super::windows::{MultiWindowManager, NativeWindowBackend, NativeWindowId, Sd
 /// Maximum automatic retries for transient `work_video` negotiation failures (`Denied`/`Conflict`/`Unavailable`)
 /// before surfacing an explicit terminal video negotiation error without starving other channels (B1).
 const MAX_VIDEO_NEGOTIATION_RETRIES: u8 = 2;
-/// How long a window that just opened may take to get the focus.
-const NEW_FOCUS_WAIT: Duration = Duration::from_millis(300);
+/// How long a window that just opened may take to get the focus, also on a slow computer.
+const NEW_FOCUS_WAIT: Duration = Duration::from_secs(1);
+/// Whoever still types in the window before after this time goes on there. The PC doesn't say which
+/// of its windows is in front.
+const NEW_FOCUS_SOON: Duration = Duration::from_millis(300);
 /// Bounded queue of authenticated stream ids whose RWFC cancellation could
 /// not yet be delivered on the current connection. Survives detach/reattach
 /// for the same controller owner and is flushed before new file activity.
@@ -2787,7 +2790,8 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 let waited = self.windows.waits_for_a_new_window();
                 self.windows.open_new_windows(now, self.soft_suspended);
                 if waited && !self.windows.waits_for_a_new_window() {
-                    self.new_window_opened = Some(now);
+                    // A slow computer needs a while to bring it onto the screen.
+                    self.new_window_opened = Some(Instant::now());
                 }
                 self.ask_again_for_input(now);
                 self.gap.settle(&self.controller, now);
@@ -4264,6 +4268,13 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         repeat: bool,
         sink: &mut S,
     ) -> Option<TeardownReport> {
+        if down
+            && self
+                .new_window_opened
+                .is_some_and(|at| at.elapsed() >= NEW_FOCUS_SOON)
+        {
+            self.new_window_opened = None;
+        }
         // A key that is held down goes on once the window has its input again.
         if self.waits_for_input() && (repeat || !self.keeps_input()) {
             let releases = down && !repeat && is_release_input_chord(scancode, modifiers);
