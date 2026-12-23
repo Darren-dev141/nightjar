@@ -2,8 +2,10 @@
 package com.limelight.workstation;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.Region;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.InputDevice;
@@ -48,6 +50,8 @@ public final class WorkSurfaceHost extends FrameLayout {
     private long surfaceIncarnation;
     private int surfaceWidth;
     private int surfaceHeight;
+    private int frameWidth;
+    private int frameHeight;
     private boolean blanked = true;
     static final long WINDOW_CHANGE_MS = 500;
     private final Runnable coverLate = () -> {
@@ -65,7 +69,21 @@ public final class WorkSurfaceHost extends FrameLayout {
         setSaveEnabled(false);
         setSaveFromParentEnabled(false);
 
-        surfaceView = new SurfaceView(context);
+        surfaceView = new SurfaceView(context) {
+            /** Without this, what lies beside this host would turn black where the bars reach. */
+            @Override
+            public boolean gatherTransparentRegion(@Nullable Region region) {
+                if (region == null) return super.gatherTransparentRegion(null);
+                Region allowed = new Region(region);
+                int[] at = new int[2];
+                WorkSurfaceHost.this.getLocationInWindow(at);
+                allowed.op(at[0], at[1], at[0] + WorkSurfaceHost.this.getWidth(),
+                        at[1] + WorkSurfaceHost.this.getHeight(), Region.Op.UNION);
+                boolean opaque = super.gatherTransparentRegion(region);
+                region.op(allowed, Region.Op.INTERSECT);
+                return opaque;
+            }
+        };
         surfaceView.setFocusable(false);
         surfaceView.setSaveEnabled(false);
         addView(surfaceView, new LayoutParams(
@@ -166,6 +184,13 @@ public final class WorkSurfaceHost extends FrameLayout {
         applyRouterViewport();
     }
 
+    /** The size of the frames, in which the PC centres the surface. 0: as the surface itself. */
+    public void setFrameSize(int width, int height) {
+        frameWidth = Math.max(0, width);
+        frameHeight = Math.max(0, height);
+        updateLetterbox();
+    }
+
     public long surfaceId() {
         return surfaceId;
     }
@@ -214,6 +239,15 @@ public final class WorkSurfaceHost extends FrameLayout {
         updateLetterbox();
     }
 
+    /** The page around this doesn't clip it, and the bars would cut their hole into what is beside. */
+    @Override
+    protected void dispatchDraw(@NonNull Canvas canvas) {
+        int saved = canvas.save();
+        canvas.clipRect(0, 0, getWidth(), getHeight());
+        super.dispatchDraw(canvas);
+        canvas.restoreToCount(saved);
+    }
+
     private void applySurfaceLayout(int width, int height) {
         LayoutParams existing = surfaceView.getLayoutParams() instanceof LayoutParams
                 ? (LayoutParams) surfaceView.getLayoutParams() : null;
@@ -240,7 +274,16 @@ public final class WorkSurfaceHost extends FrameLayout {
                 (float) viewHeight / surfaceHeight);
         int contentWidth = Math.max(1, Math.round(surfaceWidth * scale));
         int contentHeight = Math.max(1, Math.round(surfaceHeight * scale));
-        applySurfaceLayout(contentWidth, contentHeight);
+        // The view keeps the frame's shape, so no device can distort it. The bars reach out of the
+        // content, over this host's own black and beyond its edge, where nobody sees them.
+        float inFrame = Math.min((float) frameWidth / surfaceWidth,
+                (float) frameHeight / surfaceHeight);
+        if (inFrame > 0) {
+            applySurfaceLayout(Math.round(frameWidth * scale / inFrame),
+                    Math.round(frameHeight * scale / inFrame));
+        } else {
+            applySurfaceLayout(contentWidth, contentHeight);
+        }
         if (router != null) {
             router.setLetterbox(viewWidth, viewHeight, contentWidth, contentHeight);
         }

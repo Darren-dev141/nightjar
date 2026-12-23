@@ -163,6 +163,18 @@ public final class WorkPresentation {
         }
     }
 
+    /** A picture of this size, in a frame of that one, shows on any external surface of the display. */
+    public void setPicture(long virtualDisplayId, long incarnation, int width, int height,
+                           int frameWidth, int frameHeight) {
+        for (WorkDisplayPresentation presentation : presentations.values()) {
+            if (presentation.virtualDisplay().id == virtualDisplayId) {
+                presentation.surfaceHost().setFrameSize(frameWidth, frameHeight);
+                presentation.surfaceHost().setSurfaceTarget(virtualDisplayId, incarnation,
+                        width, height);
+            }
+        }
+    }
+
     public int mappedDisplayCount() {
         return presentations.size();
     }

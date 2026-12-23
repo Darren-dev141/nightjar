@@ -119,6 +119,8 @@ struct QueuedVideoFrame {
     codec: u8,
     width: u32,
     height: u32,
+    /// The window's own size on the PC, width first. In another shape it has bars in the frame.
+    window_size: (u32, u32),
     timestamp_us: u64,
     idr: bool,
     revision: u64,
@@ -756,6 +758,7 @@ impl WorkSessionState {
                         codec,
                         width: track.video_width,
                         height: track.video_height,
+                        window_size: (track.width, track.height),
                         timestamp_us: frame.presentation_time_us,
                         idr: frame.frame_type == FrameType::Idr,
                         revision,
@@ -5766,7 +5769,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeWorkSes
     return_jstring(&env, &reply)
 }
 
-const VIDEO_META_LEN: usize = 10;
+const VIDEO_META_LEN: usize = 12;
 const VIDEO_DRAIN_ERROR: jint = -1;
 const VIDEO_DRAIN_EMPTY: jint = 0;
 const VIDEO_DRAIN_OK: jint = 1;
@@ -5784,6 +5787,8 @@ fn video_meta_array(frame: &QueuedVideoFrame) -> [i64; VIDEO_META_LEN] {
         frame.revision as i64,
         i64::from(frame.frame_number),
         frame.bytes.len() as i64,
+        i64::from(frame.window_size.0),
+        i64::from(frame.window_size.1),
     ]
 }
 
@@ -6807,6 +6812,27 @@ mod tests {
         assert!(parse_rwvd(b"RWFT000000000000000000000000000000", 41).is_none());
     }
 
+    /// Java reads these numbers by their place (`JniWorkSessionBridge.VIDEO_META_*`).
+    #[test]
+    fn a_picture_brings_its_frames_and_its_windows_size_along() {
+        let meta = video_meta_array(&QueuedVideoFrame {
+            surface: SurfaceKeyDto {
+                window: 7,
+                incarnation: 2,
+            },
+            codec: 1,
+            width: 1280,
+            height: 720,
+            window_size: (624, 441),
+            timestamp_us: 16_666,
+            idr: true,
+            revision: 9,
+            frame_number: 4,
+            bytes: vec![1; 8],
+        });
+        assert_eq!(meta, [7, 2, 1, 1280, 720, 16_666, 1, 9, 4, 8, 624, 441]);
+    }
+
     /// A burst after a network hiccup brings more pictures than the queue holds between two
     /// drains. The decoder must never get a delta whose reference was dropped.
     #[test]
@@ -6819,6 +6845,7 @@ mod tests {
             codec: 1,
             width: 1280,
             height: 720,
+            window_size: (1280, 720),
             timestamp_us: u64::from(number) * 16_666,
             idr,
             revision: u64::from(number),
@@ -6926,6 +6953,7 @@ mod tests {
                             codec: 1,
                             width: 1280,
                             height: 720,
+                            window_size: (1280, 720),
                             timestamp_us: 33_000 + i as u64 * 16_666,
                             idr: i == 0,
                             revision: 10 + i as u64,

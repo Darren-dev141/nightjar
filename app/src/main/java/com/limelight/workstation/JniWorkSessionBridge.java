@@ -237,7 +237,9 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     static final int VIDEO_META_REVISION = 7;
     static final int VIDEO_META_FRAME_NUMBER = 8;
     static final int VIDEO_META_LENGTH = 9;
-    static final int VIDEO_META_LEN = 10;
+    static final int VIDEO_META_WINDOW_WIDTH = 10;
+    static final int VIDEO_META_WINDOW_HEIGHT = 11;
+    static final int VIDEO_META_LEN = 12;
     static final int VIDEO_DRAIN_ERROR = -1;
     static final int VIDEO_DRAIN_EMPTY = 0;
     static final int VIDEO_DRAIN_OK = 1;
@@ -1923,8 +1925,12 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             String codec = videoCodecName(videoMeta[VIDEO_META_CODEC]);
             long rawWidth = videoMeta[VIDEO_META_WIDTH];
             long rawHeight = videoMeta[VIDEO_META_HEIGHT];
+            long windowWidth = videoMeta[VIDEO_META_WINDOW_WIDTH];
+            long windowHeight = videoMeta[VIDEO_META_WINDOW_HEIGHT];
             if (codec == null || rawWidth <= 0L || rawWidth > Integer.MAX_VALUE
-                    || rawHeight <= 0L || rawHeight > Integer.MAX_VALUE) {
+                    || rawHeight <= 0L || rawHeight > Integer.MAX_VALUE
+                    || windowWidth <= 0L || windowWidth > Integer.MAX_VALUE
+                    || windowHeight <= 0L || windowHeight > Integer.MAX_VALUE) {
                 Arrays.fill(videoBuffer, 0, drainedLength, (byte) 0);
                 return null;
             }
@@ -1935,7 +1941,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
             long revision = videoMeta[VIDEO_META_REVISION];
             int frameNumber = (int) videoMeta[VIDEO_META_FRAME_NUMBER];
             return new WorkVideoDecoder.Frame(window, incarnation, codec, width, height,
-                    timestampUs, idr, revision, frameNumber,
+                    (int) windowWidth, (int) windowHeight, timestampUs, idr, revision, frameNumber,
                     videoBuffer, 0, drainedLength);
         } catch (LinkageError | RuntimeException unavailable) {
             if (videoBuffer != null) Arrays.fill(videoBuffer, (byte) 0);

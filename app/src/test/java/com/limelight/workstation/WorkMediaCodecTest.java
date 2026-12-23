@@ -162,7 +162,8 @@ public class WorkMediaCodecTest {
     public void ofPicturesReadyTogetherOnlyTheNewestIsShown() {
         List<Long> confirmed = new ArrayList<>();
         decoder.setPresentationListener(new WorkVideoDecoder.FramePresentationListener() {
-            @Override public boolean onFrameRendered(long window, long incarnation, long revision, int width, int height) {
+            @Override public boolean onFrameRendered(long window, long incarnation, long revision, int width, int height,
+                    int frameWidth, int frameHeight) {
                 confirmed.add(revision);
                 return true;
             }

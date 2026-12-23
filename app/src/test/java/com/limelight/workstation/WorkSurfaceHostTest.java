@@ -8,7 +8,10 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Region;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.Looper;
@@ -16,6 +19,7 @@ import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.SurfaceView;
 import android.view.View;
 import android.widget.FrameLayout;
 
@@ -29,6 +33,8 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.util.concurrent.TimeUnit;
 
@@ -353,6 +359,72 @@ public class WorkSurfaceHostTest {
             assertEquals(FrameLayout.LayoutParams.MATCH_PARENT, resetLp.width);
             assertEquals(FrameLayout.LayoutParams.MATCH_PARENT, resetLp.height);
             assertEquals(Gravity.CENTER, resetLp.gravity);
+        }
+    }
+
+    /**
+     * A wide window's host on a page that, like Work's, doesn't clip what is on it. The view behind
+     * the picture reaches 62 pixels over the upper and the lower edge, with the frame's black bars.
+     */
+    private static WorkSurfaceHost onAPageWithoutClipping(FrameLayout page) {
+        page.setClipChildren(false);
+        View above = new View(page.getContext());
+        above.setBackgroundColor(Color.CYAN);
+        page.addView(above, new FrameLayout.LayoutParams(400, 200));
+        WorkSurfaceHost host = new WorkSurfaceHost(page.getContext());
+        FrameLayout.LayoutParams middle = new FrameLayout.LayoutParams(400, 100);
+        middle.topMargin = 200;
+        page.addView(host, middle);
+        int wide = View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY);
+        int high = View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY);
+        page.measure(wide, high);
+        page.layout(0, 0, 400, 600);
+        host.setFrameSize(1280, 720);
+        host.setSurfaceTarget(9L, 1L, 900, 150);
+        host.setBlanked(false);
+        page.measure(wide, high);
+        page.layout(0, 0, 400, 600);
+        assertEquals("the bars are outside", 225, host.surfaceView().getHeight());
+        // As once its first picture shows.
+        ReflectionHelpers.setField(SurfaceView.class, host.surfaceView(), "mDrawFinished", true);
+        return host;
+    }
+
+    /** Android shows the picture through a hole, and behind the bars it would be black. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void theHoleForThePictureEndsAtTheEdge() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            FrameLayout page = new FrameLayout(controller.get());
+            controller.get().setContentView(page);
+            onAPageWithoutClipping(page);
+            Bitmap shown = Bitmap.createBitmap(400, 600, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(shown);
+            canvas.drawColor(Color.YELLOW);
+            page.draw(canvas);
+            assertEquals("the hole", 0, shown.getPixel(200, 250));
+            assertEquals("the toolbar above", Color.CYAN, shown.getPixel(200, 198));
+            assertEquals("the page below", Color.YELLOW, shown.getPixel(200, 302));
+        }
+    }
+
+    /** Android leaves out what it believes to be a hole, whatever is drawn there. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // Regions are only computed there.
+    public void barsBeyondTheEdgeLeaveWhatIsBesideAlone() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            FrameLayout page = new FrameLayout(controller.get());
+            controller.get().setContentView(page);
+            WorkSurfaceHost host = onAPageWithoutClipping(page);
+            int[] at = new int[2];
+            host.getLocationInWindow(at);
+            Region region = new Region(0, 0, 10, 10);
+            host.surfaceView().gatherTransparentRegion(region);
+            Region expected = new Region(0, 0, 10, 10);
+            expected.op(at[0], at[1], at[0] + 400, at[1] + 100, Region.Op.UNION);
+            assertEquals(expected, region);
         }
     }
 }

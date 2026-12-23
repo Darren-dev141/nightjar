@@ -408,7 +408,8 @@ public class WorkVideoDecoderTest {
         WorkVideoDecoder decoder = new WorkVideoDecoder(factory, null);
         decoder.setPresentationListener(new WorkVideoDecoder.FramePresentationListener() {
             @Override public boolean onFrameRendered(long window, long incarnation, long revision,
-                                                     int width, int height) {
+                                                     int width, int height,
+                                                     int frameWidth, int frameHeight) {
                 confirmed.add(window + ":" + incarnation + ":" + revision);
                 return acceptConfirm[0];
             }
@@ -436,7 +437,8 @@ public class WorkVideoDecoderTest {
         List<String> delayedConfirmed = new ArrayList<>();
         delayed.setPresentationListener(new WorkVideoDecoder.FramePresentationListener() {
             @Override public boolean onFrameRendered(long window, long incarnation, long revision,
-                                                     int width, int height) {
+                                                     int width, int height,
+                                                     int frameWidth, int frameHeight) {
                 delayedConfirmed.add(window + ":" + incarnation + ":" + revision);
                 return acceptConfirm[0];
             }
@@ -486,7 +488,8 @@ public class WorkVideoDecoderTest {
         WorkVideoDecoder decoder = new WorkVideoDecoder(factory, null);
         decoder.setPresentationListener(new WorkVideoDecoder.FramePresentationListener() {
             @Override public boolean onFrameRendered(long window, long incarnation, long revision,
-                                                     int width, int height) {
+                                                     int width, int height,
+                                                     int frameWidth, int frameHeight) {
                 confirmedWindows.add(window);
                 return true;
             }
@@ -511,7 +514,8 @@ public class WorkVideoDecoderTest {
         decoder.setPresentationListener(new WorkVideoDecoder.FramePresentationListener() {
             @Override
             public boolean onFrameRendered(long window, long incarnation, long revision,
-                                           int width, int height) {
+                                           int width, int height,
+                                           int frameWidth, int frameHeight) {
                 return acceptConfirm[0];
             }
 
@@ -549,7 +553,8 @@ public class WorkVideoDecoderTest {
         decoder.setPresentationListener(new WorkVideoDecoder.FramePresentationListener() {
             @Override
             public boolean onFrameRendered(long window, long incarnation, long revision,
-                                           int width, int height) {
+                                           int width, int height,
+                                           int frameWidth, int frameHeight) {
                 return true;
             }
 

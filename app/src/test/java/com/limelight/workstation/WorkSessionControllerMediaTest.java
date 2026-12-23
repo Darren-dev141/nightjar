@@ -10,6 +10,8 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Application;
 import android.graphics.SurfaceTexture;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.View;
 import android.view.ViewGroup;
@@ -616,6 +618,96 @@ public class WorkSessionControllerMediaTest {
         fixture.controller.pollTickOffMainForTest();
         assertEquals("a decoder of its own", 2, videoFactory.sinks.size());
         assertEquals(0, countContaining(bridge.controlOps, "request_keyframe"));
+    }
+
+    private static void lay(WorkSurfaceHost host, int width, int height) {
+        host.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        host.layout(0, 0, width, height);
+    }
+
+    private static void finger(WorkSurfaceHost host, int action, float x, float y) {
+        MotionEvent event = MotionEvent.obtain(100, 200, action, x, y, 0);
+        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        host.dispatchTouchEvent(event);
+        event.recycle();
+    }
+
+    /** Touches the corners, the edges and the middle of the picture, then beside it. */
+    private void touchEverywhere(WorkSurfaceHost host, int width, int height) {
+        String what = width + "x" + height + " in " + host.getWidth() + "x" + host.getHeight();
+        // The frame fills the view, and has to keep its shape there.
+        float frameWidth = host.surfaceView().getLayoutParams().width;
+        float frameHeight = host.surfaceView().getLayoutParams().height;
+        assertEquals(what, frameWidth * 720 / 1280, frameHeight, 1f);
+        // Where the PC puts the window in it, that is what shows.
+        float inFrame = Math.min(1280f / width, 720f / height);
+        float shownWidth = width * inFrame * frameWidth / 1280;
+        float shownHeight = height * inFrame * frameHeight / 720;
+        float fits = Math.min((float) host.getWidth() / width, (float) host.getHeight() / height);
+        assertEquals(what + ": as large as it can be", fits * width, shownWidth, 1f);
+        assertEquals(what + ": as large as it can be", fits * height, shownHeight, 1f);
+        float left = (host.getWidth() - shownWidth) / 2;
+        float top = (host.getHeight() - shownHeight) / 2;
+        // As far off as one pixel of the screen or of the window.
+        float nearX = Math.max(1f, width / shownWidth) * 1.5f;
+        float nearY = Math.max(1f, height / shownHeight) * 1.5f;
+        for (float x : new float[]{0.02f, 0.5f, 0.98f}) {
+            for (float y : new float[]{0.02f, 0.5f, 0.98f}) {
+                bridge.pointers.clear();
+                finger(host, MotionEvent.ACTION_DOWN, left + x * shownWidth, top + y * shownHeight);
+                finger(host, MotionEvent.ACTION_UP, left + x * shownWidth, top + y * shownHeight);
+                assertEquals(what, 2, bridge.pointers.size());
+                assertEquals(what, x * width, bridge.pointers.get(0)[2], nearX);
+                assertEquals(what, y * height, bridge.pointers.get(0)[3], nearY);
+            }
+        }
+        boolean beside = left > top;
+        if (Math.max(left, top) < 3) return;
+        float outX = beside ? left / 2 : host.getWidth() / 2f;
+        float outY = beside ? host.getHeight() / 2f : top / 2;
+        bridge.pointers.clear();
+        finger(host, MotionEvent.ACTION_DOWN, outX, outY);
+        finger(host, MotionEvent.ACTION_UP, outX, outY);
+        assertEquals(what + ": there is no window", 0, bridge.pointers.size());
+
+        // A finger that slides out of the picture lifts where it left it.
+        finger(host, MotionEvent.ACTION_DOWN, host.getWidth() / 2f, host.getHeight() / 2f);
+        finger(host, MotionEvent.ACTION_MOVE, beside ? left + 1 : outX, beside ? outY : top + 1);
+        finger(host, MotionEvent.ACTION_MOVE, outX, outY);
+        finger(host, MotionEvent.ACTION_UP, outX, outY);
+        assertEquals(what, 3, bridge.pointers.size());
+        assertEquals(WorkSessionBridge.INPUT_UP, (int) bridge.pointers.get(2)[0]);
+        assertEquals(what, beside ? 0 : width / 2f, bridge.pointers.get(2)[2], nearX * 2);
+        assertEquals(what, beside ? height / 2f : 0, bridge.pointers.get(2)[3], nearY * 2);
+    }
+
+    /** The PC sends each of them in a frame of 1280x720 with black bars. */
+    @Test
+    public void aTouchReachesWhatTheWindowShowsThereWhateverItsShape() {
+        try (ActivityController<WorkSurfaceHostTest.TestScreen> screen =
+                     Robolectric.buildActivity(WorkSurfaceHostTest.TestScreen.class).setup()) {
+            Fixture fixture = createController();
+            attach(fixture);
+            WorkSurfaceHost host = new WorkSurfaceHost(screen.get());
+            fixture.controller.bindPrimarySurfaceHost(host);
+            fixture.decoder.setSurface(0, surface());
+            int window = 20;
+            for (int[] size : new int[][]{{800, 600}, {624, 441}, {1200, 150}, {150, 900},
+                    {320, 200}, {1280, 720}, {1920, 1080}}) {
+                window++;
+                lay(host, 1000, 500);
+                byte[] bytes = "idr".getBytes(StandardCharsets.UTF_8);
+                bridge.frames.add(new WorkVideoDecoder.Frame(window, 1, "h264", 1280, 720,
+                        size[0], size[1], 16_000L, true, 60L, 1, bytes, 0, bytes.length));
+                fixture.controller.pollTickOffMainForTest();
+                assertEquals(window, host.surfaceId());
+                touchEverywhere(host, size[0], size[1]);
+                // The device is turned, and no new picture comes.
+                lay(host, 500, 1000);
+                touchEverywhere(host, size[0], size[1]);
+            }
+        }
     }
 
     private static String apps(String state, String presentation) {

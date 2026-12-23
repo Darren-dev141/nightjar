@@ -1010,7 +1010,7 @@ public class JniWorkSessionBridgeTest {
         RecordingNative nativeBridge = new RecordingNative();
         nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_OK;
         nativeBridge.drainVideoMeta = new long[]{
-                7L, 9L, 1L, 1280L, 720L, 1234L, 1L, 55L, 3L, 5L
+                7L, 9L, 1L, 1280L, 720L, 1234L, 1L, 55L, 3L, 5L, 624L, 441L
         };
         nativeBridge.drainAudioReply = (40_000_000L << 16) | 4L;
         nativeBridge.pollClipboardReply =
@@ -1027,6 +1027,8 @@ public class JniWorkSessionBridgeTest {
         assertEquals("h264", frame.codec);
         assertEquals(1280, frame.width);
         assertEquals(720, frame.height);
+        assertEquals(624, frame.windowWidth);
+        assertEquals(441, frame.windowHeight);
         assertEquals(1234L, frame.timestampUs);
         assertTrue(frame.idr);
         assertEquals(55L, frame.revision);
@@ -1050,6 +1052,9 @@ public class JniWorkSessionBridgeTest {
         assertNull(bridge.pollVideoFrame());
         assertTrue(Arrays.equals(new byte[5], Arrays.copyOf(firstBuffer, 5)));
         nativeBridge.drainVideoMeta[JniWorkSessionBridge.VIDEO_META_CODEC] = 1L;
+        nativeBridge.drainVideoMeta[JniWorkSessionBridge.VIDEO_META_WINDOW_HEIGHT] = 0L;
+        assertNull("a window without a size", bridge.pollVideoFrame());
+        nativeBridge.drainVideoMeta[JniWorkSessionBridge.VIDEO_META_WINDOW_HEIGHT] = 441L;
 
         nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_EMPTY;
         assertNull(bridge.pollVideoFrame());
@@ -1693,7 +1698,7 @@ public class JniWorkSessionBridgeTest {
         JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
         assertTrue(bridge.attach(ticket(), new byte[]{1}));
         nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_OK;
-        nativeBridge.drainVideoMeta = new long[]{7, 9, 1, 1280, 720, 1, 1, 1, 1, 5};
+        nativeBridge.drainVideoMeta = new long[]{7, 9, 1, 1280, 720, 1, 1, 1, 1, 5, 1280, 720};
         assertNotNull(bridge.pollVideoFrame());
         byte[] video = nativeBridge.drainedVideo;
         nativeBridge.drainAudioReply = (1_000_000L << 16) | 4L;
@@ -1708,7 +1713,7 @@ public class JniWorkSessionBridgeTest {
         JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
         assertTrue(bridge.attach(ticket(), new byte[]{1}));
         nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_OK;
-        nativeBridge.drainVideoMeta = new long[]{7, 9, 1, 1280, 720, 1, 1, 1, 1, 5};
+        nativeBridge.drainVideoMeta = new long[]{7, 9, 1, 1280, 720, 1, 1, 1, 1, 5, 1280, 720};
         nativeBridge.drainVideoPayload = new byte[]{1, 2, 3, 4, 5};
         assertNotNull(bridge.pollVideoFrame());
         byte[] buffer = nativeBridge.drainedVideo;
@@ -1753,7 +1758,7 @@ public class JniWorkSessionBridgeTest {
         Arrays.fill(initial, (byte) 42);
         nativeBridge.drainVideoStatus = JniWorkSessionBridge.VIDEO_DRAIN_NEED_BUFFER;
         nativeBridge.drainVideoMeta = new long[]{
-                7L, 9L, 1L, 1280L, 720L, 100L, 1L, 1L, 1L, 5L
+                7L, 9L, 1L, 1280L, 720L, 100L, 1L, 1L, 1L, 5L, 1280L, 720L
         };
         assertNull(bridge.pollVideoFrame());
         for (byte b : initial) {

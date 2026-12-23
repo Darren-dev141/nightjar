@@ -562,9 +562,10 @@ public final class WorkSessionController implements WorkHostState.Listener {
         this.videoDecoder.setPresentationListener(new WorkVideoDecoder.FramePresentationListener() {
             @Override
             public boolean onFrameRendered(long window, long incarnation, long revision,
-                                           int width, int height) {
+                                           int width, int height,
+                                           int frameWidth, int frameHeight) {
                 return WorkSessionController.this.onVideoFrameRendered(window, incarnation,
-                        revision, width, height);
+                        revision, width, height, frameWidth, frameHeight);
             }
 
             @Override
@@ -945,7 +946,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
     }
 
     private boolean onVideoFrameRendered(long window, long incarnation, long revision,
-                                         int width, int height) {
+                                         int width, int height, int frameWidth, int frameHeight) {
         if (!bridge.isConnected() || released || paused) return false;
         final WorkHostState.AttachmentIdentity identity = state.currentAttachmentIdentity();
         if (identity == null) return false;
@@ -965,11 +966,13 @@ public final class WorkSessionController implements WorkHostState.Listener {
             WorkSurfaceHost primary = boundPrimarySurface;
             if (primary != null && (primary.surfaceId() == 0L || primary.surfaceId() == window
                     || !hasExternalDisplay(window))) {
+                primary.setFrameSize(frameWidth, frameHeight);
                 primary.setSurfaceTarget(window, incarnation, width, height);
                 primary.setBlanked(false);
             }
             if (presentation != null) {
-                presentation.setSurfaceIncarnation(window, incarnation);
+                presentation.setPicture(window, incarnation, width, height,
+                        frameWidth, frameHeight);
                 presentation.setBlanked(window, false);
             }
             syncLiveMediaGrants();
