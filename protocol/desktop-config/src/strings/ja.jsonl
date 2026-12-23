@@ -731,6 +731,7 @@
 ["Mouse: captured for games", "マウス：ゲーム用にキャプチャ"]
 ["PC lowered the bitrate to {} Mbps: network", "PC がビットレートを {} Mbps に下げました: ネットワーク"]
 ["{} source, {} captured, {} encoded, {} sent, {} repeated fps", "ソース{0}、キャプチャ{1}、エンコード{2}、送信{3}、繰り返し{4} fps"]
+["50% under {} ms, 95% under {} ms", "50% が {0} ms 未満、95% が {1} ms 未満"]
 ["{} early/s, {} whole in the last second, {} fallbacks in all", "早期{0}/秒、直近1秒で完全{1}、フォールバック合計{2}"]
 ["View details", "詳細を表示"]
 ["Streaming app", "ストリーミングアプリ"]

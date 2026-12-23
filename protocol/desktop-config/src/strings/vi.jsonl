@@ -731,6 +731,7 @@
 ["Mouse: captured for games", "Chuột: đã chiếm cho trò chơi"]
 ["PC lowered the bitrate to {} Mbps: network", "PC đã giảm tốc độ bit xuống {} Mbps do mạng"]
 ["{} source, {} captured, {} encoded, {} sent, {} repeated fps", "{0} nguồn, {1} thu hình, {2} mã hóa, {3} gửi, {4} lặp lại (fps)"]
+["50% under {} ms, 95% under {} ms", "50% dưới {0} ms, 95% dưới {1} ms"]
 ["{} early/s, {} whole in the last second, {} fallbacks in all", "{0} sớm/giây, {1} trọn vẹn trong giây vừa qua, tổng cộng {2} lần dự phòng"]
 ["View details", "Xem chi tiết"]
 ["Streaming app", "Ứng dụng stream"]

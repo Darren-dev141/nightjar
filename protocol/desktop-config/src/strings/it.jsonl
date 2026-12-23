@@ -731,6 +731,7 @@
 ["Mouse: captured for games", "Mouse: catturato per i giochi"]
 ["PC lowered the bitrate to {} Mbps: network", "Il PC ha ridotto il bitrate a {} Mbps: rete"]
 ["{} source, {} captured, {} encoded, {} sent, {} repeated fps", "{0} sorgente, {1} acquisiti, {2} codificati, {3} inviati, {4} ripetuti fps"]
+["50% under {} ms, 95% under {} ms", "50% sotto {0} ms, 95% sotto {1} ms"]
 ["{} early/s, {} whole in the last second, {} fallbacks in all", "{0} anticipati/s, {1} interi nell’ultimo secondo, {2} ripieghi in tutto"]
 ["View details", "Visualizza dettagli"]
 ["Streaming app", "App di streaming"]

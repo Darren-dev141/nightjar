@@ -731,6 +731,7 @@
 ["Mouse: captured for games", "Миша: захоплена для ігор"]
 ["PC lowered the bitrate to {} Mbps: network", "ПК знизив бітрейт до {} Мбіт/с: мережа"]
 ["{} source, {} captured, {} encoded, {} sent, {} repeated fps", "{0} джерело, {1} захоплено, {2} закодовано, {3} надіслано, {4} повторено к/с"]
+["50% under {} ms, 95% under {} ms", "50% нижче {0} мс, 95% нижче {1} мс"]
 ["{} early/s, {} whole in the last second, {} fallbacks in all", "{0} раніше/с, {1} цілих за останню секунду, {2} запасних загалом"]
 ["View details", "Переглянути деталі"]
 ["Streaming app", "Застосунок для трансляції"]

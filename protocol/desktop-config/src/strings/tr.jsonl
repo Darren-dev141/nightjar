@@ -731,6 +731,7 @@
 ["Mouse: captured for games", "Fare: oyunlar için yakalanmış"]
 ["PC lowered the bitrate to {} Mbps: network", "Bilgisayar bit hızını {} Mbps’ye düşürdü: ağ"]
 ["{} source, {} captured, {} encoded, {} sent, {} repeated fps", "{0} kaynak, {1} yakalanan, {2} kodlanan, {3} gönderilen, {4} tekrarlanan fps"]
+["50% under {} ms, 95% under {} ms", "%50’si {0} ms altında, %95’i {1} ms altında"]
 ["{} early/s, {} whole in the last second, {} fallbacks in all", "{0} erken/sn, son saniyede {1} tam, toplam {2} geri dönüş"]
 ["View details", "Ayrıntıları göster"]
 ["Streaming app", "Yayın uygulaması"]

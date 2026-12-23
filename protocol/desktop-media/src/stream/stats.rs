@@ -132,6 +132,15 @@ pub(super) fn pipeline_rates_line(report: &PipelineRatesReport) -> String {
     )
 }
 
+/// How long the PC's graphics card still drew a picture after the stream took it: a wait inside
+/// the encode time that is long beside a game that fills the card. `None` where the host does not
+/// time it.
+pub(super) fn drawing_wait_line(report: &PipelineRatesReport) -> Option<String> {
+    let ms = |us: u32| (us != UNKNOWN).then(|| format!("{:.1}", f64::from(us) / 1000.0));
+    let (half, most) = (ms(report.drawing_p50_us)?, ms(report.drawing_p95_us)?);
+    Some(trf("50% under {} ms, 95% under {} ms", &[&half, &most]))
+}
+
 /// The line logged when any session ends: what the decoder was given, and the frames lost
 /// before the picture (skipped because the decoder had newer ones waiting, over the decoder
 /// queue, or replaced by a newer one before they were due).
@@ -656,6 +665,9 @@ impl Streaming {
         ));
         if let Some(report) = &self.pipeline_rates {
             lines.push(("Host pipeline".into(), pipeline_rates_line(report)));
+            lines.extend(
+                drawing_wait_line(report).map(|line| ("Host waits for drawing".into(), line)),
+            );
         }
         if let Some(notice) = &self.link_notice {
             lines.push(("Notice".into(), link_notice_line(notice)));

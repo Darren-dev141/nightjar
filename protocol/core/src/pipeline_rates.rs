@@ -4,23 +4,28 @@
 //! The client asks with a [`PipelineRatesRequest`]; the host then sends a
 //! [`PipelineRatesReport`] every `interval_ms`. The rates are in millihertz over `window_ms`:
 //! the frames the game or desktop presented, frames captured, frames submitted to the
-//! encoder, encoded frames sent, and frames resent without new content. [`UNKNOWN`] marks a
-//! stage the host can't count.
+//! encoder, encoded frames sent, and frames resent without new content. The two times after
+//! them say how long the PC's graphics card still drew a picture after the stream had taken it:
+//! a wait inside the encoding time that is not the encoder's. [`UNKNOWN`] marks a stage the
+//! host can't count or time.
 //!
 //! Request, little-endian: version u8, enabled u8 (0 or 1), interval_ms u16 (500-10000).
 //! Report: version u8, flags u8 (bit 0: the window is shorter than the interval), reserved
-//! u16, window_ms u32, then the five rates as u32.
+//! u16, window_ms u32, the five rates as u32, then the wait's median and 95th percentile in
+//! microseconds as u32. An older host ends after the rates.
 
 /// Control-stream message type of both directions.
 pub const PIPELINE_RATES_MESSAGE_TYPE: u16 = 0x553D;
 /// Encoded size of a [`PipelineRatesRequest`].
 pub const PIPELINE_RATES_REQUEST_BYTES: usize = 4;
 /// Encoded size of a [`PipelineRatesReport`].
-pub const PIPELINE_RATES_REPORT_BYTES: usize = 28;
+pub const PIPELINE_RATES_REPORT_BYTES: usize = 36;
+/// Size of a report without the two times.
+pub const PIPELINE_RATES_REPORT_MIN_BYTES: usize = 28;
 /// Shortest and longest report interval a client may ask for.
 pub const MIN_INTERVAL_MS: u16 = 500;
 pub const MAX_INTERVAL_MS: u16 = 10_000;
-/// A rate the host can't measure.
+/// A rate or time the host can't measure.
 pub const UNKNOWN: u32 = u32::MAX;
 /// Serverinfo element: the host sends reports.
 pub const SERVERINFO_FIELD: &str = "PipelineRatesVersion";
@@ -67,6 +72,10 @@ pub struct PipelineRatesReport {
     pub submit_mhz: u32,
     pub output_mhz: u32,
     pub repeat_mhz: u32,
+    /// How long the graphics card still drew a picture after the stream took it, in
+    /// microseconds: half of the pictures waited no longer, and 95 of 100 no longer than this.
+    pub drawing_p50_us: u32,
+    pub drawing_p95_us: u32,
 }
 
 impl PipelineRatesReport {
@@ -87,6 +96,8 @@ impl PipelineRatesReport {
             self.submit_mhz,
             self.output_mhz,
             self.repeat_mhz,
+            self.drawing_p50_us,
+            self.drawing_p95_us,
         ];
         for (index, field) in fields.iter().enumerate() {
             out[4 + index * 4..8 + index * 4].copy_from_slice(&field.to_le_bytes());
@@ -94,12 +105,13 @@ impl PipelineRatesReport {
         out
     }
 
-    /// Parses a report; version 0 and an empty window reject it. Bytes past the 28 are
-    /// ignored.
+    /// Parses a report; version 0 and an empty window reject it. Bytes past the 36 are
+    /// ignored, and an older host's 28 leave the times [`UNKNOWN`].
     pub fn decode(data: &[u8]) -> Option<Self> {
-        if data.len() < PIPELINE_RATES_REPORT_BYTES || data[0] == 0 {
+        if data.len() < PIPELINE_RATES_REPORT_MIN_BYTES || data[0] == 0 {
             return None;
         }
+        let timed = data.len() >= PIPELINE_RATES_REPORT_BYTES;
         let u32_at =
             |at: usize| u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
         let report = Self {
@@ -110,6 +122,8 @@ impl PipelineRatesReport {
             submit_mhz: u32_at(16),
             output_mhz: u32_at(20),
             repeat_mhz: u32_at(24),
+            drawing_p50_us: if timed { u32_at(28) } else { UNKNOWN },
+            drawing_p95_us: if timed { u32_at(32) } else { UNKNOWN },
         };
         (report.window_ms != 0).then_some(report)
     }
@@ -163,11 +177,23 @@ mod tests {
             submit_mhz: 119_990,
             output_mhz: 119_990,
             repeat_mhz: UNKNOWN,
+            drawing_p50_us: 7_400,
+            drawing_p95_us: 13_100,
         };
         let wire = report.encode();
         assert_eq!(wire[..8], [1, 0, 0, 0, 0xE8, 0x03, 0, 0]);
         assert_eq!(wire[24..28], [0xFF; 4]);
+        assert_eq!(wire[28..], [0xE8, 0x1C, 0, 0, 0x2C, 0x33, 0, 0]);
         assert_eq!(PipelineRatesReport::decode(&wire), Some(report));
+        // A host that does not time the drawing ends after the rates.
+        let untimed = PipelineRatesReport {
+            drawing_p50_us: UNKNOWN,
+            drawing_p95_us: UNKNOWN,
+            ..report
+        };
+        for length in [28, 32, 35] {
+            assert_eq!(PipelineRatesReport::decode(&wire[..length]), Some(untimed));
+        }
         let short = PipelineRatesReport {
             short_window: true,
             window_ms: 250,

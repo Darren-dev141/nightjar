@@ -731,6 +731,7 @@
 ["Mouse: captured for games", "마우스: 게임용 캡처"]
 ["PC lowered the bitrate to {} Mbps: network", "PC가 비트레이트를 {} Mbps로 낮췄습니다: 네트워크"]
 ["{} source, {} captured, {} encoded, {} sent, {} repeated fps", "소스 {0}, 캡처 {1}, 인코딩 {2}, 전송 {3}, 반복 {4} fps"]
+["50% under {} ms, 95% under {} ms", "50%가 {0} ms 미만, 95%가 {1} ms 미만"]
 ["{} early/s, {} whole in the last second, {} fallbacks in all", "조기 도착 {0}/초, 지난 1초 동안 온전한 프레임 {1}, 총 대체 {2}"]
 ["View details", "세부정보 보기"]
 ["Streaming app", "스트리밍 앱"]

@@ -731,6 +731,7 @@
 ["Mouse: captured for games", "鼠标：捕获（用于游戏）"]
 ["PC lowered the bitrate to {} Mbps: network", "电脑已将码率降至 {} Mbps：网络"]
 ["{} source, {} captured, {} encoded, {} sent, {} repeated fps", "来源 {0}，捕获 {1}，编码 {2}，发送 {3}，重复 {4} fps"]
+["50% under {} ms, 95% under {} ms", "50% 低于 {0} ms，95% 低于 {1} ms"]
 ["{} early/s, {} whole in the last second, {} fallbacks in all", "每秒提前 {0}，上一秒完整 {1}，累计回退 {2}"]
 ["View details", "查看详情"]
 ["Streaming app", "串流应用"]

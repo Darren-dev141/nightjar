@@ -183,6 +183,8 @@ fn pipeline_rates_are_requested_and_heard() {
         submit_mhz: 120_000,
         output_mhz: 120_000,
         repeat_mhz: 0,
+        drawing_p50_us: 7_400,
+        drawing_p95_us: 13_100,
     };
     let mut seq = 0;
     let mut feed = |s: &mut ControlSession, payload: &[u8]| {

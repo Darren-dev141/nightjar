@@ -22,6 +22,8 @@ fn the_pipeline_line_says_each_stage_in_fps() {
         submit_mhz: 120_000,
         output_mhz: 120_000,
         repeat_mhz: 0,
+        drawing_p50_us: 7_400,
+        drawing_p95_us: 13_060,
     };
     assert_eq!(
         pipeline_rates_line(&report),
@@ -32,6 +34,17 @@ fn the_pipeline_line_says_each_stage_in_fps() {
         ..report
     };
     assert!(pipeline_rates_line(&unknown).starts_with("- source, 240.0 captured"));
+    assert_eq!(
+        drawing_wait_line(&report).as_deref(),
+        Some("50% under 7.4 ms, 95% under 13.1 ms")
+    );
+    // A host that does not time it: no line.
+    let untimed = PipelineRatesReport {
+        drawing_p50_us: UNKNOWN,
+        drawing_p95_us: UNKNOWN,
+        ..report
+    };
+    assert_eq!(drawing_wait_line(&untimed), None);
     crate::strings::set(crate::strings::Lang::De);
     assert_eq!(
         pipeline_rates_line(&report),

@@ -8,7 +8,7 @@ use rubylight_protocol::control::{
     ClockSyncReply, HOST_TIMING_EXTRA_BYTES, HOST_TIMING_HEADER_BYTES, HOST_TIMING_MAX_RECORDS,
     HOST_TIMING_RECORD_BYTES, HostTiming, HostTimingExtra, LINK_NOTICE_BYTES, LinkNotice,
 };
-use rubylight_protocol::pipeline_rates::{PIPELINE_RATES_REPORT_BYTES, PipelineRatesReport};
+use rubylight_protocol::pipeline_rates::{PIPELINE_RATES_REPORT_MIN_BYTES, PipelineRatesReport};
 use rubylight_protocol::rate_change::{RATE_CHANGE_RESULT_BYTES, RateChangeResult};
 use rubylight_protocol::steam_controller::{SteamError, SteamHaptic, SteamSettings};
 use rubylight_protocol::usb::UsbMessage;
@@ -550,10 +550,10 @@ pub(crate) fn clipboard_sync(p: &[u8]) -> ControlEvent {
     }
 }
 
-/// Pipeline frame rates: 28 bytes, and a newer host may append fields. Anything over 256
-/// bytes is not a report.
+/// Pipeline frame rates: 28 bytes, 36 with the times, and a newer host may append fields.
+/// Anything over 256 bytes is not a report.
 pub(crate) fn pipeline_rates(p: &[u8]) -> Option<ControlEvent> {
-    if !(PIPELINE_RATES_REPORT_BYTES..=256).contains(&p.len()) {
+    if !(PIPELINE_RATES_REPORT_MIN_BYTES..=256).contains(&p.len()) {
         return None;
     }
     PipelineRatesReport::decode(p).map(ControlEvent::PipelineRates)
