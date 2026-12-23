@@ -148,6 +148,39 @@ public class GameHostKeyboardTest {
         assertFalse(imeShown(game));
     }
 
+    // A right click opens the PC's menu over the field, a middle click scrolls or pastes.
+    @Test
+    public void onlyTheLeftMouseButtonOpensTheKeyboard() {
+        for (int button : new int[] {MotionEvent.BUTTON_SECONDARY, MotionEvent.BUTTON_TERTIARY, MotionEvent.BUTTON_PRIMARY}) {
+            Game game = game();
+            StreamView stream = stream(game);
+            raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
+            click(game, stream, 1900, button);
+            settle();
+            assertEquals("a field that has the focus, button " + button, button == MotionEvent.BUTTON_PRIMARY, imeShown(game));
+
+            game = game();
+            stream = stream(game);
+            click(game, stream, 1900, button);
+            raise(game, HostTextField.KIND_RAISE);
+            assertEquals("a field that takes it, button " + button, button == MotionEvent.BUTTON_PRIMARY, imeShown(game));
+        }
+    }
+
+    @Test
+    public void aFieldThatTookTheFocusBehindTheStreamMenuOpensWithATapAfterwards() {
+        Game game = game();
+        StreamView stream = stream(game);
+        ReflectionHelpers.setField(game, "streamMenu", new android.app.Dialog(game));
+        raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
+        assertNull(stream.getHostTextField());
+        ReflectionHelpers.setField(game, "streamMenu", null);
+        tapAndLift(game, stream, 1900, 50);
+        settle();
+        assertTrue(imeShown(game));
+        assertNotNull("typed as the field asks for", stream.getHostTextField());
+    }
+
     @Test
     public void aKeyOnTheStreamCountsAsTheUsersInput() {
         Game game = game();
@@ -338,6 +371,25 @@ public class GameHostKeyboardTest {
         ReflectionHelpers.callInstanceMethod(game.keyboardInput, "noteStreamPress",
                 ClassParameter.from(View.class, stream), ClassParameter.from(MotionEvent.class, up));
         up.recycle();
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    private static void click(Game game, StreamView stream, float y, int button) {
+        MotionEvent.PointerProperties pointer = new MotionEvent.PointerProperties();
+        pointer.toolType = MotionEvent.TOOL_TYPE_MOUSE;
+        MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
+        at.x = 500;
+        at.y = y;
+        long down = SystemClock.uptimeMillis();
+        for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1,
+                    new MotionEvent.PointerProperties[] {pointer}, new MotionEvent.PointerCoords[] {at}, 0,
+                    action == MotionEvent.ACTION_DOWN ? button : 0, 1, 1, 1, 0, InputDevice.SOURCE_MOUSE, 0);
+            ReflectionHelpers.callInstanceMethod(game.keyboardInput, "noteStreamPress",
+                    ClassParameter.from(View.class, stream), ClassParameter.from(MotionEvent.class, event));
+            event.recycle();
+            ShadowSystemClock.advanceBy(Duration.ofMillis(50));
+        }
         shadowOf(Looper.getMainLooper()).idle();
     }
 

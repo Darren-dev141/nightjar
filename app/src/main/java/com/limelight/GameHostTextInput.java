@@ -43,6 +43,8 @@ final class GameHostTextInput {
     private float pressX, pressY;
     // The field tapped last while its keyboard was closed (HostKeyboard.tapped), or 0.
     private long tappedField;
+    // What the focused field types, also while the stream menu or another keyboard is open, or null.
+    private HostTextField focusedField;
     private final Runnable openTapped = this::openTappedField;
     // The layout last reported to the host this connection, or null.
     private String reportedKeyboardLayout;
@@ -60,6 +62,7 @@ final class GameHostTextInput {
         reportedKeyboardLayout = null;
         imeWasVisible = false;
         hostKeyboard.reset();
+        focusedField = null;
         forgetTap();
         updateKeyboardPan();
         game.streamView.setTextInputEnabled(false);
@@ -132,6 +135,7 @@ final class GameHostTextInput {
         if (game.isFinishing() || game.streamView == null) return;
         if (kind == HostTextField.KIND_LOWER) {
             LimeLog.info("Host text field lost focus");
+            focusedField = null;
             game.streamView.setHostTextField(null);
             if (hostKeyboard.onLower()) hideSystemKeyboard();
             return;
@@ -154,10 +158,11 @@ final class GameHostTextInput {
         }
         hostKeyboard.onFocus(element, fieldTop, fieldBottom, SystemClock.uptimeMillis());
         hostKeyboard.onFieldRect(left, top, right, bottom);
+        focusedField = new HostTextField(inputType, flags);
         reportKeyboardLayout();
         if (!mayShowKeyboard()) return;
         boolean visible = hostKeyboard.visible() || isSystemKeyboardVisible();
-        game.streamView.setHostTextField(new HostTextField(inputType, flags));
+        game.streamView.setHostTextField(focusedField);
         if (visible) {
             updateKeyboardPan();
             return;
@@ -193,9 +198,14 @@ final class GameHostTextInput {
     // The user's own tap or click on the stream (key presses note themselves in handleKeyDown): a
     // host text field raised right after it may open the keyboard, and the point it pressed stays
     // above the keyboard. A trackpad finger or a captured mouse moves the PC's pointer instead.
+    // A right or middle click opens the PC's own menu or scrolls: it asks for no keyboard.
     void noteStreamPress(View view, MotionEvent event) {
         game.streamView.onStreamPress(event);
         int action = event.getActionMasked();
+        if ((event.getButtonState() & ~MotionEvent.BUTTON_PRIMARY) != 0) {
+            forgetTap();
+            return;
+        }
         if (action == MotionEvent.ACTION_UP) {
             noteStreamTap(view, event);
         } else if (action == MotionEvent.ACTION_DOWN) {
@@ -262,11 +272,12 @@ final class GameHostTextInput {
 
     private void openTappedField() {
         if (tappedField == 0 || !hostKeyboard.isFocused(tappedField) || game.isFinishing() ||
-                game.streamView == null || game.streamView.getHostTextField() == null ||
+                game.streamView == null || focusedField == null ||
                 hostKeyboard.visible() || isSystemKeyboardVisible() || !mayShowKeyboard()) {
             return;
         }
         tappedField = 0;
+        game.streamView.setHostTextField(focusedField);
         openForField();
     }
 
