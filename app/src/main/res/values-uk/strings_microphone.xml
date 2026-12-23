@@ -45,5 +45,5 @@
     <string name="mic_input_sheet_bt_blocked">Увімкніть нижче \"Дозволити мікрофон Bluetooth-гарнітури\", щоб записувати з класичної Bluetooth-гарнітури.</string>
     <string name="mic_input_sheet_bt_tradeoff">Дозволяє запис із класичних Bluetooth-гарнітур, перемикаючи їх звук зі стерео (A2DP) на моно (HFP), поки мікрофон увімкнений. LE Audio залишається стерео.</string>
     <string name="title_checkbox_sound_as_media">Відтворювати звук як мультимедіа</string>
-    <string name="summary_checkbox_sound_as_media">Для навушників Bluetooth LE Audio, які під час трансляції звучать гірше. На Android 16 і раніших версіях звук може трохи запізнюватися. Діє з наступної трансляції.</string>
+    <string name="summary_checkbox_sound_as_media">Для навушників Bluetooth LE Audio, які під час трансляції звучать гірше. Звук може трохи запізнюватися. Діє з наступної трансляції.</string>
 </resources>

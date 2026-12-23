@@ -3645,7 +3645,7 @@ kind = "bool"
 xml_default = "false"
 scope = "global"
 shown_only = "while Bluetooth LE Audio earbuds are connected"
-advice = "Off by default. Turn on if your Bluetooth LE Audio earbuds sound worse during a stream than in a music app: Android can open their microphone for a game's sound and lower all sound to 32 kHz, and it doesn't do that for media. Can add a little delay on Android 16 and older. Applies to the next stream. See [Bluetooth LE Audio earbuds](controls.md#microphone)."
+advice = "Off by default. Try it if your Bluetooth LE Audio earbuds sound worse during a stream than in a music app: the stream's sound is then played as media, like a music or video app's, instead of as a game's. Can add a little delay. Applies to the next stream. See [Bluetooth LE Audio earbuds](controls.md#microphone)."
 
 [[android_setting]]
 key = "checkbox_mic_button"

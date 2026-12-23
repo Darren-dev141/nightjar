@@ -45,5 +45,5 @@
     <string name="mic_input_sheet_bt_blocked">Attiva \"Consenti microfono delle cuffie Bluetooth\" qui sotto per acquisire da cuffie Bluetooth classiche.</string>
     <string name="mic_input_sheet_bt_tradeoff">Consente la cattura da cuffie Bluetooth classiche, passando l\'audio Bluetooth classico da stereo (A2DP) a mono (HFP) quando attivo. LE Audio resta in stereo.</string>
     <string name="title_checkbox_sound_as_media">Riproduci l’audio come contenuto multimediale</string>
-    <string name="summary_checkbox_sound_as_media">Per gli auricolari Bluetooth LE Audio che si sentono peggio durante lo streaming. Può aggiungere un leggero ritardo su Android 16 e versioni precedenti. Vale dal prossimo stream.</string>
+    <string name="summary_checkbox_sound_as_media">Per gli auricolari Bluetooth LE Audio che si sentono peggio durante lo streaming. Può aggiungere un leggero ritardo. Vale dal prossimo stream.</string>
 </resources>

@@ -45,5 +45,5 @@
     <string name="mic_input_sheet_bt_blocked">请在下方开启“允许使用蓝牙耳机麦克风”以从经典蓝牙耳机录音。</string>
     <string name="mic_input_sheet_bt_tradeoff">开启后可使用经典蓝牙耳机录音，但未静音时经典蓝牙音频会从立体声（A2DP）降为单声道（HFP）。LE Audio 仍保持立体声。</string>
     <string name="title_checkbox_sound_as_media">将声音作为媒体播放</string>
-    <string name="summary_checkbox_sound_as_media">适用于串流时音质变差的蓝牙 LE Audio 耳机。在 Android 16 及更早版本上，声音可能会稍有延迟。从下次串流起生效。</string>
+    <string name="summary_checkbox_sound_as_media">适用于串流时音质变差的蓝牙 LE Audio 耳机。声音可能会稍有延迟。从下次串流起生效。</string>
 </resources>

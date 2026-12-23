@@ -45,5 +45,5 @@
     <string name="mic_input_sheet_bt_blocked">기존 Bluetooth 헤드셋에서 녹음하려면 아래의 \"Bluetooth 헤드셋 마이크 허용\"을 켜세요.</string>
     <string name="mic_input_sheet_bt_tradeoff">활성화하면 기존 Bluetooth 헤드셋 마이크를 사용할 수 있지만, 음소거 해제 중 기존 Bluetooth 오디오가 스테레오(A2DP)에서 모노(HFP)로 전환됩니다. LE Audio는 스테레오를 유지합니다.</string>
     <string name="title_checkbox_sound_as_media">소리를 미디어로 재생</string>
-    <string name="summary_checkbox_sound_as_media">스트리밍 중에 음질이 떨어지는 Bluetooth LE Audio 이어폰용입니다. Android 16 이하에서는 소리가 조금 늦어질 수 있습니다. 다음 스트림부터 적용됩니다.</string>
+    <string name="summary_checkbox_sound_as_media">스트리밍 중에 음질이 떨어지는 Bluetooth LE Audio 이어폰용입니다. 소리가 조금 늦어질 수 있습니다. 다음 스트림부터 적용됩니다.</string>
 </resources>

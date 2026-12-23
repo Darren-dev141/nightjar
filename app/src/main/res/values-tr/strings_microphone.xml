@@ -45,5 +45,5 @@
     <string name="mic_input_sheet_bt_blocked">Klasik Bluetooth kulaklıktan ses almak için aşağıdaki \"Bluetooth kulaklık mikrofonuna izin ver\" seçeneğini açın.</string>
     <string name="mic_input_sheet_bt_tradeoff">Bunu açmak klasik Bluetooth kulaklıktan ses yakalamaya izin verir; mikrofon açıkken klasik Bluetooth sesini stereodan (A2DP) monoya (HFP) düşürür. LE Audio stereo kalır.</string>
     <string name="title_checkbox_sound_as_media">Sesi medya olarak çal</string>
-    <string name="summary_checkbox_sound_as_media">Yayın sırasında sesi kötüleşen Bluetooth LE Audio kulaklıklar içindir. Android 16 ve önceki sürümlerde sesi biraz geciktirebilir. Sonraki yayından itibaren geçerlidir.</string>
+    <string name="summary_checkbox_sound_as_media">Yayın sırasında sesi kötüleşen Bluetooth LE Audio kulaklıklar içindir. Sesi biraz geciktirebilir. Sonraki yayından itibaren geçerlidir.</string>
 </resources>

@@ -45,5 +45,5 @@
     <string name="mic_input_sheet_bt_blocked">Ative \"Permitir microfone de headset Bluetooth\" abaixo para capturar de um headset Bluetooth clássico.</string>
     <string name="mic_input_sheet_bt_tradeoff">Permite captura em headsets Bluetooth clássicos, reduzindo o áudio Bluetooth clássico de estéreo (A2DP) para mono (HFP) enquanto ativo. LE Audio continua em estéreo.</string>
     <string name="title_checkbox_sound_as_media">Reproduzir o som como mídia</string>
-    <string name="summary_checkbox_sound_as_media">Para fones Bluetooth LE Audio que soam pior durante a transmissão. Pode atrasar um pouco o som no Android 16 e em versões anteriores. Vale a partir da próxima transmissão.</string>
+    <string name="summary_checkbox_sound_as_media">Para fones Bluetooth LE Audio que soam pior durante a transmissão. Pode atrasar um pouco o som. Vale a partir da próxima transmissão.</string>
 </resources>

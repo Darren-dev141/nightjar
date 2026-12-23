@@ -45,5 +45,5 @@
     <string name="mic_input_sheet_bt_blocked">Bật \"Cho phép micrô tai nghe Bluetooth\" bên dưới để thu âm từ tai nghe Bluetooth cổ điển.</string>
     <string name="mic_input_sheet_bt_tradeoff">Tùy chọn này cho phép thu âm từ tai nghe Bluetooth cổ điển, nhưng khi micrô đang bật, âm thanh Bluetooth cổ điển chuyển từ stereo (A2DP) sang mono (HFP). LE Audio vẫn giữ stereo.</string>
     <string name="title_checkbox_sound_as_media">Phát âm thanh dưới dạng nội dung đa phương tiện</string>
-    <string name="summary_checkbox_sound_as_media">Dành cho tai nghe Bluetooth LE Audio nghe kém hơn khi stream. Âm thanh có thể trễ hơn một chút trên Android 16 trở về trước. Áp dụng từ lần stream sau.</string>
+    <string name="summary_checkbox_sound_as_media">Dành cho tai nghe Bluetooth LE Audio nghe kém hơn khi stream. Âm thanh có thể trễ hơn một chút. Áp dụng từ lần stream sau.</string>
 </resources>

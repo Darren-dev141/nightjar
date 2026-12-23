@@ -369,9 +369,10 @@ final class AudioOutputSupport {
 
     /**
      * What Android is told the stream's sound is. {@code asMedia}: for Bluetooth LE Audio earbuds ("Play sound as
-     * media", nightjar#441). Android opens their microphone channel for game sound, on Android 16 for any app's and on
-     * Android 17 QPR2 once the app has recorded since the phone started, and lowers all sound to 32 kHz for it. For media
-     * it never does. The microphone permission plays no part.
+     * media", nightjar#441). Android may open their microphone channel for game sound, on some versions only once the
+     * app has recorded since the phone started, and lowers all sound to 32 kHz for it. The microphone permission plays no
+     * part. Media sound doesn't ask for that channel, but a recording from the earbuds does, and newer versions may still
+     * see a game in an app of that category in front.
      *
      * <p>The content type keeps Android from moving a media track with 100 ms or more of buffer to its power-saving
      * output, which plays later ({@code AudioTrack.shouldEnablePowerSaving}). For media nothing else reads it.

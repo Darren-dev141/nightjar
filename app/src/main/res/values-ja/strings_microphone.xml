@@ -45,5 +45,5 @@
     <string name="mic_input_sheet_bt_blocked">従来のBluetoothヘッドセットのマイクを使うには、下の「Bluetoothヘッドセットのマイクを許可」を有効にしてください。</string>
     <string name="mic_input_sheet_bt_tradeoff">有効にすると従来のBluetoothヘッドセットから録音できますが、ミュート解除中は従来のBluetooth音声がステレオ（A2DP）からモノラル（HFP）になります。LE Audioはステレオのままです。</string>
     <string name="title_checkbox_sound_as_media">音声をメディアとして再生</string>
-    <string name="summary_checkbox_sound_as_media">ストリーミング中に音質が下がる Bluetooth LE Audio イヤホン向けです。Android 16 以前では音声が少し遅れることがあります。次のストリームから適用されます。</string>
+    <string name="summary_checkbox_sound_as_media">ストリーミング中に音質が下がる Bluetooth LE Audio イヤホン向けです。音声が少し遅れることがあります。次のストリームから適用されます。</string>
 </resources>

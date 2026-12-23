@@ -44,6 +44,6 @@
     <string name="mic_input_sheet_bt_sco_active">Klassisches Bluetooth-Headset-Mikrofon aktiv (Spielton nutzt Mono-Freisprechprofil).</string>
     <string name="mic_input_sheet_bt_blocked">Aktiviere unten „Bluetooth-Headset-Mikrofon erlauben“, um ein klassisches Bluetooth-Headset zu nutzen.</string>
     <string name="mic_input_sheet_bt_tradeoff">Erlaubt die Aufnahme über klassische Bluetooth-Headsets. Solange das Mikrofon an ist, wechselt klassisches Bluetooth-Audio dann von Stereo (A2DP) auf Mono (HFP). LE Audio bleibt in Stereo.</string>
-    <string name="title_checkbox_sound_as_media">Ton als Medien abspielen</string>
-    <string name="summary_checkbox_sound_as_media">Für Bluetooth-LE-Audio-Ohrhörer, die beim Streamen schlechter klingen. Kann den Ton unter Android 16 und älter etwas verzögern. Gilt ab dem nächsten Stream.</string>
+    <string name="title_checkbox_sound_as_media">Ton als Medienton abspielen</string>
+    <string name="summary_checkbox_sound_as_media">Für Bluetooth-LE-Audio-Ohrhörer, die beim Streamen schlechter klingen. Kann den Ton etwas verzögern. Gilt ab dem nächsten Stream.</string>
 </resources>
