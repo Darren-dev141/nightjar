@@ -1704,6 +1704,8 @@ fn a_new_window_opens_during_a_pause_when_it_is_the_only_one_left() {
     });
     assert_eq!(rt.windows().surface_keys(), [window_key(20, 2)]);
     assert!(!rt.windows().waits_for_a_new_window(), "no window to click");
+    let handle = rt.windows().handle_for(window_key(20, 2)).unwrap();
+    assert_eq!(rt.windows().backend().opened_in_a_pause, [handle]);
     assert!(rt.is_soft_suspended());
     drop(rt);
     host.join().unwrap();

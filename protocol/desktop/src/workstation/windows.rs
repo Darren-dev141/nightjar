@@ -71,7 +71,8 @@ pub trait NativeWindowBackend {
     fn set_parent(&mut self, handle: NativeWindowId, parent: Option<NativeWindowId>);
     fn set_visible(&mut self, handle: NativeWindowId, visible: bool);
     /// Shows a window that was created hidden for the first time, with the picture it has by now.
-    fn open_window(&mut self, handle: NativeWindowId) {
+    /// While Work is `paused`, the person is in another program, and that one keeps the keyboard.
+    fn open_window(&mut self, handle: NativeWindowId, _paused: bool) {
         self.set_visible(handle, true);
     }
     fn focus_window(&mut self, handle: NativeWindowId);
@@ -634,7 +635,7 @@ impl NativeWindowBackend for SdlWindowBackend {
         }
     }
 
-    fn open_window(&mut self, handle: NativeWindowId) {
+    fn open_window(&mut self, handle: NativeWindowId, paused: bool) {
         // Drawn before, so that it is never black, and after, since Wayland shows a window only
         // once something is drawn on it.
         let _ = self.render_overlay_pass(handle, |_, _| {});
@@ -645,7 +646,16 @@ impl NativeWindowBackend for SdlWindowBackend {
         // SAFETY: live main-thread SDL_Window owned by this backend.
         unsafe {
             let guessed = SDL_GetWindowPixelDensity(win);
+            let hint = SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN;
+            let quietly = paused && SDL_GetHintBoolean(hint, true);
+            if quietly {
+                // Windows heeds it. On Linux the desktop decides who gets the keyboard.
+                let _ = SDL_SetHint(hint, c"0".as_ptr());
+            }
             let _ = SDL_ShowWindow(win);
+            if quietly {
+                let _ = SDL_ResetHint(hint);
+            }
             // Wayland only tells how fine a window's screen is once the window is on it.
             let density = SDL_GetWindowPixelDensity(win);
             if density != guessed {
@@ -1331,7 +1341,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
                 return;
             }
             managed.opening = None;
-            self.backend.open_window(managed.handle);
+            self.backend.open_window(managed.handle, paused);
             one_is_open = true;
         }
     }
@@ -1600,6 +1610,8 @@ pub(crate) mod test_backend {
         pub destroyed: Vec<NativeWindowId>,
         /// The windows that were hidden at first, each with how many pictures it had.
         pub opened: Vec<(NativeWindowId, usize)>,
+        /// Those of them that must leave the keyboard to another program.
+        pub opened_in_a_pause: Vec<NativeWindowId>,
     }
 
     /// A grey picture of a window, as its decoder gives it.
@@ -1666,10 +1678,13 @@ pub(crate) mod test_backend {
             }
         }
 
-        fn open_window(&mut self, handle: NativeWindowId) {
+        fn open_window(&mut self, handle: NativeWindowId, paused: bool) {
             if let Some(win) = self.windows.get_mut(&handle) {
                 win.visible = true;
                 self.opened.push((handle, win.presented_frames.len()));
+                if paused {
+                    self.opened_in_a_pause.push(handle);
+                }
             }
         }
 
@@ -2186,6 +2201,7 @@ mod tests {
         manager.open_new_windows(now, false);
         let [program, dialog] = [40, 30].map(|n| manager.handle_for(key(n, 3)).unwrap());
         assert_eq!(manager.backend().opened, [(program, 1), (dialog, 1)]);
+        assert!(manager.backend().opened_in_a_pause.is_empty());
         assert!(!manager.waits_for_a_new_window());
 
         // Those without a picture open after a while all the same, and all together.
@@ -2481,6 +2497,43 @@ mod tests {
                 place(&backend, grown),
                 (screen.w - 50, 40, screen.w / 4, own.3)
             );
+        });
+    }
+
+    /// SDL asks its hint while it shows a window, and tells of the window right then.
+    #[cfg(not(target_vendor = "apple"))]
+    #[test]
+    fn only_a_window_that_opens_in_a_pause_leaves_the_keyboard_alone() {
+        unsafe extern "C" fn shown(asks: *mut std::ffi::c_void, event: *mut SDL_Event) -> bool {
+            // SAFETY: a live event of SDL's, and the test's own list.
+            unsafe {
+                if (*event).event_type() == SDL_EVENT_WINDOW_SHOWN {
+                    let asked = SDL_GetHintBoolean(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, true);
+                    (*asks.cast::<Vec<bool>>()).push(asked);
+                }
+            }
+            true
+        }
+        on_a_dummy_screen(|screen| {
+            let mut asks = Vec::<bool>::new();
+            let list = (&raw mut asks).cast();
+            // SAFETY: the list is there until the watch is gone, and all of it is on this thread.
+            unsafe { assert!(SDL_AddEventWatch(Some(shown), list)) };
+            let mut backend = SdlWindowBackend::new();
+            let mut hidden = window_at(Rect {
+                x: 0,
+                y: 0,
+                width: screen.w as u32 / 2,
+                height: screen.h as u32 / 2,
+            });
+            hidden.visible = false;
+            for paused in [true, false] {
+                let window = backend.create_window(&hidden, None).unwrap();
+                backend.open_window(window, paused);
+            }
+            // SAFETY: the same watch as above.
+            unsafe { SDL_RemoveEventWatch(Some(shown), list) };
+            assert_eq!(asks, [false, true]);
         });
     }
 
