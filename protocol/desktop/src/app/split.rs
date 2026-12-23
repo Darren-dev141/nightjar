@@ -159,6 +159,15 @@ fn stick_pushed(
     (dir != 0 && dir != was).then_some(dir)
 }
 
+/// The button that says yes: A, or B's place with "Swap A/B and X/Y" on, as in the launcher.
+fn confirm_button(swap: bool) -> SDL_GamepadButton {
+    if swap {
+        SDL_GAMEPAD_BUTTON_EAST
+    } else {
+        SDL_GAMEPAD_BUTTON_SOUTH
+    }
+}
+
 fn device_event(kind: SDL_EventType, which: SDL_JoystickID) -> SDL_Event {
     SDL_Event {
         gdevice: SDL_GamepadDeviceEvent {
@@ -638,11 +647,7 @@ impl App {
             SDL_EVENT_GAMEPAD_BUTTON_DOWN => {
                 // SAFETY: a gamepad button event.
                 let button = SDL_GamepadButton(i32::from(unsafe { event.gbutton }.button));
-                let go = if swap {
-                    SDL_GAMEPAD_BUTTON_EAST
-                } else {
-                    SDL_GAMEPAD_BUTTON_SOUTH
-                };
+                let go = confirm_button(swap);
                 match button {
                     SDL_GAMEPAD_BUTTON_DPAD_LEFT | SDL_GAMEPAD_BUTTON_DPAD_UP => by = -1,
                     SDL_GAMEPAD_BUTTON_DPAD_RIGHT | SDL_GAMEPAD_BUTTON_DPAD_DOWN => by = 1,
@@ -1751,6 +1756,7 @@ impl App {
     /// controller, the arrow keys move the keyboard and mouse, A, Start, Enter or Escape close
     /// it, and the pointer goes to its Done button. Returns whether the selector took it.
     pub(crate) fn split_selector_event(&mut self, event: &SDL_Event) -> bool {
+        let swap = self.pads.swap_face_buttons;
         let Some(split) = self.split.as_mut().filter(|s| s.selector && s.both_play()) else {
             return false;
         };
@@ -1783,7 +1789,7 @@ impl App {
                 if let Some(press) = policy::direction_press(layout, dx, dy) {
                     moved = Some((pad, press));
                 }
-                close = matches!(button, SDL_GAMEPAD_BUTTON_SOUTH | SDL_GAMEPAD_BUTTON_START);
+                close = button == confirm_button(swap) || button == SDL_GAMEPAD_BUTTON_START;
             }
             SDL_EVENT_GAMEPAD_AXIS_MOTION => {
                 // SAFETY: a gamepad axis event.
@@ -2105,6 +2111,12 @@ mod tests {
             Some(-1),
             "another axis"
         );
+    }
+
+    #[test]
+    fn with_a_and_b_swapped_the_other_button_confirms() {
+        assert!(confirm_button(false) == SDL_GAMEPAD_BUTTON_SOUTH);
+        assert!(confirm_button(true) == SDL_GAMEPAD_BUTTON_EAST);
     }
 
     #[test]
