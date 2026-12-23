@@ -65,6 +65,10 @@ public class RecentStreamRowTest {
     @Before
     public void setUp() {
         ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
+        // Another test may have left its decoder's vendor parameters here, and these rows name the keys they allow.
+        java.util.Map<String, java.util.List<String>> parameters =
+                ReflectionHelpers.getStaticField(MediaCodecHelper.class, "vendorParameterCache");
+        parameters.clear();
         RecentStreams.clear();
         BufferBridge.info = -1;
         activity = Robolectric.buildActivity(Activity.class).create();
