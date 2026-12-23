@@ -1686,20 +1686,33 @@ fn a_new_window_opens_quietly_during_a_pause_when_it_is_the_only_one_left() {
         let (server, ticket, record, client_id) = loopback_pc();
         let token = ticket.attachment_token.clone();
         let generation = ticket.generation;
+        // The only window gets the PC's keyboard with its first picture, and lets go of it before
+        // the next list.
+        let alone = before.len() == 1;
         let host = std::thread::spawn(move || {
             let mut transport = accept(server, &token, generation);
             for (list, windows) in [(1, before), (2, &[left])] {
                 let id = [0xa0 + list as u8; 16];
                 let tracks = tracks_of(windows, list);
                 server_accept_video_bind(&mut transport, &token, generation, id, &tracks);
+                if alone && list == 1 {
+                    assert!(is_input_bind(&transport.receive().unwrap()));
+                    accept_input(&mut transport, &token, generation, [0xa5; 16]).unwrap();
+                    assert!(transport.receive().unwrap().starts_with(b"RWST"));
+                }
             }
-            while transport.receive().is_ok() {}
+            // From here on Work is paused, and Nightjar asks for nothing.
+            while let Ok(raw) = transport.receive() {
+                assert!(!raw.starts_with(b"RWBN"), "asked for {:?}", raw.get(5));
+            }
         });
 
         let mut rt = connect(ticket, &record, &client_id).unwrap();
         let mut sink = NoopVideoSink::default();
         drain_video_bind(&mut rt, &mut sink);
-        assert_eq!(rt.windows().waits_for_a_new_window(), before.len() > 1);
+        assert_eq!(rt.windows().waits_for_a_new_window(), !alone);
+        poll_while(&mut rt, &mut sink, |rt| alone && !rt.has_input_route());
+        assert_eq!(rt.has_input_route(), alone);
         rt.request_video_renegotiation();
         let _ = rt.handle_focus_loss(&mut sink);
         let left = window_key(left, 2);
