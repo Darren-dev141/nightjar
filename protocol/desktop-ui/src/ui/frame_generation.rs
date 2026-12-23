@@ -288,9 +288,9 @@ mod tests {
     }
 
     /// Answers `states` one after another and keeps what was asked.
-    fn pc(states: &[State]) -> (Ask, Arc<Mutex<Vec<Option<Request>>>>) {
+    fn pc<const N: usize>(states: [State; N]) -> (Ask, Arc<Mutex<Vec<Option<Request>>>>) {
         let asked = Arc::new(Mutex::new(Vec::new()));
-        let (seen, mut left) = (asked.clone(), states.to_vec().into_iter());
+        let (seen, mut left) = (asked.clone(), states.into_iter());
         let ask = move |request| {
             seen.lock().unwrap().push(request);
             left.next().map(status).ok_or_else(|| "gone".to_owned())
@@ -312,7 +312,7 @@ mod tests {
     #[test]
     fn a_change_is_followed_until_lossless_scaling_runs_or_does_not() {
         for end in [State::On, State::Failed] {
-            let (ask, asked) = pc(&[State::Starting, State::Starting, end]);
+            let (ask, asked) = pc([State::Starting, State::Starting, end]);
             let request = Request {
                 enabled: true,
                 base_fps: None,
@@ -327,7 +327,7 @@ mod tests {
             assert_eq!(*asked.lock().unwrap(), [Some(request), None, None]);
         }
         // Nobody listens any more: the stream ended, or something newer was asked.
-        let (ask, asked) = pc(&[State::Starting, State::On]);
+        let (ask, asked) = pc([State::Starting, State::On]);
         follow(None, ask, |_| None);
         assert_eq!(asked.lock().unwrap().len(), 1);
     }

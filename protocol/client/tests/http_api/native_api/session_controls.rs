@@ -90,7 +90,7 @@ fn frame_generation_reads_switches_and_keeps_the_base_rate_in_its_limits() {
             } else {
                 (
                     403,
-                    error_body(ErrorCode::PermissionDenied, "Host control is off."),
+                    error_body(ErrorCode::HostControlRequired, "Host control is off."),
                 )
             }
         }
@@ -116,7 +116,7 @@ fn frame_generation_reads_switches_and_keeps_the_base_rate_in_its_limits() {
     assert_eq!(ask(true, Some(60)).unwrap(), read);
     match ask(false, None) {
         Err(Error::Api { status: 403, error }) => {
-            assert_eq!(error.code, ErrorCode::PermissionDenied);
+            assert_eq!(error.code, ErrorCode::HostControlRequired);
         }
         other => panic!("{other:?}"),
     }
