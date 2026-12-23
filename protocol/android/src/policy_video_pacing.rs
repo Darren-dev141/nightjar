@@ -9,7 +9,7 @@ use nightjar_policy::external_hold::ExternalHold;
 use nightjar_policy::slower_games::OwnRhythm;
 use nightjar_policy::source_beat::{BeatPicture, BeatScreen, Hold, SourceBeat};
 use nightjar_policy::video_pacing::{
-    self, ArrHalfRateCheck, ContentRateVote, PanelMode, RefreshSlots,
+    self, ArrHalfRateCheck, ContentRateVote, PanelMode, RefreshSlots, Reserve,
 };
 use nightjar_policy::vsync::{self, HoldStampState};
 
@@ -308,7 +308,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_refresh
     vsync_ns: jlong,
     interval_ns: jlong,
     lead_ns: jlong,
-    keep_needed: jboolean,
+    reserve: jint,
     out: JLongArray,
 ) -> jboolean {
     let Some(len) = crate::bridge::array_len(&env, &out) else {
@@ -323,7 +323,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_refresh
             vsync_ns,
             interval_ns,
             lead_ns,
-            keep_needed != JNI_FALSE,
+            Reserve::from_i32(reserve),
         );
         [s.vsync_ns, s.target_ns, i64::from(s.shared), s.hold_ns]
     }) else {

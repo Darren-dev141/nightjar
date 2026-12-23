@@ -1023,7 +1023,7 @@ final class MediaCodecVsyncPacer {
         // claim across jitter, letting the planner shed a sustained offset.
         if (restart) forgetDecoderSlot();
         refreshSlotsActive = true;
-        r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, leadNs, false, refreshSlot);
+        r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, leadNs, RefreshSlots.BY_CLOCK, refreshSlot);
         if (refreshSlot.vsyncNs == 0) {
             previousTargetStamped = false;
             return releaseNs;
@@ -1237,6 +1237,15 @@ final class MediaCodecVsyncPacer {
     }
 
     /**
+     * In Smoothest it stays for ten seconds after it was needed again. By the distance to the latch it went too early on
+     * a screen that also loses outputs well ahead of it (nightjar#450).
+     */
+    private int reserveRule(long intervalNs) {
+        if (r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS) return RefreshSlots.AFTER_USE;
+        return keepsReserve(intervalNs) || keepsReserveWithinLimit() ? RefreshSlots.WHILE_NEEDED : RefreshSlots.BY_CLOCK;
+    }
+
+    /**
      * Where the reserve stays too: a repeat in sight is worth a wait there. In Balanced below 120 Hz it cost a game that
      * drifts past the latch 2 ms (60 Hz, the reserve by the clock). Only where the PC is steered: it brings the outputs
      * that much earlier, so that hardly one waits a refresh longer for it.
@@ -1250,8 +1259,8 @@ final class MediaCodecVsyncPacer {
         refreshSlotsActive = true;
         // The vsync queue has a slot of its own. It releases on the display's own beat, always as far
         // ahead of the latch, so that distance says nothing about the reserve: it goes by the clock.
-        boolean keepNeeded = slot == refreshSlot && (keepsReserve(intervalNs) || keepsReserveWithinLimit());
-        r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, deadlineNs, keepNeeded, slot);
+        int reserve = slot == refreshSlot ? reserveRule(intervalNs) : RefreshSlots.BY_CLOCK;
+        r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, deadlineNs, reserve, slot);
         if (!slotPlateauLogged) {
             slotPlateauLogged = true;
             LimeLog.info(String.format(Locale.US,

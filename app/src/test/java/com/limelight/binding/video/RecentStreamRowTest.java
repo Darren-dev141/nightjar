@@ -541,7 +541,7 @@ public class RecentStreamRowTest {
         RefreshSlots.Slot slot = new RefreshSlots.Slot();
         // Three that could make the same refresh, then one after four refreshes without a new one.
         for (long release : new long[] {vsync, vsync + 100_000L, vsync + 200_000L, vsync + 6 * interval}) {
-            renderer.refreshSlots.plan(release, vsync, interval, lead, true, slot);
+            renderer.refreshSlots.plan(release, vsync, interval, lead, RefreshSlots.WHILE_NEEDED, slot);
         }
         for (int i = 0; i < 3; i++) {
             long output = vsync + i * interval;

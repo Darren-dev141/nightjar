@@ -9,6 +9,13 @@ import com.limelight.nvstream.jni.NightjarPolicyJni;
  * ({@code nightjar_policy::video_pacing::RefreshSlots}).
  */
 final class RefreshSlots implements AutoCloseable {
+    /** How long the refresh of reserve behind a late output stays ({@code Reserve}): 300 ms. */
+    static final int BY_CLOCK = 0;
+    /** While outputs come close to the latch, once two have used it. */
+    static final int WHILE_NEEDED = 1;
+    /** Until ten seconds after its last use, once two have used it. */
+    static final int AFTER_USE = 2;
+
     /** One output's place on the grid. */
     static final class Slot {
         /** The refresh the output is shown at; 0 when there is no grid to plan on. */
@@ -56,13 +63,13 @@ final class RefreshSlots implements AutoCloseable {
         return NightjarPolicyJni.vsyncTiming(0, readyNs, vsyncNs, intervalNs, leadNs, 0, false);
     }
 
-    /** keepNeeded: the refresh of reserve behind a late output stays while outputs need it, instead of 300 ms. */
-    void plan(long releaseNs, long vsyncNs, long intervalNs, long leadNs, boolean keepNeeded, Slot out) {
+    /** reserve: {@link #BY_CLOCK}, {@link #WHILE_NEEDED} or {@link #AFTER_USE}. */
+    void plan(long releaseNs, long vsyncNs, long intervalNs, long leadNs, int reserve, Slot out) {
         out.vsyncNs = 0;
         out.targetNs = 0;
         out.shared = false;
         out.holdNs = 0;
-        if (NightjarPolicyJni.refreshSlotsPlan(handle, releaseNs, vsyncNs, intervalNs, leadNs, keepNeeded, out.jniOut)) {
+        if (NightjarPolicyJni.refreshSlotsPlan(handle, releaseNs, vsyncNs, intervalNs, leadNs, reserve, out.jniOut)) {
             out.vsyncNs = out.jniOut[0];
             out.targetNs = out.jniOut[1];
             out.shared = out.jniOut[2] != 0;

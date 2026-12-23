@@ -2,7 +2,7 @@
 //! due before each refresh. What counts is how long the game's pictures stay on the screen.
 
 use super::*;
-use crate::video_pacing::RefreshSlots;
+use crate::video_pacing::{RefreshSlots, Reserve};
 
 const MS: i64 = 1_000_000;
 const START: i64 = 1_000_000 * MS;
@@ -135,7 +135,7 @@ fn run(case: Case, phase: i64, hold: Option<Hold>) -> Outcome {
         } else {
             rhythm = None;
             slots
-                .plan(ready_ns, screen.vsync_ns, iv, lead, true)
+                .plan(ready_ns, screen.vsync_ns, iv, lead, Reserve::WhileNeeded)
                 .vsync_ns
         };
         out.switches += u32::from(plan.is_some() != before);
@@ -292,7 +292,7 @@ fn replay(arrivals: &str, hz: f64, hold: Option<Hold>, lead_ns: i64) -> (f64, f6
                 plan.vsync_ns
             } else {
                 slots
-                    .plan(ready_ns, screen.vsync_ns, iv, lead_ns, true)
+                    .plan(ready_ns, screen.vsync_ns, iv, lead_ns, Reserve::WhileNeeded)
                     .vsync_ns
             };
             let at = taken.max(first_vsync_ns(ready_ns, screen.vsync_ns, iv, NEEDED_NS));

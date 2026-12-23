@@ -228,6 +228,28 @@ pub struct RefreshSlot {
     pub hold_ns: i64,
 }
 
+/// How long [`RefreshSlots`] keeps the refresh of reserve behind a late picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Reserve {
+    /// [`RefreshSlots::SUSTAINED_HOLD_NS`].
+    ByClock = 0,
+    /// While pictures come close to the latch, once two have used it.
+    WhileNeeded = 1,
+    /// Until [`RefreshSlots::STAYS_AFTER_USE_NS`] after its last use, once two have used it.
+    AfterUse = 2,
+}
+
+impl Reserve {
+    pub fn from_i32(value: i32) -> Self {
+        match value {
+            1 => Self::WhileNeeded,
+            2 => Self::AfterUse,
+            _ => Self::ByClock,
+        }
+    }
+}
+
 /// Gives each picture of a stream at the display's rate a refresh of its own.
 ///
 /// A picture that comes a refresh late leaves the ones after it a refresh behind the first they
@@ -260,7 +282,7 @@ impl RefreshSlots {
     /// (nightjar#194) keeps it, and an offset that stays, such as one early picture's or the drift
     /// past a latch (nightjar#7), does not cost its refresh of delay for the rest of the stream.
     pub const SUSTAINED_HOLD_NS: i64 = 300_000_000;
-    /// With `keep_needed`, a picture ready this close to the latch of the refresh before its own,
+    /// With [`Reserve::WhileNeeded`], a picture ready this close to the latch of the refresh before its own,
     /// or past it, needed the reserve. Given back by the clock alone, it went while pictures still
     /// came at the latch: the next late one repeated a picture, the reserve came back, and after
     /// 300 ms another picture was thrown away for it, for as long as they came there (#291).
@@ -272,7 +294,11 @@ impl RefreshSlots {
     /// come 2 ms ahead of the latch for minutes: there a late one now and then costs less than a
     /// refresh of delay all the time between.
     pub const USED_AGAIN_WITHIN_NS: i64 = 3_000_000_000;
-    /// With `keep_needed`, a picture that only comes this much too early for the reserve waits for
+    /// With [`Reserve::AfterUse`] the reserve stays this long after its last use once two came less
+    /// than that apart, however far ahead the pictures come. By their distance it went too early on
+    /// a screen that also loses pictures well ahead of the latch (nightjar#450).
+    pub const STAYS_AFTER_USE_NS: i64 = 10_000_000_000;
+    /// With a reserve that stays, a picture that only comes this much too early for the reserve waits for
     /// its turn too. Taking the turn of the one before it threw that one away and used the reserve
     /// up, so a connection that is as often early as late repeated a picture soon after.
     /// The third picture that could make the same refresh is a burst and catches up as ever.
@@ -339,15 +365,15 @@ impl RefreshSlots {
     /// The refresh for a picture ready at `release`: the first it can make that no picture before
     /// it has. Where that is two refreshes past the first it could make, it replaces the picture
     /// before it instead: pictures that come all at once after a stall catch up that way.
-    /// `keep_needed`: pictures are released as they come, by a mode that puts even motion first, so
-    /// the reserve stays while they need it. Without it the reserve goes by the clock.
+    /// `reserve`: anything but the clock is for pictures released as they come, by a mode that puts
+    /// even motion first.
     pub fn plan(
         &mut self,
         release: i64,
         vsync_ns: i64,
         iv: i64,
         lead: i64,
-        keep_needed: bool,
+        reserve: Reserve,
     ) -> RefreshSlot {
         if vsync_ns <= 0 || iv <= 0 {
             self.reset();
@@ -371,7 +397,7 @@ impl RefreshSlots {
         let ahead = |refreshes: i128| {
             i128::from(vsync) - refreshes * i128::from(iv) - i128::from(lead) - i128::from(release)
         };
-        let waits = keep_needed && !burst && ahead(2) < i128::from(Self::EARLY_NS);
+        let waits = reserve != Reserve::ByClock && !burst && ahead(2) < i128::from(Self::EARLY_NS);
         self.count_extra(earliest, iv, hold_ns > 0);
         if hold_ns / iv >= 2 && !waits {
             let hold_ns = claimed.saturating_sub(earliest).max(0);
@@ -380,14 +406,26 @@ impl RefreshSlots {
         }
         if hold_ns == 0 {
             // Too late for the refresh before its own: without a reserve a picture is shown again.
-            if self.count_late(claimed, vsync, iv) || self.unused_since_ns.is_some() {
+            let late = self.count_late(claimed, vsync, iv);
+            let used = late.is_some() || self.unused_since_ns.is_some();
+            // A reserve that stays by its uses alone is not for stalls: one refresh does not hide
+            // them, and a stall every few seconds would keep it for good. A long one counts as a
+            // pause above, not as late, and would keep it all the same where it stands already.
+            let pause = claimed != 0 && vsync.saturating_sub(claimed) > Self::PAUSE_NS;
+            let stall = pause || late.is_some_and(|repeats| repeats > 1);
+            if used && !(stall && reserve == Reserve::AfterUse) {
                 self.note_use(earliest);
             }
             self.unused_since_ns = None;
         } else {
-            let needed = keep_needed
-                && ahead(1) < i128::from(Self::needed_within_ns(iv))
-                && self.reserve_pays(earliest);
+            let needed = match reserve {
+                Reserve::ByClock => false,
+                Reserve::WhileNeeded => {
+                    ahead(1) < i128::from(Self::needed_within_ns(iv))
+                        && self.used_within(earliest, Self::USED_AGAIN_WITHIN_NS)
+                }
+                Reserve::AfterUse => self.used_within(earliest, Self::STAYS_AFTER_USE_NS),
+            };
             let since = self
                 .unused_since_ns
                 .filter(|_| !needed)
@@ -448,15 +486,17 @@ impl RefreshSlots {
         }
     }
 
-    /// Counts the refreshes between two pictures that show the first one again; false without any.
-    fn count_late(&mut self, claimed: i64, vsync: i64, iv: i64) -> bool {
+    /// Counts the refreshes between two pictures that show the first one again, and returns them for
+    /// a late picture.
+    fn count_late(&mut self, claimed: i64, vsync: i64, iv: i64) -> Option<i64> {
         let behind = vsync.saturating_sub(claimed);
-        let late = claimed != 0 && behind > iv && behind <= Self::PAUSE_NS;
-        if late {
-            self.late += 1;
-            self.repeated += (behind + iv / 2) / iv - 1;
+        if claimed == 0 || behind <= iv || behind > Self::PAUSE_NS {
+            return None;
         }
-        late
+        let repeats = (behind + iv / 2) / iv - 1;
+        self.late += 1;
+        self.repeated += repeats;
+        Some(repeats)
     }
 
     /// Late pictures less than [`Self::SUSTAINED_HOLD_NS`] apart are one use of the reserve, which
@@ -468,12 +508,13 @@ impl RefreshSlots {
         }
     }
 
-    /// Whether the reserve is used often enough for its refresh of delay.
-    fn reserve_pays(&self, now_ns: i64) -> bool {
+    /// Whether the last two uses of the reserve came less than `within_ns` apart, and the last one
+    /// less than that ago: often enough for its refresh of delay.
+    fn used_within(&self, now_ns: i64, within_ns: i64) -> bool {
         let [Some(before), Some(last)] = self.used_ns else {
             return false;
         };
-        last.saturating_sub(before).max(now_ns.saturating_sub(last)) < Self::USED_AGAIN_WITHIN_NS
+        last.saturating_sub(before).max(now_ns.saturating_sub(last)) < within_ns
     }
 
     /// Pictures with a refresh of their own.
@@ -817,6 +858,7 @@ pub fn fps_follows_display(vrr: bool, fps: i32, panel_max_hz: f32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::Reserve::*;
     use super::*;
 
     #[test]
@@ -992,16 +1034,16 @@ mod tests {
         let (iv, lead) = (16_666_667_i64, 4_000_000_i64);
         let mut vsync = 1_000_000_000_i64;
         let mut slots = RefreshSlots::new();
-        let s0 = slots.plan(vsync + 2_000_000, vsync, iv, lead, true);
+        let s0 = slots.plan(vsync + 2_000_000, vsync, iv, lead, WhileNeeded);
         assert_eq!(s0.hold_ns, 0);
         // Same-refresh second output initiates a 1-refresh hold.
-        let s1 = slots.plan(vsync + 4_000_000, vsync, iv, lead, true);
+        let s1 = slots.plan(vsync + 4_000_000, vsync, iv, lead, WhileNeeded);
         assert!(!s1.shared && s1.hold_ns == iv);
 
         // The next 16 frames (267 ms): stay held without sharing (nightjar#194 burst preservation).
         for _ in 0..16 {
             vsync += iv;
-            let s = slots.plan(vsync + 2_000_000, vsync, iv, lead, true);
+            let s = slots.plan(vsync + 2_000_000, vsync, iv, lead, WhileNeeded);
             assert!(!s.shared && s.hold_ns == iv);
         }
 
@@ -1009,7 +1051,7 @@ mod tests {
         let mut released = false;
         for _ in 0..5 {
             vsync += iv;
-            let s = slots.plan(vsync + 2_000_000, vsync, iv, lead, true);
+            let s = slots.plan(vsync + 2_000_000, vsync, iv, lead, WhileNeeded);
             if s.shared {
                 assert_eq!(s.hold_ns, 0);
                 released = true;
@@ -1025,20 +1067,20 @@ mod tests {
         // All subsequent frames stay cleanly at `hold_ns == 0` with zero sharing.
         for _ in 0..180 {
             vsync += iv;
-            let s = slots.plan(vsync + 2_000_000, vsync, iv, lead, true);
+            let s = slots.plan(vsync + 2_000_000, vsync, iv, lead, WhileNeeded);
             assert!(!s.shared && s.hold_ns == 0);
         }
     }
 
     /// Pictures one refresh apart on a 120 Hz screen, each ready `early` before the latch of the
     /// refresh it is meant for. Returns the slots after `n` pictures, and the holds.
-    fn pictures(keep_needed: bool, n: i64, early: impl Fn(i64) -> i64) -> (RefreshSlots, Vec<i64>) {
-        pictures_at(8_333_333, keep_needed, n, early)
+    fn pictures(reserve: Reserve, n: i64, early: impl Fn(i64) -> i64) -> (RefreshSlots, Vec<i64>) {
+        pictures_at(8_333_333, reserve, n, early)
     }
 
     fn pictures_at(
         iv: i64,
-        keep_needed: bool,
+        reserve: Reserve,
         n: i64,
         early: impl Fn(i64) -> i64,
     ) -> (RefreshSlots, Vec<i64>) {
@@ -1048,7 +1090,7 @@ mod tests {
             .map(|i| {
                 let ready = 1_000_000_000 + (i + 10) * iv - lead - early(i);
                 let vsync = 1_000_000_000 + (ready - 1_000_000_000).div_euclid(iv) * iv;
-                slots.plan(ready, vsync, iv, lead, keep_needed).hold_ns
+                slots.plan(ready, vsync, iv, lead, reserve).hold_ns
             })
             .collect();
         (slots, holds)
@@ -1066,7 +1108,7 @@ mod tests {
 
     #[test]
     fn a_reserve_the_pictures_still_need_is_kept_and_no_picture_is_thrown_away_for_it() {
-        let (slots, holds) = pictures(true, 1200, at_the_latch);
+        let (slots, holds) = pictures(WhileNeeded, 1200, at_the_latch);
         // The first late picture costs a repeat, and its reserve goes again. The second one, half a
         // second later, brings it back for good: from then on each picture has its own refresh.
         assert_eq!((slots.late(), slots.repeated()), (2, 2));
@@ -1074,14 +1116,14 @@ mod tests {
         assert_eq!(slots.planned(), 1199);
         assert!(holds.iter().all(|&h| h <= 8_333_333));
         // Lowest latency and the vsync queue still give it back by the clock.
-        let (slots, _) = pictures(false, 1200, at_the_latch);
+        let (slots, _) = pictures(ByClock, 1200, at_the_latch);
         assert_eq!((slots.given_back(), slots.repeated()), (19, 20));
     }
 
     #[test]
     fn the_reserve_goes_once_the_pictures_come_well_ahead_of_the_latch() {
         // A second at the latch, then 3.5 ms ahead of it: after 300 ms the refresh of delay is gone for good.
-        let (slots, holds) = pictures(true, 1200, |i| {
+        let (slots, holds) = pictures(WhileNeeded, 1200, |i| {
             if i < 120 {
                 at_the_latch(i)
             } else {
@@ -1109,7 +1151,7 @@ mod tests {
             (60, 1_300, true),
             (60, 1_700, false),
         ] {
-            let (slots, _) = pictures_at(1_000_000_000 / hz, true, 2 * hz, |i| {
+            let (slots, _) = pictures_at(1_000_000_000 / hz, WhileNeeded, 2 * hz, |i| {
                 if i == 5 || i == 5 + hz / 2 {
                     -500_000
                 } else {
@@ -1142,7 +1184,8 @@ mod tests {
                 1_000_000_000 + (i + 10) * iv - lead - ahead + late + i * iv / 1_000_000 * ppm;
             let vsync = 1_000_000_000 + (ready - 1_000_000_000).div_euclid(iv) * iv;
             let keeps = keep(&mut slots, i);
-            let slot = slots.plan(ready, vsync, iv, lead, keeps);
+            let reserve = if keeps { WhileNeeded } else { ByClock };
+            let slot = slots.plan(ready, vsync, iv, lead, reserve);
             held += slot.hold_ns;
             planned.push(slot.vsync_ns);
         }
@@ -1200,7 +1243,7 @@ mod tests {
         let (iv, lead) = (11_111_111_i64, 10_000_000_i64);
         let calm = (1..10_000).find(|i| {
             let vsync = 2_000_000_000_000 + i * iv;
-            slots.plan(vsync - 8_000_000, vsync, iv, lead, false);
+            slots.plan(vsync - 8_000_000, vsync, iv, lead, ByClock);
             slots.affords_reserve()
         });
         // The last late picture of the ten minutes was 19 pictures before their end, and a held one
@@ -1235,7 +1278,7 @@ mod tests {
                     2_500_000 + (i % 3) * 100_000
                 }
             };
-            let (slots, holds) = pictures(true, n, early);
+            let (slots, holds) = pictures(WhileNeeded, n, early);
             let counts = (slots.late(), slots.repeated(), slots.given_back());
             let held = holds.iter().filter(|&&h| h > 0).count();
             (counts, held, holds.iter().rposition(|&h| h > 0).unwrap())
@@ -1262,6 +1305,67 @@ mod tests {
     }
 
     #[test]
+    fn after_two_uses_the_reserve_stays_ten_seconds_however_far_ahead_pictures_come() {
+        // 60 Hz and 8 ms ahead of the latch, but the late ones.
+        let run = |reserve, late: &dyn Fn(i64) -> bool| {
+            let early = |i| if late(i) { -500_000 } else { 8_000_000 };
+            let (slots, holds) = pictures_at(16_666_667, reserve, 60 * 60, early);
+            let held = holds.iter().filter(|&&h| h > 0).count();
+            (slots.repeated(), held, holds.iter().rposition(|&h| h > 0))
+        };
+        // One every eight seconds: the reserve stays from the second one on, and none is shown again.
+        let every_eight = |i: i64| i % 480 == 100;
+        assert_eq!(run(AfterUse, &every_eight).0, 2);
+        assert_eq!(run(WhileNeeded, &every_eight).0, 8);
+        // One every eleven seconds is shown again each time, and its reserve goes after 300 ms.
+        let every_eleven = |i: i64| i % 660 == 100;
+        assert_eq!(run(AfterUse, &every_eleven), run(ByClock, &every_eleven));
+        // Two keep it until ten seconds after the second one, not for good. One alone does not.
+        let (repeated, _, last) = run(AfterUse, &|i| i == 100 || i == 200);
+        assert_eq!(repeated, 2);
+        let last = last.unwrap();
+        assert!((800..=820).contains(&last), "held until picture {last}");
+        assert_eq!(run(AfterUse, &|i| i == 100), run(ByClock, &|i| i == 100));
+        // Late ones within 0.3 seconds are one hitch.
+        let hitch = |i: i64| [100, 104, 110].contains(&i);
+        assert_eq!(run(AfterUse, &hitch), run(ByClock, &hitch));
+    }
+
+    #[test]
+    fn stalls_of_the_network_do_not_keep_the_reserve_that_stays() {
+        // Every 5 seconds all pictures stop for 60 ms and come at once: one refresh does not hide that.
+        let iv = 16_666_667;
+        let stalls = |i: i64| {
+            let since = i % 300;
+            8_000_000 - (4 - since).max(0) * iv
+        };
+        let (slots, holds) = pictures_at(iv, AfterUse, 60 * 60, stalls);
+        assert!(slots.late() >= 11, "{slots:?}");
+        for (n, five_seconds) in holds.chunks(300).enumerate() {
+            let held = five_seconds.iter().rposition(|&h| h > 0);
+            assert!(held < Some(40), "stall {n} held until picture {held:?}");
+        }
+    }
+
+    #[test]
+    fn long_stalls_do_not_keep_a_reserve_that_stands_already() {
+        // Two late pictures two seconds apart bring it. From then on all pictures stop for 130 ms
+        // every 8 seconds and come at once, and nothing else is late.
+        let iv = 16_666_667;
+        let early = |i: i64| match i {
+            100 | 220 => -500_000,
+            480.. => 8_000_000 - (8 - i % 480).max(0) * iv,
+            _ => 8_000_000,
+        };
+        let (_, holds) = pictures_at(iv, AfterUse, 120 * 60, early);
+        assert!(holds[300..460].iter().all(|&h| h > 0), "it stands");
+        for (n, eight_seconds) in holds.chunks(480).enumerate().skip(2) {
+            let held = eight_seconds.iter().rposition(|&h| h > 0);
+            assert!(held < Some(40), "stall {n} held until picture {held:?}");
+        }
+    }
+
+    #[test]
     fn a_picture_a_little_too_early_waits_and_throws_none_away() {
         // Twice a second one picture is late, the next but four comes 10 ms ahead of its latch and one
         // more is late soon after: as uneven as a real connection.
@@ -1270,15 +1374,17 @@ mod tests {
             35 => 10_000_000,
             _ => 5_000_000,
         };
-        let (slots, holds) = pictures(true, 1200, uneven);
+        let (slots, holds) = pictures(WhileNeeded, 1200, uneven);
         assert_eq!((slots.late(), slots.repeated()), (20, 20));
         assert_eq!(slots.shared(), slots.given_back(), "only for the reserve");
         assert_eq!(holds[35], 2 * 8_333_333, "it waits for its own turn");
         // Without that wait it takes the turn before it, and the second late one finds no reserve.
-        let (slots, _) = pictures(false, 1200, uneven);
+        let (slots, _) = pictures(ByClock, 1200, uneven);
         assert_eq!((slots.shared(), slots.repeated()), (39, 40));
         // Much too early is a burst: it replaces the one before it.
-        let (slots, _) = pictures(true, 100, |i| if i == 35 { 13_000_000 } else { uneven(i) });
+        let (slots, _) = pictures(WhileNeeded, 100, |i| {
+            if i == 35 { 13_000_000 } else { uneven(i) }
+        });
         assert_eq!(slots.shared() - slots.given_back(), 1);
     }
 
@@ -1286,7 +1392,7 @@ mod tests {
     fn a_stall_of_the_network_leaves_no_reserve_behind() {
         // Every 5 seconds all pictures stop for 60 ms and come at once, the others 4 ms ahead.
         let iv = 8_333_333;
-        let (slots, holds) = pictures(true, 6000, |i| {
+        let (slots, holds) = pictures(WhileNeeded, 6000, |i| {
             let since = i % 600;
             4_000_000
                 - if since < 7 {
@@ -1307,7 +1413,7 @@ mod tests {
     #[test]
     fn only_late_pictures_count_as_late_and_no_pause() {
         // 20 ms late: three refreshes show the picture before it again. A second without pictures is a pause.
-        let (slots, _) = pictures(true, 400, |i| match i {
+        let (slots, _) = pictures(WhileNeeded, 400, |i| match i {
             200 => -20_000_000,
             300.. => 5_000_000 - 1_000_000_000,
             _ => 5_000_000,
@@ -1323,21 +1429,21 @@ mod tests {
         assert!(adaptive_in_use(true, false, false) && !adaptive_in_use(true, false, true));
         let mut slots = RefreshSlots::new();
         assert!(!slots.earliest_claimed(vsync + 1_000_000, vsync, iv, lead));
-        let s1 = slots.plan(vsync + 1_000_000, vsync, iv, lead, true);
+        let s1 = slots.plan(vsync + 1_000_000, vsync, iv, lead, WhileNeeded);
         assert_eq!(s1.hold_ns, 0);
         assert!(slots.earliest_claimed(vsync + 2_000_000, vsync, iv, lead));
         assert!(!slots.earliest_claimed(vsync + iv + 1_000_000, vsync, iv, lead));
-        let s2 = slots.plan(vsync + 2_000_000, vsync, iv, lead, true);
+        let s2 = slots.plan(vsync + 2_000_000, vsync, iv, lead, WhileNeeded);
         assert_eq!(s2.hold_ns, iv);
         assert!(slots.earliest_claimed(vsync + 3_000_000, vsync, iv, lead));
         assert!(slots.earliest_claimed(vsync + iv + 1_000_000, vsync, iv, lead));
         assert!(!slots.earliest_claimed(vsync + 2 * iv + 1_000_000, vsync, iv, lead));
         assert!(!slots.earliest_claimed(vsync + 3_000_000, vsync, 16_666_667, lead));
-        let s3 = slots.plan(vsync + 3_000_000, vsync, iv, lead, true);
+        let s3 = slots.plan(vsync + 3_000_000, vsync, iv, lead, WhileNeeded);
         assert_eq!(s1.vsync_ns, vsync + 2 * iv);
         assert_eq!(s2.vsync_ns, s1.vsync_ns + iv);
         assert!(!s2.shared && s3.shared && s3.vsync_ns == s2.vsync_ns && s3.hold_ns == iv);
-        let invalid = slots.plan(vsync + 4_000_000, 0, iv, lead, true);
+        let invalid = slots.plan(vsync + 4_000_000, 0, iv, lead, WhileNeeded);
         assert_eq!(invalid, RefreshSlot::default());
         assert_eq!(invalid.hold_ns, 0);
         assert!(!slots.earliest_claimed(vsync + 4_000_000, vsync, iv, lead));
@@ -1350,7 +1456,7 @@ mod tests {
         for f in 0..120_i64 {
             let live = vsync + f * (iv - 50_000) + jitter[(f as usize) % jitter.len()];
             assert!(!drift.earliest_claimed(live + 1_000_000, live, iv, lead));
-            let slot = drift.plan(live + 1_000_000, live, iv, lead, true);
+            let slot = drift.plan(live + 1_000_000, live, iv, lead, WhileNeeded);
             assert!(
                 !slot.shared && slot.hold_ns == 0 && (slot.vsync_ns - live).rem_euclid(iv) == 0
             );

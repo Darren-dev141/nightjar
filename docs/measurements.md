@@ -142,7 +142,7 @@ On a screen of 120 Hz or more both modes do all of this, on a slower one **Smoot
 handheld at 60 Hz with a game at the stream's rate of 60 fps and the even connection, the first two rows
 without a PC:
 
-| **Smoothest video** at 60 Hz, frames ready | Shown twice a minute, 8.1.0 | Now | Decoder to screen, 8.1.0 | Now |
+| **Smoothest video** at 60 Hz, frames ready | Shown twice a minute, 8.1.0 | 8.1.1 | Decoder to screen, 8.1.0 | 8.1.1 |
 | --- | --- | --- | --- | --- |
 | One whole pass through the refresh, 60 s | 27 | 8 | 25.5 ms | 26.7 ms |
 | Drifting past the latest moment, 42 s | 135, 105 | 1, 1 | 28.4, 28.7 ms | 32.9, 32.8 ms |
@@ -158,6 +158,28 @@ each pair, was missed in three of four. Both count all the same, because even mo
 is for. The last two rows were measured without the half millisecond. The last one is no upper limit: in
 8.1.0 so many frames were late there that the reserve was mostly in use as well. With fewer late ones it
 costs up to one refresh, 16.7 ms at 60 Hz.
+
+After 8.1.1 **Smoothest video** keeps the reserve longer: once two frames needed it less than ten seconds
+apart, until none has for ten seconds. In 8.1.1 it went back as soon as frames came well before the latest
+moment for three seconds, so on an uneven connection the next late one met no reserve. Same handheld, no
+PC, both rules in one test build, 29 to 48 s per run without its first 8 s, one run each:
+
+| **Smoothest video**: arrival times | Shown twice a minute, 8.1.1 | Now | Decoder to screen, 8.1.1 | Now |
+| --- | --- | --- | --- | --- |
+| 4K stream on a TV stick, 60 fps at 60 Hz | 56 | 46 | 30.6 ms | 40.6 ms |
+| Busy Wi-Fi, 60 fps at 60 Hz | 31 | 14 | 25.6 ms | 35.9 ms |
+| Busy Wi-Fi, 120 fps at 120 Hz | 85 | 52 | 20.3 ms | 24.4 ms |
+| Game at 30 fps in a 60 fps stream, 60 Hz | 27 | 25 | 29.9 ms | 30.1 ms |
+
+What it costs depends on where in the refresh the frames arrive. The same rule fed with the decoder times
+of these runs at 20 positions in the refresh gives 8.6, 5.8 and 2.5 ms more on average for the first three
+rows, and at no position more repeats than before.
+
+The limit for the third row, set before the run, was 2.1 ms more. It measured 4.1 ms: the limit was missed.
+The change was accepted all the same, because this mode is one the user chooses for even motion (the
+default is **Lowest latency**), a connection without late frames pays almost nothing (0.2 ms in the last
+row), and on the busy Wi-Fi 55 % fewer frames were shown twice at 60 Hz and 39 % fewer at 120 Hz. With the
+TV stick's arrival times it was 18 % on this handheld; the TV stick itself wasn't measured.
 
 A refresh of reserve costs more on a slower screen. There **Balanced** keeps it while frames need it
 until it has added 2 ms to each frame in the long run; at a stretch that is about 11 seconds of reserve

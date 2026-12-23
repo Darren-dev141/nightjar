@@ -86,6 +86,30 @@ public class RefreshSlotsWiringTest {
     }
 
     /**
+     * 60 fps on 60 Hz with the outputs 8 ms ahead of the latch, and two that miss it five seconds apart (nightjar#450).
+     * Smoothest keeps the spare refresh for ten seconds after the second one, Balanced for 0.3 seconds.
+     */
+    @Test public void smoothestKeepsTheSpareRefreshAfterItsUsesHoweverFarAheadOutputsCome() {
+        long period = 2 * INTERVAL;
+        for (int pacing : new int[] {FRAME_PACING_BALANCED, PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS}) {
+            boolean smoothest = pacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS;
+            MediaCodecDecoderRenderer renderer = renderer(60_000, period, true);
+            renderer.prefs.framePacing = pacing;
+            int lastHeld = 0;
+            for (int i = 0; i < 1200; i++) {
+                long tick = VSYNC + i * period;
+                ReflectionHelpers.setField(renderer, "vsyncTimeNs", tick);
+                long release = tick + 2 * period - LEAD - 8_000_000L + (i == 10 || i == 310 ? 9_000_000L : 0);
+                long stamp = smoothest ? renderer.vsyncPacer.smoothDisplayNs(release) :
+                        renderer.vsyncPacer.planRefreshSlot(release);
+                if (stamp > tick + 2 * period) lastHeld = i;
+            }
+            assertEquals("pacing " + pacing, smoothest ? 928 : 328, lastHeld, 2);
+            assertEquals(2, renderer.refreshSlots.repeated());
+        }
+    }
+
+    /**
      * Handed over 0.3 ms before the deadline Android names, an output comes a refresh later than planned (#291). Where
      * the PC is steered, Smoothest plans it for that one on every screen and Balanced from 120 Hz on. Everybody else
      * goes by Android's.

@@ -576,8 +576,8 @@ public class MediaCodecPhaseReportTest {
     }
 
     /**
-     * The reserve stays while outputs need it: without a limit in Smoothest on every screen and in Balanced from 120 Hz
-     * on. On a slower one Balanced has used up what it may add after about 17 seconds here and goes by the clock until
+     * The reserve stays: in Smoothest on every screen by its uses, in Balanced while outputs need it, without a limit from
+     * 120 Hz on. On a slower one Balanced has used up what it may add after about 17 seconds here and goes by the clock until
      * half of that is made up for. What the reserve cost on a faster screen counts too: from 120 to 90 Hz under a running
      * stream, Balanced goes by the clock for about 2,500 outputs first. The PC is told the earlier deadline on all of them.
      */
@@ -618,8 +618,10 @@ public class MediaCodecPhaseReportTest {
                                 keeps = !keeps;
                                 changes.add(i);
                             }
-                            expected.plan(ready, renderer.vsyncTimeNs, period, deadline, keeps, slot);
-                            clock.plan(ready, renderer.vsyncTimeNs, period, deadline, false, byClock);
+                            expected.plan(ready, renderer.vsyncTimeNs, period, deadline,
+                                    pacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ? RefreshSlots.AFTER_USE :
+                                            keeps ? RefreshSlots.WHILE_NEEDED : RefreshSlots.BY_CLOCK, slot);
+                            clock.plan(ready, renderer.vsyncTimeNs, period, deadline, RefreshSlots.BY_CLOCK, byClock);
                             assertEquals(what + i, slot.targetNs, stamp);
                             if (stamp != byClock.targetNs) reserved++;
                             assertEquals(what + i, Math.floorMod(ahead - MediaCodecVsyncPacer.TURN_ROOM_NS - handoff, period),
