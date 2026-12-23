@@ -96,7 +96,7 @@ final class DesktopControlsDialogs {
         LinearLayout list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(panel.dp(16), 0, panel.dp(16), panel.dp(8));
-        ScrollView scroll = new ScrollView(context);
+        ScrollView scroll = new PageScroll(context);
         scroll.addView(list);
         if (entries.isEmpty()) {
             TextView empty = new TextView(context);

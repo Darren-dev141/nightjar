@@ -9,7 +9,8 @@ import java.util.function.IntConsumer;
 
 /**
  * The scroll of a page. What gets focus comes to stand in it with its ring, which the platform's own scroll cut at the edge. Where the
- * page runs under the frame's bars it stands between them, and focus on the page's first part brings back its start.
+ * page runs under the frame's bars it stands between them, and focus on the page's first part brings back its start. Unlike Android's
+ * scroll it takes the focus itself only where a remote or a pad has something to scroll and nothing to press.
  */
 public final class PageScroll extends ScrollView {
     private int over, under, first;
@@ -43,6 +44,20 @@ public final class PageScroll extends ScrollView {
         this.listener = listener;
     }
 
+    /** How far the page can scroll, in pixels. */
+    private int most() {
+        return getChildCount() == 0 ? 0 : Math.max(0, getChildAt(0).getHeight() - (getHeight() - getPaddingTop() - getPaddingBottom()));
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        // It had the focus while nothing in sight could be pressed. What has come into sight since takes it over.
+        if (isFocused()) requestFocus(FOCUS_DOWN);
+        // Android makes a scroll focusable whatever its layout says: around words that all show, a stop with a grey box (nightjar#448).
+        setFocusable(most() > 0);
+    }
+
     @Override
     protected void onScrollChanged(int l, int t, int oldl, int oldt) {
         super.onScrollChanged(l, t, oldl, oldt);
@@ -53,13 +68,12 @@ public final class PageScroll extends ScrollView {
     protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect) {
         if (getChildCount() == 0) return 0;
         int from = getScrollY(), foot = getHeight() - under, to = from;
-        int most = Math.max(0, getChildAt(0).getHeight() - (getHeight() - getPaddingTop() - getPaddingBottom()));
         if (rect.bottom + reach <= Math.min(first, foot)) {
             to = 0;
         } else {
             if (rect.bottom + reach > from + foot) to = rect.bottom + reach - foot;
             if (rect.top - reach < to + over) to = rect.top - reach - over;
         }
-        return Math.max(0, Math.min(to, most)) - from;
+        return Math.max(0, Math.min(to, most())) - from;
     }
 }

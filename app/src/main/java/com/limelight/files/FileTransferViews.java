@@ -7,7 +7,6 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.google.android.material.progressindicator.LinearProgressIndicator;
@@ -59,15 +58,10 @@ final class FileTransferViews {
         this.context = context;
     }
 
+    /** The page's column, for {@link com.limelight.ui.TopAppBar#addScrollingBody}. */
     View buildPage(Runnable onSend, Runnable onRefresh, Runnable onClearFinished) {
-        ScrollView scroll = new ScrollView(context);
-        scroll.setFillViewport(true);
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
-        int gutter = context.getResources().getDimensionPixelSize(R.dimen.screen_gutter);
-        column.setPadding(gutter, context.getResources().getDimensionPixelSize(R.dimen.space_s), gutter,
-                context.getResources().getDimensionPixelSize(R.dimen.space_xl));
-        scroll.addView(column);
         page = new RowPage(column);
 
         status = page.text("");
@@ -87,7 +81,7 @@ final class FileTransferViews {
         filesHeading = page.heading(context.getText(R.string.files_on_pc));
         files = page.surface();
         folder = page.text("");
-        return scroll;
+        return column;
     }
 
     /** A surface without rows is not there. */

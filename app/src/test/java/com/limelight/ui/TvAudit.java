@@ -138,6 +138,18 @@ public final class TvAudit {
         }
     }
 
+    /** Of the problems only the stops on mere words, for screens and sizes the rest of the audit is not made for. */
+    public static List<String> idleStops(View view) {
+        List<String> out = new ArrayList<>();
+        if (view.getVisibility() != View.VISIBLE) return out;
+        if (idleStop(view)) out.add(describe(view));
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) out.addAll(idleStops(group.getChildAt(i)));
+        }
+        return out;
+    }
+
     /**
      * Android's scrollers make themselves focusable, whatever the layout says. Around words alone one is a stop where the ring vanishes on
      * a TV and a grey box shows elsewhere (nightjar#448); {@code setFocusable(false)} in code ends that.

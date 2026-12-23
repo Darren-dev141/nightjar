@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.limelight.nativeapi.NativeDvrClips;
 
-/** Gives the page of saved clips what a PC would have answered, for its pictures. */
+/** Gives the page of saved clips what a PC would have answered, for its pictures and for the way of its focus. */
 public final class ClipPages {
     private static final long DAY = 86_400_000L, START = 1_796_000_000_000L;
 
@@ -29,6 +29,17 @@ public final class ClipPages {
             work.nextCursor = "more";
         }
         work.changed.setValue(1L);
+    }
+
+    /** With more clips than a screen shows; while one of them is deleted, none can be pressed. */
+    public static void fillLong(DvrClipsActivity page, boolean deleting) {
+        DvrClipsActivity.ClipsWork work = new ViewModelProvider(page).get(DvrClipsActivity.ClipsWork.class);
+        work.clips.clear();
+        for (int i = 0; i < 40; i++) {
+            work.clips.add(clip("long" + i, "Racing Game", i, 30_000, 1920, 1080, 60, "h264", false, 96L << 20, "manual", false));
+        }
+        work.deletingId = deleting ? "long0" : null;
+        work.changed.setValue(2L);
     }
 
     private static NativeDvrClips.Clip clip(String id, String title, int daysAgo, long duration, int width, int height, double fps,

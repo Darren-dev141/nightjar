@@ -127,10 +127,12 @@ public final class NavigationDialogBuilder extends MaterialAlertDialogBuilder {
                 ((ViewGroup) panel.getParent()).setClipChildren(false);
             }
         }
-        // A pad or a remote starts on the moon, the dialog's one way on. A list keeps its first focus on its rows.
+        // A pad or a remote starts on the moon, the dialog's one way on. A list keeps its first focus on its rows, and a view that
+        // brings its own actions says itself where it starts: the hidden bar's button would take that from it.
         Button negative = dialog.getButton(DialogInterface.BUTTON_NEGATIVE);
         boolean cancelFirst = startOnCancel && negative != null && negative.getVisibility() == View.VISIBLE;
-        if (android.os.Build.VERSION.SDK_INT >= 26 && !hasList) (cancelFirst ? negative : positive).setFocusedByDefault(true);
+        boolean hasBar = panel == null || panel.getVisibility() == View.VISIBLE;
+        if (android.os.Build.VERSION.SDK_INT >= 26 && !hasList && hasBar) (cancelFirst ? negative : positive).setFocusedByDefault(true);
         // Labels too long to share a row stack: as full-width capsules, not a staircase along the right edge. A row the
         // dialog's button scroller cannot scroll sideways is stacked too, so its last capsule is not cut at the panel.
         final int[] stackedAtWidth = {0};

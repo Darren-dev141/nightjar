@@ -2,15 +2,24 @@ package com.limelight.ui;
 
 import android.app.Activity;
 import android.app.Application;
+import android.content.Intent;
 import android.os.Looper;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ScrollView;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.limelight.ClipPages;
+import com.limelight.DvrClipsActivity;
+import com.limelight.FolderBrowserActivity;
+import com.limelight.FolderPages;
 import com.limelight.LatencyBenchmarkActivity;
 import com.limelight.R;
 import com.limelight.binding.video.GpuDriverStore;
+import com.limelight.files.FilePages;
+import com.limelight.files.FileTransferActivity;
 import com.limelight.preferences.ControllerMappingActivity;
 import com.limelight.preferences.GpuDriverSettings;
 import com.limelight.preferences.KeyboardShortcutsActivity;
@@ -24,6 +33,9 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
+
+import java.util.Collections;
+import java.util.function.BiConsumer;
 
 import static org.junit.Assert.*;
 
@@ -108,6 +120,61 @@ public class SubPageFocusTest {
     @Test public void theGpuDriverPageStartsOnItsContent() { check(GpuDriverSettings.class); }
 
     @Test public void theProfilesPageStartsOnItsContent() { check(StreamProfilesActivity.class); }
+
+    /**
+     * A page of a PC's own things holds mere words until the PC has answered, and again when it has nothing. Android gave them the focus,
+     * with a grey box around the page, and kept it there when rows came (nightjar#448).
+     */
+    @Test public void savedClipsGiveTheFocusToRowsNotToWords() {
+        focusGoesToRowsNotToWords(DvrClipsActivity.class, new Intent().putExtra(DvrClipsActivity.EXTRA_PC_NAME, "Studio PC"), ClipPages::fill);
+    }
+
+    @Test public void sharedFoldersGiveTheFocusToRowsNotToWords() {
+        focusGoesToRowsNotToWords(FolderBrowserActivity.class, new Intent().putExtra(FolderBrowserActivity.EXTRA_PC_NAME, "Studio PC"), FolderPages::fill);
+    }
+
+    @Test public void filesOnThePcGiveTheFocusToRowsNotToWords() {
+        focusGoesToRowsNotToWords(FileTransferActivity.class, new Intent().putExtra(FileTransferActivity.EXTRA_PC_UUID, "studio"), FilePages::fill);
+    }
+
+    private static <T extends Activity> void focusGoesToRowsNotToWords(Class<T> page, Intent intent, BiConsumer<T, Boolean> answer) {
+        try (ActivityController<T> controller = Robolectric.buildActivity(page, intent).setup().visible()) {
+            T screen = controller.get();
+            TvScreensPreviewTest.leaveTouchMode(screen);
+            for (String state : new String[] {"waiting for the PC", "with nothing on the PC", "with rows"}) {
+                if (!state.startsWith("waiting")) answer.accept(screen, state.endsWith("rows"));
+                TvScreensPreviewTest.settle(screen);
+                View content = screen.findViewById(R.id.page_content);
+                // From the way back, where a page without rows leaves the focus, a remote's Down must not go to the words either.
+                if (!within(content, focusOf(screen))) TvScreensPreviewTest.key(screen, KeyEvent.KEYCODE_DPAD_DOWN);
+                View focus = focusOf(screen);
+                assertNotNull(state, focus);
+                assertFalse(state + ": the focus is on " + focus, focus instanceof ScrollView);
+                assertEquals(state, Collections.emptyList(), TvAudit.idleStops(screen.getWindow().getDecorView()));
+                if (state.endsWith("rows")) assertTrue(state + ": the focus is on " + focus, within(content, focus));
+            }
+        }
+    }
+
+    /** While a clip is deleted no row can be pressed: the keys scroll the long list. Then a row in sight has the focus, not the list's first. */
+    @Test public void aLongListGivesTheFocusBackToARowInSight() {
+        try (ActivityController<DvrClipsActivity> controller = Robolectric.buildActivity(DvrClipsActivity.class).setup().visible()) {
+            DvrClipsActivity screen = controller.get();
+            TvScreensPreviewTest.leaveTouchMode(screen);
+            ClipPages.fillLong(screen, false);
+            TvScreensPreviewTest.settle(screen);
+            ScrollView scroll = screen.findViewById(R.id.page_scroll);
+            assertTrue(scroll.findViewWithTag("clip:long20").requestFocus());
+            ClipPages.fillLong(screen, true);
+            TvScreensPreviewTest.settle(screen);
+            assertSame(scroll, focusOf(screen));
+            ClipPages.fillLong(screen, false);
+            TvScreensPreviewTest.settle(screen);
+            View row = focusOf(screen);
+            assertTrue("the focus is on " + row, row != scroll && within(scroll, row));
+            assertTrue("the page stays where it was", scroll.getScrollY() > 0);
+        }
+    }
 
     @Test public void decoratedRowsGetTheOutline() {
         ActivityController<KeyboardShortcutsActivity> controller =

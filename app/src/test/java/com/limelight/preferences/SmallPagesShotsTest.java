@@ -11,6 +11,7 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
 import com.limelight.DvrClipsActivity;
+import com.limelight.FolderBrowserActivity;
 import com.limelight.HelpTopicsActivity;
 import com.limelight.LatencyBenchmarkActivity;
 import com.limelight.PcViewLifecycleTest;
@@ -111,6 +112,7 @@ public class SmallPagesShotsTest {
             String page = keys.get("page");
             if ("widget".equals(page)) showWidget(screen);
             if (page.startsWith("clips-")) com.limelight.ClipPages.fill((DvrClipsActivity) screen, page.endsWith("full"));
+            if (page.startsWith("folders-")) com.limelight.FolderPages.fill((FolderBrowserActivity) screen, page.endsWith("full"));
             if (page.startsWith("files-")) com.limelight.files.FilePages.fill((FileTransferActivity) screen, page.endsWith("full"));
             if ("tv".equals(parts[1])) TvScreensPreviewTest.leaveTouchMode(screen);
             for (int i = 0; i < 10; i++) {
@@ -148,6 +150,9 @@ public class SmallPagesShotsTest {
             case "clips": return Robolectric.buildActivity(DvrClipsActivity.class,
                     new Intent().putExtra(DvrClipsActivity.EXTRA_PC_UUID, PC).putExtra(DvrClipsActivity.EXTRA_PC_NAME, "Studio PC"));
             case "clips-full": case "clips-empty": return open(app, "clips");
+            case "folders": return Robolectric.buildActivity(FolderBrowserActivity.class,
+                    new Intent().putExtra(FolderBrowserActivity.EXTRA_PC_UUID, PC).putExtra(FolderBrowserActivity.EXTRA_PC_NAME, "Studio PC"));
+            case "folders-full": case "folders-empty": return open(app, "folders");
             case "files-full": case "files-empty": return open(app, "files");
             case "files": return Robolectric.buildActivity(FileTransferActivity.class, FileTransferActivity.forPc(app, PC));
             case "help": return Robolectric.buildActivity(HelpTopicsActivity.class);

@@ -234,6 +234,21 @@ public class DesktopControlsPanelTest {
         }
     }
 
+    /** Without shortcuts their list is one sentence: a pad that goes up from OK stays on the buttons (nightjar#448). */
+    @Test public void anEmptyShortcutListTakesNoFocus() {
+        try (ActivityController<UiNavigationTest.Screen> screen = Robolectric.buildActivity(UiNavigationTest.Screen.class).setup()) {
+            DesktopControlsPanel panel = panel(screen, new RecordingSink());
+            selectBank(panel, "Shortcuts");
+            button(panel, screen.get().getString(R.string.desktop_controls_edit_shortcuts)).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            AlertDialog list = (AlertDialog) ShadowDialog.getLatestDialog();
+            TvScreensPreviewTest.leaveTouchMode(list.getWindow());
+            View root = list.getWindow().getDecorView();
+            assertSame(list.getButton(AlertDialog.BUTTON_POSITIVE), root.findFocus());
+            assertEquals(java.util.Collections.emptyList(), TvAudit.idleStops(root));
+        }
+    }
+
     @Test public void inlinePickersUseOneToolbarAndRetainModifiersWithoutReplacingTheKeys() {
         try (ActivityController<UiNavigationTest.Screen> screen = Robolectric.buildActivity(UiNavigationTest.Screen.class).setup()) {
             RecordingSink sink = new RecordingSink();

@@ -262,6 +262,9 @@ public class LatencyBenchmarkActivity extends NightjarActivity implements Choreo
             }
         });
         UiHelper.showDialog(this, dialog);
+        // Android 7.1 has no focusedByDefault. A remote still starts on Share, not on the results over it.
+        android.view.View share = view.findViewById(R.id.device_results_share);
+        if (!share.isInTouchMode()) share.requestFocus();
     }
 
     private boolean copyResults(String json) {
