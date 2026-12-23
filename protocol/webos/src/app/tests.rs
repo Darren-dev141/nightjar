@@ -237,7 +237,7 @@ fn a_stream_shows_what_its_pc_chose() {
     let own = HostRecord {
         settings: Some(
             serde_json::from_value(serde_json::json!({
-                "overlay": true, "overlay_opacity": 40, "hide_connection_warnings": false
+                "overlay": true, "overlay_panel_opacity": 40, "overlay_size": 130, "hide_connection_warnings": false
             }))
             .unwrap(),
         ),
@@ -248,7 +248,8 @@ fn a_stream_shows_what_its_pc_chose() {
         shows(&plain),
         StreamShows {
             overlay: false,
-            overlay_opacity: 100,
+            overlay_opacity: 80,
+            overlay_size: 0,
             hide_warnings: true
         }
     );
@@ -257,6 +258,7 @@ fn a_stream_shows_what_its_pc_chose() {
         StreamShows {
             overlay: true,
             overlay_opacity: 40,
+            overlay_size: 130,
             hide_warnings: false
         }
     );

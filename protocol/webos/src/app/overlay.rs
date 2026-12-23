@@ -45,6 +45,7 @@ pub(super) enum MenuPage {
 pub(super) struct StreamShows {
     pub(super) overlay: bool,
     pub(super) overlay_opacity: u32,
+    pub(super) overlay_size: u32,
     pub(super) hide_warnings: bool,
 }
 
@@ -52,7 +53,8 @@ impl StreamShows {
     pub(super) fn of(settings: &nightjar_desktop_config::config::Settings) -> Self {
         Self {
             overlay: settings.overlay,
-            overlay_opacity: settings.overlay_opacity,
+            overlay_opacity: settings.overlay_panel_opacity,
+            overlay_size: settings.overlay_size,
             hide_warnings: settings.hide_connection_warnings,
         }
     }
@@ -227,7 +229,7 @@ impl<'a> App<'a> {
         let set_kbps = running.bitrate_kbps;
         let commands: Vec<String> = running.server_commands.clone();
         if self.stream_shows.overlay && !self.overlay.stats.is_empty() {
-            stream_hud::stats_at(
+            stream_hud::stats(
                 ctx,
                 Align2::LEFT_TOP,
                 vec2(24.0, 24.0),
@@ -235,8 +237,12 @@ impl<'a> App<'a> {
                     title: &title,
                     lines: &self.overlay.stats,
                 },
-                nightjar_policy::overlay::panel_alpha(self.stream_shows.overlay_opacity),
-                nightjar_policy::overlay::text_alpha(self.stream_shows.overlay_opacity),
+                stream_hud::StatsLook::sized(
+                    self.stream_shows.overlay_opacity,
+                    self.stream_shows.overlay_size,
+                    nightjar_desktop_ui::ui::viewport_scale::overlay_size_here(ctx, true),
+                    ctx,
+                ),
             );
         }
         if running.role == AppRole::InputOnly && !self.overlay.open {

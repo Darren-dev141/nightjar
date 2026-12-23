@@ -476,6 +476,7 @@ final class SettingRules {
     static final String BACK_AS_META = "checkbox_back_as_meta";
     static final String IGDB_SECRET = "game_info_igdb_client_secret";
     static final String OVERLAY_POSITION = "performance_overlay_position";
+    static final String OVERLAY_SIZE = PreferenceConfiguration.OVERLAY_SIZE_PREF_STRING;
     static final String OVERLAY_OPACITY = PreferenceConfiguration.OVERLAY_OPACITY_PREF_STRING;
     static final String VIBRATE_STRENGTH = "seekbar_vibrate_fallback_strength";
     static final String SCREEN2_RESOLUTION = "list_resolution_screen2";
@@ -494,7 +495,8 @@ final class SettingRules {
             TRACKPAD_SPEED, LOCAL_CURSOR_SPEED, ACCELERATION_CURVE,
             MOMENTUM_GLIDE, TRACKPAD_AREA, FINGER_TAPS, FINGER_TAP_ON_CANCEL, PINCH_TO_ZOOM, TRACKPAD_SENSITIVITY_X, TRACKPAD_SENSITIVITY_Y, TRACKPAD_SWAP_AXIS, NATIVE_TOUCHPAD,
             STYLUS_BUTTON_PRIMARY, STYLUS_BUTTON_SECONDARY, STYLUS_BUTTON_TERTIARY, STYLUS_BUTTON_TAIL,
-            BACK_AS_META, PreferenceConfiguration.SOUND_AS_MEDIA_PREF_STRING, OVERLAY_POSITION, OVERLAY_OPACITY, SCREEN2_RESOLUTION,
+            BACK_AS_META, PreferenceConfiguration.SOUND_AS_MEDIA_PREF_STRING, OVERLAY_POSITION, OVERLAY_SIZE, OVERLAY_OPACITY,
+            SCREEN2_RESOLUTION,
             IGDB_SECRET);
 
     /**
@@ -559,6 +561,7 @@ final class SettingRules {
             case PreferenceConfiguration.SOUND_AS_MEDIA_PREF_STRING:
                 return devices.leAudioEarbuds();
             case OVERLAY_POSITION:
+            case OVERLAY_SIZE:
             case OVERLAY_OPACITY:
             case PreferenceConfiguration.COMPACT_OVERLAY_DEVICE_INFO_PREF_STRING:
                 // The second screen's stream menu shows its overlay without saving it (DualScreen.saveSettings).
@@ -618,6 +621,7 @@ final class SettingRules {
             case PreferenceConfiguration.SOUND_AS_MEDIA_PREF_STRING:
                 return context.getString(R.string.tag_unused_no_le_earbuds);
             case OVERLAY_POSITION:
+            case OVERLAY_SIZE:
             case OVERLAY_OPACITY:
             case PreferenceConfiguration.COMPACT_OVERLAY_DEVICE_INFO_PREF_STRING:
                 return context.getString(R.string.tag_unused_without, context.getString(R.string.title_performance_overlay));

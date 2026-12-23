@@ -271,7 +271,8 @@ public class SettingsCatalogGen {
     static final String WIFI_KEEPAWAKE_DEFAULT_OFF_PREF_STRING = "wifi_keepawake_default_off";
     static final String OVERLAY_MODE_PREF_STRING = "performance_overlay_mode";
     static final String OVERLAY_POSITION_PREF_STRING = "performance_overlay_position";
-    static final String OVERLAY_OPACITY_PREF_STRING = "performance_overlay_opacity";
+    static final String OVERLAY_SIZE_PREF_STRING = "performance_overlay_size";
+    static final String OVERLAY_OPACITY_PREF_STRING = "performance_overlay_panel_opacity";
     static final String COMPACT_OVERLAY_DEVICE_INFO_PREF_STRING = "checkbox_compact_overlay_device_info";
     static final String OVERLAY_COMPACT_DEFAULT_PREF_STRING = "performance_overlay_compact_default";
 
@@ -280,10 +281,12 @@ public class SettingsCatalogGen {
     static final int[] QUALITY_MIN_SHORT_EDGES = {360, 540, 720, 1080, 1440};
     static final int[] QUALITY_MIN_FPS = {30, 45, 60, 90, 120};
     static final String[][] RENAMED_PREFS = {
+            {"performance_overlay_opacity", "performance_overlay_panel_opacity"},
             {"checkbox_auto_bitrate", "adaptive_bitrate"},
     };
     static final String[] RETIRED_KEYS = {
             "checkbox_gl_render",
+            "performance_overlay_opacity",
             "checkbox_auto_bitrate",
             "adaptive_bitrate",
             "checkbox_rate_change_bitrate",
@@ -440,6 +443,8 @@ public class SettingsCatalogGen {
             {"audio_output_device", "headphones", "speakers", "wrong speaker", "bluetooth audio"},
             {"checkbox_audio_passthrough", "dolby", "dts", "atmos", "av receiver", "soundbar"},
             {"checkbox_enable_perf_overlay", "fps counter", "ping", "stats", "latency", "frame time"},
+            {"performance_overlay_size", "smaller overlay", "overlay too large", "text size"},
+            {"performance_overlay_panel_opacity", "solid overlay", "transparent overlay", "game shines through"},
             {"checkbox_auto_reconnect", "wifi drops", "connection lost", "disconnects"},
             {"network_tests", "speed test", "wifi speed", "ping", "lag"},
             {"checkbox_client_roaming", "mesh wifi", "switch wifi", "access point"},

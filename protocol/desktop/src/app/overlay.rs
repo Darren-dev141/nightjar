@@ -584,6 +584,8 @@ pub(crate) struct StreamOverlay {
     pub(crate) zoom_dirty: bool,
     /// Cached zoom factor from the last `follow_overlay_zoom` evaluation.
     cached_zoom_factor: Option<f32>,
+    /// What the performance overlay's size follows on this screen, worked out with the zoom.
+    pub(crate) stats_on: Option<nightjar_policy::overlay::SizeOn>,
     /// Last `MobileContext` stored in `egui::Context`, avoiding redundant non-iOS write locks.
     mobile_context_set: Option<ui::safe_area::MobileContext>,
     /// Latest agent safety HUD snapshot published by `McpBridge` (None when disabled).
@@ -802,6 +804,14 @@ impl StreamOverlay {
     pub(crate) fn radial_now_ms(&mut self) -> u64 {
         let origin = *self.radial_wheel_origin.get_or_insert_with(Instant::now);
         origin.elapsed().as_millis().min(u64::MAX as u128) as u64
+    }
+
+    /// Overlay opacity and Overlay size as `s` has them, in a pass of `ctx`.
+    fn stats_look(&self, ctx: &egui::Context, s: &Streaming) -> ui::stream_hud::StatsLook {
+        let on = self
+            .stats_on
+            .unwrap_or_else(|| ui::viewport_scale::overlay_size_here(ctx, false));
+        ui::stream_hud::StatsLook::sized(s.overlay_opacity, s.overlay_size, on, ctx)
     }
 
     pub(crate) fn formatted_title(&mut self, app_name: &str, host_name: &str) -> &str {
@@ -1685,6 +1695,7 @@ pub(crate) fn draw_overlay(
             overlay.ui_zoom,
             overlay.control_center_scale,
         );
+        overlay.stats_on = Some(gui.overlay_size_on(window, overlay.ui_zoom));
         overlay.zoom_key = Some(zoom_key);
         overlay.cached_zoom_factor = Some(zoom);
         s.mobile.ui_zoom_factor = zoom.max(0.1);
@@ -1972,10 +1983,7 @@ pub(crate) fn draw_overlay(
                 &title,
                 compact_device_line.as_ref().unwrap_or(&s.overlay.compact),
             );
-            let (panel, text) = (
-                nightjar_policy::overlay::panel_alpha(s.overlay_opacity),
-                nightjar_policy::overlay::text_alpha(s.overlay_opacity),
-            );
+            let look = overlay.stats_look(&ctx, s);
             // iPhone Duo standing half open: off the picture too, in the middle under the menu button.
             let pane = ui::safe_area::duo(&ctx).and_then(|duo| duo.lower_pane(ctx.content_rect()));
             let (anchor, offset) = pane.map_or((anchor, offset), |pane| {
@@ -1985,8 +1993,8 @@ pub(crate) fn draw_overlay(
                 )
             });
             match half {
-                Some(area) => ui::stream_hud::stats_in(&ctx, (area, 0), anchor, offset, stats, panel, text),
-                None => ui::stream_hud::stats_at(&ctx, anchor, offset, stats, panel, text),
+                Some(area) => ui::stream_hud::stats_in(&ctx, (area, 0), anchor, offset, stats, look),
+                None => ui::stream_hud::stats(&ctx, anchor, offset, stats, look),
             };
         }
         if let Some(text) = &toast {
@@ -2005,12 +2013,9 @@ pub(crate) fn draw_overlay(
             if o.overlay_visible {
                 let title = format!("{} · {}", o.facts.app_name, o.facts.host_name);
                 let (anchor, offset) = overlay_anchor(o.overlay_corner, clear_of);
-                let (panel, text) = (
-                    nightjar_policy::overlay::panel_alpha(o.overlay_opacity),
-                    nightjar_policy::overlay::text_alpha(o.overlay_opacity),
-                );
+                let look = overlay.stats_look(&ctx, o);
                 let stats = hud_stats(o, o.overlay_mode, &title, &o.overlay.compact);
-                ui::stream_hud::stats_in(&ctx, (area, 1), anchor, offset, stats, panel, text);
+                ui::stream_hud::stats_in(&ctx, (area, 1), anchor, offset, stats, look);
             }
             if let Some((text, _)) = &o.toast {
                 ui::stream_hud::toast_in(&ctx, area, 1, text);
@@ -2254,7 +2259,7 @@ fn overlay_digest(
     toast.hash(&mut hasher);
     overlay_revision.hash(&mut hasher);
     compact_device_key.hash(&mut hasher);
-    s.overlay_opacity.hash(&mut hasher);
+    (s.overlay_opacity, s.overlay_size).hash(&mut hasher);
     s.software_badge().hash(&mut hasher);
     agent_feed_open.hash(&mut hasher);
     if let Some(hud) = agent_hud {
@@ -2324,9 +2329,13 @@ fn hud_stats<'a>(
             notice: s.overlay.notice.as_deref(),
         }
     } else {
-        ui::stream_hud::Stats::Lines {
-            title,
-            lines: s.overlay.lines(mode),
+        // The stream's own line heads the panel: the game and the PC are no news to who plays it.
+        match s.overlay.lines(mode).split_first() {
+            Some(((_, stream), lines)) => ui::stream_hud::Stats::Lines {
+                title: stream,
+                lines,
+            },
+            None => ui::stream_hud::Stats::Lines { title, lines: &[] },
         }
     }
 }

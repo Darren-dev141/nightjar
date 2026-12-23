@@ -32,9 +32,9 @@ public final class StatsPanel {
         for (TextView column : columns) if (!face.equals(column.getTypeface())) column.setTypeface(face);
     }
 
-    /** The panel at its part of its own opacity, and the words, which fade less and keep a shadow, {@code strong} for a bright HDR game. */
-    public static void opacity(View panel, float fill, float words, boolean strong, TextView... columns) {
-        if (panel.getBackground() instanceof GlassPanelDrawable) ((GlassPanelDrawable) panel.getBackground()).setOpacityScale(fill);
+    /** The panel's opacity ({@code panelOpacity}, 1 is solid), and the words, which fade less and keep a shadow, {@code strong} for a bright HDR game. */
+    public static void opacity(View panel, float panelOpacity, float words, boolean strong, TextView... columns) {
+        if (panel.getBackground() instanceof GlassPanelDrawable) ((GlassPanelDrawable) panel.getBackground()).setOpacity(panelOpacity);
         for (TextView column : columns) {
             column.setAlpha(words);
             column.setShadowLayer(strong ? 4f : 2f, 0f, 0f, Color.BLACK);

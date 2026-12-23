@@ -238,7 +238,8 @@ pub(in crate::ui) fn value_text_for(
         }
         "overlay" | "overlay_mode" => tr("Off").to_owned(),
         "overlay_position" => tr(s.overlay_position.label()).to_owned(),
-        "overlay_opacity" => format!("{}%", s.overlay_opacity),
+        "overlay_size" => overlay_size_name(s.overlay_size),
+        "overlay_panel_opacity" => format!("{}%", s.overlay_panel_opacity),
         "second_screen_width" | "second_screen_height" if s.second_screen_width == 0 => {
             tr("Second screen’s own size").to_owned()
         }
@@ -376,7 +377,8 @@ pub(in crate::ui) const MAIN_KEYS: [(&str, &[&str]); SECTION_COUNT] = [
         &[
             "checkbox_enable_perf_overlay",
             "performance_overlay_position",
-            "performance_overlay_opacity",
+            "performance_overlay_size",
+            "performance_overlay_panel_opacity",
             "network_tests",
         ],
     ),
@@ -516,7 +518,8 @@ pub(in crate::ui) const ANDROID_KEYS: &[(&str, &str)] = &[
     // Streaming
     ("overlay", "checkbox_enable_perf_overlay"),
     ("overlay_position", "performance_overlay_position"),
-    ("overlay_opacity", "performance_overlay_opacity"),
+    ("overlay_size", "performance_overlay_size"),
+    ("overlay_panel_opacity", "performance_overlay_panel_opacity"),
     ("auto_reconnect", "checkbox_auto_reconnect"),
     ("connection_test", "network_tests"),
     ("client_roaming", "checkbox_client_roaming"),

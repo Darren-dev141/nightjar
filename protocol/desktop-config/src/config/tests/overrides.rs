@@ -770,6 +770,68 @@ fn an_identity_that_cannot_be_read_is_kept_and_never_replaced() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// Up to 8.1.1 Overlay opacity was a share of the panel's own 80 %. What was chosen then looks the same
+/// now, in the main settings, a PC's, a game's and a profile's, and is converted only once.
+#[test]
+fn an_earlier_overlay_opacity_looks_the_same_in_every_layer() {
+    let dir = std::env::temp_dir().join(format!("nightjar-opacity-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let store = Store::at(dir.clone()).unwrap();
+    assert_eq!(Settings::default().overlay_panel_opacity, 80);
+    // 8.1.1 saved its default with every other setting.
+    std::fs::write(
+        dir.join("settings.json"),
+        r#"{"settings_version":5,"overlay_opacity":100}"#,
+    )
+    .unwrap();
+    assert_eq!(store.settings().overlay_panel_opacity, 80);
+    std::fs::write(
+        dir.join("settings.json"),
+        r#"{"settings_version":5,"overlay_opacity":50}"#,
+    )
+    .unwrap();
+    let mut settings = store.settings();
+    assert_eq!(settings.overlay_panel_opacity, 40);
+    store.save_settings(&settings).unwrap();
+    assert_eq!(store.settings(), settings, "a second load changes nothing");
+    settings.overlay_panel_opacity = 100;
+    store.save_settings(&settings).unwrap();
+    assert_eq!(store.settings().overlay_panel_opacity, 100, "solid stays");
+    let file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(
+        file.get("overlay_opacity"),
+        None,
+        "8.1.1 finds none and shows its own default, which looks as the overlay did"
+    );
+
+    let hosts = serde_json::json!([{"name": "Desk", "settings": {"overlay_opacity": 100},
+        "app_settings": {"id:7": {"overlay_opacity": 20}, "id:8": {"overlay_opacity": 50, "overlay_panel_opacity": 95}}}]);
+    std::fs::write(dir.join("hosts.json"), hosts.to_string()).unwrap();
+    let hosts = store.hosts();
+    let own = |layer: &Overrides| serde_json::to_value(layer).unwrap();
+    assert_eq!(
+        own(hosts[0].settings.as_ref().unwrap()),
+        serde_json::json!({"overlay_panel_opacity": 80})
+    );
+    assert_eq!(
+        own(hosts[0].app_settings("", 7).unwrap()),
+        serde_json::json!({"overlay_panel_opacity": 20}),
+        "not below the lowest step"
+    );
+    assert_eq!(
+        own(hosts[0].app_settings("", 8).unwrap()),
+        serde_json::json!({"overlay_panel_opacity": 95}),
+        "a value saved by this version wins"
+    );
+    let profile: Overrides = serde_json::from_str(r#"{"overlay_opacity":75,"fps":60}"#).unwrap();
+    assert_eq!(
+        own(&profile),
+        serde_json::json!({"overlay_panel_opacity": 60, "fps": 60})
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// Settings saved before "Sharper colored text", the shared value lists and the merged
 /// Controllers choice read on, in every layer, and a second load changes nothing.
 #[test]

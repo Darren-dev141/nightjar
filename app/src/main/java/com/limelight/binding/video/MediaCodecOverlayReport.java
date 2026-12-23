@@ -323,8 +323,7 @@ final class MediaCodecOverlayReport {
         String color = Boolean.TRUE.equals(r.currentHdrMode) ?
                 HdrFormatPolicy.overlayWord(r.announcedHdrFormat, r.dolbyVisionActive, hdr10PlusActive) :
                 Sdr10Policy.overlayColor((r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0, r.codecSelector.sdr10, r.currentHdrMode);
-        String stream = r.reconfigure.streamWidth + "×" + r.reconfigure.streamHeight + " · " + codec + " · " + color
-                + " · " + StreamEngine.label();
+        String stream = r.reconfigure.streamWidth + "×" + r.reconfigure.streamHeight + " · " + codec + " · " + color;
         StringBuilder video = new StringBuilder();
         video.append(stream).append('\n');
         video.append(r.context.getString(R.string.perf_overlay_resolution_source, r.context.getString(
@@ -359,16 +358,9 @@ final class MediaCodecOverlayReport {
         if ((r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0) {
             video.append(" 10-bit");
         }
-        Locale locale = r.context.getResources().getConfiguration().locale;
-        String wire = PerformanceOverlay.wireText(r.context, t.wireMbps);
-        String network = r.context.getString(R.string.stats_throughput,
-                PerformanceOverlay.measurement(locale, t.receivedVideoMbps, "%.1f"),
-                PerformanceOverlay.measurement(locale, fps.lossPercent, "%.2f")) + '\n' +
+        String network = PerformanceOverlay.videoText(r.context, t.receivedVideoMbps, t.wireMbps) + '\n' +
                 (fps.decoderDrops > 0 ? r.context.getString(R.string.perf_overlay_decoder_drops, fps.decoderDrops) + '\n' : "") +
-                (wire != null ? wire + '\n' : "") +
-                r.context.getString(R.string.stats_network,
-                        PerformanceOverlay.measurement(locale, networkMs, "%.0f"),
-                        PerformanceOverlay.measurement(locale, varianceMs, "%.0f"));
+                PerformanceOverlay.networkText(r.context, networkMs, varianceMs, fps.lossPercent);
         StringBuilder decode = new StringBuilder(t.decoderDiagnostics);
         decode.append('\n').append(r.context.getString(R.string.perf_overlay_streaming_engine, StreamEngine.summary()));
         // The timing block below already lists decode time; show it here only without that block.
@@ -378,7 +370,7 @@ final class MediaCodecOverlayReport {
         }
         if (!mediaCodec) {
             decode.append('\n').append(r.context.getString(R.string.perf_overlay_pyrowave_submit,
-                    PerformanceOverlay.measurement(locale, t.shownDecodeTimeMs, "%.2f")));
+                    PerformanceOverlay.measurement(r.context.getResources().getConfiguration().locale, t.shownDecodeTimeMs, "%.2f")));
             int gpuUs = r.pyroWaveRenderer.getLastGpuDecodeUs();
             float[] waits = r.pyroWaveRenderer.getWaits();
             decode.append('\n').append(MediaCodecTelemetry.formatPyroWaveStats(t.pyroWaveLossPercent, t.pyroWaveQueueDelayMs, gpuUs))

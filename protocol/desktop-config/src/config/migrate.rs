@@ -48,7 +48,8 @@ impl Settings {
 
 /// Applies raw JSON migrations for a main `settings.json` object before deserializing into
 /// [`Settings`]: folds pre-7.2 retired keys (`adaptive_bitrate`/`client_hint_bitrate`/`keep_bitrate`
-/// -> `lower_bitrate`, `experimental_packed_444` -> `prefer_yuv444`), runs one-time default
+/// -> `lower_bitrate`, `experimental_packed_444` -> `prefer_yuv444`) and the overlay's opacity up to
+/// 8.1.1 (`overlay_opacity` -> `overlay_panel_opacity`), runs one-time default
 /// transitions (`auto_reconnect`, `ui_zoom` 100% -> Auto, `mouse_mode` Capture -> Automatic, and
 /// `hide_connection_warnings` false -> true, `wifi_keepawake` true -> false) using
 /// `settings_version`, notes a Lowest latency frame pacing that may only be the old default, and
@@ -124,9 +125,7 @@ pub(super) fn migrate_raw_settings(values: &mut serde_json::Map<String, serde_js
         }
         values.insert("settings_version".to_owned(), 5.into());
     }
-    fold_sharp_color(values);
-    fold_lower_bitrate(values);
-    drop_retired_keys(values);
+    fold_earlier_keys(values);
 }
 
 /// Whether the file holds Lowest latency without another setting that shows it was chosen: V-Sync
@@ -150,15 +149,22 @@ pub(super) fn tidy_settings(saved: &mut serde_json::Value) {
 /// The same for a layer of settings: a profile's, a PC's or a game's.
 pub(super) fn tidy_layer(saved: &mut serde_json::Value) {
     if let Some(values) = saved.as_object_mut() {
-        fold_sharp_color(values);
-        fold_lower_bitrate(values);
-        drop_retired_keys(values);
+        fold_earlier_keys(values);
         normalize_values(values);
     }
 }
 
+/// Carries what earlier versions saved under other keys over to today's, in any layer: the main
+/// settings, a profile's, a PC's, a game's or an import's. Then drops the keys nothing reads any more.
+pub(super) fn fold_earlier_keys(values: &mut serde_json::Map<String, serde_json::Value>) {
+    fold_sharp_color(values);
+    fold_lower_bitrate(values);
+    fold_overlay_opacity(values);
+    drop_retired_keys(values);
+}
+
 /// Folds the retired `experimental_packed_444` key into `prefer_yuv444` (either key true -> true).
-pub(super) fn fold_sharp_color(values: &mut serde_json::Map<String, serde_json::Value>) {
+fn fold_sharp_color(values: &mut serde_json::Map<String, serde_json::Value>) {
     if let Some(packed) = values
         .remove("experimental_packed_444")
         .and_then(|v| v.as_bool())
@@ -191,7 +197,7 @@ fn folded_lower_bitrate(
 
 /// A PC's, game's or profile's layer (an import too) saved with Lower bitrate's three switches holds
 /// that choice as its own `lower_bitrate`; a value saved under the new key wins.
-pub(super) fn fold_lower_bitrate(values: &mut serde_json::Map<String, serde_json::Value>) {
+fn fold_lower_bitrate(values: &mut serde_json::Map<String, serde_json::Value>) {
     let mut take = |key: &str| values.remove(key).and_then(|value| value.as_bool());
     let switches = (
         take("adaptive_bitrate"),
@@ -205,9 +211,24 @@ pub(super) fn fold_lower_bitrate(values: &mut serde_json::Map<String, serde_json
     }
 }
 
+/// `overlay_opacity` was a share of the panel's own 80 % up to 8.1.1, so its 100 % still let the game
+/// through. `overlay_panel_opacity` is what the panel really has: an earlier choice becomes the number
+/// it looked like, once. A value saved under the new key wins.
+fn fold_overlay_opacity(values: &mut serde_json::Map<String, serde_json::Value>) {
+    let share = values
+        .remove("overlay_opacity")
+        .and_then(|value| value.as_u64())
+        .and_then(|percent| u32::try_from(percent).ok());
+    if let Some(share) = share {
+        values
+            .entry("overlay_panel_opacity")
+            .or_insert_with(|| nightjar_policy::overlay::opacity_from_share(share).into());
+    }
+}
+
 /// Drops retired desktop keys from an override layer so files from earlier versions load cleanly
 /// without failing override application.
-pub(super) fn drop_retired_keys(values: &mut serde_json::Map<String, serde_json::Value>) {
+fn drop_retired_keys(values: &mut serde_json::Map<String, serde_json::Value>) {
     for entry in nightjar_policy::settings_catalog_gen::DESKTOP_RETIRED_KEYS {
         values.remove(entry.key);
     }

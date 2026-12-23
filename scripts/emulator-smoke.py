@@ -875,8 +875,8 @@ def capture_debug_checks():
         time.sleep(1)
         node = find(f"{PACKAGE}:id/performanceOverlay")
         text = node.get("text", "")
-        assert "Rendered: 119.9 FPS" in text and "Video payload: 14.2 Mbps" in text, node.attrib
-        assert "Host processing: 2.1 ms" in text and "Display wait: 1.20 ms" in text, node.attrib
+        assert "FPS: 119.9 shown" in text and "Video: 14.2 Mbps" in text, node.attrib
+        assert "Host: 2.1 ms" in text and "Display wait: 1.20 ms" in text, node.attrib
         assert "PC CPU: 41.6%" in text and "AMD Radeon (preview): 42.0%" in text, node.attrib
         width, height = screenshot("overlay-statistics" + suffix)
         if not TV:

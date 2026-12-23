@@ -35,7 +35,13 @@ fn retired_and_shared_catalog_tables_are_well_formed() {
 
     assert_eq!(
         cat::ANDROID_RENAMED_KEYS,
-        &[("checkbox_auto_bitrate", "adaptive_bitrate")]
+        &[
+            (
+                "performance_overlay_opacity",
+                "performance_overlay_panel_opacity"
+            ),
+            ("checkbox_auto_bitrate", "adaptive_bitrate"),
+        ]
     );
     assert!(cat::SHARED_SETTINGS.len() >= 65);
     for shared in cat::SHARED_SETTINGS {

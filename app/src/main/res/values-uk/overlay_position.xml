@@ -2,10 +2,13 @@
 <resources>
     <string name="title_overlay_position">Розташування оверлея</string>
     <string name="title_overlay_opacity">Непрозорість оверлея</string>
-    <string name="hint_overlay_opacity" formatted="false">Зменште, щоб гру було краще видно крізь оверлей і він менше вирізнявся на OLED-екранах; на світлих сценах текст читається гірше. 100% — звичайний вигляд.</string>
+    <string name="hint_overlay_opacity" formatted="false">Зменште, щоб гру було краще видно крізь оверлей і він менше вирізнявся на OLED-екранах; на світлих сценах текст читається гірше. При 100% крізь нього нічого не видно.</string>
     <string name="overlay_position_section">Розташування</string>
     <string name="overlay_position_top_left">Угорі ліворуч</string>
     <string name="overlay_position_top_right">Угорі праворуч</string>
     <string name="overlay_position_bottom_left">Внизу ліворуч</string>
     <string name="overlay_position_bottom_right">Внизу праворуч</string>
+    <string name="title_overlay_size">Розмір оверлея</string>
+    <string name="hint_overlay_size">«Автоматично» робить його невеликим, але читабельним. Виберіть більший розмір, якщо сидите далі.</string>
+    <string name="overlay_size_section">Розмір</string>
 </resources>

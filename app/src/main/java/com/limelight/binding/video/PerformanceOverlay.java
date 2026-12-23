@@ -31,16 +31,22 @@ public final class PerformanceOverlay {
     public static final String MODE_MICRO = "micro";
     /** Micro's text size: the smallest the fitted overlay ever goes ({@code OverlayFit.SMALLEST_SP}). */
     public static final float MICRO_TEXT_SP = 9;
-    /** The overlay opacity's range and default, in percent; 100 is the overlay as it always looked. */
-    public static final int OPACITY_MIN = 20, OPACITY_DEFAULT = 100;
+    /** The overlay opacity's range and default, in percent: at 100 nothing shines through its panel. */
+    public static final int OPACITY_MIN = 20, OPACITY_DEFAULT = 80;
 
     /**
-     * How opaque the overlay's text is at an overlay opacity (in percent): it fades less than the panel, 68% at the
-     * lowest setting, so the numbers stay readable while the panel lets the game through.
+     * How opaque the overlay's text is at an overlay opacity (in percent): whole from the default on, and below it fades
+     * less than the panel, to 70% at the lowest setting, so the numbers stay readable while the panel lets the game
+     * through. nightjar_policy::overlay::text_alpha.
      */
     public static float textAlpha(int opacityPercent) {
-        float panel = Math.max(OPACITY_MIN, Math.min(100, opacityPercent)) / 100f;
-        return 0.6f + 0.4f * panel;
+        return 0.6f + 0.4f * Math.min(1f, Math.max(OPACITY_MIN, opacityPercent) / (float) OPACITY_DEFAULT);
+    }
+
+    /** The overlay opacity stored up to 8.1.1 was a share of a panel 80% opaque by itself: 100 looked as 80 does now. */
+    public static int opacityFromShare(int percent) {
+        int shown = Math.max(0, Math.min(100, percent)) * OPACITY_DEFAULT / 100;
+        return Math.max(OPACITY_MIN, (shown + 2) / 5 * 5);
     }
 
     /** High Contrast keeps full text opacity so the overlay stays above its 7:1 contrast floor. */
@@ -79,12 +85,34 @@ public final class PerformanceOverlay {
         return elapsedNs > 0 ? (float) (bytes * 8000.0 / elapsedNs) : -1;
     }
 
-    /** "On the wire: 53.0 Mbps with FEC and audio", or null before it was measured. */
+    /**
+     * "Video: 20.4 Mbps · 23.0 on the wire": the video itself, and once measured everything the stream takes from the
+     * network, FEC and audio included.
+     */
     @SuppressWarnings("deprecation")
-    static String wireText(Context context, float wireMbps) {
-        if (!available(wireMbps)) return null;
+    static String videoText(Context context, float videoMbps, float wireMbps) {
         Locale locale = context.getResources().getConfiguration().locale;
-        return context.getString(R.string.stats_wire, measurement(locale, wireMbps, "%.1f"));
+        String video = measurement(locale, videoMbps, "%.1f");
+        return available(wireMbps) ? context.getString(R.string.stats_video_wire, video, measurement(locale, wireMbps, "%.1f"))
+                : context.getString(R.string.stats_video, video);
+    }
+
+    /** "Network: 8 ms ±1 · 0.14% loss": the round trip, how much it varies, and the video frames lost on the way. */
+    @SuppressWarnings("deprecation")
+    static String networkText(Context context, float networkMs, float varianceMs, float frameLossPercent) {
+        Locale locale = context.getResources().getConfiguration().locale;
+        return context.getString(R.string.stats_network, measurement(locale, networkMs, "%.0f"),
+                measurement(locale, varianceMs, "%.0f"), measurement(locale, frameLossPercent, "%.2f"));
+    }
+
+    /** "Host: 2.1 ms · 2.9 incl. send", the second only with the PC's own reports. */
+    @SuppressWarnings("deprecation")
+    static String hostText(Context context, float hostMs, float hostToNetworkMs) {
+        Locale locale = context.getResources().getConfiguration().locale;
+        String host = measurement(locale, hostMs, "%.1f");
+        return available(hostToNetworkMs)
+                ? context.getString(R.string.stats_host_send, host, measurement(locale, hostToNetworkMs, "%.1f"))
+                : context.getString(R.string.stats_host, host);
     }
 
     /**
@@ -168,12 +196,12 @@ public final class PerformanceOverlay {
     }
 
     /**
-     * The "Host processing" line is the average of the video frame header's per-frame processing time,
+     * The "Host" line starts with the average of the video frame header's per-frame processing time,
      * the same number Artemis and Moonlight show (hostMs). It must stay that: users compare it with
      * those clients, and the host timing reports' present to last packet sent includes the network
-     * send, so it reads several times higher. Do not feed a report value into hostMs, do not split
-     * hostMs by the send, and do not rename the line. A report's present to sent (hostToNetworkMs,
-     * -1 without reports) gets its own line below under its own label.
+     * send, so it reads several times higher. Do not feed a report value into hostMs and do not split
+     * hostMs by the send. A report's present to sent (hostToNetworkMs, -1 without reports) follows it
+     * under its own name.
      */
     public static CharSequence statisticsText(Context context, String stream, float shownFps, float receivedFps,
                                                float videoMbps, float frameLossPercent, float networkMs, float varianceMs,
@@ -185,9 +213,8 @@ public final class PerformanceOverlay {
 
     /**
      * The statistics lines with the stream's bandwidth on the wire (wireMbps: every video and audio
-     * datagram, FEC parity included, -1 before it was measured) on its own line after the video
-     * payload, as Moonlight V+ shows its bandwidth. The stream line ends with the received frame
-     * rate once measured, as Moonlight and Artemis show the stream's rate on their first line.
+     * datagram, FEC parity included, -1 before it was measured) after the video's own, as Moonlight
+     * V+ shows its bandwidth. One short line for each part of the way, as on the desktop.
      */
     @SuppressWarnings("deprecation")
     public static CharSequence statisticsText(Context context, String stream, float shownFps, float receivedFps,
@@ -195,24 +222,13 @@ public final class PerformanceOverlay {
                                                float varianceMs, float hostMs, float hostToNetworkMs, float decodeMs,
                                                float displayMs, boolean submissionOnly) {
         Locale locale = context.getResources().getConfiguration().locale;
-        if (available(receivedFps) && receivedFps > 0) {
-            stream += " · " + context.getString(R.string.overlay_compact_fps, measurement(locale, receivedFps, "%.2f"));
-        }
         String frames = context.getString(R.string.stats_frame_rates,
                 measurement(locale, shownFps, "%.1f"), measurement(locale, receivedFps, "%.1f"));
-        String throughput = context.getString(R.string.stats_throughput,
-                measurement(locale, videoMbps, "%.1f"), measurement(locale, frameLossPercent, "%.2f"));
-        String wire = wireText(context, wireMbps);
-        if (wire != null) throughput += "\n" + wire;
-        String network = context.getString(R.string.stats_network,
-                measurement(locale, networkMs, "%.0f"), measurement(locale, varianceMs, "%.0f"));
-        String host = context.getString(R.string.stats_host, measurement(locale, hostMs, "%.1f"));
-        if (available(hostToNetworkMs)) {
-            host += "\n" + context.getString(R.string.stats_host_network, measurement(locale, hostToNetworkMs, "%.1f"));
-        }
         String client = context.getString(submissionOnly ? R.string.stats_decode_submission : R.string.stats_client,
                 measurement(locale, decodeMs, "%.2f"), measurement(locale, displayMs, "%.2f"));
-        SpannableString text = new SpannableString(stream + '\n' + frames + '\n' + throughput + '\n' + network + '\n' + host + '\n' + client);
+        SpannableString text = new SpannableString(TextUtils.join("\n", new String[] {stream, frames,
+                videoText(context, videoMbps, wireMbps), networkText(context, networkMs, varianceMs, frameLossPercent),
+                hostText(context, hostMs, hostToNetworkMs), client}));
         text.setSpan(new StyleSpan(Typeface.BOLD), 0, stream.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return text;
     }

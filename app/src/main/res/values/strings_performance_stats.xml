@@ -3,12 +3,9 @@
     <string name="perf_overlay_pyrowave_submit">CPU submission time: %1$s ms</string>
     <string name="latency_pyrowave_completed_decode">Completed decode</string>
     <string name="stats_waiting">Waiting for stream statistics…</string>
-    <string name="stats_frame_rates">Rendered: %1$s FPS · Received: %2$s FPS</string>
-    <string name="stats_throughput">Video payload: %1$s Mbps · Loss: %2$s%%</string>
-    <string name="stats_wire">On the wire: %1$s Mbps with FEC and audio</string>
-    <string name="stats_network">Network RTT: %1$s ms (±%2$s ms)</string>
-    <string name="stats_host">Host processing: %1$s ms</string>
-    <string name="stats_host_network">Host incl. send: %1$s ms</string>
+    <string name="stats_frame_rates">FPS: %1$s shown · %2$s received</string>
+    <string name="stats_network">Network: %1$s ms ±%2$s · %3$s%% loss</string>
+    <string name="stats_host">Host: %1$s ms</string>
     <string name="stats_client">Decode: %1$s ms · Display wait: %2$s ms</string>
     <string name="hardware_title">PC hardware (all GPUs)</string>
     <string name="hardware_cpu">PC CPU: %1$s%%</string>
@@ -28,4 +25,7 @@
     <string name="stats_capture_to_submit">Latency: %1$s ms (±%2$s ms) capture to submit</string>
     <string name="stats_capture_to_display_short">%1$.1f ms to screen</string>
     <string name="stats_capture_to_submit_short">%1$.1f ms to submit</string>
+    <string name="stats_video">Video: %1$s Mbps</string>
+    <string name="stats_video_wire">Video: %1$s Mbps · %2$s on the wire</string>
+    <string name="stats_host_send">Host: %1$s ms · %2$s incl. send</string>
 </resources>

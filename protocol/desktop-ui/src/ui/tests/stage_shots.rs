@@ -493,6 +493,7 @@ fn audit_matrix_screenshots() {
                             title: "Open World · Living Room PC",
                             lines: &lines,
                         },
+                        stream_hud::StatsLook::default(),
                     );
                 } else {
                     stream_hud::stats(
@@ -505,6 +506,7 @@ fn audit_matrix_screenshots() {
                             text: "120 FPS · 4 ms · 0% loss",
                             notice: Some("Bitrate adjusted for Wi-Fi congestion"),
                         },
+                        stream_hud::StatsLook::default(),
                     );
                 }
                 stream_hud::sw_decode_badge(ui.ctx(), "Software decoding active (AV1)");

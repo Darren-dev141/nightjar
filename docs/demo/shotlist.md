@@ -88,7 +88,7 @@ Capture direction:
    below. The menu lists these because the demo stream's host is the same Rubylight
    fixture; the demo only shows them, and choosing one says it needs a real host.
 5. `16-statistics` long-presses the compact overlay, which switches it to Statistics:
-   the stream line, frame rates, payload and loss, network, host processing and decode,
+   the stream line, frame rates, video, network and loss, host and decode,
    then the host's CPU and GPU (usage, temperature and power). Every value is scripted,
    the stream carries the DEMO label and the callout says so.
 6. `17-pyrowave-arr` opens Video codec in the real Video settings, whose list includes

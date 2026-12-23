@@ -496,6 +496,10 @@ pub(super) fn save_stream_settings(
         settings.overlay_position = corner.unwrap_or(settings.overlay_position);
         discrete_changed = true;
     }
+    if let Some(size) = streaming.take_overlay_size_change() {
+        settings.overlay_size = size;
+        discrete_changed = true;
+    }
     discrete_changed |= streaming.keep_menu_changes(settings);
     // Opened once, by whatever way: the connecting screen stops saying how.
     if streaming.menu_visible && !settings.control_center_opened {
@@ -531,7 +535,7 @@ pub(super) fn save_stream_settings(
     }
     let pointer_dragging = pointer_dragging();
     if let Some(opacity) = opacity {
-        settings.overlay_opacity = opacity;
+        settings.overlay_panel_opacity = opacity;
         disk_io.schedule_settings(now, false, pointer_dragging);
     }
     if discrete_changed {
@@ -952,7 +956,7 @@ mod disk_io_tests {
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::at(dir.clone()).unwrap();
         let mut settings = config::Settings {
-            overlay_opacity: 55,
+            overlay_panel_opacity: 55,
             ..config::Settings::default()
         };
         let waker: hosts::Waker = std::sync::Arc::new(|| {});
@@ -960,7 +964,7 @@ mod disk_io_tests {
         let mut io = StreamDiskIo::default();
         let worker = io.ensure_worker(&waker).unwrap();
         worker.enqueue_settings(store.clone(), settings.clone());
-        settings.overlay_opacity = 80;
+        settings.overlay_panel_opacity = 90;
         worker.enqueue_settings(store.clone(), settings.clone());
         let mut land = PadLayout::default_landscape();
         land.controls.values_mut().for_each(|c| c.scale = 1.25);
@@ -971,7 +975,7 @@ mod disk_io_tests {
         assert!(io.take_settings_error().is_none());
 
         let reloaded = store.settings();
-        assert_eq!(reloaded.overlay_opacity, 80);
+        assert_eq!(reloaded.overlay_panel_opacity, 90);
         let saved_land: PadLayout =
             serde_json::from_slice(&std::fs::read(dir.join("osc_layout_landscape.json")).unwrap())
                 .unwrap();

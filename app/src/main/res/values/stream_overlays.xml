@@ -46,8 +46,8 @@
     <dimen name="control_center_state_line">18sp</dimen>
 
     <!-- The stats and the notices over the game: beside and above their words, and the tighter ones of the smallest line. -->
-    <dimen name="stream_hud_pad">12dp</dimen>
-    <dimen name="stream_hud_pad_y">8dp</dimen>
+    <dimen name="stream_hud_pad">9dp</dimen>
+    <dimen name="stream_hud_pad_y">5dp</dimen>
     <dimen name="stream_hud_pad_tight">8dp</dimen>
     <dimen name="stream_hud_pad_y_tight">4dp</dimen>
     <dimen name="stream_hud_text">13sp</dimen>

@@ -2,10 +2,13 @@
 <resources>
     <string name="title_overlay_position">オーバーレイの位置</string>
     <string name="title_overlay_opacity">オーバーレイの不透明度</string>
-    <string name="hint_overlay_opacity" formatted="false">下げるとオーバーレイ越しにゲームが見やすくなり、OLED 画面でも目立ちにくくなりますが、明るい場面では文字が読みにくくなります。100% は通常の見た目です。</string>
+    <string name="hint_overlay_opacity" formatted="false">下げるとオーバーレイ越しにゲームが見やすくなり、OLED 画面でも目立ちにくくなりますが、明るい場面では文字が読みにくくなります。100% ではまったく透けません。</string>
     <string name="overlay_position_section">位置</string>
     <string name="overlay_position_top_left">左上</string>
     <string name="overlay_position_top_right">右上</string>
     <string name="overlay_position_bottom_left">左下</string>
     <string name="overlay_position_bottom_right">右下</string>
+    <string name="title_overlay_size">オーバーレイのサイズ</string>
+    <string name="hint_overlay_size">「自動」では、読みやすさを保ったまま小さく表示します。離れて見る場合は大きめのサイズを選んでください。</string>
+    <string name="overlay_size_section">サイズ</string>
 </resources>

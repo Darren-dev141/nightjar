@@ -606,7 +606,7 @@ impl Streaming {
         // With the Automatic mouse mode setting: the mode it is in, locked, or why it is not.
         let mouse_line = self.mouse_overlay_line();
         if let Some(line) = mouse_line {
-            lines.push(("Mouse".into(), line.into()));
+            lines.push(("Mouse".into(), mouse_mode::mouse_line(line).into()));
         }
         lines.extend(host_lines(&w));
         let now_us = session::now_us();
@@ -737,11 +737,17 @@ impl Streaming {
         }
         let heat = self.power.latest().heat;
         lines.extend(overlay::wire(&measures));
+        if let Some(hz) = measures.refresh_hz.filter(|hz| hz.is_finite() && *hz > 0.0) {
+            lines.push(("Screen".into(), format!("{hz:.0} Hz")));
+        }
         let mut statistics = overlay::statistics(&lines[0].1, &measures);
         statistics.extend(frame_warp_line.map(|line| ("Frame Warp".to_owned(), line)));
         statistics.extend(cover_line.map(|line| ("Lost frames".to_owned(), line)));
         statistics.extend(packed_hdr_line.map(|line| ("HDR".to_owned(), line)));
-        statistics.extend(mouse_line.map(|line| ("Mouse".to_owned(), line.to_owned())));
+        let notable = mouse_line.filter(|line| line.notable());
+        statistics.extend(
+            notable.map(|line| ("Mouse".to_owned(), mouse_mode::mouse_line(line).to_owned())),
+        );
         if let Some(line) = overlay::device_line(self.power.text(), heat) {
             statistics.push(("This device".to_owned(), line.clone()));
             lines.push(("This device".to_owned(), line));

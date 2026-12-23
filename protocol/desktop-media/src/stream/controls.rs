@@ -1651,6 +1651,14 @@ impl Streaming {
         })
     }
 
+    /// The overlay size the user chose in the Control Center since the settings last kept it.
+    pub fn take_overlay_size_change(&mut self) -> Option<u32> {
+        (self.overlay_size != self.overlay_size_kept).then(|| {
+            self.overlay_size_kept = self.overlay_size;
+            self.overlay_size
+        })
+    }
+
     /// Whether the stream has shown its first picture.
     pub fn has_picture(&self) -> bool {
         self.first_frame

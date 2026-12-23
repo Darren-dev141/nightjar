@@ -133,9 +133,14 @@ pub struct Settings {
     pub overlay: bool,
     pub overlay_mode: OverlayMode,
     pub overlay_position: OverlayCorner,
-    /// How opaque the performance overlay is, in percent (`OVERLAY_OPACITY`, Android's
-    /// `performance_overlay_opacity`); 100 is how it always looked.
-    pub overlay_opacity: u32,
+    /// The performance overlay's size in percent of its full text size: one of
+    /// `nightjar_policy::overlay::OVERLAY_SIZE_STEPS`, or 0 for Automatic (`SizeOn` there, Android's
+    /// `performance_overlay_size`).
+    pub overlay_size: u32,
+    /// How opaque the performance overlay's panel is, in percent (`nightjar_policy::overlay::OPACITY`,
+    /// Android's `performance_overlay_panel_opacity`): 100 is solid. Up to 8.1.1 `overlay_opacity` was
+    /// a share of the panel's own 80 %.
+    pub overlay_panel_opacity: u32,
     /// Append this device's battery percentage and local clock time to the compact performance overlay.
     pub compact_overlay_device_info: bool,
     pub mouse_mode: MouseMode,

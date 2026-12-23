@@ -4,12 +4,9 @@
     <string name="perf_overlay_pyrowave_submit">CPU gönderim süresi: %1$s ms</string>
     <string name="latency_pyrowave_completed_decode">Tam kod çözme</string>
     <string name="stats_waiting">Yayın istatistikleri bekleniyor…</string>
-    <string name="stats_frame_rates">Render edilen: %1$s FPS · Alınan: %2$s FPS</string>
-    <string name="stats_throughput">Video verisi: %1$s Mbps · Kayıp: %%%2$s</string>
-    <string name="stats_wire">Ağda: FEC ve ses dahil %1$s Mbps</string>
-    <string name="stats_network">Ağ RTT: %1$s ms (±%2$s ms)</string>
-    <string name="stats_host">Ana bilgisayar işleme süresi: %1$s ms</string>
-    <string name="stats_host_network">Ana bilgisayar (gönderim dahil): %1$s ms</string>
+    <string name="stats_frame_rates">FPS: %1$s gösterilen · %2$s alınan</string>
+    <string name="stats_network">Ağ: %1$s ms ±%2$s · %%%3$s kayıp</string>
+    <string name="stats_host">Ana bilgisayar: %1$s ms</string>
     <string name="stats_client">Kod çözme: %1$s ms · Gösterimi bekleme: %2$s ms</string>
     <string name="hardware_title">Bilgisayar donanımı (tüm GPU’lar)</string>
     <string name="hardware_cpu">Bilgisayar CPU: %%%1$s</string>
@@ -29,4 +26,7 @@
     <string name="stats_capture_to_submit">Gecikme: %1$s ms (±%2$s ms) yakalamadan gönderime</string>
     <string name="stats_capture_to_display_short">Ekrana %1$.1f ms</string>
     <string name="stats_capture_to_submit_short">Gönderime %1$.1f ms</string>
+    <string name="stats_video">Video: %1$s Mbps</string>
+    <string name="stats_video_wire">Video: %1$s Mbps · ağda %2$s</string>
+    <string name="stats_host_send">Ana bilgisayar: %1$s ms · gönderimle %2$s</string>
 </resources>

@@ -225,7 +225,8 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
     &[
         &["overlay", "overlay_mode"],
         &["overlay_position"],
-        &["overlay_opacity"],
+        &["overlay_size"],
+        &["overlay_panel_opacity"],
         &["auto_reconnect"],
         &["client_roaming", "roaming_metered"],
         &["network_grace_ms"],
@@ -377,14 +378,14 @@ use super::settings_previews::{self, Mark, Picture};
 pub(crate) use choices::closest_fullscreen_mode;
 #[cfg(test)]
 pub(super) use choices::vrr_choice_where;
-pub use choices::{DISPLAY_CHOICES, FullscreenMode, pick_display_choice};
+pub use choices::{DISPLAY_CHOICES, FullscreenMode, overlay_size_list, pick_display_choice};
 pub(super) use choices::{
     Preview, VrrChoice, apply_preset, codec_name, display_choice, display_choice_name,
     display_scale_gate, display_scale_name, emulated_controller_name, enhancement_name,
     error_correction_name, fractional_vsync_applies, fractional_vsync_display_reason,
-    hdr_format_name, host_display_name, preset_current, preset_key, preset_label, preset_section,
-    preset_value, reset_to_defaults, set_vrr_choice, sharp_color, video_driver, vrr_choice,
-    vrr_tear_free_applies,
+    hdr_format_name, host_display_name, overlay_size_name, preset_current, preset_key,
+    preset_label, preset_section, preset_value, reset_to_defaults, set_vrr_choice, sharp_color,
+    video_driver, vrr_choice, vrr_tear_free_applies,
 };
 #[cfg(test)]
 pub(super) use rows::{

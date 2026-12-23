@@ -124,7 +124,8 @@ public class GameExternalPresentationOverlayTest {
         assertEquals(PerformanceOverlay.textAlpha(50, false), extView.getAlpha(), 0.001f);
         game.overlays.setPerformanceOverlayOpacity(100);
         int alphaAt100 = Color.alpha(ReflectionHelpers.<Integer>callInstanceMethod(extScroll.getBackground(), "fillColor"));
-        assertTrue("opacity slider scales external presentation HUD panel", alphaAt50 < alphaAt100);
+        assertEquals("the panel is as opaque as the slider says", 128, alphaAt50);
+        assertEquals("at 100% nothing shines through", 0xFF, alphaAt100);
         assertEquals(1f, extView.getAlpha(), 0.001f);
 
         // High Contrast remains solid on the external presentation too.

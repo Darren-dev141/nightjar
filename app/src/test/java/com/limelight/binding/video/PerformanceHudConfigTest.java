@@ -56,7 +56,7 @@ public class PerformanceHudConfigTest {
 
     private PerformanceHudConfig.Snapshot sampleSnapshot() {
         return new PerformanceHudConfig.Snapshot(
-                "2560×1440 · HEVC · HDR10 · Rust",
+                "2560×1440 · HEVC · HDR10",
                 119.8f, PerformanceOverlay.Health.GOOD, 120.0f, 120.0f,
                 42.5f, 45.1f, 0.2f,
                 9.0f, 1.0f, 3.2f, 4.1f, 2.4f, 1.1f, false,
@@ -101,6 +101,7 @@ public class PerformanceHudConfigTest {
                 .format(context(), snap, hw, null, null).toString();
         assertTrue("Detailed is multi-line", detailed.contains("\n"));
         assertTrue(detailed.contains("Capture to display: 14.5 ms"));
+        assertTrue(detailed, detailed.contains("\nVideo: 42.5 Mbps · 45.1 on the wire\nNetwork: 9 ms ±1 · 0.20% loss\n"));
         assertTrue(detailed.contains("CPU"));
 
         String classic = optedIn.withStyle(PerformanceHudConfig.Style.CLASSIC)
@@ -176,9 +177,9 @@ public class PerformanceHudConfigTest {
         PerformanceHudConfig normal = PerformanceHudConfig.defaults();
         PerformanceHudConfig hdr = normal.withHdrContrast(true);
 
-        assertEquals(0.30f, normal.panelOpacityScale(30, false), 0.001f);
-        assertEquals(0.80f, hdr.panelOpacityScale(30, false), 0.001f);
-        assertEquals(0.95f, hdr.panelOpacityScale(95, false), 0.001f);
+        assertEquals(0.30f, normal.panelOpacity(30, false), 0.001f);
+        assertEquals(0.64f, hdr.panelOpacity(30, false), 0.001f);
+        assertEquals(0.95f, hdr.panelOpacity(95, false), 0.001f);
         assertTrue(normal.textAlpha(30, false) < 0.8f);
         assertEquals(1.0f, hdr.textAlpha(30, false), 0.001f);
     }

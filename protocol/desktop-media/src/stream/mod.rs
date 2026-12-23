@@ -521,6 +521,10 @@ pub struct Streaming {
     pub overlay_opacity: u32,
     /// The opacity as last kept in the settings; see `take_overlay_opacity_change`.
     overlay_opacity_kept: u32,
+    /// The overlay's size in percent, 0 for Automatic; the Control Center's list changes it.
+    pub overlay_size: u32,
+    /// The size as last kept in the settings; see `take_overlay_size_change`.
+    overlay_size_kept: u32,
     /// The overlay as last kept in the settings; see `take_overlay_change`.
     overlay_kept: (bool, OverlayMode, OverlayCorner),
     /// The stream menu's other settings as last kept; see `keep_menu_changes`.

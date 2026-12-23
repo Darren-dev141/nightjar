@@ -131,6 +131,10 @@ public final class StreamMenu {
         public int overlayOpacity = PerformanceOverlay.OPACITY_DEFAULT;
         /** Shows and saves an opacity the slider moved to, at once; null leaves the slider out. */
         public java.util.function.IntConsumer overlayOpacityChange;
+        /** The overlay's size in percent, 0 for Automatic, for the slider beside its opacity. */
+        public int overlaySize;
+        /** Shows and saves a size the slider moved to, at once; null leaves the slider out. */
+        public java.util.function.IntConsumer overlaySizeChange;
         /** Opens the 4-style / per-metric / HDR-contrast HUD customization dialog. */
         public Runnable overlayCustomize;
         /** False while video plays on an external display and this device is the touchpad. */
@@ -872,13 +876,23 @@ public final class StreamMenu {
         view.setFirstAction(rows.get(firstFocus(list)));
     }
 
-    // The overlay's page: its modes, the opacity slider under them while the overlay shows, then the rest.
+    // The overlay's page: its modes, the size and opacity sliders under them while the overlay shows, then the rest.
     private void renderOverlay(Options o) {
         List<Entry> list = overlayPage(o);
         entries = new ArrayList<>(list);
         List<Entry> modes = new ArrayList<>(), rest = new ArrayList<>();
         for (Entry entry : list) (entry.section == Section.OVERLAY_STYLE ? modes : rest).add(entry);
         addRows(modes);
+        if (o.overlayShown && o.overlaySizeChange != null) {
+            android.content.Context context = dock.getContext();
+            StepSlider slider = OverlaySizeSlider.inline(context, o.overlaySize);
+            TextView shown = view.addSliderCard(activity.getString(R.string.overlay_size_section),
+                    OverlaySizeSlider.text(context, OverlaySizeSlider.position(context, o.overlaySize)), slider);
+            slider.setOnPositionChangeListener((bar, position) -> {
+                shown.setText(OverlaySizeSlider.text(context, position));
+                o.overlaySizeChange.accept(OverlaySizeSlider.percent(context, position));
+            });
+        }
         if (o.overlayShown && o.overlayOpacityChange != null) {
             StepSlider slider = OverlayOpacitySlider.inline(dock.getContext(), o.overlayOpacity);
             TextView shown = view.addSliderCard(activity.getString(R.string.overlay_opacity_section),

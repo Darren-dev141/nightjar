@@ -1064,9 +1064,16 @@
             android:entries="@array/overlay_position_names"
             android:entryValues="@array/overlay_position_values"
             android:defaultValue="top_left" />
+        <com.limelight.preferences.MaterialListPreference
+            android:key="performance_overlay_size"
+            android:title="@string/title_overlay_size"
+            android:dialogMessage="@string/hint_overlay_size"
+            android:entries="@array/overlay_size_names"
+            android:entryValues="@array/overlay_size_values"
+            android:defaultValue="auto" />
         <com.limelight.preferences.SeekBarPreference
-            android:key="performance_overlay_opacity"
-            android:defaultValue="100"
+            android:key="performance_overlay_panel_opacity"
+            android:defaultValue="80"
             android:max="100"
             seekbar:min="20"
             seekbar:step="5"

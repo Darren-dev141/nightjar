@@ -290,8 +290,10 @@ public class SettingsHideTest {
             new Row("checkbox_sound_as_media", "audio", true, NOTHING, (e, d) -> d.leAudioEarbuds = true, on("checkbox_sound_as_media")),
             new Row("performance_overlay_position", "streaming", NOTHING, (e, d) -> OverlayChoice.save(e, 1),
                     set("performance_overlay_position", "bottom_right")),
-            new Row("performance_overlay_opacity", "streaming", NOTHING, (e, d) -> OverlayChoice.save(e, 1),
-                    number("performance_overlay_opacity", 60)),
+            new Row("performance_overlay_size", "streaming", NOTHING, (e, d) -> OverlayChoice.save(e, 1),
+                    set("performance_overlay_size", "75")),
+            new Row("performance_overlay_panel_opacity", "streaming", NOTHING, (e, d) -> OverlayChoice.save(e, 1),
+                    number("performance_overlay_panel_opacity", 60)),
             new Row("list_resolution_screen2", "streaming", NOTHING, on("checkbox_dual_screen"), set("list_resolution_screen2", "1280x720")),
             new Row("game_info_igdb_client_secret", "advanced", NOTHING,
                     (e, d) -> gameInfoKeys().edit().putString(com.limelight.console.GameInfo.KEY_IGDB_ID, "id").commit(),
@@ -591,7 +593,7 @@ public class SettingsHideTest {
     @Test
     @Config(qualifiers = "en-w1280dp-h720dp-land-mdpi")
     public void repeatedSectionSwitchesNeverDuplicateWhenReasonsOnOffScreenNoteRows() {
-        prefs().edit().putInt("performance_overlay_opacity", 60).commit();
+        prefs().edit().putInt("performance_overlay_panel_opacity", 60).commit();
         try (ActivityController<StreamSettings> controller = start()) {
             StreamSettings screen = controller.get();
             settle(screen);
@@ -601,7 +603,7 @@ public class SettingsHideTest {
             String adaptiveReason = SettingRules.whenReason(
                     context(), SettingRules.ADAPTIVE_QUALITY_MIN_RESOLUTION, prefs(), devices);
             String overlayReason = SettingRules.whenReason(
-                    context(), "performance_overlay_opacity", prefs(), devices);
+                    context(), "performance_overlay_panel_opacity", prefs(), devices);
             assertNotNull(sharpnessReason);
             assertNotNull(adaptiveReason);
             assertNotNull(overlayReason);
@@ -641,7 +643,7 @@ public class SettingsHideTest {
                     1, countOccurrences(String.valueOf(minFps.getSummary()), adaptiveReason));
 
             StreamSettings.SettingsFragment searchOpacity = search(screen, "Opacity");
-            Preference cachedOpacity = result(searchOpacity, "performance_overlay_opacity");
+            Preference cachedOpacity = result(searchOpacity, "performance_overlay_panel_opacity");
             assertNotNull(cachedOpacity);
             assertEquals(String.valueOf(cachedOpacity.getSummary()),
                     1, countOccurrences(String.valueOf(cachedOpacity.getSummary()), overlayReason));

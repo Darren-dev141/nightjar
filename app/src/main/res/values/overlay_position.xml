@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_overlay_position">Overlay position</string>
+    <string name="title_overlay_size">Overlay size</string>
+    <string name="hint_overlay_size" formatted="false">Automatic keeps it small but readable. Choose a larger size if you sit farther away.</string>
     <string name="title_overlay_opacity">Overlay opacity</string>
-    <string name="hint_overlay_opacity" formatted="false">Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. 100% keeps the usual look.</string>
+    <string name="hint_overlay_opacity" formatted="false">Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. At 100% nothing shines through.</string>
     <string name="overlay_position_section">Position</string>
+    <string name="overlay_size_section">Size</string>
     <string name="overlay_position_top_left">Top left</string>
     <string name="overlay_position_top_right">Top right</string>
     <string name="overlay_position_bottom_left">Bottom left</string>
     <string name="overlay_position_bottom_right">Bottom right</string>
     <string-array name="overlay_position_names" translatable="false"><item>@string/overlay_position_top_left</item><item>@string/overlay_position_top_right</item><item>@string/overlay_position_bottom_left</item><item>@string/overlay_position_bottom_right</item></string-array>
     <string-array name="overlay_position_values" translatable="false"><item>top_left</item><item>top_right</item><item>bottom_left</item><item>bottom_right</item></string-array>
+    <!-- Sizes under 75% would show no smaller text than 75% here: OverlayFit keeps it at 9 sp. -->
+    <string-array name="overlay_size_names" translatable="false"><item>@string/ui_mode_auto</item><item>75%</item><item>85%</item><item>100%</item><item>115%</item><item>130%</item><item>150%</item></string-array>
+    <string-array name="overlay_size_values" translatable="false"><item>auto</item><item>75</item><item>85</item><item>100</item><item>115</item><item>130</item><item>150</item></string-array>
 </resources>

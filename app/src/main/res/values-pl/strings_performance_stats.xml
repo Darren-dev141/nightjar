@@ -4,12 +4,9 @@
     <string name="perf_overlay_pyrowave_submit">Czas przekazania przez CPU: %1$s ms</string>
     <string name="latency_pyrowave_completed_decode">Pełne dekodowanie</string>
     <string name="stats_waiting">Oczekiwanie na statystyki strumienia…</string>
-    <string name="stats_frame_rates">Renderowane: %1$s FPS · Odbierane: %2$s FPS</string>
-    <string name="stats_throughput">Dane wideo: %1$s Mbps · Utrata: %2$s%%</string>
-    <string name="stats_wire">W sieci: %1$s Mbps z FEC i dźwiękiem</string>
-    <string name="stats_network">RTT sieci: %1$s ms (±%2$s ms)</string>
-    <string name="stats_host">Przetwarzanie na komputerze: %1$s ms</string>
-    <string name="stats_host_network">Komputer z wysyłaniem: %1$s ms</string>
+    <string name="stats_frame_rates">FPS: %1$s wyświetlane · %2$s odebrane</string>
+    <string name="stats_network">Sieć: %1$s ms ±%2$s · utrata %3$s%%</string>
+    <string name="stats_host">Komputer: %1$s ms</string>
     <string name="stats_client">Dekodowanie: %1$s ms · Oczekiwanie na wyświetlenie: %2$s ms</string>
     <string name="hardware_title">Sprzęt komputera (wszystkie GPU)</string>
     <string name="hardware_cpu">CPU komputera: %1$s%%</string>
@@ -29,4 +26,7 @@
     <string name="stats_capture_to_submit">Opóźnienie: %1$s ms (±%2$s ms) od przechwycenia do wysłania</string>
     <string name="stats_capture_to_display_short">%1$.1f ms do wyświetlenia</string>
     <string name="stats_capture_to_submit_short">%1$.1f ms do wysłania</string>
+    <string name="stats_video">Wideo: %1$s Mbps</string>
+    <string name="stats_video_wire">Wideo: %1$s Mbps · %2$s w sieci</string>
+    <string name="stats_host_send">Komputer: %1$s ms · %2$s z wysyłaniem</string>
 </resources>

@@ -304,18 +304,22 @@ public class StreamGlassTest {
     }
 
     @Test
-    public void highContrastHudPreservesContrastFloorWhenOverlayOpacityIsLowered() {
+    public void theStatisticsPanelIsAsOpaqueAsItsSettingSaysAndHighContrastStaysSolid() {
         try (var controller = Robolectric.buildActivity(Stream.class).setup()) {
             Activity activity = controller.get();
             activity.setTheme(R.style.StreamTheme);
             GlassPanelDrawable standard = GlassPanelDrawable.hud(activity, new float[8]);
-            int standardBaseAlpha = Color.alpha(standard.fillColor()), standardRim = standard.rimAlpha();
+            int recipe = Color.alpha(standard.fillColor()), standardRim = standard.rimAlpha();
             assertTrue("a rim to see", standardRim > 0);
-            standard.setOpacityScale(0.2f);
-            assertEquals("non-high-contrast HUD scales its fill alpha",
-                    Math.round(standardBaseAlpha * 0.2f), Color.alpha(standard.fillColor()));
-            assertEquals("non-high-contrast HUD scales its rim alpha",
-                    Math.round(standardRim * 0.2f), standard.rimAlpha());
+            standard.setOpacity(1f);
+            assertEquals("at 100% nothing of the game shines through", 0xFF, Color.alpha(standard.fillColor()));
+            assertEquals(standardRim, standard.rimAlpha());
+            standard.setOpacity(0.8f);
+            assertEquals("the default is the panel's own look", recipe, Color.alpha(standard.fillColor()));
+            assertEquals(standardRim, standard.rimAlpha());
+            standard.setOpacity(0.2f);
+            assertEquals(51, Color.alpha(standard.fillColor()));
+            assertEquals("the rim fades with the panel", Math.round(standardRim * 0.25f), standard.rimAlpha());
         }
 
         highContrast(true);
@@ -323,14 +327,14 @@ public class StreamGlassTest {
             Activity activity = controller.get();
             activity.setTheme(R.style.StreamTheme);
             GlassPanelDrawable solid = GlassPanelDrawable.hud(activity, new float[8]);
-            solid.setOpacityScale(0.2f);
+            solid.setOpacity(0.2f);
             assertEquals("High Contrast HUD stays fully opaque at minimum overlay opacity", 0xFF, Color.alpha(solid.fillColor()));
             assertEquals("High Contrast HUD keeps its full-strength rim", 0xFF, solid.rimAlpha());
             int overWhite = ColorUtils.compositeColors(solid.fillColor(), Color.WHITE);
             assertTrue("High Contrast white text over HUD on white frame stays >= 7:1",
                     ColorUtils.calculateContrast(Color.WHITE, overWhite) >= 7.0);
-            solid.setOpacityScale(0f);
-            assertEquals("High Contrast HUD ignores even zero scale", 0xFF, Color.alpha(solid.fillColor()));
+            solid.setOpacity(0f);
+            assertEquals("High Contrast HUD ignores even zero opacity", 0xFF, Color.alpha(solid.fillColor()));
         }
     }
 

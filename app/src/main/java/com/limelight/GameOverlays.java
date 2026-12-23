@@ -9,6 +9,7 @@ import com.limelight.nvstream.AdaptiveQualityController;
 import com.limelight.nvstream.http.HardwareMetrics;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.preferences.OverlaySizeChoice;
 import com.limelight.preferences.PreferenceConfiguration;
 import android.content.Context;
 import android.content.ClipData;
@@ -475,13 +476,20 @@ final class GameOverlays {
     void setPerformanceOverlayOpacity(int percent) {
         int opacity = Math.max(PerformanceOverlay.OPACITY_MIN, Math.min(100, percent));
         game.prefConfig.overlayOpacity = opacity;
-        DualScreen.saveSettings(game, editor -> editor.putInt("performance_overlay_opacity", opacity));
+        DualScreen.saveSettings(game, editor -> editor.putInt("performance_overlay_panel_opacity", opacity));
         boolean customHud = hudConfig != null && !hudConfig.isDefaultContentPresentation() && !isDebugOverlay();
         styleOverlay(PerformanceOverlay.MODE_MICRO.equals(game.overlayMode), customHud);
     }
 
+    /** The overlay's size in percent, 0 for Automatic, from the Control Center: shown at once and saved. */
+    void setPerformanceOverlaySize(int percent) {
+        game.prefConfig.overlaySize = percent;
+        DualScreen.saveSettings(game, editor -> OverlaySizeChoice.save(editor, percent));
+        updatePerformanceOverlay();
+    }
+
     /**
-     * Micro's smaller box (tighter padding) and the opacity: the panel's alpha scaled by it, the text by
+     * Micro's smaller box (tighter padding) and the opacity: the panel is as opaque as it says, the text fades
      * less (PerformanceOverlay.textAlpha). The corner, its margin and the cutout insets stay as they are.
      */
     private void styleOverlay(boolean micro, boolean customHud) {
@@ -502,7 +510,7 @@ final class GameOverlays {
         if (opacity != styledOpacity || !Boolean.valueOf(hdrContrast).equals(styledHdrContrast)) {
             boolean highContrast = com.limelight.ui.AppTheme.isHighContrast(game);
             float fill = hudConfig != null
-                    ? hudConfig.panelOpacityScale(opacity, highContrast)
+                    ? hudConfig.panelOpacity(opacity, highContrast)
                     : (highContrast ? 1f : Math.max(PerformanceOverlay.OPACITY_MIN, Math.min(100, opacity)) / 100f);
             float words = hudConfig != null
                     ? hudConfig.textAlpha(opacity, highContrast)
@@ -787,7 +795,7 @@ final class GameOverlays {
         com.limelight.ui.StatsPanel.face(!mayBeLong, styledHudStyle == PerformanceHudConfig.Style.CLASSIC,
                 game.performanceOverlayView, secondOverlayColumn());
         com.limelight.ui.OverlayFit.show(game.performanceOverlayView, secondOverlayColumn(), game.performanceOverlayScroll, text,
-                textSp, mayBeLong, overlayCanScroll());
+                OverlaySizeChoice.textSp(textSp, game.prefConfig != null ? game.prefConfig.overlaySize : 0), mayBeLong, overlayCanScroll());
     }
 
     // The on-screen gamepad, its layout button, per-game buttons and the key toolbar stay uncovered.

@@ -218,7 +218,7 @@ public class DemoModeTest {
         DemoMetrics.update(context, (video, network, decode, statistics, compact, micro) -> {
             assertTrue(video.contains("AV1"));
             assertTrue(video.contains("FSR 1"));
-            assertTrue(statistics.toString().contains("119.9 FPS"));
+            assertTrue(statistics.toString().contains("FPS: 119.9 shown"));
             assertTrue(compact.toString().startsWith("● 119.9 FPS · 8 ms RTT · 0.1% loss"));
             samples[0] = decode;
         }, 0);
@@ -260,7 +260,7 @@ public class DemoModeTest {
             // Six stream lines, then the PC's CPU and GPU, as a Rubylight PC's hardware readings show them.
             String[] lines = overlay.getText().toString().split("\n");
             assertEquals(8, lines.length);
-            assertTrue(overlay.getText().toString().contains("119.9 FPS"));
+            assertTrue(overlay.getText().toString().contains("FPS: 119.9 shown"));
             assertTrue(lines[6], lines[6].startsWith("PC CPU: "));
             assertTrue(lines[7], lines[7].startsWith("AMD Radeon RX 7900 XT: "));
             assertFalse(overlay.getText().toString().contains("p95"));

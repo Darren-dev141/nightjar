@@ -92,6 +92,27 @@ public class GamePerformanceOverlayTest {
         assertEquals("Stream good: 119.9 FPS · 8 ms RTT · 0.1% loss", overlay.getContentDescription().toString());
     }
 
+    /** Automatic is smaller than the full text size; a size chosen in the Control Center shows at once and is stored. */
+    @Test
+    public void theOverlaysSizeIsSmallByItselfAndFollowsTheChoiceAtOnce() {
+        Game game = game();
+        game.prefConfig = new PreferenceConfiguration();
+        TextView overlay = game.findViewById(R.id.performanceOverlay);
+        float sp = game.getResources().getDisplayMetrics().scaledDensity;
+        setMode(game, "statistics");
+        assertEquals("Automatic", 10.2f * sp, overlay.getTextSize(), 0.01f);
+        Object[][] sizes = {{100, 12f, "100"}, {150, 18f, "150"}, {75, 9f, "75"}, {0, 10.2f, "auto"}};
+        for (Object[] size : sizes) {
+            game.overlays.setPerformanceOverlaySize((Integer) size[0]);
+            assertEquals(size[2] + " in Statistics", (Float) size[1] * sp, overlay.getTextSize(), 0.01f);
+            assertEquals(size[2], PreferenceManager.getDefaultSharedPreferences(game).getString("performance_overlay_size", ""));
+        }
+        setMode(game, "compact");
+        assertEquals(11.05f * sp, overlay.getTextSize(), 0.01f);
+        setMode(game, "micro");
+        assertEquals("never under what can be read", 9f * sp, overlay.getTextSize(), 0.01f);
+    }
+
     @Test
     public void switchingModesKeepsAllLinesAndPersistsTheNamedMode() {
         Game game = game();

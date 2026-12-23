@@ -90,10 +90,11 @@ const CASES: [(&str, Look, Color32); 4] = [
 fn hud_overlay_screenshots() {
     let line = "120 FPS · 4 ms · HEVC";
     let lines: Vec<(String, String)> = [
-        ("Video", "2560×1440 · 120 FPS · HEVC 10-bit HDR"),
-        ("Network", "4 ms · 0.0% loss"),
-        ("Decode", "1.8 ms"),
-        ("Video encoder", "62%"),
+        ("FPS", "119.9 shown · 120.0 received"),
+        ("Video", "58.2 Mbps · 71.0 on the wire"),
+        ("Network", "4 ms ±1 · 0.00% loss"),
+        ("Client", "1.80 ms decode · 0.42 render"),
+        ("PC GPU", "61% · 58 °C · 231 W · encoder 23%"),
     ]
     .map(|(key, value)| (key.to_owned(), value.to_owned()))
     .to_vec();
@@ -111,7 +112,13 @@ fn hud_overlay_screenshots() {
                     text: line,
                     notice: None,
                 };
-                stats(ctx, Align2::LEFT_TOP, vec2(12.0, 12.0), compact);
+                stats(
+                    ctx,
+                    Align2::LEFT_TOP,
+                    vec2(12.0, 12.0),
+                    compact,
+                    StatsLook::default(),
+                );
                 toast(ctx, "The game started at 1920×1080.");
                 sw_decode_badge(ctx, "");
                 prompt(ctx, "prompt-shot", |ui| {
@@ -128,10 +135,11 @@ fn hud_overlay_screenshots() {
             video,
             |ctx| {
                 let what = Stats::Lines {
-                    title: "Open World · Living Room PC",
+                    title: "2560x1440 120 fps, HEVC · 10-bit",
                     lines: &lines,
                 };
-                stats(ctx, Align2::LEFT_TOP, vec2(12.0, 12.0), what);
+                let look = StatsLook::default();
+                stats(ctx, Align2::LEFT_TOP, vec2(12.0, 12.0), what, look);
             },
         );
         shoot(
@@ -146,10 +154,189 @@ fn hud_overlay_screenshots() {
                     text: "120 · 4ms · 0%",
                     notice: Some("The PC lowered the bitrate"),
                 };
-                stats(ctx, Align2::LEFT_TOP, vec2(12.0, 12.0), what);
+                let look = StatsLook::default();
+                stats(ctx, Align2::LEFT_TOP, vec2(12.0, 12.0), what, look);
             },
         );
     }
+}
+
+/// The performance overlay alone in the corner of whole screens: once over white and once over black,
+/// from which a script puts it over any picture. The files are named by screen, Interface scale,
+/// mode, size and opacity.
+#[test]
+#[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
+fn size_overlay_screenshots() {
+    use crate::ui::viewport_scale::{overlay_size_on, zoom_percent};
+    let lines = |lines: &[(&str, &str)]| -> Vec<(String, String)> {
+        let own = |(key, value): &(&str, &str)| ((*key).to_owned(), (*value).to_owned());
+        lines.iter().map(own).collect()
+    };
+    let statistics = lines(&STATISTICS);
+    let debug = lines(&DEBUG);
+    let stream = "3840x2160 120 fps, AV1";
+    let heading = format!("{stream} · 10-bit");
+    for (screen, points, height, scale) in [
+        ("4k-200", 2.0, 1080.0, 0),
+        ("4k-200-ui85", 2.0, 1080.0, 85),
+        ("4k-100", 1.0, 2160.0, 0),
+        ("1440p", 1.0, 1440.0, 0),
+        ("1080p", 1.0, 1080.0, 0),
+    ] {
+        let interface = zoom_percent(scale, Some(height), points) as f32;
+        let on = overlay_size_on(interface, Some(height), points);
+        for (mode, what) in [
+            (
+                "compact",
+                Stats::Compact {
+                    mark: "●",
+                    health: [0x69, 0xdb, 0x7c],
+                    text: "119.9 FPS · 1 ms RTT · 0.0% loss",
+                    notice: None,
+                },
+            ),
+            (
+                "micro",
+                Stats::Micro {
+                    mark: "●",
+                    health: [0x69, 0xdb, 0x7c],
+                    text: "120 · 1ms · 0%",
+                    notice: None,
+                },
+            ),
+            (
+                "statistics",
+                Stats::Lines {
+                    title: &heading,
+                    lines: &statistics,
+                },
+            ),
+            (
+                "debug",
+                Stats::Lines {
+                    title: stream,
+                    lines: &debug,
+                },
+            ),
+        ] {
+            for (size, opacity) in [(0, 80), (0, 100), (100, 80)] {
+                for (ground, video) in [("white", Color32::WHITE), ("black", Color32::BLACK)] {
+                    let name = format!("overlay-{screen}-{mode}-{size}-{opacity}-{ground}");
+                    let pixels = vec2(1400.0, 1400.0);
+                    shoot_at(&name, pixels, points, interface / 100.0, video, |ctx| {
+                        let look = StatsLook::sized(opacity, size, on, ctx);
+                        stats(ctx, Align2::LEFT_TOP, vec2(16.0, 16.0), what, look);
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// What `stream::overlay::statistics` and `hardware` write for a 4K stream at 120 fps.
+const STATISTICS: [(&str, &str); 7] = [
+    ("FPS", "119.9 shown · 120.0 received"),
+    ("Video", "98.3 Mbps · 118.2 on the wire"),
+    ("Network", "1 ms ±0 · 0.00% loss"),
+    ("Host", "4.4 ms · 6.8 incl. send · 2.1 capture"),
+    ("Client", "0.15 ms decode · 0.42 render"),
+    ("PC CPU", "23%"),
+    ("PC GPU", "61% · 58 °C · 231 W · encoder 23%"),
+];
+
+/// Debug's lines for the same stream, without the first, which is the heading.
+const DEBUG: [(&str, &str); 26] = [
+    ("Picture", "10-bit 4:2:0, HDR10"),
+    ("Decoder", "Vulkan Video (AV1)"),
+    ("Frames", "120 in, 120 decoded, 120 shown"),
+    ("Network", "1.1 ms RTT (±0.3), 0.0% frames lost"),
+    ("Receive", "2.6 ms first packet to frame"),
+    ("Decode", "0.15 ms"),
+    ("Render", "0.42 ms"),
+    ("Present wait", "0.31 ms (GPU, display, compositor)"),
+    ("Display wait", "1.20 ms (its turn and the present wait)"),
+    ("Pacing", "PC frame times, tear-free, hold 1.8 ms, 0 late"),
+    ("Mouse", "automatic, captured"),
+    ("Host processing", "4.4 ms"),
+    ("Host to network", "6.8 ms present to send, 2.3 ms encode"),
+    (
+        "Latency",
+        "14.3 ms (±1.1 ms) · p95 16.8 ms capture to display",
+    ),
+    (
+        "Audio",
+        "Opus · 512 kbps · stereo · 48 kHz · 32-bit float, 18 ms buffered",
+    ),
+    ("Bitrate", "111.0 Mbps, automatic"),
+    ("Screen", "120 Hz"),
+    ("On the wire", "118.2 Mbps with FEC and audio"),
+    ("PC CPU", "23.4%"),
+    (
+        "PC sample",
+        "1791712800000 ms since Unix epoch · Interval: 1000 ms",
+    ),
+    ("GPU 0", "AMD Radeon RX 9070 XT"),
+    (
+        "Usage",
+        "61.0% · GPU clock: 2400 MHz · Memory clock: 2500 MHz",
+    ),
+    ("Video encoder", "23.0%"),
+    (
+        "Temperatures",
+        "GPU: 58.0 °C · Hotspot: 71.0 °C · Memory: 80.0 °C",
+    ),
+    ("Power", "GPU: 231.0 W · Board: 268.0 W"),
+    ("VRAM", "9120 MB (55.7%)"),
+];
+
+/// [`shoot`] on a screen of `points` pixels to a point, with the pass at `zoom`; `pixels` is the part
+/// of it that is saved.
+fn shoot_at(
+    name: &str,
+    pixels: egui::Vec2,
+    points: f32,
+    zoom: f32,
+    video: Color32,
+    mut add: impl FnMut(&Context),
+) {
+    let Some(dir) = folder() else {
+        return;
+    };
+    theme::own_look(Look::Night);
+    let ctx = Context::default();
+    theme::apply(&ctx);
+    theme::set_over_video(&ctx, true);
+    ctx.set_zoom_factor(zoom);
+    let (mut shapes, mut textures) = (Vec::new(), egui::TexturesDelta::default());
+    for _ in 0..4 {
+        let mut input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::Pos2::ZERO,
+                pixels / (points * zoom),
+            )),
+            ..Default::default()
+        };
+        let viewport = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+        viewport.native_pixels_per_point = Some(points);
+        let output = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            ui.painter().rect_filled(ctx.content_rect(), 0, video);
+            add(&ctx);
+        });
+        textures.append(output.textures_delta);
+        shapes = output.shapes;
+    }
+    assert!(
+        (ctx.pixels_per_point() - points * zoom).abs() < 0.001,
+        "{name}"
+    );
+    let primitives = ctx.tessellate(shapes, ctx.pixels_per_point());
+    let mut canvas = crate::shot::Canvas::new(pixels.x as usize, pixels.y as usize);
+    canvas.update_textures(&textures);
+    canvas.paint(&primitives, points * zoom);
+    textures.clear();
+    canvas.save(&dir.join(format!("{name}.png")));
+    theme::own_palette();
 }
 
 #[test]

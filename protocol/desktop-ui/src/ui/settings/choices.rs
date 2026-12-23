@@ -258,6 +258,39 @@ pub(in crate::ui) fn host_display_name(mode: HostDisplay) -> &'static str {
     }
 }
 
+/// An Overlay size as the settings and the Control Center name it; 0 is Automatic.
+pub(in crate::ui) fn overlay_size_name(size: u32) -> String {
+    match nightjar_policy::overlay::nearest_size(size) {
+        0 => tr("Automatic").to_owned(),
+        percent => format!("{percent}%"),
+    }
+}
+
+/// Overlay size's `list`: Automatic and the sizes that can be read where the overlay shows (`on`). A
+/// stored size that cannot be read here stays chosen and is named, so opening the list loses nothing.
+pub fn overlay_size_list(
+    ui: &mut Ui,
+    list: Combo,
+    size: &mut u32,
+    on: nightjar_policy::overlay::SizeOn,
+) -> Response {
+    let current = nightjar_policy::overlay::nearest_size(*size);
+    list.selected_text(overlay_size_name(current))
+        .show_ui(ui, |ui| {
+            let steps = nightjar_policy::overlay::OVERLAY_SIZE_STEPS;
+            for step in std::iter::once(0).chain(steps) {
+                if (step == 0 || step == current || on.offers(step))
+                    && ui
+                        .selectable_label(current == step, overlay_size_name(step))
+                        .clicked()
+                {
+                    *size = step;
+                }
+            }
+        })
+        .response
+}
+
 /// An image enhancement's choice: the PC's app setting, on or off.
 pub(in crate::ui) fn enhancement_name(choice: Option<bool>) -> String {
     match choice {

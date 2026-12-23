@@ -182,84 +182,84 @@ fn value(value: Option<f32>, decimals: usize) -> String {
         .map_or_else(|| "—".into(), |v| format!("{v:.decimals$}"))
 }
 
-/// Android's six statistics lines: the stream (ending with the received frame rate once measured,
-/// as Moonlight and Artemis show the stream's rate on their first line), frame rates, video payload and loss (and the bandwidth on
-/// the wire once measured), the network, the host (and its present to sent once reported, under
-/// its own label) and this device.
+/// Statistics' lines, the stream's first: it is the panel's heading. What is as everybody expects it
+/// is left out and stands in Debug: 4:2:0, a decoder in hardware, a screen as fast as the stream. The
+/// frame rates, the video payload (and the stream's bandwidth on the wire once measured), the network
+/// with its loss, the host's own time ("Host processing": the number Moonlight shows, never the
+/// report's present to sent, which stands behind it under its own name) and this device's.
 pub fn statistics(stream: &str, m: &Measures) -> Vec<(String, String)> {
-    let mut stream_parts = vec![stream.to_owned()];
-    if let Some(chroma) = m.chroma.filter(|c| !c.is_empty()) {
-        stream_parts.push(chroma.to_owned());
+    let mut stream = stream.to_owned();
+    if let Some(chroma) = m.chroma.filter(|c| !c.is_empty() && *c != "4:2:0") {
+        stream.push_str(&format!(" · {chroma}"));
     }
     if let Some(depth) = m.bit_depth.filter(|&d| d > 0) {
-        stream_parts.push(format!("{depth}-bit"));
+        stream.push_str(&format!(" · {depth}-bit"));
     }
-    if let Some(hz) = m.refresh_hz.filter(|hz| hz.is_finite() && *hz > 0.0) {
-        stream_parts.push(format!("{hz:.0} Hz"));
+    if faster_than_screen(m.received_fps, m.refresh_hz) {
+        stream.push_str(&format!(
+            " · {:.0} Hz screen",
+            m.refresh_hz.unwrap_or_default()
+        ));
     }
-    if let Some(fps) = m.received_fps.filter(|fps| fps.is_finite() && *fps > 0.0) {
-        stream_parts.push(format!("{fps:.2} FPS"));
+    let mut video = format!("{} Mbps", value(m.video_mbps, 1));
+    if let Some(wire) = m.wire_mbps {
+        video.push_str(&format!(" · {} on the wire", value(Some(wire), 1)));
     }
-    let stream = stream_parts.join(" · ");
     let mut lines = vec![
         ("Stream".into(), stream),
         (
-            "Frames".into(),
+            "FPS".into(),
             format!(
-                "{} rendered · {} received FPS",
+                "{} shown · {} received",
                 value(m.rendered_fps, 1),
                 value(m.received_fps, 1)
             ),
         ),
+        ("Video".into(), video),
         (
-            "Video".into(),
+            "Network".into(),
             format!(
-                "{} Mbps payload · {}% loss",
-                value(m.video_mbps, 1),
+                "{} ms ±{} · {}% loss",
+                value(m.network_ms, 0),
+                value(m.variance_ms, 0),
                 value(m.loss_percent, 2)
             ),
         ),
     ];
-    lines.extend(wire(m));
-    lines.push((
-        "Network".into(),
-        format!(
-            "{} ms RTT (±{} ms)",
-            value(m.network_ms, 0),
-            value(m.variance_ms, 0)
-        ),
-    ));
     // Only a PC that times its frames says it (Sunshine does; Wolf does not): no line of a dash.
-    if m.host_ms.is_some() {
-        lines.push((
-            "Host processing".into(),
-            format!("{} ms", value(m.host_ms, 1)),
-        ));
-    }
-    if m.host_to_network_ms.is_some() {
-        lines.push((
-            "Host incl. send".into(),
-            format!("{} ms", value(m.host_to_network_ms, 1)),
-        ));
-    }
-    if let Some(capture_ms) = m.capture_ms.filter(|ms| ms.is_finite() && *ms >= 0.0) {
-        lines.push(("Capture".into(), format!("{capture_ms:.1} ms")));
-    }
-    let mut client = format!(
-        "{} ms decode · {} ms render",
-        value(m.decode_ms, 2),
-        value(m.render_ms, 2)
-    );
-    match m.decoder_sw {
-        Some(true) => client.push_str(" · SW"),
-        Some(false) => client.push_str(" · HW"),
-        None => {}
+    let host = one_unit([
+        (m.host_ms, 1, ""),
+        (m.host_to_network_ms, 1, " incl. send"),
+        (m.capture_ms, 1, " capture"),
+    ]);
+    lines.extend(host.map(|host| ("Host".into(), host)));
+    let mut client = one_unit([(m.decode_ms, 2, " decode"), (m.render_ms, 2, " render")])
+        .unwrap_or_else(|| "— ms decode".into());
+    if m.decoder_sw == Some(true) {
+        client.push_str(" · software");
     }
     lines.push(("Client".into(), client));
     if let Some(drops) = m.decoder_drops {
         lines.push(("Decoder drops".into(), decoder_drops_line(drops)));
     }
     lines
+}
+
+/// "3.2 ms · 9.5 incl. send · 2.4 capture": the times that were measured, each with its decimals and
+/// its name; the first carries the unit for all. `None` where there is none.
+fn one_unit<const N: usize>(times: [(Option<f32>, usize, &str); N]) -> Option<String> {
+    let mut line = String::new();
+    for (ms, decimals, name) in times {
+        let Some(ms) = ms.filter(|ms| ms.is_finite() && *ms >= 0.0) else {
+            continue;
+        };
+        let unit = if line.is_empty() { " ms" } else { "" };
+        if !line.is_empty() {
+            line.push_str(" · ");
+        }
+        line.push_str(&format!("{ms:.decimals$}{unit}{name}"));
+    }
+    (!line.is_empty()).then_some(line)
 }
 
 /// "9.8 W from the battery · 2 h 40 min left · 71% · hot, slowing itself down": what the stream
@@ -292,7 +292,8 @@ pub fn decoder_drops_line(drops: u64) -> String {
     )
 }
 
-/// "On the wire: 53.0 Mbps with FEC and audio", in Statistics and Debug once measured.
+/// "On the wire: 53.0 Mbps with FEC and audio", in Debug once measured; Statistics has the figure
+/// beside the video's.
 pub fn wire(m: &Measures) -> Option<(String, String)> {
     m.wire_mbps.map(|mbps| {
         (
@@ -312,11 +313,13 @@ fn reading(readings: &Readings, key: &str, decimals: usize) -> String {
 }
 
 /// The host's readings, as Android's `withHardwareMetrics`: the CPU and each GPU's usage,
-/// temperature and power in Statistics; the sample time and each GPU in full in Debug.
+/// temperature and power in whole numbers in Statistics, with the GPU's name only where there are
+/// several; the sample time and each GPU in full in Debug.
 pub fn hardware(metrics: &HardwareMetrics, debug: bool) -> Vec<(String, String)> {
+    let decimals = usize::from(debug);
     let mut lines = vec![(
         "PC CPU".into(),
-        format!("{}%", reading(&metrics.cpu, "cpu_usage_percent", 1)),
+        format!("{}%", reading(&metrics.cpu, "cpu_usage_percent", decimals)),
     )];
     if debug {
         lines.push((
@@ -335,23 +338,27 @@ pub fn hardware(metrics: &HardwareMetrics, debug: bool) -> Vec<(String, String)>
         // The encoder load is left out where the host sends none, as older hosts do.
         let encoder = r
             .get("gpu_encoder_percent")
-            .map(|_| reading(r, "gpu_encoder_percent", 1));
+            .map(|_| reading(r, "gpu_encoder_percent", decimals));
         if !debug {
             let mut line = format!(
                 "{}% · {} °C · {} W",
-                reading(r, "gpu_usage_percent", 1),
-                reading(r, "gpu_temperature_c", 1),
-                reading(r, "gpu_power_w", 1)
+                reading(r, "gpu_usage_percent", 0),
+                reading(r, "gpu_temperature_c", 0),
+                reading(r, "gpu_power_w", 0)
             );
             if let Some(encoder) = &encoder {
-                line.push_str(&format!(" · Encoder {encoder}%"));
+                line.push_str(&format!(" · encoder {encoder}%"));
             }
-            let label = labels
-                .as_ref()
-                .and_then(|names| names.get(index))
-                .filter(|s| !s.is_empty())
-                .cloned()
-                .unwrap_or_else(|| format!("PC GPU {}", index + 1));
+            let label = if metrics.gpus.len() == 1 {
+                "PC GPU".to_owned()
+            } else {
+                labels
+                    .as_ref()
+                    .and_then(|names| names.get(index))
+                    .filter(|s| !s.is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| format!("PC GPU {}", index + 1))
+            };
             lines.push((label, line));
             continue;
         }
@@ -522,17 +529,19 @@ mod tests {
             lines[0],
             (
                 "Stream".to_owned(),
-                "2560x1440 120 fps, HEVC · 4:4:4 · 10-bit · 144 Hz · 120.00 FPS".to_owned()
+                "2560x1440 120 fps, HEVC · 4:4:4 · 10-bit".to_owned()
             )
         );
         assert!(
-            lines.iter().any(|(k, v)| k == "Capture" && v == "2.4 ms"),
+            lines
+                .iter()
+                .any(|(k, v)| k == "Host" && v == "3.2 ms · 2.4 capture"),
             "{lines:?}"
         );
         assert!(
             lines
                 .iter()
-                .any(|(k, v)| k == "Client" && v.ends_with(" · SW")),
+                .any(|(k, v)| k == "Client" && v.ends_with(" · software")),
             "{lines:?}"
         );
         let hw = statistics(
@@ -544,8 +553,21 @@ mod tests {
         );
         assert!(
             hw.iter()
-                .any(|(k, v)| k == "Client" && v.ends_with(" · HW")),
-            "{hw:?}"
+                .any(|(k, v)| k == "Client" && v == "1.23 ms decode · 0.50 render"),
+            "the usual case needs no word: {hw:?}"
+        );
+        // 4:2:0 says nothing new; a stream faster than the screen does.
+        let slow_screen = statistics(
+            "2560x1440 120 fps, HEVC",
+            &Measures {
+                chroma: Some("4:2:0"),
+                refresh_hz: Some(60.0),
+                ..pro
+            },
+        );
+        assert_eq!(
+            slow_screen[0].1,
+            "2560x1440 120 fps, HEVC · 10-bit · 60 Hz screen"
         );
     }
 
@@ -759,18 +781,18 @@ mod tests {
     }
 
     #[test]
-    fn statistics_are_androids_six_lines_with_host_to_network_apart() {
+    fn statistics_are_six_lines_with_host_to_network_apart() {
         let lines = statistics("1920x1080 120 fps, HEVC", &measured());
         let values: Vec<&str> = lines.iter().map(|(_, v)| v.as_str()).collect();
         assert_eq!(
             values,
             [
-                "1920x1080 120 fps, HEVC · 120.00 FPS",
-                "119.9 rendered · 120.0 received FPS",
-                "48.2 Mbps payload · 0.12% loss",
-                "8 ms RTT (±1 ms)",
+                "1920x1080 120 fps, HEVC",
+                "119.9 shown · 120.0 received",
+                "48.2 Mbps",
+                "8 ms ±1 · 0.12% loss",
                 "3.2 ms",
-                "1.23 ms decode · 0.50 ms render",
+                "1.23 ms decode · 0.50 render",
             ]
         );
         let reported = statistics(
@@ -785,18 +807,27 @@ mod tests {
             "{reported:?}"
         );
         assert_eq!(
-            reported[5],
-            ("Host incl. send".to_owned(), "9.5 ms".to_owned())
+            reported[4],
+            ("Host".to_owned(), "3.2 ms · 9.5 incl. send".to_owned()),
+            "the report never replaces the host's processing time"
+        );
+        let only_reported = statistics(
+            "s",
+            &Measures {
+                host_ms: None,
+                host_to_network_ms: Some(9.5),
+                ..measured()
+            },
         );
         assert_eq!(
-            reported[4].0, "Host processing",
-            "the report never replaces Host processing"
+            only_reported[4].1, "9.5 ms incl. send",
+            "it keeps its name where it stands alone"
         );
         let empty = statistics("s", &Measures::default());
-        assert_eq!(empty[0].1, "s", "no frame rate before one was received");
-        assert_eq!(empty[3].1, "— ms RTT (±— ms)");
-        // A PC that sends no frame timing (Wolf) gets no Host processing line of a dash.
-        assert!(empty.iter().all(|(label, _)| label != "Host processing"));
+        assert_eq!(empty[0].1, "s");
+        assert_eq!(empty[3].1, "— ms ±— · —% loss");
+        // A PC that sends no frame timing (Wolf) gets no Host line of a dash.
+        assert!(empty.iter().all(|(label, _)| label != "Host"));
         assert_eq!(empty.len(), 5);
     }
 
@@ -810,14 +841,14 @@ mod tests {
             },
         );
         assert_eq!(
-            lines[3],
+            lines[2],
             (
-                "On the wire".to_owned(),
-                "53.0 Mbps with FEC and audio".to_owned()
+                "Video".to_owned(),
+                "48.2 Mbps · 53.0 on the wire".to_owned()
             )
         );
-        assert_eq!(lines[4].0, "Network");
-        assert_eq!(lines.len(), 7);
+        assert_eq!(lines[3].0, "Network");
+        assert_eq!(lines.len(), 6);
     }
 
     #[test]
@@ -835,15 +866,22 @@ mod tests {
         assert_eq!(
             hardware(&sample, false),
             [
-                ("PC CPU".to_owned(), "41.6%".to_owned()),
-                ("PC GPU 1".to_owned(), "0.0% · 61.5 °C · — W".to_owned()),
+                ("PC CPU".to_owned(), "42%".to_owned()),
+                ("PC GPU".to_owned(), "0% · 62 °C · — W".to_owned()),
             ]
         );
+        assert_eq!(hardware(&sample, true)[0].1, "41.6%");
         let mut named = sample.clone();
         named.gpus[0].name = "AMD Radeon(TM) 780M Graphics".into();
         named.gpus[0].id = -2147388038;
-        assert_eq!(hardware(&named, false)[1].0, "Radeon 780M");
+        assert_eq!(hardware(&named, false)[1].0, "PC GPU", "the only one");
         assert_eq!(hardware(&named, true)[2].0, "GPU -2147388038");
+        named.gpus.push(sample.gpus[0].clone());
+        let two = hardware(&named, false);
+        assert_eq!(
+            (two[1].0.as_str(), two[2].0.as_str()),
+            ("Radeon 780M", "PC GPU 2")
+        );
         let debug = hardware(&sample, true);
         assert_eq!(
             debug[1].1,
@@ -859,7 +897,7 @@ mod tests {
             "gpus":[{"id":-5,"name":"NVIDIA","metrics":{"gpu_usage_percent":60,"gpu_encoder_percent":22.5}}]}"#).unwrap();
         assert_eq!(
             hardware(&encoding, false)[1].1,
-            "60.0% · — °C · — W · Encoder 22.5%"
+            "60% · — °C · — W · encoder 22%"
         );
         let debug = hardware(&encoding, true);
         assert_eq!(debug[4], ("Video encoder".to_owned(), "22.5%".to_owned()));

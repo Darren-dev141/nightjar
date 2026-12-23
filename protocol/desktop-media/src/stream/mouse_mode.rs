@@ -456,6 +456,17 @@ pub(super) enum MouseLine {
     Plain { absolute: bool, why: Blocked },
 }
 
+impl MouseLine {
+    /// Whether Statistics says it too, and not only Debug: the player locked a mode, or automatic mode
+    /// cannot run. That it does what it always does is no news.
+    pub(super) fn notable(self) -> bool {
+        match self {
+            MouseLine::Automatic(decision) => decision.source == Source::Locked,
+            MouseLine::Plain { .. } => true,
+        }
+    }
+}
+
 /// The overlay's Mouse line (English, as the other overlay lines).
 pub(super) fn mouse_line(line: MouseLine) -> &'static str {
     match line {

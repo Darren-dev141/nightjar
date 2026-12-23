@@ -29,12 +29,12 @@ fn a_setting_changed_in_one_window_survives_a_save_in_the_other() {
     let (mut ours, mut theirs) = (launcher.settings(), stream.settings());
     ours.fps = 90;
     launcher.save_settings(&ours).unwrap();
-    theirs.overlay_opacity = 40;
+    theirs.overlay_panel_opacity = 40;
     stream.save_settings(&theirs).unwrap();
     // Both go on with what they have; a change back to the old value is a change too.
     ours.hdr = !ours.hdr;
     launcher.save_settings(&ours).unwrap();
-    theirs.overlay_opacity = Settings::default().overlay_opacity;
+    theirs.overlay_panel_opacity = Settings::default().overlay_panel_opacity;
     theirs.mute_audio = true;
     stream.save_settings(&theirs).unwrap();
 
@@ -125,7 +125,7 @@ fn a_save_that_waits_for_another_window_is_written_later() {
     assert_eq!(read(&dir, "settings.json")["fps"], 0, "not written yet");
     // The one that has the lock saves meanwhile.
     let mut file = read(&dir, "settings.json");
-    file["overlay_opacity"] = json!(40);
+    file["overlay_panel_opacity"] = json!(40);
     std::fs::write(dir.join("settings.json"), file.to_string()).unwrap();
     drop(held);
     let until = Instant::now() + Duration::from_secs(20);
@@ -133,7 +133,7 @@ fn a_save_that_waits_for_another_window_is_written_later() {
         assert!(Instant::now() < until, "the waiting save is written");
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert_eq!(read(&dir, "settings.json")["overlay_opacity"], 40);
+    assert_eq!(read(&dir, "settings.json")["overlay_panel_opacity"], 40);
 
     // The end of Nightjar does not lose it either, even if the other window never lets go.
     let held = hold();
@@ -199,7 +199,7 @@ fn windows_that_save_at_the_same_time_lose_nothing() {
         });
         scope.spawn(|| {
             for opacity in 31..=50 {
-                theirs.overlay_opacity = opacity;
+                theirs.overlay_panel_opacity = opacity;
                 stream.save_settings(&theirs).unwrap();
             }
         });
@@ -207,7 +207,7 @@ fn windows_that_save_at_the_same_time_lose_nothing() {
     launcher.finish_saves().unwrap();
     stream.finish_saves().unwrap();
     let saved = Store::at(dir.clone()).unwrap().settings();
-    assert_eq!((saved.fps, saved.overlay_opacity), (50, 50));
+    assert_eq!((saved.fps, saved.overlay_panel_opacity), (50, 50));
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -840,7 +840,7 @@ fn another_window_of_a_test() {
     for n in 1..=SAVES {
         match part.as_str() {
             "a" => settings.fps = 60 + n,
-            _ => settings.overlay_opacity = 10 + n,
+            _ => settings.overlay_panel_opacity = 10 + n,
         }
         store.save_settings(&settings).unwrap();
         hosts.push(pc(&format!("{part}{n}"), Some("paired")));
@@ -892,7 +892,7 @@ fn two_processes_that_save_at_the_same_time_lose_nothing() {
         assert!(window.0.wait().unwrap().success());
     }
     let settings = store.settings();
-    let last = (settings.fps, settings.overlay_opacity);
+    let last = (settings.fps, settings.overlay_panel_opacity);
     assert_eq!(last, (60 + SAVES, 10 + SAVES));
     let saved: BTreeSet<String> = store.hosts().into_iter().map(|pc| pc.unique_id).collect();
     let of = |part| (1..=SAVES).map(move |n| format!("{part}{n}"));

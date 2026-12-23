@@ -423,6 +423,23 @@ impl Gui {
         zoom
     }
 
+    /// What the performance overlay's size follows on this window's screen: Interface scale as it shows
+    /// here, whatever size the Control Center has.
+    pub(crate) fn overlay_size_on(
+        &self,
+        window: *mut SDL_Window,
+        ui_zoom: u32,
+    ) -> nightjar_policy::overlay::SizeOn {
+        use nightjar_desktop_ui::ui::viewport_scale;
+        let scale = Scale::of(window);
+        let height = monitor_size(window, &scale).map(|size| size.y);
+        let percent = viewport_scale::zoom_percent(ui_zoom, height, scale.pixels_per_point);
+        let interface = viewport_scale::fitted(percent, || {
+            Some(scale.point(scale.size.x, scale.size.y).to_vec2())
+        });
+        viewport_scale::overlay_size_on(interface as f32, height, scale.pixels_per_point)
+    }
+
     pub fn new() -> Self {
         let ctx = egui::Context::default();
         // The UI zoom is ours (85-400 % steps, saved in the settings); egui's own Ctrl+=/-/0 would

@@ -37,6 +37,8 @@ pub(super) struct Host<'a> {
     pub(super) host_update: Option<&'a str>,
     /// Set to true when the player confirms installing the host update from the Control Center.
     pub(super) install_host_update: &'a mut bool,
+    /// What the performance overlay's size follows on this screen: which sizes can be read here.
+    pub(super) stats_on: nightjar_policy::overlay::SizeOn,
     /// On-screen virtual gamepad layout editor state.
     pub(super) osc_editor: &'a mut ui::onscreen_pad::EditorState,
     /// Translucent On-Screen PC Keyboard overlay state.
@@ -597,8 +599,7 @@ impl Host<'_> {
             if let Some(rates) = s.rate_change.as_mut().filter(|_| rate_change) {
                 let locked = rates.bitrate_locked();
                 let ceiling = slider_ceiling(ui.ctx(), max_kbps, rates.menu_kbps);
-                apply |=
-                    bitrate_slider_bar_for(ui, &mut rates.menu_kbps, ceiling, !locked);
+                apply |= bitrate_slider_bar_for(ui, &mut rates.menu_kbps, ceiling, !locked);
             }
         });
         // The row stays once pressed and says what it did, so the focus keeps its place.
@@ -1002,6 +1003,10 @@ impl Host<'_> {
                             |rail| rail.step_by(5.0),
                             |field| field.suffix("%"),
                         );
+                    });
+                    cards::choice(ui, tr("Overlay size"), |ui, width| {
+                        let list = Combo::from_id_salt("stream-overlay-size").width(width);
+                        ui::overlay_size_list(ui, list, &mut s.overlay_size, self.stats_on);
                     });
                     cards::choice(ui, tr("Overlay position"), |ui, width| {
                         Combo::from_id_salt("stream-overlay-corner")

@@ -389,6 +389,27 @@ fn states_wait_for_the_pass_in_order_and_bounded() {
     );
 }
 
+/// Statistics is short: that the mode follows the PC's cursor is the usual, a lock or a mode that
+/// cannot switch is worth a line.
+#[test]
+fn statistics_names_the_mouse_mode_only_when_it_is_news() {
+    let decision = |mode, source| Decision {
+        mode,
+        source,
+        next_update_ms: None,
+    };
+    assert!(!MouseLine::Automatic(Decision::FALLBACK).notable());
+    for mode in [Mode::Absolute, Mode::Relative] {
+        assert!(!MouseLine::Automatic(decision(mode, Source::Automatic)).notable());
+        assert!(MouseLine::Automatic(decision(mode, Source::Locked)).notable());
+    }
+    for why in [Blocked::Pc, Blocked::LocalCursorOff, Blocked::DirectScanout] {
+        for absolute in [true, false] {
+            assert!(MouseLine::Plain { absolute, why }.notable());
+        }
+    }
+}
+
 #[test]
 fn the_mouse_line_names_the_mode_and_why() {
     let decision = |mode, source| Decision {

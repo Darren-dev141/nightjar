@@ -4,12 +4,9 @@
     <string name="perf_overlay_pyrowave_submit">CPU 送信時間: %1$s ms</string>
     <string name="latency_pyrowave_completed_decode">デコード完了まで</string>
     <string name="stats_waiting">ストリームの統計情報を待っています…</string>
-    <string name="stats_frame_rates">描画: %1$s FPS · 受信: %2$s FPS</string>
-    <string name="stats_throughput">映像データ: %1$s Mbps · 損失: %2$s%%</string>
-    <string name="stats_wire">回線上: %1$s Mbps (FEC と音声を含む)</string>
-    <string name="stats_network">ネットワーク RTT: %1$s ms（±%2$s ms）</string>
-    <string name="stats_host">ホストの処理: %1$s ms</string>
-    <string name="stats_host_network">ホスト（送信込み）: %1$s ms</string>
+    <string name="stats_frame_rates">FPS: 表示 %1$s · 受信 %2$s</string>
+    <string name="stats_network">ネットワーク: %1$s ms ±%2$s · 損失 %3$s%%</string>
+    <string name="stats_host">ホスト: %1$s ms</string>
     <string name="stats_client">デコード: %1$s ms · 表示待ち: %2$s ms</string>
     <string name="hardware_title">PC のハードウェア（全 GPU）</string>
     <string name="hardware_cpu">PC の CPU: %1$s%%</string>
@@ -29,4 +26,7 @@
     <string name="stats_capture_to_submit">遅延: %1$s ms (±%2$s ms) キャプチャから送信</string>
     <string name="stats_capture_to_display_short">表示まで %1$.1f ms</string>
     <string name="stats_capture_to_submit_short">送信まで %1$.1f ms</string>
+    <string name="stats_video">映像: %1$s Mbps</string>
+    <string name="stats_video_wire">映像: %1$s Mbps · 回線上 %2$s</string>
+    <string name="stats_host_send">ホスト: %1$s ms · 送信込み %2$s</string>
 </resources>

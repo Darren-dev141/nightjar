@@ -4,12 +4,9 @@
     <string name="perf_overlay_pyrowave_submit">CPU 제출 시간: %1$s ms</string>
     <string name="latency_pyrowave_completed_decode">디코딩 완료까지</string>
     <string name="stats_waiting">스트림 통계를 기다리는 중…</string>
-    <string name="stats_frame_rates">렌더링: %1$s FPS · 수신: %2$s FPS</string>
-    <string name="stats_throughput">영상 데이터: %1$s Mbps · 손실: %2$s%%</string>
-    <string name="stats_wire">네트워크 전송량: %1$s Mbps (FEC 및 오디오 포함)</string>
-    <string name="stats_network">네트워크 RTT: %1$s ms(±%2$s ms)</string>
-    <string name="stats_host">호스트 처리: %1$s ms</string>
-    <string name="stats_host_network">호스트(전송 포함): %1$s ms</string>
+    <string name="stats_frame_rates">FPS: 표시 %1$s · 수신 %2$s</string>
+    <string name="stats_network">네트워크: %1$s ms ±%2$s · 손실 %3$s%%</string>
+    <string name="stats_host">호스트: %1$s ms</string>
     <string name="stats_client">디코딩: %1$s ms · 표시 대기: %2$s ms</string>
     <string name="hardware_title">PC 하드웨어(모든 GPU)</string>
     <string name="hardware_cpu">PC CPU: %1$s%%</string>
@@ -29,4 +26,7 @@
     <string name="stats_capture_to_submit">지연 시간: %1$s ms (±%2$s ms) 캡처에서 제출까지</string>
     <string name="stats_capture_to_display_short">표시까지 %1$.1f ms</string>
     <string name="stats_capture_to_submit_short">제출까지 %1$.1f ms</string>
+    <string name="stats_video">영상: %1$s Mbps</string>
+    <string name="stats_video_wire">영상: %1$s Mbps · 회선 %2$s</string>
+    <string name="stats_host_send">호스트: %1$s ms · 전송 포함 %2$s</string>
 </resources>

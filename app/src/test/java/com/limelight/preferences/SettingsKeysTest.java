@@ -116,6 +116,7 @@ public class SettingsKeysTest {
     // Keys of settings that were removed. They must not come back as a setting of another meaning.
     static final Set<String> RETIRED = new HashSet<>(Arrays.asList(
             "checkbox_gl_render",
+            "performance_overlay_opacity",
             "checkbox_auto_bitrate",
             "adaptive_bitrate", "checkbox_rate_change_bitrate", "keep_bitrate",
             "checkbox_trackpad_acceleration",
@@ -185,9 +186,8 @@ public class SettingsKeysTest {
 
     @Test public void generatedCatalogRetiredAndRenamedTablesMatchTestContract() {
         assertEquals(RETIRED, new HashSet<>(Arrays.asList(SettingsCatalogGen.RETIRED_KEYS)));
-        assertEquals(1, SettingsCatalogGen.RENAMED_PREFS.length);
-        assertArrayEquals(new String[] {"checkbox_auto_bitrate", AutoBitrateChoice.RETIRED_BUSY},
-                SettingsCatalogGen.RENAMED_PREFS[0]);
+        assertArrayEquals(new String[][] {{"performance_overlay_opacity", "performance_overlay_panel_opacity"},
+                {"checkbox_auto_bitrate", AutoBitrateChoice.RETIRED_BUSY}}, SettingsCatalogGen.RENAMED_PREFS);
         assertEquals(com.limelight.ui.VideoScaling.STRETCH_PREF, PreferenceConfiguration.STRETCH_PREF_STRING);
     }
 
@@ -416,7 +416,8 @@ public class SettingsKeysTest {
         reads.put("list_resolution_screen2", new Read("native", "1920x1080", c -> c.secondScreenResolution));
         reads.put("checkbox_enable_perf_overlay", new Read(false, true, c -> c.enablePerfOverlay));
         reads.put("performance_overlay_position", new Read("top_left", "bottom_right", c -> c.overlayPosition));
-        reads.put("performance_overlay_opacity", new Read(100, 60, c -> c.overlayOpacity));
+        reads.put("performance_overlay_size", new Read("auto", "75", c -> c.overlaySize == 0 ? "auto" : "" + c.overlaySize));
+        reads.put("performance_overlay_panel_opacity", new Read(80, 60, c -> c.overlayOpacity));
         reads.put("checkbox_compact_overlay_device_info", new Read(false, true, c -> c.compactOverlayDeviceInfo));
         reads.put("checkbox_enable_pip", new Read(false, true, c -> c.enablePip));
         reads.put("checkbox_auto_reconnect", new Read(false, true, c -> c.autoReconnect));

@@ -6,7 +6,7 @@ pub use nightjar_policy::display_profile::DisplayMatcher;
 
 use super::Settings;
 use super::labels;
-use super::migrate::{drop_retired_keys, fold_lower_bitrate, fold_sharp_color, normalize_values};
+use super::migrate::{fold_earlier_keys, normalize_values};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
@@ -15,9 +15,7 @@ pub struct Overrides(pub(super) serde_json::Map<String, serde_json::Value>);
 impl<'de> Deserialize<'de> for Overrides {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut values = serde_json::Map::deserialize(deserializer)?;
-        fold_sharp_color(&mut values);
-        fold_lower_bitrate(&mut values);
-        drop_retired_keys(&mut values);
+        fold_earlier_keys(&mut values);
         serde_json::from_value::<Settings>(serde_json::Value::Object(values.clone()))
             .map_err(serde::de::Error::custom)?;
         normalize_values(&mut values);

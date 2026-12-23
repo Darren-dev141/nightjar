@@ -37,7 +37,8 @@ public final class GlassPanelDrawable extends Drawable {
     private int baseFill;
     /** The user's opacity for the fill, or below 0 for the recipe's own. */
     private float fillOpacity = -1f;
-    private float opacityScale = 1f;
+    /** The statistics' own opacity over a stream, or below 0 for the recipe's. */
+    private float panelOpacity = -1f;
 
     private GlassPanelDrawable(Context context, float[] radii) {
         this.radii = radii;
@@ -58,7 +59,7 @@ public final class GlassPanelDrawable extends Drawable {
         rimColor = color;
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(width);
-        rim.setColor(scaled(color));
+        rim.setColor(shownRim());
     }
 
     private GlassPanelDrawable(Context context, float radius, boolean overBlur) {
@@ -112,34 +113,34 @@ public final class GlassPanelDrawable extends Drawable {
 
     private void setFill(int color) {
         baseFill = color;
-        int shown = (fillOpacity < 0f || (spec != null && spec.solid)) ? color
-                : ColorUtils.setAlphaComponent(color, Math.round(android.graphics.Color.alpha(color) * fillOpacity));
-        fill.setColor(scaled(shown));
+        if (spec != null && spec.solid) fill.setColor(color);
+        else if (panelOpacity >= 0f) fill.setColor(ColorUtils.setAlphaComponent(color, Math.round(255 * panelOpacity)));
+        else fill.setColor(fillOpacity < 0f ? color : fadedTo(color, fillOpacity));
     }
 
     /**
-     * on can let more of the game through. 1 draws the recipe as it is. High Contrast ({@link GlassTier#SOLID}) ignores
-     * reductions so its solid panel never drops below its 7:1 contrast floor.
+     * How opaque the statistics' panel is (0 to 1), whatever its recipe has: at 1 nothing of the game shines through. The rim
+     * keeps its colour down to the recipe's own opacity and fades with the panel below it. High Contrast ({@link GlassTier#SOLID})
+     * ignores it, so its solid panel never drops below its 7:1 contrast floor.
      */
-    public void setOpacityScale(float scale) {
-        opacityScale = Math.max(0f, Math.min(1f, scale));
-        applyOpacityScale();
+    public void setOpacity(float opacity) {
+        panelOpacity = Math.max(0f, Math.min(1f, opacity));
+        applyOpacity();
         invalidateSelf();
     }
 
-    private float effectiveOpacityScale() {
-        return spec != null && spec.solid ? 1f : opacityScale;
-    }
-
-    private void applyOpacityScale() {
+    private void applyOpacity() {
         setFill(baseFill);
-        rim.setColor(scaled(rimColor));
+        rim.setColor(shownRim());
     }
 
-    private int scaled(int color) {
-        float effective = effectiveOpacityScale();
-        return effective >= 1f ? color
-                : ColorUtils.setAlphaComponent(color, Math.round(android.graphics.Color.alpha(color) * effective));
+    private int shownRim() {
+        if (panelOpacity < 0f || (spec != null && spec.solid)) return rimColor;
+        return fadedTo(rimColor, Math.min(1f, panelOpacity * 255f / Math.max(1, android.graphics.Color.alpha(baseFill))));
+    }
+
+    private static int fadedTo(int color, float share) {
+        return ColorUtils.setAlphaComponent(color, Math.round(android.graphics.Color.alpha(color) * share));
     }
 
     /**
@@ -164,7 +165,7 @@ public final class GlassPanelDrawable extends Drawable {
                 : overBlur ? GlassSpec.menuWindow(menuContext) : GlassSpec.of(menuContext, "menu", GlassTier.BAKED, false);
         baseFill = spec.fill;
         rim(highContrast ? spec.rimWidth : 0f, spec.rimTop);
-        applyOpacityScale();
+        applyOpacity();
     }
 
     /** What the panel is filled with now. */

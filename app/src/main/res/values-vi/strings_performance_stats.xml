@@ -4,12 +4,9 @@
     <string name="perf_overlay_pyrowave_submit">Thời gian gửi từ CPU: %1$s ms</string>
     <string name="latency_pyrowave_completed_decode">Giải mã hoàn tất</string>
     <string name="stats_waiting">Đang chờ thống kê stream…</string>
-    <string name="stats_frame_rates">Kết xuất: %1$s FPS · Nhận: %2$s FPS</string>
-    <string name="stats_throughput">Dữ liệu video: %1$s Mbps · Mất gói: %2$s%%</string>
-    <string name="stats_wire">Trên đường truyền: %1$s Mbps gồm FEC và âm thanh</string>
-    <string name="stats_network">RTT mạng: %1$s ms (±%2$s ms)</string>
-    <string name="stats_host">Xử lý trên PC: %1$s ms</string>
-    <string name="stats_host_network">Máy chủ kèm gửi: %1$s ms</string>
+    <string name="stats_frame_rates">FPS: %1$s hiển thị · %2$s nhận</string>
+    <string name="stats_network">Mạng: %1$s ms ±%2$s · mất %3$s%%</string>
+    <string name="stats_host">PC: %1$s ms</string>
     <string name="stats_client">Giải mã: %1$s ms · Chờ hiển thị: %2$s ms</string>
     <string name="hardware_title">Phần cứng PC (tất cả GPU)</string>
     <string name="hardware_cpu">CPU của PC: %1$s%%</string>
@@ -29,4 +26,7 @@
     <string name="stats_capture_to_submit">Độ trễ: %1$s ms (±%2$s ms) từ thu hình đến gửi</string>
     <string name="stats_capture_to_display_short">%1$.1f ms đến hiển thị</string>
     <string name="stats_capture_to_submit_short">%1$.1f ms đến khi gửi</string>
+    <string name="stats_video">Video: %1$s Mbps</string>
+    <string name="stats_video_wire">Video: %1$s Mbps · %2$s trên đường truyền</string>
+    <string name="stats_host_send">PC: %1$s ms · %2$s kèm gửi</string>
 </resources>

@@ -492,6 +492,9 @@ pub(crate) fn show(
         session_page_requested: &mut overlay.session_page_requested,
         host_update: overlay.host_update_version.as_deref(),
         install_host_update: &mut overlay.install_host_update,
+        stats_on: overlay
+            .stats_on
+            .unwrap_or_else(|| ui::viewport_scale::overlay_size_here(ctx, false)),
         osc_editor: &mut overlay.osc_editor,
         pc_keyboard: &mut overlay.pc_keyboard,
         magnifier: &mut overlay.magnifier,

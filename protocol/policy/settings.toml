@@ -19,6 +19,9 @@ mic_gain_max = 400
 mic_gain_step = 5
 ui_zoom_steps = [85, 100, 115, 130, 150, 200, 250, 300, 400]
 control_center_scale_steps = [75, 85, 100, 115, 130, 150]
+overlay_size_steps = [50, 65, 75, 85, 100, 115, 130, 150]
+overlay_size_automatic = 85
+overlay_size_automatic_dense = 75
 error_correction_percentages = [10, 20, 30, 50]
 decode_queue_frames_default = 15
 quality_min_short_edges = [360, 540, 720, 1080, 1440]
@@ -58,6 +61,13 @@ key = "checkbox_gl_render"
 replacement = "checkbox_vulkan_render"
 in_android_retired_set = true
 reason = "Render through OpenGL replaced by Render through Vulkan"
+
+[[retired]]
+platform = "android"
+key = "performance_overlay_opacity"
+replacement = "performance_overlay_panel_opacity"
+in_android_retired_set = true
+reason = "Was a share of the panel's own 80 %; the new key says what the panel is"
 
 [[retired]]
 platform = "android"
@@ -577,6 +587,18 @@ platform = "desktop"
 key = "ui_zoom_auto_migrated"
 replacement = "settings_version"
 reason = "Replaced by single settings_version schema marker"
+
+[[retired]]
+platform = "desktop"
+key = "overlay_opacity"
+replacement = "overlay_panel_opacity"
+reason = "Was a share of the panel's own 80 %; folded into the panel's real opacity"
+
+[[renamed]]
+platform = "android"
+old = "performance_overlay_opacity"
+new = "performance_overlay_panel_opacity"
+reason = "Was a share of the panel's own 80 %; converted, not copied (PreferenceMigrations.migrateKeyNames)"
 
 [[renamed]]
 platform = "android"
@@ -2171,10 +2193,16 @@ type = "String"
 value = "performance_overlay_position"
 
 [[android_const]]
+name = "OVERLAY_SIZE_PREF_STRING"
+vis = "package"
+type = "String"
+value = "performance_overlay_size"
+
+[[android_const]]
 name = "OVERLAY_OPACITY_PREF_STRING"
 vis = "package"
 type = "String"
-value = "performance_overlay_opacity"
+value = "performance_overlay_panel_opacity"
 
 [[android_const]]
 name = "COMPACT_OVERLAY_DEVICE_INFO_PREF_STRING"
@@ -3879,15 +3907,28 @@ shown_only = "while the performance overlay is on, or with Dual screen mode (the
 advice = "Choose the corner the performance overlay starts in. It moves to a free corner when on-screen controls would cover it, and always stays inside the camera cutout. Right-hand corners align the text to the right. Can also be changed in the Control Center → Display → Overlay and diagnostics → Position, which takes effect at once."
 
 [[android_setting]]
-key = "performance_overlay_opacity"
+key = "performance_overlay_size"
+search = ["smaller overlay", "overlay too large", "text size"]
+category = "category_streaming_main"
+tier = "main"
+kind = "list"
+xml_default = "auto"
+scope = "global"
+desktop_key = "overlay_size"
+shown_only = "while the performance overlay is on, or with Dual screen mode (the second screen's Control Center shows its overlay without saving it)"
+advice = "How large the performance overlay is. Automatic is small and readable: 85% of the full text size. 100% has the text size of 8.1.1; larger text is easier to read from a sofa, smaller text covers less of the game. The text never gets smaller than 9 sp. Can also be changed in the Control Center → Display → Overlay and diagnostics → Size, which takes effect at once."
+
+[[android_setting]]
+key = "performance_overlay_panel_opacity"
+search = ["solid overlay", "transparent overlay", "game shines through"]
 category = "category_streaming_main"
 tier = "main"
 kind = "int"
-xml_default = "100"
+xml_default = "80"
 scope = "global"
-desktop_key = "overlay_opacity"
+desktop_key = "overlay_panel_opacity"
 shown_only = "while the performance overlay is on, or with Dual screen mode (the second screen's Control Center shows its overlay without saving it)"
-advice = "Lower it to see more of the game through the performance overlay and soften it on OLED screens; text gets harder to read over bright scenes. 100% (the default) keeps the usual look; the lowest is 20%, where the panel fades to a fifth and the text to about two thirds. Can also be changed in the Control Center → Display → Overlay and diagnostics → Opacity, which takes effect at once."
+advice = "How solid the performance overlay's panel is. At 100% nothing of the game shines through; the default is 80%. Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. The lowest is 20%, where the panel fades to a fifth and the text to 70%. Up to 8.1.1 this setting was a share of 80%: an earlier choice is carried over once and looks as it did (100% becomes 80%, 50% becomes 40%). Can also be changed in the Control Center → Display → Overlay and diagnostics → Opacity, which takes effect at once."
 
 [[android_setting]]
 key = "checkbox_auto_reconnect"
@@ -4759,12 +4800,20 @@ override_allowed = true
 android_key = "performance_overlay_position"
 
 [[desktop_setting]]
-key = "overlay_opacity"
+key = "overlay_size"
 rust_type = "u32"
-default_expr = "100"
+default_expr = "0"
 scope = "layer"
 override_allowed = true
-android_key = "performance_overlay_opacity"
+android_key = "performance_overlay_size"
+
+[[desktop_setting]]
+key = "overlay_panel_opacity"
+rust_type = "u32"
+default_expr = "80"
+scope = "layer"
+override_allowed = true
+android_key = "performance_overlay_panel_opacity"
 
 [[desktop_setting]]
 key = "compact_overlay_device_info"

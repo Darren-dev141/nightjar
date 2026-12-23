@@ -798,13 +798,29 @@ pub(super) fn draw_controls_sections(
         ui,
         s,
         rows,
-        &["overlay_opacity"],
+        &["overlay_size"],
+        "Overlay size",
+        "Automatic keeps it small but readable. Choose a larger size if you sit farther away.",
+        |ui, s| {
+            let on = crate::ui::viewport_scale::overlay_size_here(ui.ctx(), tv);
+            let list = Combo::from_id_salt("overlay-size");
+            overlay_size_list(ui, list, &mut s.overlay_size, on)
+        },
+    );
+    rows.unused(s.overlay, || {
+        trf("Not used without {}", &[&tr("Performance overlay")])
+    });
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["overlay_panel_opacity"],
         "Overlay opacity",
-        "Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. 100% keeps the usual look.",
+        "Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. At 100% nothing shines through.",
         |ui, s| {
             slider(
                 ui,
-                &mut s.overlay_opacity,
+                &mut s.overlay_panel_opacity,
                 nightjar_policy::overlay::OPACITY,
                 5.0,
                 percent,

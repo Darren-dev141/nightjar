@@ -81,6 +81,22 @@ public class SettingsMigrationsAndChoicesTest {
         assertTrue(PreferenceConfiguration.readPreferences(RuntimeEnvironment.getApplication()).autoBitrate);
     }
 
+    /** Up to 8.1.1 the overlay's opacity was a share of a panel 80% opaque: what a person chose keeps its look, once. */
+    @Test
+    public void anEarlierOverlayOpacityLooksTheSameUnderItsNewNumber() {
+        Application app = RuntimeEnvironment.getApplication();
+        assertEquals("a new install", 80, PreferenceConfiguration.readPreferences(app).overlayOpacity);
+        for (int[] share : new int[][] {{100, 80}, {95, 75}, {75, 60}, {50, 40}, {25, 20}, {20, 20}}) {
+            // The XML default may be written before the first read, and an imported backup brings the old key back.
+            prefs().edit().clear().putInt("performance_overlay_panel_opacity", 80)
+                    .putInt("performance_overlay_opacity", share[0]).commit();
+            for (int read = 1; read <= 2; read++) {
+                assertEquals(share[0] + "%, read " + read, share[1], PreferenceConfiguration.readPreferences(app).overlayOpacity);
+                assertFalse(prefs().contains("performance_overlay_opacity"));
+            }
+        }
+    }
+
     // nightjar#243: 7.2.0 removed "Low-latency decoding" and deleted a saved Off, which some boxes need for AV1.
     @Test
     public void lowLatencyDecodingOffFromBefore720KeepsAv1WithoutItsFlags() {

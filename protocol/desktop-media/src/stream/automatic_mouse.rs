@@ -586,7 +586,7 @@ impl Streaming {
     }
 
     /// The overlay's Mouse line, with the Automatic setting on.
-    pub(super) fn mouse_overlay_line(&self) -> Option<&'static str> {
+    pub(super) fn mouse_overlay_line(&self) -> Option<MouseLine> {
         if self.settings.mouse_mode != MouseMode::Automatic || !self.takes_input() {
             return None;
         }
@@ -614,7 +614,7 @@ impl Streaming {
                 auto.resume,
             )),
         };
-        Some(mouse_mode::mouse_line(line))
+        Some(line)
     }
 }
 

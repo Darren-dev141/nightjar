@@ -4,12 +4,9 @@
     <string name="perf_overlay_pyrowave_submit">CPU 提交时间: %1$s ms</string>
     <string name="latency_pyrowave_completed_decode">完整解码</string>
     <string name="stats_waiting">正在等待串流统计信息…</string>
-    <string name="stats_frame_rates">渲染：%1$s FPS · 接收：%2$s FPS</string>
-    <string name="stats_throughput">视频负载：%1$s Mbps · 丢包：%2$s%%</string>
-    <string name="stats_wire">线路占用：%1$s Mbps（含 FEC 和音频）</string>
-    <string name="stats_network">网络 RTT：%1$s ms（±%2$s ms）</string>
-    <string name="stats_host">主机处理：%1$s ms</string>
-    <string name="stats_host_network">主机（含发送）：%1$s ms</string>
+    <string name="stats_frame_rates">FPS：显示 %1$s · 接收 %2$s</string>
+    <string name="stats_network">网络：%1$s ms ±%2$s · 丢包 %3$s%%</string>
+    <string name="stats_host">主机：%1$s ms</string>
     <string name="stats_client">解码：%1$s ms · 显示等待：%2$s ms</string>
     <string name="hardware_title">电脑硬件（所有 GPU）</string>
     <string name="hardware_cpu">电脑 CPU：%1$s%%</string>
@@ -29,4 +26,7 @@
     <string name="stats_capture_to_submit">采集到提交延迟：%1$s ms（±%2$s ms）</string>
     <string name="stats_capture_to_display_short">到屏幕 %1$.1f ms</string>
     <string name="stats_capture_to_submit_short">到提交 %1$.1f ms</string>
+    <string name="stats_video">视频：%1$s Mbps</string>
+    <string name="stats_video_wire">视频：%1$s Mbps · 线路 %2$s</string>
+    <string name="stats_host_send">主机：%1$s ms · 含发送 %2$s</string>
 </resources>

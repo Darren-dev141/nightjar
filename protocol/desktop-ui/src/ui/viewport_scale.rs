@@ -5,6 +5,7 @@
 //! the user chose applies exactly as before.
 
 use egui::Vec2;
+use nightjar_policy::overlay::{SizeOn, Viewed};
 use nightjar_policy::viewport_scale::{FormFactor, Viewport, scale};
 
 /// Up to this size every window is offered each step, whatever is left of it. Auto ends here too.
@@ -108,9 +109,76 @@ pub fn overlay_zoom_percent(
     }
 }
 
+/// The highest unscaled screen, in points, that is a handheld's: a Steam Deck's 800 lines on 7 inches,
+/// where smaller text than the interface's would be too small.
+const HANDHELD_HEIGHT: f32 = 800.0;
+
+/// What the performance overlay's size follows in a stream: `interface` is Interface scale as it shows
+/// here in percent ([`zoom_percent`], [`fitted`]), never the Control Center's own size.
+pub fn overlay_size_on(interface: f32, height_points: Option<f32>, os_scale: f32) -> SizeOn {
+    let small = os_scale <= 1.01 && height_points.is_some_and(|height| height <= HANDHELD_HEIGHT);
+    let viewed = if cfg!(target_os = "tvos") {
+        Viewed::Couch
+    } else if cfg!(target_os = "ios") {
+        Viewed::Hand
+    } else if small {
+        Viewed::Handheld
+    } else {
+        Viewed::Desk
+    };
+    SizeOn {
+        interface,
+        screen: auto_percent(height_points, os_scale) as f32,
+        pixels_per_point: os_scale,
+        viewed,
+    }
+}
+
+/// The same for a page of the launcher, which draws at Interface scale itself: `tv` in the TV's app.
+pub fn overlay_size_here(ctx: &egui::Context, tv: bool) -> SizeOn {
+    let interface = ctx.zoom_factor() * 100.0;
+    let on = overlay_size_on(
+        interface,
+        None,
+        ctx.native_pixels_per_point().unwrap_or(1.0),
+    );
+    if tv {
+        return SizeOn {
+            screen: tv_percent() as f32,
+            viewed: Viewed::Couch,
+            ..on
+        };
+    }
+    on
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The performance overlay's Automatic on the screens people have, as text height in pixels.
+    #[test]
+    fn the_overlays_automatic_size_on_each_screen() {
+        for (what, zoom, height, os_scale, before, now) in [
+            ("1080p", 0, 1080.0, 1.0, 12.0, 10.2),
+            ("1440p", 0, 1440.0, 1.0, 12.0, 10.2),
+            ("4K at 100 %", 0, 2160.0, 1.0, 24.0, 18.0),
+            ("4K at 150 %", 0, 1440.0, 1.5, 18.0, 15.3),
+            ("4K at 200 %", 0, 1080.0, 2.0, 24.0, 18.0),
+            ("4K at 200 %, 85 %", 85, 1080.0, 2.0, 20.4, 15.3),
+            ("a Steam Deck", 0, 800.0, 1.0, 12.0, 12.0),
+        ] {
+            let interface = zoom_percent(zoom, Some(height), os_scale) as f32;
+            let on = overlay_size_on(interface, Some(height), os_scale);
+            let px = |size| on.zoom_percent(size) / 100.0 * 12.0 * os_scale;
+            assert!(
+                (px(100) - before).abs() < 0.01,
+                "{what}: {} before",
+                px(100)
+            );
+            assert!((px(0) - now).abs() < 0.01, "{what}: {} now", px(0));
+        }
+    }
 
     #[test]
     fn the_default_size_is_unchanged_on_ordinary_screens() {

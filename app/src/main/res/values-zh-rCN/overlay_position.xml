@@ -2,10 +2,13 @@
 <resources>
     <string name="title_overlay_position">叠加层位置</string>
     <string name="title_overlay_opacity">叠加层不透明度</string>
-    <string name="hint_overlay_opacity" formatted="false">调低后可透过叠加层看到更多游戏画面，在 OLED 屏幕上也不那么显眼；但在明亮场景中文字更难辨认。100% 为原有样式。</string>
+    <string name="hint_overlay_opacity" formatted="false">调低后可透过叠加层看到更多游戏画面，在 OLED 屏幕上也不那么显眼；但在明亮场景中文字更难辨认。100% 时完全不透明。</string>
     <string name="overlay_position_section">位置</string>
     <string name="overlay_position_top_left">左上角</string>
     <string name="overlay_position_top_right">右上角</string>
     <string name="overlay_position_bottom_left">左下角</string>
     <string name="overlay_position_bottom_right">右下角</string>
+    <string name="title_overlay_size">叠加层大小</string>
+    <string name="hint_overlay_size">“自动”会让它保持小巧但清晰可读。如果坐得较远，请选择更大的尺寸。</string>
+    <string name="overlay_size_section">大小</string>
 </resources>

@@ -632,7 +632,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_channel
     )
 }
 
-// --- LossWindow and the overlay's mark ---
+// --- LossWindow, the overlay's mark and its size ---
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_lossWindowCreate(
@@ -683,6 +683,17 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_overlay
 ) -> jint {
     let ticks = overlay::unshown_ticks(non_neg_u32(before), Some(shown_fps), Some(received_fps));
     jint::try_from(ticks).unwrap_or(jint::MAX)
+}
+
+/// The overlay's text size at an Overlay size, 0 for Automatic ([`overlay::text_sp`]).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_overlayTextSp(
+    _: JNIEnv,
+    _: JClass,
+    sp: jfloat,
+    size: jint,
+) -> jfloat {
+    overlay::text_sp(sp, non_neg_u32(size))
 }
 
 /// The mark as the ordinal of `PerformanceOverlay.Health`, whose values have the same order.

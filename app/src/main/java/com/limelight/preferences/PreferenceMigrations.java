@@ -349,6 +349,15 @@ final class PreferenceMigrations {
                         .remove(AutoBitrateChoice.RETIRED_KEEP);
                 continue;
             }
+            if ("performance_overlay_opacity".equals(rename[0])) {
+                // Its 100% was a panel 80% opaque; the new key says what the panel is, so the overlay looks as before. It
+                // wins over a stored new value: that is the XML default, or the old one comes from an imported backup.
+                if (value instanceof Integer) {
+                    editor.putInt(rename[1], com.limelight.binding.video.PerformanceOverlay.opacityFromShare((Integer) value));
+                }
+                editor.remove(rename[0]);
+                continue;
+            }
             if (value instanceof Boolean) editor.putBoolean(rename[1], (Boolean) value);
             else if (value instanceof String) editor.putString(rename[1], (String) value);
             else if (value instanceof Integer) editor.putInt(rename[1], (Integer) value);

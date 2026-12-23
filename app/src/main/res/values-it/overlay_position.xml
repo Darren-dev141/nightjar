@@ -2,10 +2,13 @@
 <resources>
     <string name="title_overlay_position">Posizione overlay</string>
     <string name="title_overlay_opacity">Opacità overlay</string>
-    <string name="hint_overlay_opacity" formatted="false">Abbassala per vedere più gioco attraverso l’overlay e attenuarlo sugli schermi OLED; sulle scene chiare il testo è meno leggibile. 100% mantiene l’aspetto abituale.</string>
+    <string name="hint_overlay_opacity" formatted="false">Abbassala per vedere più gioco attraverso l’overlay e attenuarlo sugli schermi OLED; sulle scene chiare il testo è meno leggibile. Al 100% non traspare nulla.</string>
     <string name="overlay_position_section">Posizione</string>
     <string name="overlay_position_top_left">In alto a sinistra</string>
     <string name="overlay_position_top_right">In alto a destra</string>
     <string name="overlay_position_bottom_left">In basso a sinistra</string>
     <string name="overlay_position_bottom_right">In basso a destra</string>
+    <string name="title_overlay_size">Dimensione overlay</string>
+    <string name="hint_overlay_size">Automatico lo mantiene piccolo ma leggibile. Scegli una dimensione maggiore se siedi più lontano.</string>
+    <string name="overlay_size_section">Dimensione</string>
 </resources>

@@ -187,6 +187,15 @@ def render_policy_rs(cat):
             c["control_center_scale_steps"],
             "Control Center scale steps in percent (0 is Auto / follows UI scale).",
         ),
+        *fmt_u32_array(
+            "OVERLAY_SIZE_STEPS",
+            c["overlay_size_steps"],
+            "Overlay size steps in percent of the performance overlay's full text size (0 is Automatic).",
+        ),
+        "/// What Automatic's Overlay size is, in percent.",
+        f"pub const OVERLAY_SIZE_AUTOMATIC: u32 = {c['overlay_size_automatic']};",
+        "/// The same on a computer's screen that draws small text finely, such as 4K at 200 %.",
+        f"pub const OVERLAY_SIZE_AUTOMATIC_DENSE: u32 = {c['overlay_size_automatic_dense']};",
         "/// Fixed video FEC percentages offered in settings.",
         f"pub const ERROR_CORRECTION_PERCENTAGES: [u8; {len(c['error_correction_percentages'])}] = "
         f"[{', '.join(str(v) for v in c['error_correction_percentages'])}];",

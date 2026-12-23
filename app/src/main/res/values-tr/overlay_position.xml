@@ -2,10 +2,13 @@
 <resources>
     <string name="title_overlay_position">Katman konumu</string>
     <string name="title_overlay_opacity">Katman opaklığı</string>
-    <string name="hint_overlay_opacity" formatted="false">Katmanın arkasındaki oyunu daha iyi görmek ve OLED ekranlarda daha az göze batmasını sağlamak için düşürün; parlak sahnelerde yazı daha zor okunur. %100 her zamanki görünümdür.</string>
+    <string name="hint_overlay_opacity" formatted="false">Katmanın arkasındaki oyunu daha iyi görmek ve OLED ekranlarda daha az göze batmasını sağlamak için düşürün; parlak sahnelerde yazı daha zor okunur. %100 değerinde arkası hiç görünmez.</string>
     <string name="overlay_position_section">Konum</string>
     <string name="overlay_position_top_left">Sol üst</string>
     <string name="overlay_position_top_right">Sağ üst</string>
     <string name="overlay_position_bottom_left">Sol alt</string>
     <string name="overlay_position_bottom_right">Sağ alt</string>
+    <string name="title_overlay_size">Katman boyutu</string>
+    <string name="hint_overlay_size">Otomatik, katmanı küçük ama okunaklı tutar. Daha uzakta oturuyorsanız daha büyük bir boyut seçin.</string>
+    <string name="overlay_size_section">Boyut</string>
 </resources>

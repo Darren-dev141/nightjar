@@ -476,6 +476,8 @@ final class GameMenuActions {
         options.overlayShown = game.prefConfig.enablePerfOverlay;
         options.overlayMode = game.overlayMode;
         options.overlayPosition = game.overlayCorner.key;
+        options.overlaySize = game.prefConfig.overlaySize;
+        options.overlaySizeChange = game.overlays::setPerformanceOverlaySize;
         options.overlayOpacity = game.prefConfig.overlayOpacity;
         options.overlayOpacityChange = game.overlays::setPerformanceOverlayOpacity;
         options.overlayCustomize = () -> {

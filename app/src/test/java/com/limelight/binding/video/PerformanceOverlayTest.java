@@ -81,11 +81,11 @@ public class PerformanceOverlayTest {
     public void statisticsSeparatesMeasuredStagesInReadableLines() {
         String text = PerformanceOverlay.statisticsText(context(Locale.US), "1920×1080 · AV1 · HDR",
                 59.94f, 60, 20.4f, 0.14f, 8, 1, 2.1f, -1, 4.6f, 1.2f, false).toString();
-        assertEquals("1920×1080 · AV1 · HDR · 60.00 FPS\n" +
-                "Rendered: 59.9 FPS · Received: 60.0 FPS\n" +
-                "Video payload: 20.4 Mbps · Loss: 0.14%\n" +
-                "Network RTT: 8 ms (±1 ms)\n" +
-                "Host processing: 2.1 ms\n" +
+        assertEquals("1920×1080 · AV1 · HDR\n" +
+                "FPS: 59.9 shown · 60.0 received\n" +
+                "Video: 20.4 Mbps\n" +
+                "Network: 8 ms ±1 · 0.14% loss\n" +
+                "Host: 2.1 ms\n" +
                 "Decode: 4.60 ms · Display wait: 1.20 ms", text);
         assertFalse(text.contains("13 ms"));
     }
@@ -94,11 +94,10 @@ public class PerformanceOverlayTest {
     public void theBandwidthOnTheWireFollowsTheVideoPayloadOnceMeasured() {
         String text = PerformanceOverlay.statisticsText(context(Locale.US), "1920×1080 · AV1 · HDR",
                 59.94f, 60, 20.4f, 23.04f, 0.14f, 8, 1, 2.1f, -1, 4.6f, 1.2f, false).toString();
-        assertTrue(text, text.contains("Video payload: 20.4 Mbps · Loss: 0.14%\n" +
-                "On the wire: 23.0 Mbps with FEC and audio\nNetwork RTT: 8 ms (±1 ms)"));
+        assertTrue(text, text.contains("\nVideo: 20.4 Mbps · 23.0 on the wire\nNetwork: 8 ms ±1 · 0.14% loss\n"));
         String before = PerformanceOverlay.statisticsText(context(Locale.US), "s",
                 60, 60, 20.4f, -1, 0, 8, 1, 2.1f, -1, 4.6f, 1.2f, false).toString();
-        assertFalse(before, before.contains("On the wire"));
+        assertFalse(before, before.contains("on the wire"));
         assertEquals(64f, PerformanceOverlay.videoMbps(8_000_000, 1_000_000_000L), 0.001f);
     }
 
@@ -131,14 +130,13 @@ public class PerformanceOverlayTest {
         for (float missing : new float[] {-1, Float.NaN, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY}) {
             String text = PerformanceOverlay.statisticsText(context(Locale.US), "1280×720 · PyroWave · SDR",
                     missing, 60, missing, missing, missing, missing, missing, missing, missing, missing, false).toString();
-            assertTrue(text.contains("Rendered: — FPS · Received: 60.0 FPS"));
-            assertTrue(text.contains("Video payload: — Mbps · Loss: —%"));
-            assertTrue(text.contains("Network RTT: — ms (±— ms)"));
-            assertTrue(text.contains("Host processing: — ms"));
+            assertTrue(text.contains("FPS: — shown · 60.0 received"));
+            assertTrue(text.contains("Video: — Mbps"));
+            assertTrue(text.contains("Network: — ms ±— · —% loss"));
+            assertTrue(text.contains("Host: — ms"));
             assertTrue(text.contains("Decode: — ms · Display wait: — ms"));
-            // The received 60 ends the stream line; nothing missing reads as a zero.
-            assertTrue(text, text.startsWith("1280×720 · PyroWave · SDR · 60.00 FPS\n"));
-            assertFalse(text.replace("60.00 FPS", "").contains("0.00"));
+            // Nothing missing reads as a zero.
+            assertFalse(text, text.replace("60.0", "").contains("0.0"));
         }
         assertEquals("0.00", PerformanceOverlay.measurement(Locale.US, 0, "%.2f"));
     }
@@ -147,9 +145,9 @@ public class PerformanceOverlayTest {
     public void germanUsesLocalizedLabelsAndMeasurements() {
         String text = PerformanceOverlay.statisticsText(context(Locale.GERMANY), "1920×1080 · HEVC · SDR",
                 59.94f, 60, 20.4f, 0.14f, 8, 1, 2.1f, -1, 4.6f, 1.2f, false).toString();
-        assertTrue(text.contains("Gerendert: 59,9 FPS"));
-        assertTrue(text.contains("Videodaten: 20,4 Mbit/s · Verlust: 0,14 %"));
-        assertTrue(text.contains("Host-Verarbeitung: 2,1 ms"));
+        assertTrue(text.contains("FPS: 59,9 gezeigt · 60,0 empfangen"));
+        assertTrue(text.contains("Video: 20,4 Mbit/s\nNetzwerk: 8 ms ±1 · 0,14 % Verlust"));
+        assertTrue(text.contains("Host: 2,1 ms"));
     }
 
     @Test
@@ -173,8 +171,8 @@ public class PerformanceOverlayTest {
                 PerformanceOverlay.average(summary, 2), false).toString();
         // Every frame is released for rendering; only half get a render callback (rates[2] is 30).
         assertEquals(30, rates[2], 0.5f);
-        assertTrue(text.contains("Rendered: 60.0 FPS"));
-        assertTrue(text.contains("Host processing: 2.1 ms"));
+        assertTrue(text.contains("FPS: 60.0 shown"));
+        assertTrue(text.contains("Host: 2.1 ms"));
         assertTrue(text.contains("Decode: 4.00 ms · Display wait: 4.00 ms"));
     }
 
@@ -244,16 +242,12 @@ public class PerformanceOverlayTest {
         String with = PerformanceOverlay.statisticsText(context(Locale.US), "1280×720 · PyroWave · SDR",
                 120, 120, 450, 0, 8, 1, header, PerformanceOverlay.average(summary, FrameLatencyStats.HOST_SENT_STAGE),
                 1, 1, false).toString();
-        assertTrue(with, with.contains("Host processing: 0.5 ms\n"));
-        assertTrue(with, with.contains("Host incl. send: 4.9 ms\n"));
-        assertFalse(with, with.contains("Host processing + send"));
-        // Same Host processing line with and without a report; only the extra line differs.
-        assertTrue(without, without.contains("Host processing: 0.5 ms\n"));
-        assertFalse(without, without.contains("Host incl. send"));
-        assertEquals(without.replace("Host processing: 0.5 ms\n", "Host processing: 0.5 ms\nHost incl. send: 4.9 ms\n"), with);
+        // The same first value with and without a report, which only adds its own.
+        assertTrue(without, without.contains("\nHost: 0.5 ms\n"));
+        assertEquals(without.replace("\nHost: 0.5 ms\n", "\nHost: 0.5 ms · 4.9 incl. send\n"), with);
         String german = PerformanceOverlay.statisticsText(context(Locale.GERMANY), "1280×720 · PyroWave · SDR",
                 120, 120, 450, 0, 8, 1, 0.5f, 4.9f, 1, 1, false).toString();
-        assertTrue(german, german.contains("Host-Verarbeitung: 0,5 ms\nHost inkl. Senden: 4,9 ms"));
+        assertTrue(german, german.contains("\nHost: 0,5 ms · 4,9 mit Senden\n"));
     }
 
     @Test
@@ -324,10 +318,11 @@ public class PerformanceOverlayTest {
     @Test
     public void theOverlayTextFadesLessThanItsPanel() {
         assertEquals(1f, PerformanceOverlay.textAlpha(100), 1e-6);
-        assertEquals(0.68f, PerformanceOverlay.textAlpha(20), 1e-6);
-        assertEquals("Below the lowest setting counts as the lowest", 0.68f, PerformanceOverlay.textAlpha(0), 1e-6);
+        assertEquals("whole from the default on", 1f, PerformanceOverlay.textAlpha(80), 1e-6);
+        assertEquals(0.7f, PerformanceOverlay.textAlpha(20), 1e-6);
+        assertEquals("Below the lowest setting counts as the lowest", 0.7f, PerformanceOverlay.textAlpha(0), 1e-6);
         assertEquals("High Contrast keeps full text opacity", 1f, PerformanceOverlay.textAlpha(20, true), 1e-6);
-        assertEquals(0.68f, PerformanceOverlay.textAlpha(20, false), 1e-6);
+        assertEquals(0.7f, PerformanceOverlay.textAlpha(20, false), 1e-6);
     }
 
     @Test
@@ -486,10 +481,10 @@ public class PerformanceOverlayTest {
     }
 
     @Test
-    public void theStatisticsStreamLineEndsWithTheReceivedFrameRate() {
+    public void theReceivedFrameRateStandsOnceBesideTheShownOne() {
         String text = PerformanceOverlay.statisticsText(context(Locale.US), "1920×1080 · HEVC · SDR",
                 103, 120, 20.4f, 0.14f, 8, 1, 2.1f, -1, 4.6f, 1.2f, false).toString();
-        assertTrue(text, text.startsWith("1920×1080 · HEVC · SDR · 120.00 FPS\nRendered: 103.0 FPS · Received: 120.0 FPS\n"));
+        assertTrue(text, text.startsWith("1920×1080 · HEVC · SDR\nFPS: 103.0 shown · 120.0 received\n"));
         String before = PerformanceOverlay.statisticsText(context(Locale.US), "1920×1080 · HEVC · SDR",
                 -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, false).toString();
         assertTrue(before, before.startsWith("1920×1080 · HEVC · SDR\n"));

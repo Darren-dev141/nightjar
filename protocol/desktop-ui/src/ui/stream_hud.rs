@@ -24,9 +24,10 @@ pub const CAPSULE_RADIUS: f32 = t::RADIUS_CONTROL;
 pub const TOAST_RADIUS: f32 = t::RADIUS_CONTROL;
 /// The round of a prompt.
 const PROMPT_RADIUS: f32 = t::RADIUS_PANEL;
-/// How high Compact's and Micro's one line of words stands inside its capsule.
-const LINE_H: f32 = 20.0;
-const MICRO_LINE_H: f32 = 16.0;
+/// How high Compact's and Micro's one line of words stands inside its capsule, in shares of its text.
+const LINE_H: f32 = 1.3;
+/// The widest a value of Statistics or Debug runs before it goes on in a second line, at full size.
+const VALUE_W: f32 = 400.0;
 
 /// The HUD's label ink and the quieter one of keys and notes. High contrast takes white for both.
 pub fn inks() -> (Color32, Color32) {
@@ -42,21 +43,26 @@ pub const MICRO_RADIUS: f32 = t::RADIUS_TAB_INSET;
 
 /// The HUD surface at `rect`: a dark fill and a hairline, nothing sampled or cast.
 pub fn surface(rect: Rect, radius: f32) -> Shape {
-    surface_at(rect, radius, 1.0)
+    drawn_surface(rect, radius, ob::SURFACE_HUD_FILL, ob::SURFACE_HUD_RIM)
 }
 
-/// [`surface`] with its fill and rim at `alpha` (0 to 1) of their own: the overlay's opacity.
-/// High contrast keeps its solid black fill and 2 px rim at full opacity to preserve its >= 7:1
-/// contrast floor.
-pub fn surface_at(rect: Rect, radius: f32, alpha: f32) -> Shape {
+/// The statistics' surface: `look`'s panel is how opaque it is, so at 1 nothing shines through it.
+/// High contrast keeps its solid black fill and 2 px rim to preserve its >= 7:1 contrast floor.
+fn stats_surface(rect: Rect, radius: f32, look: StatsLook) -> Shape {
+    let [r, g, b, _] = ob::SURFACE_HUD_FILL.to_srgba_unmultiplied();
+    drawn_surface(
+        rect,
+        radius,
+        Color32::from_rgb(r, g, b).gamma_multiply(look.panel),
+        ob::SURFACE_HUD_RIM.gamma_multiply(look.rim),
+    )
+}
+
+fn drawn_surface(rect: Rect, radius: f32, fill: Color32, rim: Color32) -> Shape {
     let (fill, rim, width) = if crate::theme::high_contrast() {
         (ob::GLASS_SOLID_FILL, ob::GLASS_SOLID_RIM, 2.0)
     } else {
-        (
-            ob::SURFACE_HUD_FILL.gamma_multiply(alpha),
-            ob::SURFACE_HUD_RIM.gamma_multiply(alpha),
-            1.0,
-        )
+        (fill, rim, 1.0)
     };
     Shape::Vec(vec![
         Shape::rect_filled(rect, radius, fill),
@@ -66,22 +72,80 @@ pub fn surface_at(rect: Rect, radius: f32, alpha: f32) -> Shape {
 
 /// What `add` lays out on the HUD surface, painted under it once its size is known.
 pub fn capsule<R>(ui: &mut Ui, margin: Margin, radius: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    capsule_at(ui, margin, radius, 1.0, add)
+    capsule_on(ui, margin, |rect| surface(rect, radius), add)
 }
 
-/// [`capsule`] on a surface at `alpha` of its own.
-fn capsule_at<R>(
+/// [`capsule`] on the surface `on` paints.
+fn capsule_on<R>(
     ui: &mut Ui,
     margin: Margin,
-    radius: f32,
-    alpha: f32,
+    on: impl FnOnce(Rect) -> Shape,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> R {
     let place = ui.painter().add(Shape::Noop);
     let frame = egui::Frame::new().inner_margin(margin).show(ui, add);
-    ui.painter()
-        .set(place, surface_at(frame.response.rect, radius, alpha));
+    ui.painter().set(place, on(frame.response.rect));
     frame.inner
+}
+
+/// How the statistics capsule is drawn: Overlay opacity and Overlay size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StatsLook {
+    /// How opaque the panel, its rim and the words are, 0 to 1
+    /// (`nightjar_policy::overlay::{panel_alpha, rim_alpha, text_alpha}`).
+    panel: f32,
+    rim: f32,
+    text: f32,
+    /// The size of text and gaps beside what the pass itself draws at: the capsule keeps its size
+    /// while the Control Center is open at one of its own.
+    scale: f32,
+}
+
+impl StatsLook {
+    /// `scale` is 1 for the full text size at the pass's own zoom.
+    pub fn new(opacity_percent: u32, scale: f32) -> Self {
+        use nightjar_policy::overlay::{panel_alpha, rim_alpha, text_alpha};
+        // High contrast keeps full opacity on panel and text, so its >= 7:1 contrast floor holds
+        // even at the lowest overlay opacity.
+        let shown = if crate::theme::high_contrast() {
+            100
+        } else {
+            opacity_percent
+        };
+        Self {
+            panel: panel_alpha(shown),
+            rim: rim_alpha(shown),
+            text: text_alpha(shown),
+            scale: scale.clamp(0.1, 10.0),
+        }
+    }
+
+    /// The look for `size` percent of Overlay size, 0 being Automatic, where `on` is.
+    pub fn sized(
+        opacity_percent: u32,
+        size: u32,
+        on: nightjar_policy::overlay::SizeOn,
+        ctx: &Context,
+    ) -> Self {
+        let pass = ctx.zoom_factor().max(0.1);
+        Self::new(opacity_percent, on.zoom_percent(size) / 100.0 / pass)
+    }
+
+    fn margin(self, x: f32, y: f32) -> Margin {
+        let whole = |points: f32| (points * self.scale).round() as i8;
+        Margin::symmetric(whole(x), whole(y))
+    }
+
+    fn font(self, mut font: egui::FontId) -> egui::FontId {
+        font.size *= self.scale;
+        font
+    }
+}
+
+impl Default for StatsLook {
+    fn default() -> Self {
+        Self::new(nightjar_policy::overlay::OPACITY_DEFAULT, 1.0)
+    }
 }
 
 /// What the statistics capsule shows.
@@ -132,15 +196,16 @@ fn even_figures(ui: &Ui, line: &str, font: &egui::FontId, ink: Color32) -> Arc<e
     ui.painter().layout_job(job)
 }
 
-/// One line of the statistics, `height` high: the health `mark`, then the words, both centred on the
-/// middle of a digit.
+/// One line of the statistics: the health `mark`, then the words, both centred on the middle of a
+/// digit.
 fn marked_line(
     ui: &mut Ui,
+    look: StatsLook,
     (mark, mark_ink): (&str, Color32),
     (words, font, ink): (&str, egui::FontId, Color32),
-    height: f32,
 ) {
-    const GAP: f32 = 6.0;
+    let gap = 5.0 * look.scale;
+    let height = font.size * LINE_H;
     let words = if words.is_empty() {
         tr("Waiting for video")
     } else {
@@ -148,13 +213,17 @@ fn marked_line(
     };
     let painter = ui.painter();
     let digit = painter.layout_no_wrap("0".to_owned(), font.clone(), ink);
-    let mark = painter.layout_no_wrap(mark.to_owned(), semibold(text::CAPTION), mark_ink);
+    let mark = painter.layout_no_wrap(
+        mark.to_owned(),
+        look.font(semibold(text::CAPTION)),
+        mark_ink,
+    );
     let line = even_figures(ui, words, &font, ink);
-    let size = egui::vec2(mark.size().x + GAP + line.size().x, height);
+    let size = egui::vec2(mark.size().x + gap + line.size().x, height);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     let middle = rect.center().y;
     let at = egui::pos2(rect.left() + mark.size().x / 2.0, middle);
-    let left = rect.left() + mark.size().x + GAP;
+    let left = rect.left() + mark.size().x + gap;
     let above = if digit.mesh_bounds.is_finite() {
         digit.mesh_bounds.center().y
     } else {
@@ -167,33 +236,25 @@ fn marked_line(
 }
 
 /// What the stream said, under its one line of statistics.
-fn stats_notice(ui: &mut Ui, notice: Option<&str>, ink: Color32) {
+fn stats_notice(ui: &mut Ui, look: StatsLook, notice: Option<&str>, ink: Color32) {
     if let Some(notice) = notice {
-        let words = RichText::new(notice).font(regular(text::CAPTION));
+        let words = RichText::new(notice).font(look.font(regular(text::CAPTION)));
         ui.label(words.color(ink));
     }
 }
 
 /// The statistics capsule in its corner. It takes no pointer and sits under the Control Center.
-pub fn stats(ctx: &Context, anchor: Align2, offset: Vec2, stats: Stats<'_>) -> Rect {
-    stats_at(ctx, anchor, offset, stats, 1.0, 1.0)
-}
-
-/// [`stats`] at the overlay's opacity: the surface at `panel_alpha` of its own, the inks at
-/// `text_alpha` (`nightjar_policy::overlay::{panel_alpha, text_alpha}`). High contrast keeps full
-/// opacity on both panel and text so its >= 7:1 contrast floor holds even at minimum overlay opacity.
-pub fn stats_at(
+pub fn stats(
     ctx: &Context,
     anchor: Align2,
     offset: Vec2,
     stats: Stats<'_>,
-    panel_alpha: f32,
-    text_alpha: f32,
+    look: StatsLook,
 ) -> Rect {
-    stats_placed(ctx, None, anchor, offset, stats, panel_alpha, text_alpha)
+    stats_placed(ctx, None, anchor, offset, stats, look)
 }
 
-/// [`stats_at`] in a corner of `area` instead of the window's: a split screen side's half
+/// [`stats`] in a corner of `area` instead of the window's: a split screen side's half
 /// (`split_screen`), told apart by `side` so both sides' capsules show at once.
 pub fn stats_in(
     ctx: &Context,
@@ -201,18 +262,9 @@ pub fn stats_in(
     anchor: Align2,
     offset: Vec2,
     stats: Stats<'_>,
-    panel_alpha: f32,
-    text_alpha: f32,
+    look: StatsLook,
 ) -> Rect {
-    stats_placed(
-        ctx,
-        Some((area, side)),
-        anchor,
-        offset,
-        stats,
-        panel_alpha,
-        text_alpha,
-    )
+    stats_placed(ctx, Some((area, side)), anchor, offset, stats, look)
 }
 
 /// Places an egui area at `anchor` plus `offset` of the window, or of `within`'s rectangle.
@@ -236,27 +288,21 @@ fn stats_placed(
     anchor: Align2,
     offset: Vec2,
     stats: Stats<'_>,
-    panel_alpha: f32,
-    text_alpha: f32,
+    look: StatsLook,
 ) -> Rect {
-    let (panel_alpha, text_alpha) = if crate::theme::high_contrast() {
-        (1.0, 1.0)
-    } else {
-        (panel_alpha, text_alpha)
-    };
     let (ink, quiet) = inks();
     let (ink, quiet) = (
-        ink.gamma_multiply(text_alpha),
-        quiet.gamma_multiply(text_alpha),
+        ink.gamma_multiply(look.text),
+        quiet.gamma_multiply(look.text),
     );
-    let micro = matches!(stats, Stats::Micro { .. });
-    let (margin, radius) = if micro {
-        (Margin::symmetric(10, 6), MICRO_RADIUS)
-    } else if matches!(stats, Stats::Compact { .. }) {
-        (Margin::symmetric(12, 6), CAPSULE_RADIUS)
-    } else {
-        (Margin::symmetric(14, 12), CAPSULE_RADIUS)
+    let (margin, radius) = match stats {
+        Stats::Micro { .. } => (look.margin(7.0, 3.0), MICRO_RADIUS),
+        Stats::Compact { .. } => (look.margin(9.0, 4.0), CAPSULE_RADIUS),
+        Stats::Lines { .. } => (look.margin(10.0, 7.0), CAPSULE_RADIUS),
     };
+    let radius = radius * look.scale.min(1.0);
+    let caption = look.font(regular(text::CAPTION));
+    let strong = look.font(semibold(text::CAPTION));
     let area = egui::Area::new(match within {
         None => Id::unique("overlay"),
         Some((_, side)) => Id::unique(("overlay", side)),
@@ -266,17 +312,21 @@ fn stats_placed(
     .fade_in(false);
     placed(area, within, anchor, offset)
         .show(ctx, |ui| {
-            capsule_at(ui, margin, radius, panel_alpha, |ui| match stats {
+            // A capsule no wider than its room, also with a value of many words.
+            let room = within.map_or_else(|| ctx.content_rect(), |(area, _)| area);
+            ui.set_max_width((room.width() - 2.0 * offset.x.abs()).max(160.0));
+            ui.spacing_mut().item_spacing.y = 1.0 * look.scale;
+            let on = |rect| stats_surface(rect, radius, look);
+            capsule_on(ui, margin, on, |ui| match stats {
                 Stats::Micro {
                     mark,
                     health: [r, g, b],
                     text: line,
                     notice,
                 } => {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    let mark = (mark, Color32::from_rgb(r, g, b).gamma_multiply(text_alpha));
-                    marked_line(ui, mark, (line, semibold(text::CAPTION), ink), MICRO_LINE_H);
-                    stats_notice(ui, notice, quiet);
+                    let mark = (mark, Color32::from_rgb(r, g, b).gamma_multiply(look.text));
+                    marked_line(ui, look, mark, (line, strong, ink));
+                    stats_notice(ui, look, notice, quiet);
                 }
                 Stats::Compact {
                     mark,
@@ -284,32 +334,38 @@ fn stats_placed(
                     text: line,
                     notice,
                 } => {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    let mark = (mark, Color32::from_rgb(r, g, b).gamma_multiply(text_alpha));
-                    marked_line(ui, mark, (line, semibold(text::LABEL), ink), LINE_H);
-                    stats_notice(ui, notice, quiet);
+                    let mark = (mark, Color32::from_rgb(r, g, b).gamma_multiply(look.text));
+                    let font = look.font(semibold(text::LABEL));
+                    marked_line(ui, look, mark, (line, font, ink));
+                    stats_notice(ui, look, notice, quiet);
                 }
                 Stats::Lines { title, lines } => {
-                    ui.label(RichText::new(title).font(semibold(text::LABEL)).color(ink));
-                    ui.add_space(space::XS);
-                    ui.spacing_mut().interact_size.y = 16.0;
+                    ui.label(RichText::new(title).font(strong.clone()).color(ink));
+                    // A row is as high as its text: nothing here is pressed.
+                    ui.spacing_mut().interact_size.y = 0.0;
                     egui::Grid::new("stats")
                         .num_columns(2)
-                        .spacing([16.0, 4.0])
+                        // As wide as its words: egui's own least width is a button's.
+                        .min_col_width(0.0)
+                        .spacing(egui::vec2(10.0, 1.0) * look.scale)
+                        .min_row_height(0.0)
                         .show(ui, |ui| {
                             if lines.is_empty() {
-                                ui.label(RichText::new(tr("Measuring…")).color(quiet));
+                                let words = RichText::new(tr("Measuring…")).font(caption.clone());
+                                ui.label(words.color(quiet));
                                 ui.end_row();
                             }
                             for (key, value) in lines {
-                                ui.label(
-                                    RichText::new(key).font(regular(text::CAPTION)).color(quiet),
-                                );
-                                ui.label(
-                                    RichText::new(value)
-                                        .font(semibold(text::CAPTION))
-                                        .color(ink),
-                                );
+                                let top = egui::Layout::left_to_right(egui::Align::Min);
+                                ui.with_layout(top, |ui| {
+                                    let words = RichText::new(key).font(caption.clone());
+                                    ui.label(words.color(quiet));
+                                });
+                                let words = RichText::new(value).font(strong.clone()).color(ink);
+                                ui.vertical(|ui| {
+                                    ui.set_max_width(VALUE_W * look.scale);
+                                    ui.add(egui::Label::new(words).wrap());
+                                });
                                 ui.end_row();
                             }
                         });
@@ -1236,7 +1292,8 @@ mod tests {
                         lines: &lines,
                     }
                 };
-                rects[0] = stats(&ctx, Align2::LEFT_TOP, egui::vec2(16.0, 16.0), what);
+                let look = StatsLook::default();
+                rects[0] = stats(&ctx, Align2::LEFT_TOP, egui::vec2(16.0, 16.0), what, look);
                 rects[1] = toast(&ctx, "The game started at 1920×1080.");
                 prompt(&ctx, "prompt-test", |ui| {
                     heading(ui, "Remote Input connected");
@@ -1369,15 +1426,13 @@ mod tests {
     /// floor over a white frame even when overlay opacity is turned down to 20%.
     #[test]
     fn high_contrast_hud_preserves_contrast_floor_at_minimum_opacity() {
-        let min_panel =
-            nightjar_policy::overlay::panel_alpha(*nightjar_policy::overlay::OPACITY.start());
-        let min_text =
-            nightjar_policy::overlay::text_alpha(*nightjar_policy::overlay::OPACITY.start());
+        let lowest = *nightjar_policy::overlay::OPACITY.start();
 
         // Non-high-contrast does fade when overlay opacity is lowered.
         theme::own_look(Look::Night);
         let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(120.0, 32.0));
-        let Shape::Vec(night_shapes) = surface_at(rect, CAPSULE_RADIUS, min_panel) else {
+        let faded = StatsLook::new(lowest, 1.0);
+        let Shape::Vec(night_shapes) = stats_surface(rect, CAPSULE_RADIUS, faded) else {
             panic!("fill and rim")
         };
         let Shape::Rect(night_fill) = &night_shapes[0] else {
@@ -1388,9 +1443,10 @@ mod tests {
             "Night HUD fades at minimum opacity"
         );
 
-        // High contrast stays opaque on surface_at directly and through stats_at for Micro/Compact/Lines.
+        // High contrast stays opaque on the surface itself and through stats for Micro/Compact/Lines.
         theme::own_look(Look::HighContrast);
-        let Shape::Vec(hc_shapes) = surface_at(rect, CAPSULE_RADIUS, min_panel) else {
+        let look = StatsLook::new(lowest, 1.0);
+        let Shape::Vec(hc_shapes) = stats_surface(rect, CAPSULE_RADIUS, look) else {
             panic!("fill and rim")
         };
         let Shape::Rect(hc_fill) = &hc_shapes[0] else {
@@ -1447,14 +1503,8 @@ mod tests {
                             lines: &lines,
                         },
                     };
-                    capsule_rect = stats_at(
-                        &ctx,
-                        Align2::LEFT_TOP,
-                        egui::vec2(16.0, 16.0),
-                        what,
-                        min_panel,
-                        min_text,
-                    );
+                    let corner = egui::vec2(16.0, 16.0);
+                    capsule_rect = stats(&ctx, Align2::LEFT_TOP, corner, what, look);
                 });
                 textures.append(output.textures_delta);
                 shapes = output.shapes;
@@ -1521,6 +1571,114 @@ mod tests {
             }
         }
         theme::own_palette();
+    }
+
+    /// Up to 8.1.1 the game shone through at 100 % too, because the panel's own colour is 80 % solid.
+    /// Now 100 % is solid, and 80 % is the look it had.
+    #[test]
+    fn a_hundred_percent_lets_nothing_shine_through() {
+        theme::own_look(Look::Night);
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(120.0, 32.0));
+        let fill = |opacity| {
+            let look = StatsLook::new(opacity, 1.0);
+            let Shape::Vec(shapes) = stats_surface(rect, CAPSULE_RADIUS, look) else {
+                panic!("a fill and a rim")
+            };
+            let Shape::Rect(fill) = &shapes[0] else {
+                panic!("the fill")
+            };
+            fill.fill
+        };
+        assert_eq!(fill(100).a(), 255);
+        assert_eq!(
+            fill(100),
+            Color32::from_rgb(0x13, 0x12, 0x17),
+            "the panel's own colour"
+        );
+        let (usual, eighty) = (ob::SURFACE_HUD_FILL.to_array(), fill(80).to_array());
+        assert!(
+            usual.iter().zip(eighty).all(|(a, b)| a.abs_diff(b) <= 1),
+            "80 % looks as the overlay did: {eighty:?} / {usual:?}"
+        );
+        assert_eq!(fill(20).a(), 51);
+        theme::own_palette();
+    }
+
+    /// One capsule at `zoom` on a screen of `points` pixels to a point, in pixels.
+    fn drawn(points: f32, zoom: f32, what: Stats<'_>, size: u32) -> Rect {
+        use nightjar_policy::overlay::{SizeOn, Viewed};
+        let on = SizeOn {
+            interface: 100.0,
+            screen: 100.0,
+            pixels_per_point: points,
+            viewed: Viewed::Desk,
+        };
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        ctx.set_zoom_factor(zoom);
+        let mut rect = Rect::NOTHING;
+        for _ in 0..3 {
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1920.0, 1080.0) / zoom,
+                )),
+                ..Default::default()
+            };
+            let viewport = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            viewport.native_pixels_per_point = Some(points);
+            ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                let look = StatsLook::sized(80, size, on, &ctx);
+                rect = stats(&ctx, Align2::LEFT_TOP, Vec2::ZERO, what, look);
+            })
+            .textures_delta
+            .clear();
+        }
+        rect * (points * zoom)
+    }
+
+    /// Opening the Control Center at a size of its own changes the pass's zoom, not the overlay.
+    #[test]
+    fn the_overlay_keeps_its_size_at_any_zoom_of_the_pass_and_follows_its_setting() {
+        theme::own_palette();
+        let lines = [
+            ("FPS".to_owned(), "119.9 shown · 120.0 received".to_owned()),
+            ("Network".to_owned(), "1 ms ±0 · 0.00% loss".to_owned()),
+        ];
+        let compact = Stats::Compact {
+            mark: "●",
+            health: [0x69, 0xdb, 0x7c],
+            text: "119.9 FPS · 1 ms RTT · 0.0% loss",
+            notice: None,
+        };
+        let statistics = Stats::Lines {
+            title: "3840x2160 120 fps, AV1",
+            lines: &lines,
+        };
+        for what in [compact, statistics] {
+            let closed = drawn(2.0, 1.0, what, 0);
+            for zoom in [0.75, 1.5] {
+                let open = drawn(2.0, zoom, what, 0);
+                let off = (open.size() - closed.size()).abs();
+                // A margin is whole points: one more or less on each side.
+                assert!(
+                    off.x <= 8.0 && off.y <= 8.0,
+                    "{zoom}: {open:?} / {closed:?}"
+                );
+            }
+            let full = drawn(2.0, 1.0, what, 100);
+            let (across, down) = (
+                closed.width() / full.width(),
+                closed.height() / full.height(),
+            );
+            assert!(
+                (0.70..0.80).contains(&across),
+                "Automatic's width: {across}"
+            );
+            assert!((0.68..0.82).contains(&down), "Automatic's height: {down}");
+            assert!(drawn(2.0, 1.0, what, 150).width() > full.width() * 1.4);
+        }
     }
 
     /// The HUD is shapes only: nothing samples the picture and nothing is cast around it.

@@ -1885,7 +1885,7 @@ fn the_search_on_a_tv_finds_no_setting_the_tv_ignores() {
                 "controller mouse sensitivity",
                 "mouse_emulation_sensitivity",
             ),
-            ("overlay opacity", "overlay_opacity"),
+            ("overlay opacity", "overlay_panel_opacity"),
         ] {
             f.l.settings_view.query = words.into();
             f.settle();

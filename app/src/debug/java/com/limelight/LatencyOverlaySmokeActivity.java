@@ -152,7 +152,8 @@ public class LatencyOverlaySmokeActivity extends Activity {
     private void updateOverlay() {
         TextView overlay = findViewById(R.id.performanceOverlay);
         boolean debug = PerformanceOverlay.MODE_DEBUG.equals(mode);
-        overlay.setTextSize(PerformanceOverlay.MODE_COMPACT.equals(mode) ? 13 : debug ? 11 : 12);
+        overlay.setTextSize(com.limelight.preferences.OverlaySizeChoice.textSp(
+                PerformanceOverlay.MODE_COMPACT.equals(mode) ? 13 : debug ? 11 : 12, 0));
         overlay.setContentDescription(null);
         if (PerformanceOverlay.MODE_COMPACT.equals(mode)) {
             CharSequence compact = PerformanceOverlay.compactText(this, 119.94f, 120, 8, 0.14f, 4.6f);
