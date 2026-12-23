@@ -562,7 +562,8 @@ public class WorkViewsTest {
                 assertEquals(Arrays.asList("pc|workstation.displays"), transport.calls);
                 Json.Obj apply = body(0).getObject("operation");
                 assertEquals("apply", apply.getString("op"));
-                assertEquals(5, apply.getUnsignedLong("expected_revision"));
+                assertEquals("the newest number the PC gave", 7,
+                        apply.getUnsignedLong("expected_revision"));
                 assertEquals(1, apply.getArray("displays").length());
                 assertEquals(125, apply.getArray("displays").getObject(0).getInt("scale_pct"));
                 assertEquals("portrait", apply.getArray("displays").getObject(0).getString("orientation"));

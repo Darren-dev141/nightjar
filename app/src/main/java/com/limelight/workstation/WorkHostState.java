@@ -3516,7 +3516,7 @@ public final class WorkHostState {
                 .put("primary", panel.primary));
         Json.Obj body = envelope(attachment, gen, request, Json.obj()
                 .put("op", "apply")
-                .put("expected_revision", unsigned(displaysRevision))
+                .put("expected_revision", unsigned(revision))
                 .put("displays", array));
         runForAttachment("apply displays", bound, () -> client.workstationRoute("displays", body),
                 json -> {
@@ -4495,7 +4495,8 @@ public final class WorkHostState {
 
     /**
      * The PC counts on with every program started and every display changed, and refuses End, Disconnect,
-     * Restart and Hand off from a device that names an older number. An older answer never lowers it.
+     * Restart, Hand off and Apply displays from a device that names an older number. An older answer never
+     * lowers it.
      */
     private void takeNewerRevision(Json.Obj json) {
         if (!json.has("revision")) return;

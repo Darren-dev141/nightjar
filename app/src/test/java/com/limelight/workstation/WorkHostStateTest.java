@@ -253,6 +253,23 @@ public class WorkHostStateTest {
     }
 
     @Test
+    public void applyDisplaysNamesTheStateThePcAnsweredWithLast() {
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(STATUS_JSON));
+        state.start();
+        state.applyDisplaysJson(Json.parseObject(
+                DISPLAYS_JSON.replace("\"revision\":5", "\"revision\":8")));
+
+        transport.reply("pc", "workstation.apps",
+                NativeApiFixtures.ok(APPS_JSON.replace("\"revision\":4", "\"revision\":9")));
+        state.launchApp(101);
+        state.applyDisplays(Collections.singletonList(state.displays().get(0)));
+        assertEquals("a program was started since the displays were read", 9,
+                operation(2).getUnsignedLong("expected_revision"));
+    }
+
+    @Test
     public void actionsNeedingAnAttachmentFailLocallyWithoutContactingTheHost() {
         WorkHostState state = state();
         state.disconnect();
@@ -382,7 +399,7 @@ public class WorkHostStateTest {
         assertTrue(state.lastError().contains("one virtual monitor"));
         state.applyDisplays(Collections.singletonList(state.displays().get(0)));
         assertEquals("apply", operation(4).getString("op"));
-        assertEquals(5, operation(4).getUnsignedLong("expected_revision"));
+        assertEquals("the newest number, from the viewers", 8, operation(4).getUnsignedLong("expected_revision"));
         assertEquals(1, operation(4).getArray("displays").length());
         // Rubylight 8.0 single virtual display rejects HDR locally before hitting the wire.
         state.matchClientDisplay(1920, 1080, 60000, true);
