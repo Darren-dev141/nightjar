@@ -217,7 +217,7 @@ final class StreamRateChanges {
         return true;
     }
 
-    // The Stream Doctor's bitrate, which the PC set without a request of this class.
+    // A bitrate the PC set without a request of this class (GameAdaptation.bitrateOverHttp).
     void bitrateSet() {
         setAfterOrder = lastOrder;
     }

@@ -10,6 +10,7 @@ import androidx.appcompat.app.AlertDialog;
 
 import com.limelight.binding.video.MediaCodecDecoderRenderer;
 import com.limelight.binding.video.MediaCodecHelper;
+import com.limelight.nvstream.AdaptiveBitrateController;
 import com.limelight.nvstream.ClientHintBitrateController;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.RateChangeResult;
@@ -385,6 +386,32 @@ public class GameRateChangeTest {
         assertEquals("nor does a reconnect ask for the old one", 0,
                 (int) ReflectionHelpers.getField(h.game, "sessionManualBitrate"));
         assertEquals("the frame rate counts", 120, (int) ReflectionHelpers.getField(h.game, "streamFps"));
+    }
+
+    /** Nor does it bring back the number from before automatic bitrate's step over HTTP. */
+    @Test
+    public void aFrameRatesLateAnswerLeavesAutomaticBitratesStep() throws Exception {
+        NvConnection connection = new NvConnection(null, new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984,
+                "test", new StreamConfiguration.Builder().setApp(new NvApp("Game", 73, false)).build(), null, null) {
+            @Override public void stop() {}
+            @Override public int setBitrate(int kbps) { return kbps; }
+        };
+        ReflectionHelpers.setField(connection, "hostDetails", TestHosts.details("rubylight-serverinfo.xml"));
+        ReflectionHelpers.setField(h.game, "conn", connection);
+        h.startStream(h.recording());
+        h.game.adaptiveBitrate = new AdaptiveBitrateController(50_000, 50_000, 60, 0);
+        AlertDialog dialog = h.openDialog();
+        Harness.fields(dialog).get(1).setText("120");
+        Harness.send(dialog);
+        assertTrue("a frame rate leaves automatic bitrate on", h.game.adaptation.isAdaptiveBitrateEnabled());
+        h.game.adaptation.applyAdaptiveBitrate(35_000);
+        h.awaitHostAction();
+        assertEquals(35_000, h.game.currentBitrate);
+        h.game.rateChange(new RateChangeResult(h.sent.get(0)[0], 50_000, 120_000, STATUS_UNCHANGED, REASON_NONE,
+                STATUS_APPLIED, REASON_NONE));
+        ShadowLooper.idleMainLooper();
+        assertEquals("the menu shows the step", 35_000, h.game.currentBitrate);
+        assertEquals("the frame rate counts", 120, h.game.streamFps);
     }
 
     /** A reconnect keeps a bitrate the player set, and nothing lowers it then. A frame rate alone sets none. */

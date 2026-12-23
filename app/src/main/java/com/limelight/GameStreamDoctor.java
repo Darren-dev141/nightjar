@@ -372,7 +372,7 @@ final class GameStreamDoctor implements StreamDoctorController.Host {
     }
 
     @Override public void hostBitrateApplied(int kbps) {
-        game.adaptation.doctorsBitrate(kbps);
+        game.adaptation.bitrateOverHttp(kbps);
         // The host's trial owns the bitrate now: the classic one is over.
         game.healthOriginalBitrate = game.healthTrialBitrate = 0;
     }

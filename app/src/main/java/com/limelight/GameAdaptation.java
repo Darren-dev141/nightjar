@@ -253,8 +253,11 @@ final class GameAdaptation {
         }
     }
 
-    /** The PC runs at the Stream Doctor's {@code kbps}: a late answer to an earlier request doesn't change what is shown. */
-    void doctorsBitrate(int kbps) {
+    /**
+     * The PC runs at {@code kbps}, set over HTTP by the Stream Doctor or automatic bitrate: a late answer to an earlier
+     * rate change doesn't change what is shown.
+     */
+    void bitrateOverHttp(int kbps) {
         game.currentBitrate = kbps;
         if (game.rateChanges != null) game.rateChanges.bitrateSet();
     }
@@ -277,7 +280,7 @@ final class GameAdaptation {
                 if ((undo && previous != expectedTrial) || (!undo && previous <= 500)) {
                     game.runOnUiThread(() -> {
                         if (!game.connected || game.conn != connection || game.isFinishing() || isAdaptiveBitrateEnabled() || game.adaptiveQuality != null) return;
-                        doctorsBitrate(previous);
+                        bitrateOverHttp(previous);
                         game.healthOriginalBitrate = game.healthTrialBitrate = 0;
                         if (game.foreground && generation == game.foregroundGeneration) {
                             game.messages.alert(undo ? R.string.health_trial_replaced : R.string.health_bitrate_minimum, Toast.LENGTH_LONG);
@@ -292,7 +295,7 @@ final class GameAdaptation {
                     if (!game.connected || game.conn != connection || game.isFinishing()) return;
                     clientTookBitrate = true;
                     if (isAdaptiveBitrateEnabled() || game.adaptiveQuality != null) return;
-                    doctorsBitrate(applied);
+                    bitrateOverHttp(applied);
                     game.healthOriginalBitrate = undo ? 0 : previous;
                     game.healthTrialBitrate = undo ? 0 : applied;
                     if (game.foreground && generation == game.foregroundGeneration) {
@@ -606,7 +609,7 @@ final class GameAdaptation {
                     if (game.connected && game.conn == connection && !game.isFinishing()) {
                         clientTookBitrate = true;
                         if (game.adaptiveBitrate == controller && game.pyroWaveBitrate == pyroController) {
-                            game.currentBitrate = applied;
+                            bitrateOverHttp(applied);
                             game.adaptiveBitrateRetryAt = 0;
                             adaptiveBitrateClaimFailures = 0;
                             long now = SystemClock.uptimeMillis();
