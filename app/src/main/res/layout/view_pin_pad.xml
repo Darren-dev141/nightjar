@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The PIN pad shared by the portrait and landscape layouts. Labels are set in code; a remote or a pad
      picks a row with Up/Down and presses its three keys with Left/Select/Right (PinKeys), while touch
-     taps any key directly. -->
+     taps any key directly. On a TV and in high contrast the picked row's ring needs 1 dp more than the row
+     has: the pad's own padding. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/pin_pad"
     android:layout_width="@dimen/pin_pad_width" android:layout_height="wrap_content"
-    android:orientation="vertical">
+    android:orientation="vertical" android:padding="1dp" android:clipChildren="false" android:clipToPadding="false">
     <LinearLayout android:id="@+id/pin_row_0"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:padding="2dp"

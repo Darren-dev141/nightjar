@@ -1,7 +1,7 @@
 <!-- The message scrolls on its own so the three actions below it stay full width and in view at any font size. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:orientation="vertical" android:paddingTop="@dimen/space_s" android:paddingBottom="@dimen/space_l">
+    android:orientation="vertical" android:paddingTop="@dimen/space_s">
     <com.limelight.ui.PageScroll android:id="@+id/device_results_scroll"
         android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
         android:scrollIndicators="top|bottom">
@@ -11,19 +11,21 @@
             android:textAppearance="@style/TextAppearance.Nightjar.Body"
             android:textColor="?attr/colorOnSurfaceVariant" />
     </com.limelight.ui.PageScroll>
-    <com.google.android.material.button.MaterialButton android:id="@+id/device_results_share"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/space_xl" android:layout_marginEnd="@dimen/space_xl"
-        android:layout_marginTop="@dimen/space_l"
-        android:text="@string/latency_benchmark_share" android:focusedByDefault="true" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/device_results_report_form"
-        style="@style/Widget.Material3.Button.OutlinedButton"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/space_xl" android:layout_marginEnd="@dimen/space_xl"
-        android:text="@string/latency_benchmark_report_form" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/device_results_copy"
-        style="@style/Widget.Material3.Button.TextButton"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/space_xl" android:layout_marginEnd="@dimen/space_xl"
-        android:text="@android:string/copy" />
+    <!-- A group of their own lets a focus ring out, while the column still cuts the message that scrolls. -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false"
+        android:paddingStart="@dimen/space_xl" android:paddingEnd="@dimen/space_xl"
+        android:paddingTop="@dimen/space_l" android:paddingBottom="@dimen/space_l">
+        <com.google.android.material.button.MaterialButton android:id="@+id/device_results_share"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/latency_benchmark_share" android:focusedByDefault="true" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/device_results_report_form"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/latency_benchmark_report_form" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/device_results_copy"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@android:string/copy" />
+    </LinearLayout>
 </LinearLayout>

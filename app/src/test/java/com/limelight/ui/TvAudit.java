@@ -163,6 +163,43 @@ public final class TvAudit {
         return stops.size() == 1 && stops.get(0) == view;
     }
 
+    /**
+     * Whether the window shows the whole focus ring around what stands from {@code first} to {@code last}: null, or where it is missing. What
+     * holds a control cuts its ring at the control's own edge, so the control drawn alone (FocusVisibilityTest) does not show it. Needs native
+     * graphics, and a density of whole pixels for a dp.
+     */
+    public static String ringProblem(android.view.Window window, View first, View last) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        View root = window.getDecorView();
+        android.util.DisplayMetrics display = root.getResources().getDisplayMetrics();
+        int own = window.getAttributes().width, free = window.isFloating() ? View.MeasureSpec.AT_MOST : View.MeasureSpec.EXACTLY;
+        root.measure(own > 0 ? View.MeasureSpec.makeMeasureSpec(Math.min(own, display.widthPixels), View.MeasureSpec.EXACTLY)
+                : View.MeasureSpec.makeMeasureSpec(display.widthPixels, free), View.MeasureSpec.makeMeasureSpec(display.heightPixels, free));
+        root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
+        android.graphics.Bitmap drawn = android.graphics.Bitmap.createBitmap(root.getWidth(), root.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+        root.draw(new android.graphics.Canvas(drawn));
+        Rect box = new Rect();
+        int[] at = new int[2];
+        for (View view : new View[] {first, last}) {
+            view.getLocationInWindow(at);
+            box.union(at[0], at[1], at[0] + view.getWidth(), at[1] + view.getHeight());
+        }
+        FocusRing look = new FocusRing(first.getContext());
+        int colour = com.google.android.material.color.MaterialColors.getColor(first, R.attr.glassRing, 0);
+        int far = Math.round(look.outset()), near = far - Math.round(look.ringWidth());
+        for (int out = near; out < far; out++) {
+            int[][] sides = {{box.left - 1 - out, box.centerY()}, {box.centerX(), box.top - 1 - out}, {box.right + out, box.centerY()}, {box.centerX(), box.bottom + out}};
+            for (int side = 0; side < sides.length; side++) {
+                int x = sides[side][0], y = sides[side][1];
+                if (x < 0 || y < 0 || x >= drawn.getWidth() || y >= drawn.getHeight() || drawn.getPixel(x, y) != colour) {
+                    return describe(first) + " in " + box.toShortString() + " has no ring " + (out + 1) + " px from its "
+                            + new String[] {"left", "top", "right", "bottom"}[side] + " edge";
+                }
+            }
+        }
+        return null;
+    }
+
     /** A container as big as the screen (a scroller, a list) is not itself a stop a viewer reads. */
     private static boolean fullScreen(Rect bounds, Rect screen) {
         return bounds.width() >= screen.width() * 0.9f || bounds.height() >= screen.height() * 0.9f;

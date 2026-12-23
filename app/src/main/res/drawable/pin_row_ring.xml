@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The row of the PIN pad that Left, Select and Right type from. -->
+<!-- The row of the PIN pad that Left, Select and Right type from. The ring stands around its keys, in the 6 dp the row leaves around them
+     (its padding and their margin): around the row itself it would run into the next row's keys. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_activated="true" android:drawable="@drawable/focus_ring_shape" />
+    <item android:state_activated="true"><inset android:inset="6dp" android:drawable="@drawable/focus_ring_shape" /></item>
     <item android:drawable="@android:color/transparent" />
 </selector>

@@ -18,6 +18,7 @@ import com.limelight.R;
 import com.limelight.ui.GlassPanelDrawable;
 import com.limelight.ui.PinSlots;
 import com.limelight.ui.StageView;
+import com.limelight.ui.TvAudit;
 
 import org.junit.After;
 import org.junit.Before;
@@ -127,6 +128,36 @@ public class PinPadTest {
                 assertEquals(shape, java.util.Collections.emptyList(), window.getFocusables(View.FOCUS_DOWN));
                 press(controller.get(), KeyEvent.KEYCODE_DPAD_DOWN);
                 assertTrue(shape, controller.get().findViewById(R.id.pin_row_1).isActivated());
+            }
+        }
+    }
+
+    /**
+     * On a TV the ring is all that says which row the remote types from, and where the next digit goes. What holds the rows and the slots cut it
+     * down to its corners.
+     */
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void theMarkedRowAndTheNextSlotShowTheirWholeRing() {
+        for (String shape : new String[] {"w400dp-h800dp-port", "w800dp-h400dp-land", "w960dp-h540dp-land-television"}) {
+            RuntimeEnvironment.setQualifiers(shape);
+            // High contrast has the TV's wide ring: here on a phone held upright.
+            android.preference.PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit()
+                    .putBoolean(com.limelight.ui.AppTheme.HIGH_CONTRAST, shape.endsWith("port")).commit();
+            try (var controller = Robolectric.buildActivity(PinLockActivity.class,
+                    PinLockActivity.forSet(RuntimeEnvironment.getApplication())).setup().visible()) {
+                PinLockActivity screen = controller.get();
+                for (int[] row : new int[][] {{R.id.pin_key_4, R.id.pin_key_6}, {R.id.pin_key_7, R.id.pin_key_9},
+                        {R.id.pin_key_del, R.id.pin_key_ok}, {R.id.pin_key_1, R.id.pin_key_3}}) {
+                    press(screen, KeyEvent.KEYCODE_DPAD_DOWN);
+                    assertNull(shape, TvAudit.ringProblem(screen.getWindow(), screen.findViewById(row[0]), screen.findViewById(row[1])));
+                }
+                PinSlots slots = screen.findViewById(R.id.pin_dots);
+                for (int typed = 0; typed < PinStore.MAX_DIGITS; typed++) {
+                    View next = slots.getChildAt(typed);
+                    assertNull(shape + ", " + typed + " typed", TvAudit.ringProblem(screen.getWindow(), next, next));
+                    screen.type(typed);
+                }
             }
         }
     }

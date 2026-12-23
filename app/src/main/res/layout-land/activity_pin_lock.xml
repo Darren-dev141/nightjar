@@ -13,7 +13,7 @@
             android:orientation="horizontal" android:baselineAligned="false" android:gravity="center_vertical"
             android:padding="@dimen/space_l">
             <LinearLayout android:layout_width="@dimen/pin_pad_width" android:layout_height="wrap_content"
-                android:orientation="vertical" android:gravity="center_horizontal"
+                android:orientation="vertical" android:gravity="center_horizontal" android:clipChildren="false" android:clipToPadding="false"
                 android:paddingStart="@dimen/space_s" android:paddingEnd="@dimen/space_s">
                 <TextView android:id="@+id/pin_title"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -25,8 +25,9 @@
                     android:layout_marginTop="@dimen/space_xs" android:gravity="center"
                     android:textAppearance="@style/TextAppearance.Nightjar.Supporting"
                     android:textColor="?attr/colorOnSurfaceVariant" />
+                <!-- Inside the padding, where the last slot's ring stands. -->
                 <com.limelight.ui.PinSlots android:id="@+id/pin_dots"
-                    android:layout_width="@dimen/pin_pad_width" android:layout_height="wrap_content"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_l" />
                 <TextView android:id="@+id/pin_status"
                     android:layout_width="match_parent" android:layout_height="wrap_content"

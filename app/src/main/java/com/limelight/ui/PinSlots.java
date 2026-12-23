@@ -35,6 +35,8 @@ public final class PinSlots extends LinearLayout {
         super(context, attrs);
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER);
+        // The next slot's ring stands outside it.
+        setClipChildren(false);
         // Digits read left to right in every language.
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
         gap = getResources().getDimensionPixelSize(R.dimen.space_s);

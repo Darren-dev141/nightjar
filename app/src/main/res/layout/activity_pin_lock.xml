@@ -12,7 +12,7 @@
         <ScrollView android:id="@+id/pin_scroll" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:clipToPadding="false">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:orientation="vertical" android:gravity="center_horizontal"
+                android:orientation="vertical" android:gravity="center_horizontal" android:clipChildren="false" android:clipToPadding="false"
                 android:paddingStart="@dimen/screen_gutter" android:paddingEnd="@dimen/screen_gutter"
                 android:paddingTop="@dimen/space_xl" android:paddingBottom="@dimen/space_l">
                 <TextView android:id="@+id/pin_title"

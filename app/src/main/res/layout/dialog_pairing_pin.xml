@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The PIN another device shows: a digit pad a gamepad can reach, filled in by PairingDialogs. -->
+<!-- The PIN another device shows: a digit pad a gamepad can reach, filled in by PairingDialogs. The focused key's ring and the next
+     slot's stand outside them. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="wrap_content"
     android:fillViewport="true">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:gravity="center_horizontal"
+        android:orientation="vertical" android:gravity="center_horizontal" android:clipChildren="false" android:clipToPadding="false"
         android:paddingStart="@dimen/space_xl" android:paddingEnd="@dimen/space_xl"
         android:paddingTop="@dimen/space_s" android:paddingBottom="@dimen/space_s">
         <!-- Where the request came from, then the waiting line with the device's name: two lines at most, so a long name
@@ -14,6 +15,6 @@
         <com.limelight.ui.PinSlots android:id="@+id/pairing_pin_value" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_m" android:accessibilityLiveRegion="polite" />
         <GridLayout android:id="@+id/pairing_pin_pad" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_s" android:columnCount="3" android:layoutDirection="ltr" />
+            android:layout_marginTop="@dimen/space_s" android:columnCount="3" android:layoutDirection="ltr" android:clipChildren="false" />
     </LinearLayout>
 </ScrollView>

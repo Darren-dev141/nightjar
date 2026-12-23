@@ -506,6 +506,35 @@ public class PairingApprovalTest {
         }
     }
 
+    /** Which key a gamepad is on, and which slot comes next: what holds them cut their ring down to its corners. */
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void thePadsKeysAndTheNextSlotShowTheirWholeRing() {
+        for (String shape : new String[] {"w400dp-h800dp-port", "w800dp-h480dp-land", "w960dp-h540dp-land-television"}) {
+            org.robolectric.RuntimeEnvironment.setQualifiers(shape);
+            try (ActivityController<ToolbarIconTintTest.Screen> controller =
+                         Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup().visible()) {
+                AlertDialog dialog = dialogs(controller.get(), new Transcript()).showPin(tv(), client(new Transcript(), ""));
+                idle();
+                com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(dialog.getWindow());
+                ViewGroup pad = dialog.findViewById(R.id.pairing_pin_pad);
+                for (int i = 0; i < pad.getChildCount(); i++) {
+                    View key = pad.getChildAt(i);
+                    if (key instanceof android.widget.Space) continue;
+                    assertTrue(key.requestFocus());
+                    assertNull(shape, com.limelight.ui.TvAudit.ringProblem(dialog.getWindow(), key, key));
+                }
+                com.limelight.ui.PinSlots value = dialog.findViewById(R.id.pairing_pin_value);
+                for (int typed = 0; typed < 4; typed++) {
+                    View next = value.getChildAt(typed);
+                    assertNull(shape + ", " + typed + " typed", com.limelight.ui.TvAudit.ringProblem(dialog.getWindow(), next, next));
+                    digit(dialog, 1).performClick();
+                }
+                dialog.dismiss();
+            }
+        }
+    }
+
     @Test
     public void digitKeysTypeAndDeleteErases() {
         try (ActivityController<ToolbarIconTintTest.Screen> controller =
