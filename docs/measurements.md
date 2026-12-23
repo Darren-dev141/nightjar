@@ -130,9 +130,9 @@ stream. The frames of a game at the stream's rate drift past the latest moment, 
 42 s of one such pass, from 3 ms before that moment on. In the last row they were held just before it:
 about one frame in 50 came too late there, so the reserve stayed for all of them, for 5 ms.
 
-Both apply on a screen of 120 Hz or more, and with **Smoothest video** on a slower one too. The reserve
-was measured there in the same way, on the same handheld at 60 Hz with a game at the stream's rate of
-60 fps and the even connection:
+On a screen of 120 Hz or more both modes do both, on a slower one only **Smoothest video** keeps the
+reserve. It was measured there in the same way, on the same handheld at 60 Hz with a game at the stream's
+rate of 60 fps and the even connection:
 
 | **Smoothest video** at 60 Hz, frames ready | Shown twice a minute, 8.1.0 | Now | Decoder to screen, 8.1.0 | Now |
 | --- | --- | --- | --- | --- |
@@ -143,10 +143,19 @@ was measured there in the same way, on the same handheld at 60 Hz with a game at
 As many frames were never seen as were shown twice. Most of the time such a game is far from that moment,
 so a model of the rule puts the cost at 0.6 to 0.7 ms over whole passes. The last row is no upper limit:
 in 8.1.0 so many frames were late there that the reserve was mostly in use as well. With fewer late ones
-it costs up to one refresh, 16.7 ms at 60 Hz. The PC can't move the capture of such a game, so asking it
-2 ms earlier was only measured at 120 Hz, with **Balanced**. On a slower screen **Balanced** still gives
-the reserve back after 0.3 seconds and asks the PC for the same moment as in 8.1.0, because a refresh of
-reserve costs more there.
+it costs up to one refresh, 16.7 ms at 60 Hz.
+
+On a slower screen **Balanced** still gives the reserve back after 0.3 seconds, because a refresh of it
+costs more there. Asking the PC 2 ms earlier helps it all the same, in games faster than the stream. The
+same handheld at 60 Hz, 42 s per run; the first two pairs of runs in the first row had a PC, in all
+others the app played the frames from a file:
+
+| **Balanced** at 60 Hz: game, connection | Shown twice a minute, 8.1.0 | Now | Decoder to screen, 8.1.0 | Now |
+| --- | --- | --- | --- | --- |
+| Twice the stream's rate, even | 69, 60, 76, 80 | 1, 4, 6, 7 | 23.2, 22.7, 23.5, 24.1 ms | 23.2, 23.2, 23.2, 23.3 ms |
+| 1.55 times the stream's rate, even | 109, 95 | 4, 3 | 25.9, 26.2 ms | 24.3, 24.1 ms |
+| Twice the stream's rate, uneven | 102, 82 | 32, 32 | 25.3, 24.6 ms | 25.1, 24.6 ms |
+| 1.55 times the stream's rate, uneven | 96, 108 | 26, 35 | 26.8, 30.1 ms | 25.7, 25.8 ms |
 
 ## A Shield's display queue
 
