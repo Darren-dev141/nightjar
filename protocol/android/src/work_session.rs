@@ -24,7 +24,7 @@ use nightjar_core::http::native_api::workstation::{
 use nightjar_core::http::{
     ClientIdentity, Evidence, HostCapabilities, HostClient, pem_decode_certificate,
 };
-use nightjar_core::video::{BufferType, Frame as EncodedFrame, FrameType};
+use nightjar_core::video::FrameType;
 use nightjar_core::work_audio::{
     Block as AudioBlock, Direction as AudioDirection, PLAYBACK_EXPIRY,
 };
@@ -745,7 +745,9 @@ impl WorkSessionState {
                     let Some(codec) = codec_id(track.format) else {
                         return false;
                     };
-                    let bytes = encode_access_unit(track.format, frame);
+                    // The whole picture as the encoder wrote it. Its buffers follow the packets, so
+                    // one can begin in the middle of a slice and nothing belongs between them.
+                    let bytes = frame.data().to_vec();
                     if bytes.is_empty() || bytes.len() > MAX_SINGLE_VIDEO_FRAME_BYTES {
                         return false;
                     }
@@ -3573,37 +3575,6 @@ fn parse_rwvd(bytes: &[u8], generation: u64) -> Option<(u64, u64, &[u8])> {
         return None;
     }
     Some((window, incarnation, payload))
-}
-
-/// Turns one authenticated Work video frame into a self-contained access unit:
-/// Annex-B parameter sets (VPS, SPS, PPS) followed by the picture data for
-/// H.264/HEVC, or the raw OBU stream for AV1.
-fn encode_access_unit(format: u32, frame: &EncodedFrame) -> Vec<u8> {
-    const START_CODE: [u8; 4] = [0, 0, 0, 1];
-    let av1 = codec_id(format) == Some(3);
-    let mut out = Vec::new();
-    if !av1 {
-        for kind in [BufferType::Vps, BufferType::Sps, BufferType::Pps] {
-            for (buffer_kind, data) in frame.buffer_slices() {
-                if buffer_kind == kind && !data.is_empty() {
-                    out.extend_from_slice(&START_CODE);
-                    out.extend_from_slice(data);
-                }
-            }
-        }
-    }
-    for (buffer_kind, data) in frame.buffer_slices() {
-        if buffer_kind != BufferType::PicData || data.is_empty() {
-            continue;
-        }
-        if av1 || data.starts_with(&START_CODE) || data.starts_with(&[0, 0, 1]) {
-            out.extend_from_slice(data);
-        } else {
-            out.extend_from_slice(&START_CODE);
-            out.extend_from_slice(data);
-        }
-    }
-    out
 }
 
 /// Initiates authenticated `RWBN` kind `5` / `6` Work video negotiation on the live transport.
@@ -8151,15 +8122,37 @@ mod tests {
         )
     }
 
+    /// A picture that fits into one packet.
     fn build_encrypted_rwvd(
         generation: u64,
         window: u64,
         incarnation: u64,
         key: &[u8; 16],
         frame_num: u32,
+        seq: u16,
+        picture: (u8, &[u8]),
+    ) -> Vec<u8> {
+        let mut records = build_encrypted_rwvds(
+            generation,
+            (window, incarnation),
+            key,
+            frame_num,
+            seq,
+            picture,
+        );
+        assert_eq!(records.len(), 1);
+        records.remove(0)
+    }
+
+    /// The records of one picture, as many as it needs.
+    fn build_encrypted_rwvds(
+        generation: u64,
+        (window, incarnation): (u64, u64),
+        key: &[u8; 16],
+        frame_num: u32,
         seq_start: u16,
         (frame_type, payload): (u8, &[u8]),
-    ) -> Vec<u8> {
+    ) -> Vec<Vec<u8>> {
         const PACKET_SIZE: usize = 1392;
         const SLICE: usize = PACKET_SIZE - 16;
         let mut data = vec![1, 0, 0, frame_type];
@@ -8173,34 +8166,40 @@ mod tests {
         data.extend_from_slice(&[0, 0]);
         data.extend_from_slice(payload);
 
-        let mut pkt = vec![0u8; PACKET_SIZE + 16];
-        pkt[0] = 0x90;
-        pkt[2..4].copy_from_slice(&seq_start.to_be_bytes());
-        pkt[4..8].copy_from_slice(&(frame_num * 1500).to_be_bytes());
-        // The stream packet index, which counts on with the sequence.
-        pkt[16..20].copy_from_slice(&(u32::from(seq_start) << 8).to_le_bytes());
-        pkt[20..24].copy_from_slice(&frame_num.to_le_bytes());
-        pkt[24] = 1 | 4 | 2; // single packet frame (start + end)
-        pkt[26] = 0x10;
-        let info: u32 = 1 << 22; // shard 0 of 1, 0% FEC
-        pkt[28..32].copy_from_slice(&info.to_le_bytes());
-        pkt[32..32 + data.len()].copy_from_slice(&data);
-
-        let mut iv = [0u8; 12];
-        iv[..8].copy_from_slice(&u64::from(seq_start).to_le_bytes());
+        let shards = data.chunks(SLICE).len();
         let gcm = nightjar_core::crypto::Gcm::new(key);
-        let tag = gcm.seal_in_place(&iv, &mut pkt).unwrap();
-        let mut datagram = Vec::with_capacity(32 + 12 + 4 + 16 + pkt.len());
-        datagram.extend_from_slice(b"RWVD");
-        datagram.extend_from_slice(&[1, 0, 0, 0]);
-        datagram.extend_from_slice(&generation.to_le_bytes());
-        datagram.extend_from_slice(&window.to_le_bytes());
-        datagram.extend_from_slice(&incarnation.to_le_bytes());
-        datagram.extend_from_slice(&iv);
-        datagram.extend_from_slice(&frame_num.to_le_bytes());
-        datagram.extend_from_slice(&tag);
-        datagram.extend_from_slice(&pkt);
-        datagram
+        let record = |(shard, part): (usize, &[u8])| {
+            let seq = seq_start + shard as u16;
+            let mut pkt = vec![0u8; PACKET_SIZE + 16];
+            pkt[0] = 0x90;
+            pkt[2..4].copy_from_slice(&seq.to_be_bytes());
+            pkt[4..8].copy_from_slice(&(frame_num * 1500).to_be_bytes());
+            // The stream packet index, which counts on with the sequence.
+            pkt[16..20].copy_from_slice(&(u32::from(seq) << 8).to_le_bytes());
+            pkt[20..24].copy_from_slice(&frame_num.to_le_bytes());
+            // Picture data, and the picture's first and last packet.
+            pkt[24] = 1 | (u8::from(shard == 0) << 2) | (u8::from(shard + 1 == shards) << 1);
+            pkt[26] = 0x10;
+            let info = (shards << 22 | shard << 12) as u32; // 0% FEC
+            pkt[28..32].copy_from_slice(&info.to_le_bytes());
+            pkt[32..32 + part.len()].copy_from_slice(part);
+
+            let mut iv = [0u8; 12];
+            iv[..8].copy_from_slice(&u64::from(seq).to_le_bytes());
+            let tag = gcm.seal_in_place(&iv, &mut pkt).unwrap();
+            let mut datagram = Vec::with_capacity(32 + 12 + 4 + 16 + pkt.len());
+            datagram.extend_from_slice(b"RWVD");
+            datagram.extend_from_slice(&[1, 0, 0, 0]);
+            datagram.extend_from_slice(&generation.to_le_bytes());
+            datagram.extend_from_slice(&window.to_le_bytes());
+            datagram.extend_from_slice(&incarnation.to_le_bytes());
+            datagram.extend_from_slice(&iv);
+            datagram.extend_from_slice(&frame_num.to_le_bytes());
+            datagram.extend_from_slice(&tag);
+            datagram.extend_from_slice(&pkt);
+            datagram
+        };
+        data.chunks(SLICE).enumerate().map(record).collect()
     }
 
     #[test]
@@ -8851,6 +8850,111 @@ mod tests {
 
         close_session(opened2.handle, CloseReason::Disconnect).unwrap();
         fixture2.stop();
+    }
+
+    /// Most pictures need more than one packet. The decoder has to get exactly what the PC's
+    /// encoder wrote: a byte more in the middle of a slice damages the picture and all after it.
+    #[test]
+    fn a_picture_of_many_packets_reaches_the_decoder_unchanged() {
+        // One unit behind its start code. Its data never looks like another start code.
+        let unit = |header: &[u8], len: usize| {
+            let mut unit = [&[0, 0, 0, 1], header].concat();
+            unit.extend((unit.len()..len).map(|i| (i * 7 % 251 + 1) as u8));
+            unit
+        };
+        // The second slice's start code lies across the seam: the third packet begins with 0 0 1.
+        let seam = 1368 + 1376;
+        let two = |header: &[u8]| [unit(header, seam - 1), unit(header, 2500)].concat();
+        let h264 = [
+            [unit(&[0x67], 9), unit(&[0x68], 8), unit(&[0x65], 9000)].concat(),
+            two(&[0x41]),
+            unit(&[0x41], 40),
+        ];
+        let hevc = [
+            [
+                unit(&[0x40, 1], 12),
+                unit(&[0x42, 1], 20),
+                unit(&[0x44, 1], 9),
+                unit(&[0x26, 1], 9000),
+            ]
+            .concat(),
+            two(&[0x02, 1]),
+            unit(&[0x02, 1], 40),
+        ];
+        // AV1 has no start codes. Here one packet begins with those bytes by chance.
+        let av1 = [
+            unit(&[0x0a], 9000)[4..].to_vec(),
+            two(&[0x32])[4..].to_vec(),
+            unit(&[0x32], 40)[4..].to_vec(),
+        ];
+        pictures_reach_the_decoder("android_work_video_large_h264", 57, 0x0001, h264);
+        pictures_reach_the_decoder("android_work_video_large_hevc", 58, 0x0100, hevc);
+        pictures_reach_the_decoder("android_work_video_large_av1", 59, 0x1000, av1);
+    }
+
+    /// The first picture is a keyframe.
+    fn pictures_reach_the_decoder(
+        token: &str,
+        generation: u64,
+        format: u32,
+        pictures: [Vec<u8>; 3],
+    ) {
+        let window = ((1u64 << 63) + 17, (1u64 << 63) + 6);
+        let track = nightjar_core::work_video::Track {
+            format,
+            ..default_test_track(window.0, window.1)
+        };
+        let (tok, sent) = (token.to_owned(), pictures.clone());
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
+            let raw = transport.receive().expect("rwbn video");
+            assert_eq!((&raw[..4], raw[5]), (&b"RWBN"[..], 5));
+            let streams = transport
+                .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                    let verified = srv.receive(&tok, generation, raw)?;
+                    let (streams, reply) = verified.video([0x63; 16], &[track], &[], None)?;
+                    if !send(&reply) {
+                        return Err(WorkChannelError::Unavailable);
+                    }
+                    Ok(streams)
+                })
+                .expect("video bind");
+            let mut seq = 1;
+            for (number, bytes) in (1..).zip(&sent) {
+                let picture = (if number == 1 { 2 } else { 1 }, &bytes[..]);
+                let key = &*streams[0].key;
+                let records = build_encrypted_rwvds(generation, window, key, number, seq, picture);
+                for record in &records {
+                    transport.send(record).unwrap();
+                }
+                seq += records.len() as u16;
+            }
+            while transport.receive().is_ok() {}
+        });
+        let opened =
+            open_session(fixture.open_params(token, generation, Role::Control, false)).unwrap();
+        begin_video(opened.handle, false).expect("begin video");
+        poll_until(opened.handle, "video_bound");
+
+        for (number, bytes) in (1..).zip(&pictures) {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let meta = loop {
+                if let Some(meta) = peek_video_frame(opened.handle).unwrap() {
+                    break meta;
+                }
+                assert!(Instant::now() < deadline, "{token}: {number} is missing");
+                assert!(!poll_session(opened.handle).unwrap().request_keyframe);
+            };
+            assert_eq!((meta.frame_number, meta.idr), (number, number == 1));
+            let mut got = vec![0; meta.length];
+            drain_video_frame(opened.handle, &mut got).unwrap();
+            // Zeros can fill up the last packet. A decoder skips them.
+            assert!(got.len() >= bytes.len(), "{token}: {number} is short");
+            let (picture, filling) = got.split_at(bytes.len());
+            assert!(picture == bytes, "{token}: {number} changed");
+            assert!(filling.iter().all(|&byte| byte == 0));
+        }
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        fixture.stop();
     }
 
     /// Java drains nothing while it reads a round of events or opens a codec. The pictures of
