@@ -139,7 +139,11 @@ final class GameRecoveryTestSupport {
     }
 
     static Game recoveryGame() {
-        Game game = Robolectric.buildActivity(Game.class).get();
+        return recoveryGame(Game.class);
+    }
+
+    private static <T extends Game> T recoveryGame(Class<T> screen) {
+        T game = Robolectric.buildActivity(screen).get();
         game.setTheme(R.style.AppTheme);
         PreferenceConfiguration config = new PreferenceConfiguration();
         config.autoReconnect = true;
@@ -156,7 +160,12 @@ final class GameRecoveryTestSupport {
     }
 
     static Game establishedGame() {
-        Game game = recoveryGame();
+        return establishedGame(Game.class);
+    }
+
+    /** A stream that showed video, on {@code screen}: the usual one or a split screen side. */
+    static <T extends Game> T establishedGame(Class<T> screen) {
+        T game = recoveryGame(screen);
         PreferenceConfiguration config = ReflectionHelpers.getField(game, "prefConfig");
         config.videoFormat = PreferenceConfiguration.FormatOption.AUTO;
         ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
