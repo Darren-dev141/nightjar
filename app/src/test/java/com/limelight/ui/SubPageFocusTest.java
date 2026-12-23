@@ -3,11 +3,13 @@ package com.limelight.ui;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ScrollView;
+import android.widget.TextView;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
@@ -151,9 +153,29 @@ public class SubPageFocusTest {
                 assertNotNull(state, focus);
                 assertFalse(state + ": the focus is on " + focus, focus instanceof ScrollView);
                 assertEquals(state, Collections.emptyList(), TvAudit.idleStops(screen.getWindow().getDecorView()));
-                if (state.endsWith("rows")) assertTrue(state + ": the focus is on " + focus, within(content, focus));
+                if (state.endsWith("rows")) {
+                    assertTrue(state + ": the focus is on " + focus, within(content, focus));
+                    Rect ring = new Rect();
+                    assertTrue(focus.getGlobalVisibleRect(ring));
+                    int out = (int) Math.ceil(new FocusRing(screen).outset());
+                    ring.inset(-out, -out);
+                    assertEquals("words the ring of " + focus + " lies on", Collections.emptyList(), wordsUnder(ring, content, focus));
+                }
             }
         }
+    }
+
+    /** A row right under a line of text has its ring across those words. */
+    private static java.util.List<CharSequence> wordsUnder(Rect ring, View view, View focus) {
+        java.util.List<CharSequence> words = new java.util.ArrayList<>();
+        Rect box = new Rect();
+        if (view == focus || view.getVisibility() != View.VISIBLE) return words;
+        if (view instanceof ViewGroup) {
+            for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) words.addAll(wordsUnder(ring, ((ViewGroup) view).getChildAt(i), focus));
+        } else if (view instanceof TextView && !(view instanceof MaterialButton) && view.getGlobalVisibleRect(box) && Rect.intersects(box, ring)) {
+            words.add(((TextView) view).getText());
+        }
+        return words;
     }
 
     /** While a clip is deleted no row can be pressed: the keys scroll the long list. Then a row in sight has the focus, not the list's first. */
