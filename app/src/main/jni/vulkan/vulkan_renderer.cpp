@@ -544,6 +544,8 @@ bool VulkanRenderer::pickDevice() {
                 timestampValidBits_ = families[i].timestampValidBits;
                 timestampPeriodNs_ = props.limits.timestampPeriod;
                 vendorId_ = props.vendorID;
+                driverId_ = std::to_string(props.vendorID) + ':' + std::to_string(props.deviceID) + ' ' +
+                        std::to_string(props.driverVersion);
                 maxViewport_ = static_cast<float>(std::min(props.limits.maxViewportDimensions[0],
                                                            props.limits.maxViewportDimensions[1]));
                 ALOGI("Using %s (Vulkan %u.%u.%u)%s, queue family %u", props.deviceName,

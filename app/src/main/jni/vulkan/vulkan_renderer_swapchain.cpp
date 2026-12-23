@@ -16,13 +16,7 @@ bool VulkanRenderer::ensureSwapchain() {
         return false;
     }
     bool triedShared = false;
-    bool created = createSwapchain(triedShared);
-    if (!created && linearNeedsNewSwapchain_ && !wedged_ && !deviceLost_ && !quit_) {
-        // Only the linear layer failed: the shared image alone, as without it
-        linearNeedsNewSwapchain_ = false;
-        triedShared = false;
-        created = createSwapchain(triedShared);
-    }
+    const bool created = createSwapchain(triedShared);
     if (!created) {
         // A driver can advertise the mode but reject the swapchain, its image,
         // the render pass or views. Retry once with ordinary presentation.
@@ -282,7 +276,7 @@ bool VulkanRenderer::createSwapchain(bool& triedShared) {
     if (shared) {
         const bool confirmed = compressionReport.state == FrontBufferCompression::State::ConfirmedDisabled;
         const char* refusal = setUpLinearLayer(confirmed);
-        if (linearNeedsNewSwapchain_ || wedged_ || deviceLost_) {
+        if (wedged_ || deviceLost_) {
             return false;
         }
         linear = refusal == nullptr;

@@ -51,6 +51,8 @@ struct RendererConfig {
     std::string codec;           // h264, hevc or av1, for pacer traces
     std::string decoderName;     // The MediaCodec decoder, for pacer traces
     std::string traceDirectory;  // Where pacer traces go when enabled (see PacerTrace)
+    std::string linearMark;      // The file for LinearSetUpMark
+    int appVersion = 0;
     // Optional custom Vulkan driver from GpuDriverStore (empty = system libvulkan.so)
     std::string customDriverHooksDir;
     std::string customDriverDir;
@@ -175,6 +177,9 @@ public:
     bool frontBufferUnavailable() const { return frontBufferUnavailable_; }
     // The swapchain is a front buffer
     bool frontBufferActive() const { return frontBuffer_; }
+    // Whether the output window itself holds the picture on screen, for Android's PixelCopy. Draws it
+    // there if it is only in the layer above; false if that didn't work out in time.
+    bool pictureInWindow();
     // The swapchain is a front buffer, compression disable was requested, and the driver did not
     // confirm framebuffer compression is disabled (e.g. Adreno UBWC stayed active), nor is there a
     // linear layer to draw into instead.
@@ -382,8 +387,10 @@ private:
     const char* setUpLinearLayer(bool confirmedUncompressed);
     const char* createLinearBuffer();
     bool linearBufferIsLinear();
-    bool presentBlack();
     bool showLinearLayer();
+    // Draws the picture on screen into the window's own image below the layer and waits for it, for
+    // what reads the window itself and for when the layer goes. True without a layer. Under renderMutex_.
+    bool drawPictureBelow();
     void detachLinearLayer();
     void destroyLinearLayer();
     // Takes the buffer from the display for a draw, or gives it back (toDisplay)
@@ -391,7 +398,7 @@ private:
     void clearRect(VkCommandBuffer cmd, const VkClearColorValue& color, VkRect2D area);
     void beginWholePass(VkCommandBuffer cmd, VkRenderPass renderPass, VkFramebuffer framebuffer);
     void noteLinearSetupLost();
-    bool submitAndWait(const std::function<void(VkCommandBuffer)>& record, VkSemaphore wait, VkSemaphore signal);
+    bool submitAndWait(const std::function<void(VkCommandBuffer)>& record);
     // Draws nothing while the output window has no size (during a rotation or a window change)
     bool outputWindowEmpty_ = false;
     void destroySwapchain();
@@ -488,13 +495,14 @@ private:
         VkRenderPass renderPass = VK_NULL_HANDLE;
         VkFramebuffer framebuffer = VK_NULL_HANDLE;
         VkSemaphore drawn = VK_NULL_HANDLE;
-        VkSemaphore acquired = VK_NULL_HANDLE;  // Of the shared image, presented in black
         bool ready = false;
         bool shown = false;
         bool busy = false;  // Its setup failed with work unfinished: freed with the swapchain
     } linear_;
     bool linearLayerFailed_ = false;        // Not tried again in this stream
-    bool linearNeedsNewSwapchain_ = false;  // Its failure left the shared swapchain unusable
+    std::string driverId_;                  // Tells this driver from another one or another version
+    bool drawBelow_ = false;                // renderFrame() draws into the window's own image
+    int64_t belowDrawnNs_ = 0;
     VkImageLayout renderPassFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
     // VK_KHR_global_priority or VK_EXT_global_priority if the device has either, and whether
     // our queues got high priority with it (createDevice())

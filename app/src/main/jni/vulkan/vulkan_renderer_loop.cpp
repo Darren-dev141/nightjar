@@ -279,6 +279,7 @@ void VulkanRenderer::onWake() {
     std::lock_guard<std::mutex> renderLock(renderMutex_);
 
     if (flags & kWakeHdr) {
+        drawPictureBelow();  // While the output still fits the picture on screen
         std::lock_guard<std::mutex> lock(mutex_);
         if (hdrChanged_) {
             hdrChanged_ = false;

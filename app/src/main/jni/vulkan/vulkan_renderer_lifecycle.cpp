@@ -331,6 +331,7 @@ void VulkanRenderer::stop() {
     renderStopped_ = true;
     alignedDraws_.clear();
     if (device_) {
+        drawPictureBelow();  // Stays on screen when the layer goes
         waitIdle();
     }
     // Even with a GPU that never finished: what draws on the window next is below the layer

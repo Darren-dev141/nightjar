@@ -606,7 +606,7 @@ final class GameRecovery {
                     Math.max(1, Math.round(view.getWidth() * scale)),
                     Math.max(1, Math.round(view.getHeight() * scale)),
                     android.graphics.Bitmap.Config.ARGB_8888);
-            StreamScreenshot.PixelCopier copier = holdCopier != null ? holdCopier : StreamScreenshot::requestPixelCopy;
+            StreamScreenshot.PixelCopier copier = holdCopier != null ? holdCopier : StreamScreenshot.copierFor(renderer);
             copier.copy(surface, copy, result -> {
                 if (hold != begun) return;
                 if (result != android.view.PixelCopy.SUCCESS) {

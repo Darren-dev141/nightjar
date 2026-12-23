@@ -137,6 +137,23 @@ public class GameRecoveryHoldTest {
         }
     }
 
+    @Test public void aPictureThatIsOnlyOnALayerAboveTheSurfaceIsntHeldAsBlack() {
+        Game game = streamOfASilentPc();
+        showPicture(game, PixelCopy.SUCCESS);
+        game.streamRecovery.holdCopier = null;
+        StreamScreenshotTest.LayerRenderer renderer = new StreamScreenshotTest.LayerRenderer(game, false);
+        ReflectionHelpers.setField(renderer, "lastVideoFrameTimeMs", 1L);
+        ReflectionHelpers.setField(game, "decoderRenderer", renderer);
+        try {
+            assertTrue(game.streamRecovery.tryAutomaticRecovery());
+            ShadowLooper.idleMainLooper();
+            assertEquals(1, renderer.asked);
+            assertReconnectScreen("the window below holds no picture", game);
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
     @Test public void aCopyThatNeverAnswersGivesWayToTheReconnectScreen() {
         Game game = streamOfASilentPc();
         showPicture(game, PixelCopy.SUCCESS);

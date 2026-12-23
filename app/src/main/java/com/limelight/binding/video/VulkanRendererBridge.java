@@ -81,7 +81,8 @@ public class VulkanRendererBridge {
                            String customHooksDir, String customDriverDir, String customDriverName) {
             return nativeCreate(output, streamWidth, streamHeight, streamFps, framePacing, jitterBuffer, ditherMode,
                     colorspace, fullRange, tenBit, hlg, displayRefreshHz, codec, decoderName, traceDirectory,
-                    frontBuffer, frameWarpApi, customHooksDir, customDriverDir, customDriverName);
+                    frontBuffer, linearMark(appContext), com.limelight.BuildConfig.VERSION_CODE, frameWarpApi,
+                    customHooksDir, customDriverDir, customDriverName);
         }
 
         @Override
@@ -96,6 +97,11 @@ public class VulkanRendererBridge {
     };
 
     static volatile NativeOps nativeOps = DEFAULT_NATIVE_OPS;
+
+    /** Where the native side notes that it began setting the linear front buffer up; it stands there after a crash. */
+    static String linearMark(Context context) {
+        return context == null ? null : new File(context.getNoBackupFilesDir(), "linear-front-buffer").getPath();
+    }
 
     private static final class ProbeResult {
         final boolean supported;
@@ -537,6 +543,20 @@ public class VulkanRendererBridge {
     }
 
     /**
+     * Call before reading the output window itself (PixelCopy): with the linear front buffer the picture is on a layer
+     * above it, and this draws it into the window. Takes a few milliseconds, and gives up after a few tenths of a second.
+     * False means the window doesn't hold the picture.
+     */
+    boolean pictureInWindow() {
+        if (!gate.enter()) return true;
+        try {
+            return handle == 0 || nativePictureInWindow(handle);
+        } finally {
+            gate.exit();
+        }
+    }
+
+    /**
      * Whether frames are drawn into a front buffer whose GPU driver did not confirm disabling
      * framebuffer compression after it was requested (e.g. Adreno UBWC stayed active). Known once
      * the first frame is drawn.
@@ -848,7 +868,7 @@ public class VulkanRendererBridge {
                                             int framePacing, int jitterBuffer, int ditherMode, int colorspace,
                                             boolean fullRange, boolean tenBit, boolean hlg, float displayRefreshHz,
                                             String codec, String decoderName, String traceDirectory,
-                                            boolean frontBuffer, long frameWarpApi,
+                                            boolean frontBuffer, String linearMark, int appVersion, long frameWarpApi,
                                             String customHooksDir, String customDriverDir, String customDriverName);
     private static native Surface nativeGetDecoderSurface(long handle);
     private static native void nativeNoteReceived(long handle, long hostPtsUs, long receiveTimeUs, long enqueueTimeUs,
@@ -863,6 +883,7 @@ public class VulkanRendererBridge {
     private static native int nativeTakePresentedFrames(long handle);
     private static native boolean nativeIsFrontBufferUnavailable(long handle);
     private static native boolean nativeIsFrontBufferActive(long handle);
+    private static native boolean nativePictureInWindow(long handle);
     private static native boolean nativeIsFrontBufferCompressionUnconfirmed(long handle);
     private static native boolean nativeIsHdrToneMapped(long handle);
     private static native boolean nativeDrawsFrameWarp(long handle);

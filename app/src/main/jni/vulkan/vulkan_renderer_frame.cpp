@@ -15,19 +15,23 @@ using namespace renderer_detail;
 
 bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int64_t showVsyncNs, bool ahead,
                                  int64_t commitNs, bool onArrival) {
-    if (fatal_ || quit_) {
+    const bool below = drawBelow_;
+    if (fatal_ || (quit_ && !below)) {
         return false;
     }
     const int64_t startNs = nowNs();
     // HDR10+ updates travel on a queued buffer. Keep them attached to the
     // right picture even if the stream first starts sending them mid-session.
-    if (hasSharedPresentExt_ && hdrActive_ && frame->hdr10Plus) {
+    if (!below && hasSharedPresentExt_ && hdrActive_ && frame->hdr10Plus) {
         ALOGW("HDR10+ requires per-frame presents, using normal presentation");
         hasSharedPresentExt_ = false;
         swapchainDirty_ = true;
     }
-    if (!ensureSwapchain()) {
-        if (!outputWindowEmpty_) {
+    if (!below && swapchainDirty_ && swapchain_) {
+        drawPictureBelow();  // Shows until the new swapchain's first picture
+    }
+    if (below ? !swapchain_ : !ensureSwapchain()) {
+        if (!below && !outputWindowEmpty_) {
             noteFailure("creating the swapchain", VK_ERROR_INITIALIZATION_FAILED, kFatalFailures * 3);
         }
         return false;
@@ -47,10 +51,10 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
     const bool fenceWaited = result != VK_SUCCESS;
     const int64_t fenceWaitNs = fenceWaited ? nowNs() : 0;
     if (fenceWaited) {
-        result = waitFence(fences_[slot], kFenceTimeoutNs);
+        result = waitFence(fences_[slot], below ? kBelowTimeoutNs : kFenceTimeoutNs);
     }
     if (result != VK_SUCCESS) {
-        if (!quit_) {
+        if (!quit_ && !below) {
             ALOGE("Timed out waiting for the GPU: %d", result);
             noteFailure("waiting for the GPU", result, kFatalFenceTimeouts);
         }
@@ -126,6 +130,9 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
     // retired the surface since its first present, even while the game paused.
     result = sharedImagePresented_ ? vk_.vkGetSwapchainStatusKHR(device_, swapchain_) : acquireImage();
     const int64_t acquireWaitNs = nowNs() - acquireStartNs;
+    if (below && result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+        return false;  // The next picture sees to the window
+    }
     if (result == VK_ERROR_OUT_OF_DATE_KHR) {
         swapchainDirty_ = true;
         if (!ensureSwapchain() || !ensurePipeline()) {
@@ -134,8 +141,7 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
             }
             return false;
         }
-        // Setting up the linear front buffer presents the shared image itself
-        result = sharedImagePresented_ ? VK_SUCCESS : acquireImage();
+        result = acquireImage();
     }
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
         // A timeout is the compositor not taking frames (the screen is off, say), not a failure
@@ -153,12 +159,9 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
 
     const int64_t acquiredNs = nowNs();
     const auto draw = SwapchainDraw::plan(sharedImage_ != VK_NULL_HANDLE, sharedImagePresented_, decoderWait);
-    // The linear front buffer above the shared image, once there is one
-    const bool linear = draw.inPlace && linear_.ready;
-    // The black present below it may have been the first to learn of a rotation or resize since the
-    // swapchain was made, so ask the surface once. Later ones go unseen, as for any front buffer:
-    // Android tells the window only when a buffer is queued.
-    const VkResult imageStatus = linear && !linear_.shown ? VK_SUBOPTIMAL_KHR : result;
+    // The linear front buffer above the shared image, once that has shown a picture
+    const bool linear = draw.inPlace && linear_.ready && !below;
+    const VkResult imageStatus = result;
 
     // Evaluate LUT eligibility and pipeline readiness AFTER image acquisition (and any out-of-date
     // swapchain/render-pass rebuild that may have destroyed pipelines or changed outputHdr_).
@@ -502,7 +505,7 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
 
     const bool shown = result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
     if (draw.transitionToShared && shown) sharedImagePresented_ = true;
-    if (warpApi_ && shown) {
+    if (warpApi_ && shown && !below) {
         warpDrawn_.note(warpCode, warpOut, warpSeq);
         // A present for a later vsync is asked for half a vsync ahead of it (PresentScheduler)
         warpDueNs_ = !onArrival && presentTime.desiredPresentTime != 0 ?

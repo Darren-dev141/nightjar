@@ -158,6 +158,7 @@ inline constexpr int32_t kMaxReaderImages = static_cast<int32_t>(FramePacer::kMa
 
 inline constexpr uint64_t kFenceTimeoutNs = 1'000'000'000;
 inline constexpr uint64_t kAcquireTimeoutNs = 100'000'000;
+inline constexpr uint64_t kBelowTimeoutNs = 100'000'000;  // drawPictureBelow()
 // Once the renderer is stopping, waits for the GPU or a swapchain image are cut to this so
 // stop() returns promptly, and a vkDeviceWaitIdle is bounded the same way
 inline constexpr uint64_t kStopWaitNs = 50'000'000;

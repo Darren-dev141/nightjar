@@ -278,7 +278,8 @@ final class GameMenuActions {
         String appLabel = game.appName != null ? game.appName : (game.app != null ? game.app.getAppName() : null);
         int generation = game.foregroundGeneration;
         android.view.Surface target = surface;
-        game.magnifier.withoutLens(restoreLens -> StreamScreenshot.capture(game, target, textureView, size[0], size[1], appLabel,
+        game.magnifier.withoutLens(restoreLens -> StreamScreenshot.capture(game, target, game.decoderRenderer,
+                textureView, size[0], size[1], appLabel,
                 new StreamScreenshot.Callback() {
                     @Override public void onCaptured() { restoreLens.run(); }
 

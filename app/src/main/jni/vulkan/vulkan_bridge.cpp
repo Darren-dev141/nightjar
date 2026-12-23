@@ -63,7 +63,7 @@ Java_com_limelight_binding_video_VulkanRendererBridge_nativeCreate(
         JNIEnv* env, jclass, jobject outputSurface, jint streamWidth, jint streamHeight, jint streamFps,
         jint framePacing, jint jitterBuffer, jint ditherMode, jint colorspace, jboolean fullRange, jboolean tenBit,
         jboolean hlg, jfloat displayRefreshHz, jstring codec, jstring decoderName, jstring traceDirectory,
-        jboolean frontBuffer, jlong frameWarpApi,
+        jboolean frontBuffer, jstring linearMark, jint appVersion, jlong frameWarpApi,
         jstring customHooksDir, jstring customDriverDir, jstring customDriverName) {
     if (!outputSurface) {
         return 0;
@@ -86,6 +86,8 @@ Java_com_limelight_binding_video_VulkanRendererBridge_nativeCreate(
     config.hdrTransfer = hlg ? vkr::kHdrTransferHlg : vkr::kHdrTransferPq;
     config.displayRefreshHz = displayRefreshHz;
     config.frontBuffer = frontBuffer;
+    config.linearMark = toStdString(env, linearMark);
+    config.appVersion = appVersion;
     // Null unless the stream draws Frame Warp (and the table is one this build knows)
     config.frameWarp = frameWarpApiFrom(frameWarpApi);
     config.codec = toStdString(env, codec);
@@ -225,6 +227,12 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_limelight_binding_video_VulkanRendererBridge_nativeIsFrontBufferActive(JNIEnv*, jclass, jlong handle) {
     VulkanRenderer* renderer = fromHandle(handle);
     return renderer && renderer->frontBufferActive() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_limelight_binding_video_VulkanRendererBridge_nativePictureInWindow(JNIEnv*, jclass, jlong handle) {
+    VulkanRenderer* renderer = fromHandle(handle);
+    return renderer && renderer->pictureInWindow() ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

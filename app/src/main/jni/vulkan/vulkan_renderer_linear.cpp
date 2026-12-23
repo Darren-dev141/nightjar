@@ -1,14 +1,17 @@
 // The linear front buffer: a buffer of our own on a layer above the window's, for drivers that
 // keep the swapchain's shared image compressed (linear_front_buffer.h, nightjar#399).
 //
-// The shared swapchain stays as it is without the layer, showing black below it: it answers for
-// the surface, keeps the compositor refreshing as before, and is what the renderer goes back to
-// when the layer can't be had. Every draw goes into the same buffer, whether or not the display is
+// The shared swapchain stays as it is without the layer and shows the first picture: it answers for
+// the surface, gives the window a buffer of its own size, which the compositor scales the layer by,
+// keeps the compositor refreshing as before, and is what the renderer goes back to when the layer
+// can't be had. Every draw after that one goes into the same buffer, whether or not the display is
 // reading it. The transaction after each draw hands no new picture over; it has the compositor
 // read the buffer once more after the draw, for panels that only refresh when told to.
 
 #include "vulkan_renderer_internal.h"
-#include "../shared_present.h"
+
+#include <chrono>
+#include <thread>
 
 namespace vkr {
 
@@ -38,31 +41,25 @@ const char* VulkanRenderer::setUpLinearLayer(bool confirmedUncompressed) {
             vk_.vkCmdClearAttachments;
     query.api = deviceApiLevel();
     query.format = surfaceFormat_;
-    if (const char* refusal = query.refusal()) {
-        return refusal;
-    }
-
-    const char* failure = createLinearBuffer();
-    if (!failure && !linearBufferIsLinear()) {
-        failure = "the buffer is not linear";
-    }
-    if (!failure && !presentBlack()) {
-        // The swapchain may be left half presented, so it is made again (ensureSwapchain())
-        failure = "could not present the window below it";
-        linearNeedsNewSwapchain_ = true;
-    }
-    if (failure) {
-        ALOGW("No linear front buffer in this stream: %s", failure);
-        linearLayerFailed_ = true;
-        if (linear_.busy) {
-            detachLinearLayer();  // The rest goes with the swapchain
+    struct Layer {
+        VulkanRenderer& renderer;
+        const char* create() { return renderer.createLinearBuffer(); }
+        bool isLinear() { return renderer.linearBufferIsLinear(); }
+        bool stuck() { return renderer.wedged_ || renderer.deviceLost_; }
+        void drop() {
+            renderer.linearLayerFailed_ = true;
+            if (renderer.linear_.busy) {
+                renderer.detachLinearLayer();  // The rest goes with the swapchain
+            }
+            else {
+                renderer.destroyLinearLayer();
+            }
         }
-        else {
-            destroyLinearLayer();
-        }
-    }
-    linear_.ready = !failure;
-    return failure;
+    };
+    const LinearSetUpMark mark {config_.linearMark, std::to_string(config_.appVersion) + " " + driverId_};
+    const char* refusal = vkr::setUpLinearLayer(query, mark, Layer {*this});
+    linear_.ready = !refusal;
+    return refusal;
 }
 
 // Returns what failed, or nullptr. destroyLinearLayer() clears up whatever was made.
@@ -198,8 +195,7 @@ void VulkanRenderer::noteLinearSetupLost() {
 
 // Records and submits work of its own, outside the frames, and waits for it. After a false with
 // linear_.busy, the GPU may still be using what the work touches.
-bool VulkanRenderer::submitAndWait(const std::function<void(VkCommandBuffer)>& record, VkSemaphore wait,
-                                   VkSemaphore signal) {
+bool VulkanRenderer::submitAndWait(const std::function<void(VkCommandBuffer)>& record) {
     VkCommandBufferAllocateInfo allocInfo {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
     allocInfo.commandPool = commandPool_;
     allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
@@ -222,15 +218,9 @@ bool VulkanRenderer::submitAndWait(const std::function<void(VkCommandBuffer)>& r
     }
     bool submitted = false;
     if (result == VK_SUCCESS) {
-        const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         VkSubmitInfo submit {VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        submit.waitSemaphoreCount = wait ? 1 : 0;
-        submit.pWaitSemaphores = &wait;
-        submit.pWaitDstStageMask = &waitStage;
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = &cmd;
-        submit.signalSemaphoreCount = signal ? 1 : 0;
-        submit.pSignalSemaphores = &signal;
         std::lock_guard<std::mutex> lock(queueMutex_);
         result = vk_.vkQueueSubmit(queue_, 1, &submit, fence);
         submitted = result == VK_SUCCESS;
@@ -265,7 +255,7 @@ bool VulkanRenderer::linearBufferIsLinear() {
         }
         vk_.vkCmdEndRenderPass(cmd);
         linearBarrier(cmd, VK_IMAGE_LAYOUT_GENERAL, true);
-    }, VK_NULL_HANDLE, VK_NULL_HANDLE);
+    });
     if (!drawn) return false;
 
     void* pixels = nullptr;
@@ -279,40 +269,31 @@ bool VulkanRenderer::linearBufferIsLinear() {
     return matches;
 }
 
-// Presents the shared image once, in black. The window below the layer then has a buffer of its own
-// size, which the compositor scales the layer by (one MediaCodec left there may be of another size),
-// and nothing old to flash up when the layer goes.
-bool VulkanRenderer::presentBlack() {
-    VkSemaphoreCreateInfo semInfo {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    if (vk_.vkCreateSemaphore(device_, &semInfo, nullptr, &linear_.acquired) != VK_SUCCESS) return false;
-    uint32_t index = 0;
-    VkResult result = vk_.vkAcquireNextImageKHR(device_, swapchain_, kAcquireTimeoutNs, linear_.acquired,
-                                                VK_NULL_HANDLE, &index);
-    bool presented = false;
-    if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
-        presented = submitAndWait([this](VkCommandBuffer cmd) {
-            beginSharedPresent(vk_.vkCmdPipelineBarrier, cmd, sharedImage_);
-            beginWholePass(cmd, renderPass_, framebuffers_.front());
-            clearRect(cmd, {{0.0f, 0.0f, 0.0f, 1.0f}}, {{0, 0}, extent_});
-            vk_.vkCmdEndRenderPass(cmd);
-        }, linear_.acquired, renderDone_.front());
+// With the layer up, the window's own image keeps the stream's first picture: nobody sees it, but
+// PixelCopy reads it, and it shows once the layer goes.
+bool VulkanRenderer::drawPictureBelow() {
+    if (!linear_.shown || belowDrawnNs_ >= lastPresentNs_) return true;
+    if (!current_ || wedged_ || deviceLost_) return false;
+    drawBelow_ = true;
+    const bool drawn = renderFrame(current_);
+    drawBelow_ = false;
+    if (!drawn || waitFence(fences_[(frameCounter_ - 1) % kFramesInFlight], kBelowTimeoutNs) != VK_SUCCESS) {
+        ALOGW("Could not draw the picture into the window below the linear front buffer");
+        return false;
     }
-    if (presented) {
-        VkPresentInfoKHR present {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-        present.waitSemaphoreCount = 1;
-        present.pWaitSemaphores = &renderDone_.front();
-        present.swapchainCount = 1;
-        present.pSwapchains = &swapchain_;
-        present.pImageIndices = &index;
-        std::lock_guard<std::mutex> lock(queueMutex_);
-        result = vk_.vkQueuePresentKHR(queue_, &present);
-        presented = result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
+    belowDrawnNs_ = nowNs();
+    return true;
+}
+
+bool VulkanRenderer::pictureInWindow() {
+    const int64_t deadlineNs = nowNs() + static_cast<int64_t>(kBelowTimeoutNs);
+    std::unique_lock<std::mutex> renderLock(renderMutex_, std::try_to_lock);
+    while (!renderLock.owns_lock()) {
+        if (nowNs() >= deadlineNs) return false;
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+        renderLock.try_lock();
     }
-    if (result == VK_ERROR_DEVICE_LOST) noteLinearSetupLost();
-    // An image taken but never presented leaves its semaphore for the swapchain's end
-    if (!presented) linear_.busy = true;
-    sharedImagePresented_ = presented;
-    return presented;
+    return drawPictureBelow();  // After stop() the layer is gone, unless the GPU never finished
 }
 
 // After a draw was submitted that signals linear_.drawn. False when the layer can't go on.
@@ -363,7 +344,6 @@ void VulkanRenderer::detachLinearLayer() {
 // With nothing of it in use by the GPU
 void VulkanRenderer::destroyLinearLayer() {
     detachLinearLayer();
-    if (linear_.acquired) vk_.vkDestroySemaphore(device_, linear_.acquired, nullptr);
     if (linear_.drawn) vk_.vkDestroySemaphore(device_, linear_.drawn, nullptr);
     if (linear_.framebuffer) vk_.vkDestroyFramebuffer(device_, linear_.framebuffer, nullptr);
     if (linear_.renderPass) vk_.vkDestroyRenderPass(device_, linear_.renderPass, nullptr);

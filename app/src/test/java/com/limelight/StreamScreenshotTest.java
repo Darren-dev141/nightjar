@@ -11,10 +11,12 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Activity;
 import android.app.Application;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.SurfaceTexture;
 import android.net.Uri;
@@ -25,6 +27,10 @@ import android.provider.MediaStore;
 import android.view.PixelCopy;
 import android.view.Surface;
 
+import com.limelight.binding.video.MediaCodecDecoderRenderer;
+import com.limelight.binding.video.MediaCodecHelper;
+import com.limelight.preferences.PreferenceConfiguration;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -32,6 +38,8 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowLooper;
 
 import java.io.File;
@@ -171,6 +179,63 @@ public class StreamScreenshotTest {
         }
         assertArrayEquals(new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, header);
         outFile.delete();
+    }
+
+    /** Android's own copy, which reports whatever the surface holds as copied. */
+    @Implements(PixelCopy.class)
+    public static class SurfaceCopy {
+        static int copies;
+
+        @Implementation
+        protected static void request(Surface source, Bitmap dest, PixelCopy.OnPixelCopyFinishedListener listener,
+                                      Handler handler) {
+            copies++;
+            handler.post(() -> listener.onPixelCopyFinished(PixelCopy.SUCCESS));
+        }
+    }
+
+    /** A renderer whose picture is on a layer above the surface until it draws it there. */
+    static final class LayerRenderer extends MediaCodecDecoderRenderer {
+        final boolean drawsIt;
+        int asked;
+
+        LayerRenderer(Activity activity, boolean drawsIt) {
+            super(activity, new PreferenceConfiguration(), null, 0, false, false, "", null);
+            this.drawsIt = drawsIt;
+        }
+
+        @Override public boolean pictureInSurface() {
+            asked++;
+            return drawsIt;
+        }
+    }
+
+    @Test
+    @Config(shadows = SurfaceCopy.class)
+    public void aPictureOnALayerAboveTheSurfaceIsDrawnIntoItOrTheCopyFails() {
+        Activity activity = Robolectric.buildActivity(Activity.class).get();
+        MediaCodecHelper.initialize(activity, "");
+        SurfaceTexture texture = new SurfaceTexture(0);
+        Surface surface = new Surface(texture);
+        Bitmap copy = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
+        Handler main = new Handler(Looper.getMainLooper());
+        try {
+            for (LayerRenderer renderer : new LayerRenderer[] {null, new LayerRenderer(activity, true),
+                    new LayerRenderer(activity, false)}) {
+                boolean black = renderer != null && !renderer.drawsIt;
+                List<Integer> results = new ArrayList<>();
+                SurfaceCopy.copies = 0;
+                StreamScreenshot.copierFor(renderer).copy(surface, copy, results::add, main);
+                ShadowLooper.idleMainLooper();
+                assertEquals(java.util.Collections.singletonList(black ? PixelCopy.ERROR_SOURCE_NO_DATA : PixelCopy.SUCCESS),
+                        results);
+                assertEquals("a black surface isn't copied", black ? 0 : 1, SurfaceCopy.copies);
+                if (renderer != null) assertEquals(1, renderer.asked);
+            }
+        } finally {
+            surface.release();
+            texture.release();
+        }
     }
 
     @Test

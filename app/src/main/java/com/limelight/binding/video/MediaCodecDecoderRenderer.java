@@ -236,6 +236,12 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     static String formatLatencyOverlay(Context context, double[][] summary, float decodeAverageMs, boolean pyroWave) { return MediaCodecTelemetry.formatLatencyOverlay(context, summary, decodeAverageMs, pyroWave); }
     public boolean hasReceivedVideo() { return lastVideoFrameTimeMs != 0; }
 
+    /** Call before reading the video surface itself; false when it doesn't hold the picture ({@link VulkanRendererBridge}). */
+    public boolean pictureInSurface() {
+        VulkanRendererBridge vulkan = vulkanRenderer;
+        return vulkan == null || vulkan.pictureInWindow();
+    }
+
     /**
      * Whether a picture of this stream was given to the screen, not only received. Asked once a refresh until it is so.
      */

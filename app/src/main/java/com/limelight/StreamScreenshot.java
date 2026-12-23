@@ -21,6 +21,7 @@ import android.provider.MediaStore;
 import android.view.PixelCopy;
 import android.view.Surface;
 import android.view.TextureView;
+import com.limelight.binding.video.MediaCodecDecoderRenderer;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -104,8 +105,8 @@ public final class StreamScreenshot {
      * Captures the pure video surface via {@link PixelCopy} (or {@link TextureView#getBitmap} when
      * no {@link Surface} is available) and writes the PNG into {@code Pictures/Nightjar}.
      */
-    public static void capture(Context context, Surface surface, TextureView textureView,
-                               int width, int height, String appName, Callback callback) {
+    public static void capture(Context context, Surface surface, MediaCodecDecoderRenderer renderer,
+                               TextureView textureView, int width, int height, String appName, Callback callback) {
         Handler mainHandler = new Handler(Looper.getMainLooper());
         if (!isSupported()) {
             deliverFailure(mainHandler, callback, "Requires Android 8.0 or newer");
@@ -122,7 +123,7 @@ public final class StreamScreenshot {
             thread.start();
             Handler copyHandler = new Handler(thread.getLooper());
             captureWithSurface(appContext, surface, width, height, filename,
-                    StreamScreenshot::requestPixelCopy, copyHandler, mainHandler, thread::quitSafely, callback);
+                    copierFor(renderer), copyHandler, mainHandler, thread::quitSafely, callback);
             return;
         }
         if (textureView != null && textureView.isAvailable()) {
@@ -185,7 +186,18 @@ public final class StreamScreenshot {
         }
     }
 
-    static void requestPixelCopy(Surface surface, Bitmap dest,
+    /**
+     * Copies out of the video surface. {@code renderer} is the one drawing into it, or null: its picture may be on a
+     * layer above the surface, and PixelCopy would report a black picture as copied.
+     */
+    static PixelCopier copierFor(MediaCodecDecoderRenderer renderer) {
+        return (surface, dest, listener, handler) -> {
+            if (renderer == null || renderer.pictureInSurface()) requestPixelCopy(surface, dest, listener, handler);
+            else handler.post(() -> listener.onPixelCopyFinished(PixelCopy.ERROR_SOURCE_NO_DATA));
+        };
+    }
+
+    private static void requestPixelCopy(Surface surface, Bitmap dest,
                                          PixelCopy.OnPixelCopyFinishedListener listener, Handler handler) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             PixelCopy.request(surface, dest, listener, handler);
