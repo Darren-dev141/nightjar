@@ -6,7 +6,7 @@ Nightjar implements the DualSense waveform extension that [Vibepollo](https://gi
 
 ## Which settings do I need?
 
-Ordinary vibration needs none, as long as **Settings → Controller → Vibration** isn't **Off**. **Controller test** on the same page shows whether your controller vibrates. The settings below are for games with their own DualSense haptics, and for games that send no vibration at all.
+Ordinary vibration needs none, as long as **Settings → Controller → Vibration** isn't **Off**. **Off** also stops the DualSense haptics described here. **Controller test** on the same page shows whether your controller vibrates. The settings below are for games with their own DualSense haptics, and for games that send no vibration at all.
 
 ### Games with their own DualSense haptics
 
@@ -26,11 +26,15 @@ Ordinary vibration needs none, as long as **Settings → Controller → Vibratio
 
 ### Razer Kishi on Android
 
-1. Set **Emulated controller** to **PlayStation**, connect the Kishi and start a stream. **Desktop** is enough.
-2. Open **Waveform haptics** in the Control Center and choose **Grant USB access**.
+1. Set **Emulated controller** to **PlayStation** and connect the Kishi. Then start a stream: Nightjar looks for the Kishi only at the start. **Desktop** is enough.
+2. Open **Waveform haptics** in the Control Center and choose **Grant USB access** before you start a game. The PC replaces the controller at that moment, and a running game may not notice. After unplugging the Kishi, you have to grant access again.
 3. When the Kishi's line says **Ready**, choose **Test pulse (L → R)**. If you feel it on the left and then on the right, the Kishi can play a game's haptics.
 
-If you feel nothing, or the line says **Unsupported USB layout or Android version** or **Could not open USB haptics interface**, these haptics don't work with your Kishi and device.
+If something is missing:
+
+- **Waiting for controller slot:** press a button on the Kishi.
+- **The test pulse works, but the game stays silent:** check that **Vibration** isn't **Off** and that **Emulated controller** is **PlayStation**. Then start a new stream, and the game after it.
+- **You feel nothing, or Nightjar doesn't detect the connected Kishi:** these haptics don't work with your Kishi and device. The same goes for **Unsupported USB layout or Android version** and **Could not open USB haptics interface**. If **Controller test** shows that the Kishi vibrates, use the settings for other controllers from the table instead.
 
 ### Games that send no vibration
 
