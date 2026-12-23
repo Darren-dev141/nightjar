@@ -135,9 +135,18 @@ final class ControllerRumbleTrial {
     }
 
     /** A try runs, or its controller has a moment to come back: no other controller takes the page meanwhile. */
-    boolean holdsPage(InputDevice other) {
+    boolean holdsPage(int vendorId, int productId) {
         UsbDevice about = unanswered ? null : about();
-        return about != null && !key(other).equals(key(about));
+        return about != null && !GameSirRumbleChoice.key(vendorId, productId).equals(key(about));
+    }
+
+    private boolean holdsPage(InputDevice other) {
+        return holdsPage(other.getVendorId(), other.getProductId());
+    }
+
+    /** Whether the text beside the button is news: a try goes on, or this is how the last one ended. */
+    boolean isNews(int text) {
+        return text != 0 && (about() != null || text != R.string.controller_test_rumble_try_note);
     }
 
     /** Whether the page may turn to {@code other} by itself while it shows no controller. */
@@ -200,8 +209,8 @@ final class ControllerRumbleTrial {
         forgetWaiting();
         log(device, "USB access given");
         clearNote();
-        page.noteChanged();
         open(device);
+        page.noteChanged();
     }
 
     /** No answer, and nothing covers the page: Android never showed its question. */
@@ -389,6 +398,12 @@ final class ControllerRumbleTrial {
         forgetWaiting();
     }
 
+    /** {@link #reset}, and the text about the last try goes too: the page shows another controller now. */
+    void forget() {
+        reset();
+        clearNote();
+    }
+
     private UsbDevice about() {
         return running != null ? running : waiting != null ? waiting : gone;
     }
@@ -400,6 +415,7 @@ final class ControllerRumbleTrial {
                 || about.getProductId() != dev.getProductId()) {
             reset();
         }
+        if (dev != null && !key(dev).equals(noteFor)) clearNote();
     }
 
     void detached(UsbDevice device) {

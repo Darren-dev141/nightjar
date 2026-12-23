@@ -102,8 +102,7 @@
 
     <TextView style="@style/HelpTopic.Heading" android:text="@string/controller_test_rumble"
         android:accessibilityHeading="true" tools:targetApi="p" />
-    <TextView android:id="@+id/controller_test_rumble_note" style="@style/HelpTopic.Body"
-        android:accessibilityLiveRegion="polite" />
+    <TextView android:id="@+id/controller_test_rumble_note" style="@style/HelpTopic.Body" />
     <com.google.android.material.chip.ChipGroup android:id="@+id/controller_test_rumble_actions"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/space_xs"

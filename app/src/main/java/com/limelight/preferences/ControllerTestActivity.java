@@ -326,10 +326,8 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
         if ((event.getFlags() & KeyEvent.FLAG_FALLBACK) != 0) {
             return testing || super.dispatchKeyEvent(event);
         }
-        if (usbController == null && (device == null || dev.getId() != device.getId()) && !outputs.holdsPage(dev)) {
-            select(dev);
-        }
-        if (usbController == null) studio.observe(event);
+        boolean aside = turnTo(dev);
+        if (usbController == null && !aside) studio.observe(event);
         int keyCode = event.getKeyCode();
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         if (keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_BACK) {
@@ -346,6 +344,10 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
             return super.dispatchKeyEvent(event);
         }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            if (aside) {
+                confirmDown = false;
+                return true;
+            }
             if (down) {
                 if (event.getRepeatCount() == 0) confirmDown = true;
                 return true;
@@ -366,9 +368,7 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
         InputDevice dev = event.getDevice();
         if ((event.getSource() & InputDevice.SOURCE_CLASS_JOYSTICK) != 0 && isController(dev, event.getSource()) &&
                 event.getActionMasked() == MotionEvent.ACTION_MOVE) {
-            if (usbController == null && (device == null || dev.getId() != device.getId()) && !outputs.holdsPage(dev)) {
-                select(dev);
-            }
+            if (turnTo(dev)) return true;
             if (usbController == null) studio.observe(event);
             readAxes(event);
             return true;
@@ -378,6 +378,17 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
             return true;
         }
         return super.dispatchGenericMotionEvent(event);
+    }
+
+    /**
+     * The page shows the controller that is used. True if it doesn't now because the one it shows is being tried: then what
+     * {@code dev} sends isn't drawn as the other one's, and its A presses nothing.
+     */
+    private boolean turnTo(InputDevice dev) {
+        if (usbController != null || device != null && dev.getId() == device.getId()) return false;
+        if (outputs.holdsPage(dev.getVendorId(), dev.getProductId())) return true;
+        select(dev);
+        return false;
     }
 
     private void readAxes(MotionEvent event) {
@@ -575,7 +586,7 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
                         || Math.abs(lx) > 0.25f || Math.abs(ly) > 0.25f
                         || Math.abs(rx) > 0.25f || Math.abs(ry) > 0.25f;
                 AbstractController other = activeInput ? findUsbController(stateControllerId) : null;
-                if (other != null) {
+                if (other != null && !outputs.holdsPage(other.getVendorId(), other.getProductId())) {
                     activateUsbController(other);
                 }
             }
@@ -705,7 +716,8 @@ public class ControllerTestActivity extends NightjarActivity implements UsbDrive
             if (!usbControllers.contains(controller)) {
                 usbControllers.add(controller);
             }
-            if (usbController == null) {
+            // During a try its first input turns the page to it, once the try is over.
+            if (usbController == null && !outputs.holdsPage(controller.getVendorId(), controller.getProductId())) {
                 activateUsbController(controller);
             }
         });

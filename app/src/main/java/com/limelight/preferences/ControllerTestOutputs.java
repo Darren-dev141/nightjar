@@ -173,7 +173,7 @@ final class ControllerTestOutputs {
                 InputDevice current = deviceSupplier.get();
                 UsbDevice device = usbSupplier.get() == null ? trial.candidate(current) : null;
                 int text = device != null ? trial.note(device) : usbSupplier.get() == null ? trial.goneNote(current) : 0;
-                if (text != 0) setNote(rumbleNote, rumbleNoteWith(text));
+                if (text != 0) setRumbleNote(text, null);
             }
 
             @Override public void felt(UsbDevice device, GameSirHidRumbleSink sink) {
@@ -566,8 +566,8 @@ final class ControllerTestOutputs {
     }
 
     /** See {@link ControllerRumbleTrial#holdsPage}. */
-    boolean holdsPage(InputDevice other) {
-        return trial.holdsPage(other);
+    boolean holdsPage(int vendorId, int productId) {
+        return trial.holdsPage(vendorId, productId);
     }
 
     /** See {@link ControllerRumbleTrial#mayTurnTo}. */
@@ -577,7 +577,7 @@ final class ControllerTestOutputs {
 
     void selectUsbController(AbstractController controller) {
         // Also a press Android is still asking about: its answer must not make the other controller vibrate.
-        trial.reset();
+        trial.forget();
         short caps = controller.getCapabilities();
         hasTouchpad = (caps & MoonBridge.LI_CCAP_TOUCHPAD) != 0;
         hasMotion = (caps & (MoonBridge.LI_CCAP_ACCEL | MoonBridge.LI_CCAP_GYRO)) != 0;
@@ -753,7 +753,7 @@ final class ControllerTestOutputs {
             rumbleText = context.getString(R.string.controller_test_rumble_disabled_note);
         }
         int trialText = untried != null ? trial.note(untried) : usbController == null ? trial.goneNote(device) : 0;
-        setNote(rumbleNote, trialText != 0 ? rumbleNoteWith(trialText) : rumbleText);
+        setRumbleNote(trialText, rumbleText);
         boolean lightsApi = usbController != null || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
         setNote(lightsNote, lightActions.getChildCount() > 0 ? null : !anyController ?
                 context.getString(R.string.controller_test_waiting_short) : lightsApi ?
@@ -801,6 +801,13 @@ final class ControllerTestOutputs {
         String note = context.getString(text);
         return rumbleDisabledForStreams
                 ? note + "\n" + context.getString(R.string.controller_test_rumble_disabled_note) : note;
+    }
+
+    /** {@code trialText} is about a try, or 0. It is read aloud when a try changes it, not at every change of the controller. */
+    private void setRumbleNote(int trialText, String otherwise) {
+        rumbleNote.setAccessibilityLiveRegion(trial.isNews(trialText)
+                ? View.ACCESSIBILITY_LIVE_REGION_POLITE : View.ACCESSIBILITY_LIVE_REGION_NONE);
+        setNote(rumbleNote, trialText != 0 ? rumbleNoteWith(trialText) : otherwise);
     }
 
     private static void setNote(TextView view, String text) {
