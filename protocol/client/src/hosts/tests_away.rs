@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[path = "../../../traverse/src/tunnel/held.rs"]
 mod held;
 
@@ -383,6 +384,10 @@ struct Pc {
     http: u16,
     https: u16,
     /// Those that reached its HTTP port.
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "windows")),
+        expect(dead_code, reason = "only the test beside another program counts them")
+    )]
     connections: Arc<AtomicUsize>,
     asked: Arc<Mutex<Vec<String>>>,
 }
