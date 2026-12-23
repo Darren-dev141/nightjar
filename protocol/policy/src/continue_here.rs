@@ -64,7 +64,7 @@ pub enum ResumeRefusal {
 pub fn resume_refusal(join: bool, code: i32, message: &str) -> Option<ResumeRefusal> {
     match (code, message.trim()) {
         (409, "The game running on this PC changed") => Some(ResumeRefusal::SessionChanged),
-        (503, "no application or remote monitor to resume") if join => {
+        (503, words) if join && words == NOTHING_TO_RESUME[0] => {
             Some(ResumeRefusal::SessionChanged)
         }
         (409, "Another device is streaming over WebRTC") => Some(ResumeRefusal::BrowserStream),
@@ -72,10 +72,18 @@ pub fn resume_refusal(join: bool, code: i32, message: &str) -> Option<ResumeRefu
     }
 }
 
+/// What Rubylight and the Sunshine hosts say to a `/resume` while nothing runs.
+const NOTHING_TO_RESUME: [&str; 2] = [
+    "no application or remote monitor to resume",
+    "No running app to resume",
+];
+
 /// Whether a PC's refusal of a `/resume` says that nothing runs to resume. A start that resumed only
-/// because the PC still named the game launches it instead: it closed just now, or is closing.
+/// because the PC still named the game launches it instead: it closed just now, or is closing. Only
+/// the known words count: Rubylight answers every failure with 503 and its own text, and a resume
+/// that failed for another reason must not start the game a second time.
 pub fn nothing_to_resume(code: i32, message: &str) -> bool {
-    code == 503 && message.to_ascii_lowercase().contains("resume")
+    code == 503 && NOTHING_TO_RESUME.contains(&message.trim())
 }
 
 pub(crate) fn traced(args: &Value) -> Result<Box<dyn Subject>, String> {
@@ -172,5 +180,23 @@ mod tests {
         assert!(!reads_move_after_end(true, true, false));
         assert!(!reads_move_after_end(false, false, false));
         assert!(!reads_move_after_end(true, false, true));
+    }
+
+    /// Rubylight answers any failure with 503 and its text, and some of those name the resume too.
+    #[test]
+    fn only_a_pc_that_runs_nothing_has_nothing_to_resume() {
+        for words in NOTHING_TO_RESUME {
+            assert!(nothing_to_resume(503, words), "{words}");
+            assert!(nothing_to_resume(503, &format!(" {words}\n")), "{words}");
+            assert!(!nothing_to_resume(409, words), "{words}");
+        }
+        for other in [
+            "the HDR profile could not be applied on resume",
+            "resume failed",
+            "The previous stream is still closing. Try again in a few seconds.",
+            "",
+        ] {
+            assert!(!nothing_to_resume(503, other), "{other}");
+        }
     }
 }
