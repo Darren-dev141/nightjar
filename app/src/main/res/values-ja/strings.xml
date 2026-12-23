@@ -977,6 +977,9 @@
     <string name="ws_switcher_load_apps">アプリを読み込む</string>
     <string name="ws_switcher_load_displays">ディスプレイを読み込む</string>
     <string name="ws_switcher_empty">アプリウィンドウやディスプレイはまだ読み込まれていません。</string>
+    <string name="ws_switcher_next_window">ウィンドウ %1$d/%2$d、次を表示</string>
+    <string name="ws_switcher_no_window_yet">アプリ %1$d のウィンドウはまだありません。</string>
+    <string name="ws_switcher_already_open">アプリ %1$d はすでに開いています。「次を表示」で切り替えられます。</string>
     <string name="ws_perf_image_quality">画質</string>
     <string name="ws_quality_text_full_chroma">テキスト / フルクロマ</string>
     <string name="ws_quality_drawing_3d">描画 / 3D</string>

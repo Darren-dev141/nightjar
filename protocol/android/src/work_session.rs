@@ -46,8 +46,8 @@ use nightjar_core::work_input::{
 };
 use nightjar_core::work_picture::{NoPicture, PictureWatch};
 use nightjar_core::work_video::{
-    Error as VideoError, LayoutRenewal, Negotiation as VideoNegotiation, Pending as VideoPending,
-    Video as WorkVideo,
+    Error as VideoError, Front, LayoutRenewal, Negotiation as VideoNegotiation,
+    Pending as VideoPending, Video as WorkVideo,
 };
 use nightjar_core::work_webauthn::{
     CancelReason as WebAuthnCancelReason, MAX_WEBAUTHN_PAYLOAD, Record as WebAuthnRecord,
@@ -468,6 +468,10 @@ struct WorkSessionState {
     layout_wanted: bool,
     /// When to ask for it, and whether any window is left.
     layout_renewal: LayoutRenewal,
+    /// The window whose pictures go to the decoder. Full desktop shows all it gets.
+    front: Front,
+    /// The host stopped the window in front.
+    front_ended: bool,
     /// Whether the layout to ask for while no window is open is workspace video.
     wanted_workspace: bool,
     /// A window keeps failing and the player doesn't know yet.
@@ -718,6 +722,14 @@ impl WorkSessionState {
                 request_keyframe: false,
             });
         }
+        if !self.video_workspace && !self.front.shows(key) {
+            // There is one decoder, and a picture of another window would restart it. When this
+            // window comes to the front, a new layout starts it with a full picture.
+            return Ok(VideoFeedProjection {
+                queued: false,
+                request_keyframe: false,
+            });
+        }
         let mut request_keyframe = received.request_keyframe;
         let mut queued = false;
         if let Some(picture) = received.picture {
@@ -778,6 +790,8 @@ impl WorkSessionState {
         let controller = lock(&self.controller);
         self.window_failing |= self.layout_renewal.window_ended(window, &controller, now);
         self.layout_wanted = true;
+        self.front_ended |= self.video_workspace || self.front.shows(window);
+        self.front.ended(window);
     }
 
     fn poll_projection(&mut self, event: &str, service: Option<String>) -> PollProjection {
@@ -791,6 +805,9 @@ impl WorkSessionState {
         let old_layout_goes_on =
             self.picture.old_one_goes_on(now) && !self.layout_renewal.none_left(&controller);
         drop(controller);
+        let one_of_several = self.video.is_some() && !self.video_workspace;
+        let (window_shown, windows) =
+            (self.front.position().filter(|_| one_of_several)).unwrap_or_default();
         PollProjection {
             event: event.to_owned(),
             service,
@@ -801,6 +818,8 @@ impl WorkSessionState {
             no_window: self.layout_renewal.no_window(),
             no_picture: self.picture.why().filter(|_| !old_layout_goes_on),
             log: std::mem::take(&mut self.log),
+            windows,
+            window_shown,
             video_workspace: self.video.is_some() && self.video_workspace,
             negotiation_pending: channel_negotiation_pending(self),
         }
@@ -1072,6 +1091,11 @@ pub struct PollProjection {
     /// Each line once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub log: Vec<LogLine>,
+    /// How many windows are open, and which of them is shown, counted from 1. 0 without one.
+    #[serde(default)]
+    pub windows: usize,
+    #[serde(default)]
+    pub window_shown: usize,
     #[serde(default)]
     pub video_workspace: bool,
     #[serde(default)]
@@ -1213,6 +1237,10 @@ enum ChannelOp {
     },
     StopVideo,
     RequestKeyframe,
+    /// Show the next open window instead of the one on the screen.
+    NextWindow,
+    /// A window opened that isn't in the layout yet.
+    FindWindow,
     #[serde(rename = "begin_webauthn")]
     BeginWebAuthn,
     #[serde(rename = "stop_webauthn")]
@@ -1447,6 +1475,8 @@ pub fn open_session_with_binding(
         keyframe_requested: false,
         layout_wanted: false,
         layout_renewal: LayoutRenewal::default(),
+        front: Front::default(),
+        front_ended: false,
         wanted_workspace: false,
         window_failing: false,
         picture: PictureWatch::default(),
@@ -2193,6 +2223,7 @@ fn begin_video_locked(state: &mut WorkSessionState, workspace: bool) -> Result<(
     drop(controller);
     state.keyframe_requested = false;
     state.layout_wanted = false;
+    state.front_ended = false;
     if !used_workspace {
         state.video_workspace = false;
     }
@@ -2281,6 +2312,9 @@ fn finish_pending_video_reply(
             if state.picture.agreed(Instant::now()) && !waiting {
                 state.log_picture(false, "the PC agreed to show it");
             }
+            state
+                .front
+                .accepted(&lock(&state.controller), Instant::now());
             if let Some(channels) = state.channels.as_mut() {
                 let mut controller = lock(&state.controller);
                 let _ = channels.sync(&mut controller);
@@ -2365,6 +2399,20 @@ fn maybe_send_keyframe_request(state: &mut WorkSessionState) -> bool {
 /// asking for the next one.
 fn maybe_renew_layout(state: &mut WorkSessionState, now: Instant) {
     let no_window = state.layout_renewal.no_window();
+    // A layout releases input. Only the end of the window in front may interrupt somebody who
+    // holds a key or a finger down.
+    let held = !lock(&state.controller).held_inputs().is_empty();
+    if held && !no_window && !state.front_ended {
+        return;
+    }
+    let another_window = state.video.is_some()
+        && !state.video_workspace
+        && !negotiation_busy(state)
+        && state.front.ask(now);
+    if another_window {
+        let _ = begin_video_locked(state, false);
+        return;
+    }
     if !state.layout_wanted || !(no_window || state.video.is_some()) || negotiation_busy(state) {
         return;
     }
@@ -2834,6 +2882,8 @@ fn pause_for_resume(state: &mut WorkSessionState, deliberate: bool) -> PollProje
         no_window: false,
         no_picture: None,
         log: std::mem::take(&mut state.log),
+        windows: 0,
+        window_shown: 0,
         video_workspace: false,
         negotiation_pending: false,
     }
@@ -3391,6 +3441,8 @@ pub fn control_channel(handle: i64, op_json: &str) -> Result<SessionSnapshotDto,
                     state.keyframe_requested = true;
                     let _ = maybe_send_keyframe_request(state);
                 }
+                ChannelOp::NextWindow => state.front.choose_next(Instant::now()),
+                ChannelOp::FindWindow => state.front.find_new(),
                 ChannelOp::BeginWebAuthn => {
                     let channels = state
                         .channels
@@ -8904,6 +8956,134 @@ mod tests {
         assert_eq!((meta.incarnation, meta.idr), (incarnation + 1, true));
         assert!(!poll_session(opened.handle).unwrap().negotiation_pending);
 
+        close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        fixture.stop();
+    }
+
+    /// Two programs change all the time. Android has one decoder, which would restart with every
+    /// picture of the other one. The player goes to the next window twice, and then the one in
+    /// front ends.
+    #[test]
+    fn only_the_window_in_front_reaches_the_decoder() {
+        let token = "android_work_video_front";
+        let generation = 56u64;
+        let (first, second) = ((1u64 << 63) + 16, (1u64 << 63) + 17);
+        let incarnation = (1u64 << 63) + 8;
+        let tok = token.to_owned();
+        let layouts = [
+            vec![first, second],
+            vec![first, second],
+            vec![first, second],
+            vec![first],
+        ];
+        let rounds = layouts.len() as u8;
+
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
+            for (round, windows) in layouts.into_iter().enumerate() {
+                let raw = transport.receive().expect("rwbn video");
+                assert_eq!((&raw[..4], raw[5]), (&b"RWBN"[..], 5));
+                let tracks: Vec<_> = windows
+                    .iter()
+                    .map(|window| default_test_track(*window, incarnation + round as u64))
+                    .collect();
+                let streams = transport
+                    .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                        let verified = srv.receive(&tok, generation, raw)?;
+                        let nonce = [0x91 + round as u8; 16];
+                        let (streams, reply) = verified.video(nonce, &tracks, &[], None)?;
+                        if !send(&reply) {
+                            return Err(WorkChannelError::Unavailable);
+                        }
+                        Ok(streams)
+                    })
+                    .expect("video bind");
+                for number in 1..=20u32 {
+                    for (track, stream) in tracks.iter().zip(&streams) {
+                        let (window, incarnation) = (track.window, track.incarnation);
+                        let (key, sequence) = (&*stream.key, number as u16);
+                        let picture = if number == 1 {
+                            build_encrypted_rwvd_idr(
+                                generation,
+                                window,
+                                incarnation,
+                                key,
+                                number,
+                                sequence,
+                            )
+                        } else {
+                            build_encrypted_rwvd(
+                                generation,
+                                window,
+                                incarnation,
+                                key,
+                                number,
+                                sequence,
+                                (1, &[0, 0, 0, 1, 0x41, 0x9a, 0x24, 0x6c, 0x41]),
+                            )
+                        };
+                        transport.send(&picture).unwrap();
+                    }
+                }
+                if round == 2 {
+                    // The window in front ends.
+                    let (track, key) = (&tracks[1], &*streams[1].key);
+                    let mut end = b"RWVD\x01\0\0\0".to_vec();
+                    end.extend_from_slice(&generation.to_le_bytes());
+                    end.extend_from_slice(&track.window.to_le_bytes());
+                    end.extend_from_slice(&track.incarnation.to_le_bytes());
+                    end.extend_from_slice(&nightjar_core::work_video::end_of_track(key, track));
+                    transport.send(&end).unwrap();
+                }
+            }
+            while let Ok(raw) = transport.receive() {
+                assert_ne!(
+                    (&raw[..4], raw[5]),
+                    (&b"RWBN"[..], 5),
+                    "a layout for nothing"
+                );
+            }
+        });
+
+        let opened =
+            open_session(fixture.open_params(token, generation, Role::Control, false)).unwrap();
+        let capabilities = WorkstationCapabilities {
+            window_end: true,
+            ..Default::default()
+        };
+        set_capabilities(opened.handle, capabilities, false).unwrap();
+        begin_video(opened.handle, false).expect("begin video");
+
+        let deadline = Instant::now() + Duration::from_secs(20);
+        for round in 0..rounds {
+            // The last one, the next one, the last one again, the one left.
+            let front = [second, first, second, first][usize::from(round)];
+            for number in 1..=20 {
+                let meta = loop {
+                    assert!(Instant::now() < deadline, "round {round}: picture {number}");
+                    let poll = poll_session(opened.handle).unwrap();
+                    assert!(!poll.request_keyframe, "round {round}");
+                    if poll.windows > 0 {
+                        let shown = if front == first { 1 } else { 2 };
+                        let windows = if round == 3 { 1 } else { 2 };
+                        let position = (poll.window_shown, poll.windows);
+                        assert!(number == 1 || position == (shown, windows), "round {round}");
+                    }
+                    if let Some(meta) = peek_video_frame(opened.handle).unwrap() {
+                        break meta;
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                };
+                assert_eq!(
+                    (meta.window, meta.frame_number, meta.idr),
+                    (front, number, number == 1),
+                    "round {round}"
+                );
+                drain_video_frame(opened.handle, &mut vec![0; meta.length]).unwrap();
+            }
+            if round < 2 {
+                control_channel(opened.handle, r#"{"op":"next_window"}"#).unwrap();
+            }
+        }
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
         fixture.stop();
     }

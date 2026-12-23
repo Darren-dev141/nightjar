@@ -60,6 +60,14 @@ public final class WorkVideoDecoder {
         boolean onFrameRendered(long window, long incarnation, long revision, int width, int height);
 
         void onPresentationBlanked(long window);
+
+        /**
+         * A full picture of another window, or of this one after a new layout, is about to take
+         * the place of {@code window}. Its last picture may stay on the screen until then.
+         */
+        default void onWindowChanging(long window) {
+            onPresentationBlanked(window);
+        }
     }
 
     /** Testable hardware seam around one platform decoder instance. */
@@ -343,8 +351,8 @@ public final class WorkVideoDecoder {
                 }
                 releaseCodecLocked();
                 setBlankedLocked(true);
-                if (hadCodec) {
-                    notifyBlankedLocked(previousWindow);
+                if (hadCodec && presentationListener != null) {
+                    presentationListener.onWindowChanging(previousWindow);
                 }
                 CodecSink created = null;
                 try {

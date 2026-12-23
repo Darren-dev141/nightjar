@@ -434,6 +434,26 @@ public interface WorkSessionBridge {
         return controlChannel("{\"op\":\"begin_video\",\"workspace\":" + workspace + "}");
     }
 
+    /** Shows the next open window instead of the one on the screen. */
+    default boolean showNextWindow() {
+        return controlChannel("{\"op\":\"next_window\"}");
+    }
+
+    /** A window opened that the session doesn't know yet. It asks for all of them and shows the new one. */
+    default boolean findNewWindow() {
+        return controlChannel("{\"op\":\"find_window\"}");
+    }
+
+    /** How many windows are open in Work, 0 on the full desktop. */
+    default int openWindows() {
+        return 0;
+    }
+
+    /** Which of them is shown, counted from 1. */
+    default int windowShown() {
+        return 0;
+    }
+
     /** Acknowledges that a decoded frame actually rendered onto a live surface. */
     default boolean confirmVideoPresented(long surfaceId, long incarnation, long revision) {
         return false;

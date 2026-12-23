@@ -979,6 +979,9 @@
     <string name="ws_switcher_load_apps">Carregar apps</string>
     <string name="ws_switcher_load_displays">Carregar telas</string>
     <string name="ws_switcher_empty">Nenhuma janela de aplicativo ou tela carregada ainda.</string>
+    <string name="ws_switcher_next_window">Janela %1$d de %2$d, mostrar a próxima</string>
+    <string name="ws_switcher_no_window_yet">O aplicativo %1$d ainda não tem janela.</string>
+    <string name="ws_switcher_already_open">O aplicativo %1$d já está aberto. “Mostrar a próxima” leva até ele.</string>
     <string name="ws_perf_image_quality">Qualidade de imagem</string>
     <string name="ws_quality_text_full_chroma">Texto / croma completo</string>
     <string name="ws_quality_drawing_3d">Desenho / 3D</string>

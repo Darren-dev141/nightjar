@@ -5,11 +5,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -27,6 +29,8 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+
+import java.util.concurrent.TimeUnit;
 
 /** Verifies opaque blank cover and touch/stylus/mouse/scroll/keyboard routing through WorkInputRouter. */
 @RunWith(RobolectricTestRunner.class)
@@ -63,6 +67,40 @@ public class WorkSurfaceHostTest {
                 View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY));
         host.layout(0, 0, 1000, 500);
+    }
+
+    /** Between two windows the last picture stays, but only for a moment and without input. */
+    @Test
+    public void theCoverWaitsAMomentWhileAnotherWindowComes() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class)) {
+            WorkSurfaceHost host = new WorkSurfaceHost(controller.get());
+            controller.setup().get().setContentView(host);
+            WorkInputRouter router = new WorkInputRouter(new WorkTestBridge(), null);
+            host.setInputRouter(router);
+            layout(host);
+            host.setSurfaceTarget(7, 1, 800, 800);
+            host.setBlanked(false);
+            host.setBlankedSoon();
+            assertTrue(host.isBlanked());
+            assertEquals(View.GONE, host.blankCover().getVisibility());
+            assertEquals("not stretched", 500, host.surfaceView().getLayoutParams().width);
+            assertEquals(0, host.surfaceId());
+            assertEquals("input would go to the window before", 0, router.surfaceId());
+            host.setSurfaceTarget(8, 1, 800, 400);
+            host.setBlanked(false);
+            assertEquals("the new window's shape", 1000,
+                    host.surfaceView().getLayoutParams().width);
+            shadowOf(Looper.getMainLooper()).idleFor(5, TimeUnit.SECONDS);
+            assertEquals("its picture came", View.GONE, host.blankCover().getVisibility());
+            assertEquals(8, router.surfaceId());
+
+            host.setBlankedSoon();
+            shadowOf(Looper.getMainLooper()).idleFor(499, TimeUnit.MILLISECONDS);
+            assertEquals(View.GONE, host.blankCover().getVisibility());
+            shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MILLISECONDS);
+            assertEquals(View.VISIBLE, host.blankCover().getVisibility());
+        }
     }
 
     @Test

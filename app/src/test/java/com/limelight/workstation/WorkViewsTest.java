@@ -882,8 +882,17 @@ public class WorkViewsTest {
                 @Override public void onSelectDisplay(WorkHostState.Display display) {
                     selected.add("display:" + display.id);
                 }
+                @Override public void onNextWindow() {
+                    selected.add("next");
+                }
             });
+            switcher.setWindows(1, 1);
             switcher.show();
+            assertFalse(texts(switcher).stream().anyMatch(text -> text.startsWith("Window")));
+            switcher.setWindows(2, 3);
+            click(switcher, "Window 2 of 3, show the next one");
+            assertEquals(Collections.singletonList("next"), selected);
+            selected.clear();
             assertEquals(View.VISIBLE, switcher.getVisibility());
             assertTrue(switcher.isOpen());
             assertTrue(texts(switcher).stream().anyMatch(text -> text.contains("App 101")));

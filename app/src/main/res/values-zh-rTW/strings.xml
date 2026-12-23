@@ -977,6 +977,9 @@
     <string name="ws_switcher_load_apps">載入應用程式</string>
     <string name="ws_switcher_load_displays">載入顯示器</string>
     <string name="ws_switcher_empty">尚未載入應用程式視窗或顯示器。</string>
+    <string name="ws_switcher_next_window">視窗 %1$d/%2$d，顯示下一個</string>
+    <string name="ws_switcher_no_window_yet">應用程式 %1$d 還沒有視窗。</string>
+    <string name="ws_switcher_already_open">應用程式 %1$d 已開啟。點選「顯示下一個」即可切換過去。</string>
     <string name="ws_perf_image_quality">畫面品質</string>
     <string name="ws_quality_text_full_chroma">文字 / 全色度</string>
     <string name="ws_quality_drawing_3d">繪圖 / 3D</string>

@@ -983,6 +983,9 @@
     <string name="ws_switcher_load_apps">Wczytaj aplikacje</string>
     <string name="ws_switcher_load_displays">Wczytaj ekrany</string>
     <string name="ws_switcher_empty">Nie wczytano jeszcze żadnych okien aplikacji ani ekranów.</string>
+    <string name="ws_switcher_next_window">Okno %1$d z %2$d, pokaż następne</string>
+    <string name="ws_switcher_no_window_yet">Aplikacja %1$d nie ma jeszcze okna.</string>
+    <string name="ws_switcher_already_open">Aplikacja %1$d jest już otwarta. „Pokaż następne” prowadzi do jej okna.</string>
     <string name="ws_perf_image_quality">Jakość obrazu</string>
     <string name="ws_quality_text_full_chroma">Tekst / pełna chrominancja</string>
     <string name="ws_quality_drawing_3d">Rysowanie / 3D</string>

@@ -977,6 +977,9 @@
     <string name="ws_switcher_load_apps">앱 불러오기</string>
     <string name="ws_switcher_load_displays">디스플레이 불러오기</string>
     <string name="ws_switcher_empty">불러온 앱 창이나 디스플레이가 아직 없습니다.</string>
+    <string name="ws_switcher_next_window">창 %1$d/%2$d, 다음 창 표시</string>
+    <string name="ws_switcher_no_window_yet">앱 %1$d에 아직 창이 없습니다.</string>
+    <string name="ws_switcher_already_open">앱 %1$d이(가) 이미 열려 있습니다. ‘다음 창 표시’로 이동할 수 있습니다.</string>
     <string name="ws_perf_image_quality">화질</string>
     <string name="ws_quality_text_full_chroma">텍스트 / 풀 크로마</string>
     <string name="ws_quality_drawing_3d">드로잉 / 3D</string>

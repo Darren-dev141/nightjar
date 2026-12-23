@@ -416,6 +416,11 @@ public final class HostCapabilities {
         }
     }
 
+    /** False for a version that is missing or unreadable, and for the pre-releases of {@code minimum}. */
+    public static boolean rubylightAtLeast(String version, String minimum) {
+        return versionAtLeast(parseRubylightVersion(version), parseRubylightVersion(minimum));
+    }
+
     static boolean versionAtLeast(long[] version, long[] minimum) {
         if (version == null) return false;
         for (int i = 0; i < minimum.length; i++) {

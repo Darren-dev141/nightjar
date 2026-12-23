@@ -539,4 +539,38 @@ public class WorkVideoDecoderTest {
         assertEquals(Arrays.asList(Boolean.FALSE, Boolean.TRUE), blankHistory);
         assertEquals(Collections.singletonList(101L), blankedWindows);
     }
+
+    @Test
+    public void theLastPictureMayStayWhileAnotherWindowTakesItsPlace() {
+        FakeFactory factory = new FakeFactory();
+        List<Long> changing = new ArrayList<>();
+        List<Long> blanked = new ArrayList<>();
+        WorkVideoDecoder decoder = new WorkVideoDecoder(factory, null, null);
+        decoder.setPresentationListener(new WorkVideoDecoder.FramePresentationListener() {
+            @Override
+            public boolean onFrameRendered(long window, long incarnation, long revision,
+                                           int width, int height) {
+                return true;
+            }
+
+            @Override
+            public void onPresentationBlanked(long window) {
+                blanked.add(window);
+            }
+
+            @Override
+            public void onWindowChanging(long window) {
+                changing.add(window);
+            }
+        });
+        decoder.setSurface(0L, surface());
+        decoder.decode(frame(101L, "h264", 1280, 720, true, 1, "idr-first"));
+        decoder.decode(frame(102L, "h264", 800, 600, true, 1, "idr-second"));
+        assertEquals(Collections.singletonList(101L), changing);
+        assertTrue("Nothing covers the last picture", blanked.isEmpty());
+        assertEquals(2, factory.sinks.size());
+        assertEquals("The old picture never reaches the new decoder", 1,
+                factory.last().queued.size());
+        assertFalse(decoder.isBlanked());
+    }
 }

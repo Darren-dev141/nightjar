@@ -44,6 +44,8 @@ public final class WorkHostState {
     public interface Listener {
         void onWorkStateChanged(@NonNull WorkHostState state);
         default void onWorkError(@NonNull String action, @NonNull NativeApiException error) { }
+        /** The PC accepted to start a program. */
+        default void onAppLaunched(long appId) { }
         /** Retained paused file state was revoked, mismatched or discarded; delete owned staging. */
         default void onRetainedFilesDiscarded() { }
 
@@ -502,6 +504,11 @@ public final class WorkHostState {
             this.appId = appId;
             this.state = state == null ? "unknown" : state;
             this.presentation = presentation;
+        }
+
+        boolean sameAs(App other) {
+            return appId == other.appId && state.equals(other.state)
+                    && Objects.equals(presentation, other.presentation);
         }
     }
 
@@ -3582,6 +3589,52 @@ public final class WorkHostState {
                 });
     }
 
+    /**
+     * Reads the programs again beside everything else. {@code then} gets them, or null if there was
+     * no answer, which is no error to anybody. Only a list that changed is told to the listeners.
+     */
+    void readApps(@NonNull java.util.function.Consumer<List<App>> then) {
+        final String attachment = attachmentToken;
+        final AttachmentIdentity bound = currentIdentity;
+        if (attachment == null || attachment.isEmpty() || bound == null) {
+            then.accept(null);
+            return;
+        }
+        final long gen = generation != 0 ? generation : 1;
+        final long request = nextRequestId();
+        worker.execute(() -> {
+            Json.Obj answer = null;
+            try {
+                if (matchesAttachment(bound)) {
+                    answer = client.workstationApps(
+                            NativeWorkstation.OperationRequest.appsList(attachment, gen, request));
+                }
+            } catch (NativeApiException | RuntimeException ignored) {
+                // The next read or the next status says what is wrong.
+            }
+            final Json.Obj json = answer;
+            main.execute(() -> {
+                if (json == null || !matchesAttachment(bound)) {
+                    then.accept(null);
+                    return;
+                }
+                List<App> before = apps;
+                try {
+                    parseApps(json);
+                } catch (RuntimeException malformed) {
+                    then.accept(null);
+                    return;
+                }
+                boolean same = before.size() == apps.size();
+                for (int i = 0; same && i < before.size(); i++) {
+                    same = before.get(i).sameAs(apps.get(i));
+                }
+                then.accept(apps);
+                if (!same) notifyChanged();
+            });
+        });
+    }
+
     public void launchApp(long appId) {
         final String attachment = attachmentToken;
         final long gen = generation != 0 ? generation : 1;
@@ -3597,6 +3650,7 @@ public final class WorkHostState {
                     lastMessage = text("ws_msg_app_launch_requested",
                             "Launch requested for app %1$d.", appId);
                     notifyChanged();
+                    for (Listener listener : listeners) listener.onAppLaunched(appId);
                 });
     }
 

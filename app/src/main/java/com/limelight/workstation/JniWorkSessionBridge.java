@@ -542,6 +542,8 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     private volatile boolean lastKeyframeRequested;
     private final AtomicBoolean windowFailing = new AtomicBoolean();
     private volatile boolean noWindowOpen;
+    private volatile int openWindows;
+    private volatile int windowShown;
     @Nullable private volatile String noPicture;
     private volatile boolean videoLive;
     private volatile boolean videoWorkspace;
@@ -1651,6 +1653,16 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     }
 
     @Override
+    public int openWindows() {
+        return connected ? openWindows : 0;
+    }
+
+    @Override
+    public int windowShown() {
+        return connected ? windowShown : 0;
+    }
+
+    @Override
     @Nullable
     public String noPicture() {
         return connected ? noPicture : null;
@@ -1659,6 +1671,8 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     private void readPictureState(@NonNull Json.Obj poll) {
         if (poll.optBoolean("window_failing", false)) windowFailing.set(true);
         noWindowOpen = poll.optBoolean("no_window", false);
+        openWindows = poll.optInt("windows", 0);
+        windowShown = poll.optInt("window_shown", 0);
         noPicture = poll.isNull("no_picture") ? null : poll.optString("no_picture", "");
         Json.Arr lines = poll.optArray("log");
         for (int i = 0; lines != null && i < lines.length(); i++) {

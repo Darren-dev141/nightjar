@@ -1035,6 +1035,9 @@
     <string name="ws_switcher_load_apps">Load apps</string>
     <string name="ws_switcher_load_displays">Load displays</string>
     <string name="ws_switcher_empty">No app windows or displays loaded yet.</string>
+    <string name="ws_switcher_next_window">Window %1$d of %2$d, show the next one</string>
+    <string name="ws_switcher_no_window_yet">App %1$d has no window yet.</string>
+    <string name="ws_switcher_already_open">App %1$d is already open. “Show the next one” leads to it.</string>
     <string name="ws_perf_image_quality">Image quality</string>
     <string name="ws_quality_text_full_chroma">Text / full chroma</string>
     <string name="ws_quality_drawing_3d">Drawing / 3D</string>

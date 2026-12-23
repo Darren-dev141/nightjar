@@ -19,6 +19,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, Weak};
 use std::time::{Duration, Instant};
 
+mod front;
+pub use front::Front;
+
 /// Shortest and longest wait between two requests for a new keyframe or layout.
 const KEYFRAME_REQUEST_MIN: Duration = Duration::from_secs(1);
 const KEYFRAME_REQUEST_MAX: Duration = Duration::from_secs(30);
@@ -816,7 +819,7 @@ mod tests {
         }
     }
 
-    fn accept_tracks(
+    pub(super) fn accept_tracks(
         controller: &mut WindowController,
         stamp: FrameStamp,
         revision: u64,
@@ -864,12 +867,12 @@ mod tests {
         assert_eq!(next_keyframe_wait(Some(last), after(61 + 120)), secs(1));
     }
 
-    fn shown(window: u64, incarnation: u64) -> SurfaceKey {
+    pub(super) fn shown(window: u64, incarnation: u64) -> SurfaceKey {
         SurfaceKey::new(WindowId::new(window), Incarnation::new(incarnation))
     }
 
     /// The host gives a window new numbers in every layout.
-    fn track_in(layout: u64, window: u64) -> Track {
+    pub(super) fn track_in(layout: u64, window: u64) -> Track {
         Track {
             incarnation: layout,
             ..track(window)

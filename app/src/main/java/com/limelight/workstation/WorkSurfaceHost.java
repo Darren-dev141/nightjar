@@ -49,6 +49,11 @@ public final class WorkSurfaceHost extends FrameLayout {
     private int surfaceWidth;
     private int surfaceHeight;
     private boolean blanked = true;
+    static final long WINDOW_CHANGE_MS = 500;
+    private final Runnable coverLate = () -> {
+        setBlanked(true);
+        setSurfaceTarget(0L, 0L, 0, 0);
+    };
 
     public WorkSurfaceHost(@NonNull Context context) {
         super(context);
@@ -179,9 +184,24 @@ public final class WorkSurfaceHost extends FrameLayout {
      * picture shows, as in a stream: screen timeout would pause the session under its viewer.
      */
     public void setBlanked(boolean blanked) {
+        removeCallbacks(coverLate);
         this.blanked = blanked;
         blankCover.setVisibility(blanked ? VISIBLE : GONE);
         setKeepScreenOn(!blanked);
+    }
+
+    /**
+     * The picture is no longer valid, and another window's is about to take its place. The last
+     * one stays on the screen as it is, but without input and not for longer than
+     * {@link #WINDOW_CHANGE_MS}.
+     */
+    public void setBlankedSoon() {
+        surfaceId = 0L;
+        surfaceIncarnation = 0L;
+        if (inputRouter != null) inputRouter.setSurface(0L, 0L, 0, 0);
+        if (blanked) return;
+        blanked = true;
+        postDelayed(coverLate, WINDOW_CHANGE_MS);
     }
 
     public boolean isBlanked() {

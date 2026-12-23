@@ -983,6 +983,9 @@
     <string name="ws_switcher_load_apps">Загрузить приложения</string>
     <string name="ws_switcher_load_displays">Загрузить дисплеи</string>
     <string name="ws_switcher_empty">Окна приложений и дисплеи ещё не загружены.</string>
+    <string name="ws_switcher_next_window">Окно %1$d из %2$d, показать следующее</string>
+    <string name="ws_switcher_no_window_yet">У приложения %1$d пока нет окна.</string>
+    <string name="ws_switcher_already_open">Приложение %1$d уже открыто. К нему ведёт «Показать следующее».</string>
     <string name="ws_perf_image_quality">Качество изображения</string>
     <string name="ws_quality_text_full_chroma">Текст / полная цветность</string>
     <string name="ws_quality_drawing_3d">Рисование / 3D</string>

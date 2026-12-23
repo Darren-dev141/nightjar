@@ -11,6 +11,7 @@ import android.widget.ScrollView;
 
 import com.limelight.R;
 import com.limelight.nativeapi.KnownCapabilities;
+import com.limelight.nativeapi.NativeCapabilities;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.PairingManager;
@@ -445,6 +446,10 @@ public final class HomeDestinations {
             final String hostUuid = pc.uuid;
             controller.setAgentAuthEpochSupplier(() -> KnownCapabilities.agentAuthEpoch(hostUuid));
             controller.setAgentAuthAllowedSupplier(() -> KnownCapabilities.agentControlAllowed(hostUuid));
+            controller.setHostVersionSupplier(() -> {
+                NativeCapabilities known = NativeCapabilities.parseOptional(KnownCapabilities.of(hostUuid));
+                return known == null ? null : known.hostVersion;
+            });
             controllerUuid = hostUuid;
             force = true;
         }

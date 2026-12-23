@@ -29,6 +29,7 @@ class WorkTestBridge implements WorkSessionBridge {
     final List<String> capabilityCalls = new ArrayList<>();
     boolean windowFailing;
     boolean noWindowOpen;
+    int openWindows;
     String noPicture;
     final List<short[]> microphoneBlocks = new ArrayList<>();
     final List<String> fileBegins = new ArrayList<>();
@@ -451,6 +452,11 @@ class WorkTestBridge implements WorkSessionBridge {
     @Override
     public boolean isNoWindowOpen() {
         return noWindowOpen;
+    }
+
+    @Override
+    public int openWindows() {
+        return openWindows;
     }
 
     @Override

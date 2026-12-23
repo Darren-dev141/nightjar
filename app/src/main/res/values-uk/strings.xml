@@ -983,6 +983,9 @@
     <string name="ws_switcher_load_apps">Завантажити застосунки</string>
     <string name="ws_switcher_load_displays">Завантажити дисплеї</string>
     <string name="ws_switcher_empty">Вікна застосунків і дисплеї ще не завантажено.</string>
+    <string name="ws_switcher_next_window">Вікно %1$d з %2$d, показати наступне</string>
+    <string name="ws_switcher_no_window_yet">Застосунок %1$d ще не має вікна.</string>
+    <string name="ws_switcher_already_open">Застосунок %1$d уже відкрито. До нього веде «Показати наступне».</string>
     <string name="ws_perf_image_quality">Якість зображення</string>
     <string name="ws_quality_text_full_chroma">Текст / повна кольоровість</string>
     <string name="ws_quality_drawing_3d">Малювання / 3D</string>

@@ -979,6 +979,9 @@
     <string name="ws_switcher_load_apps">Uygulamaları yükle</string>
     <string name="ws_switcher_load_displays">Ekranları yükle</string>
     <string name="ws_switcher_empty">Henüz uygulama penceresi veya ekran yüklenmedi.</string>
+    <string name="ws_switcher_next_window">Pencere %1$d / %2$d, sonrakini göster</string>
+    <string name="ws_switcher_no_window_yet">%1$d numaralı uygulamanın henüz penceresi yok.</string>
+    <string name="ws_switcher_already_open">%1$d numaralı uygulama zaten açık. “Sonrakini göster” o pencereye götürür.</string>
     <string name="ws_perf_image_quality">Görüntü kalitesi</string>
     <string name="ws_quality_text_full_chroma">Metin / tam kroma</string>
     <string name="ws_quality_drawing_3d">Çizim / 3D</string>
