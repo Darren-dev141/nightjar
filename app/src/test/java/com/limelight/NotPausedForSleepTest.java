@@ -17,7 +17,6 @@ import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowLooper;
-import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.shadows.ShadowToast;
 
 import java.util.concurrent.TimeUnit;
@@ -88,17 +87,34 @@ public class NotPausedForSleepTest {
     }
 
     @Test
-    public void nothingIsSaidWhereNoGameKeptRunningOrADayLater() {
+    public void nothingIsSaidWhereNoGameKeptRunning() {
         device(true, false);
         list.setup();
         for (String reason : new String[] {"no_session", "no_owned_process", "disabled_for_app"}) {
             NotPausedForSleep.keep(app, reason, "");
             assertNull(reason, said());
         }
+    }
+
+    @Test
+    public void itIsSaidForADayAndNotLater() {
+        device(true, false);
+        long minute = TimeUnit.MINUTES.toMillis(1);
+        keptBefore(NotPausedForSleep.KEPT_MS - minute);
+        list.setup();
+        assertEquals(BATTLEYE, said());
+
+        ShadowToast.reset();
         list.pause();
-        NotPausedForSleep.keep(app, "anti_cheat_detected", "BattlEye");
-        ShadowSystemClock.advanceBy(NotPausedForSleep.KEPT_MS + 1, TimeUnit.MILLISECONDS);
+        keptBefore(NotPausedForSleep.KEPT_MS + minute);
         list.resume();
         assertNull(said());
+    }
+
+    /** The refusal came that long ago by the clock on the wall, which Robolectric does not move for the app's own code. */
+    private void keptBefore(long ms) {
+        NotPausedForSleep.keep(app, "anti_cheat_detected", "BattlEye");
+        app.getSharedPreferences(NotPausedForSleep.FILE, Context.MODE_PRIVATE).edit()
+                .putLong(NotPausedForSleep.AT, System.currentTimeMillis() - ms).apply();
     }
 }

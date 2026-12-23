@@ -22,9 +22,9 @@ import java.lang.ref.WeakReference;
  * front and unlocked, whichever that is. In one short line, which names an anti-cheat: a toast shows no more than two.
  */
 final class NotPausedForSleep {
-    private static final String FILE = "not_paused_for_sleep";
+    static final String FILE = "not_paused_for_sleep";
     private static final String ANTI_CHEAT = "anti_cheat";
-    private static final String AT = "at";
+    static final String AT = "at";
     /** Later nobody connects it with that evening's game. */
     static final long KEPT_MS = 24 * 60 * 60 * 1000L;
     /** How often a screen that is in front looks whether the device is awake and unlocked. */
