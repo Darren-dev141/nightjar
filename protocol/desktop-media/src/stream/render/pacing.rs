@@ -80,7 +80,7 @@ impl Streaming {
         scanout_display(self.plan.display, kms_hz)
     }
 
-    pub(super) fn active_refresh_hz(&self) -> f32 {
+    pub(in crate::stream) fn active_refresh_hz(&self) -> f32 {
         self.active_display().refresh_hz
     }
 

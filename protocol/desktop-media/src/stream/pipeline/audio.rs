@@ -865,6 +865,54 @@ impl Audio {
         self.open_sdl_stream(device);
     }
 
+    /// Moves the sound to the output picked during the stream, if one was. What was queued for the
+    /// old output is dropped: it would play late on the new one.
+    fn follow_picked_output(&mut self) {
+        let Some(output) = lock(&self.shared.audio_output_picked).take() else {
+            return;
+        };
+        if output.trim() == self.output_device.trim() {
+            return;
+        }
+        eprintln!(
+            "nightjar: audio: the sound moves to {}",
+            if output.trim().is_empty() {
+                "the system's default output"
+            } else {
+                "the output picked"
+            }
+        );
+        self.output_device = output;
+        self.no_output_noted = false;
+        if self.channels == 0 {
+            return;
+        }
+        let Some(playout) = self.playout.clone() else {
+            return;
+        };
+        #[cfg(windows)]
+        if self.wasapi.is_some() || self.channels == super::super::wasapi::CHANNELS {
+            // The old one first: its thread lets go of the playout as it ends.
+            drop(self.wasapi.take());
+            lock(&playout).stop();
+            if self.open_wasapi(playout) || self.channels == super::super::wasapi::CHANNELS {
+                return;
+            }
+            // The decoder gives WASAPI's rate, whatever plays it.
+            self.sample_rate = WASAPI_RATE;
+        }
+        #[cfg(target_vendor = "apple")]
+        {
+            self.core_audio = None;
+            if self.open_core_audio() {
+                return;
+            }
+        }
+        #[cfg(not(windows))]
+        drop(playout);
+        self.open_sdl();
+    }
+
     /// Re-evaluates SDL playback device routing when an audio device was added or removed.
     fn maybe_reopen_on_hotplug(&mut self) {
         #[cfg(windows)]
@@ -974,8 +1022,26 @@ impl Audio {
         let decoder = decoder.with_target_rate(self.sample_rate, WASAPI_RATE);
         let playout_frame_samples =
             scaled_frame_samples(self.sample_rate, WASAPI_RATE, frame_samples);
-        // The picked output device too: WASAPI resolves its name, falling back to the default
-        // output (said in the log) when no active endpoint has that name.
+        let playout = Arc::new(Mutex::new(Playout::with_sample_rate(
+            decoder,
+            WASAPI_RATE,
+            playout_frame_samples,
+            0,
+        )));
+        self.playout = Some(playout.clone());
+        if !self.open_wasapi(playout) && self.channels != super::super::wasapi::CHANNELS {
+            // The decoder now gives WASAPI's rate, whatever plays it.
+            self.sample_rate = WASAPI_RATE;
+            return false;
+        }
+        true
+    }
+
+    /// Opens the picked output through WASAPI for `playout`, which gives its rate. WASAPI resolves
+    /// the name, falling back to the default output (said in the log) when no active endpoint has
+    /// it. False when none opened; 7.1.4, which nothing else plays, says so.
+    #[cfg(windows)]
+    fn open_wasapi(&mut self, playout: Arc<Mutex<Playout>>) -> bool {
         match super::super::wasapi::Output::open_named(
             &self.output_device,
             self.channels,
@@ -983,15 +1049,10 @@ impl Audio {
         ) {
             Ok(output) => {
                 let period = output.period_frames();
-                let playout = Arc::new(Mutex::new(Playout::with_sample_rate(
-                    decoder,
-                    WASAPI_RATE,
-                    playout_frame_samples,
-                    period,
-                )));
+                lock(&playout).set_device_frames(period);
                 {
                     let mut q = lock(&output.queue);
-                    q.playout = Some(playout.clone());
+                    q.playout = Some(playout);
                     q.stream_gain = self.shared.stream_gain.clone();
                     q.stream_muted = self.shared.stream_muted.clone();
                 }
@@ -999,30 +1060,21 @@ impl Audio {
                     "nightjar: audio: {} channels through WASAPI ({} Hz -> {} Hz), {} frames a period",
                     self.channels, self.sample_rate, WASAPI_RATE, period
                 );
-                self.playout = Some(playout);
                 self.wasapi = Some(output);
                 self.output_open(true);
+                true
             }
             Err(e) => {
                 eprintln!(
                     "nightjar: no WASAPI output for {} channels ({e})",
                     self.channels
                 );
-                self.playout = Some(Arc::new(Mutex::new(Playout::with_sample_rate(
-                    decoder,
-                    WASAPI_RATE,
-                    playout_frame_samples,
-                    0,
-                ))));
-                if self.channels != super::super::wasapi::CHANNELS {
-                    // The decoder now gives WASAPI's rate, whatever plays it.
-                    self.sample_rate = WASAPI_RATE;
-                    return false;
+                if self.channels == super::super::wasapi::CHANNELS {
+                    self.say_no_output();
                 }
-                self.say_no_output();
+                false
             }
         }
-        true
     }
 
     /// Plays `self.playout` through CoreAudio directly. False leaves it to SDL.
@@ -1511,6 +1563,7 @@ impl AudioRenderer for Audio {
                 .audio_bytes
                 .fetch_add(bytes.len() as u64, Ordering::Relaxed);
         }
+        self.follow_picked_output();
         self.maybe_reopen_on_hotplug();
         let Some(playout) = self.playout.as_ref().cloned() else {
             return;
@@ -1687,6 +1740,22 @@ mod drop_tests {
             0,
             "Drop must release callback Arc::into_raw"
         );
+    }
+
+    /// Split screen's Control Center picks another output while the stream plays.
+    #[test]
+    fn a_picked_output_is_taken_once_and_kept_for_the_next_opening() {
+        let shared = Shared::new(Arc::new(|| {}), 4);
+        let mut audio = Audio::new(shared.clone(), 0, "Speakers".into());
+        audio.follow_picked_output();
+        assert_eq!(audio.output_device, "Speakers", "nothing was picked");
+        *lock(&shared.audio_output_picked) = Some("Headset".into());
+        audio.follow_picked_output();
+        assert_eq!(audio.output_device, "Headset");
+        assert!(lock(&shared.audio_output_picked).is_none(), "taken");
+        *lock(&shared.audio_output_picked) = Some(String::new());
+        audio.follow_picked_output();
+        assert_eq!(audio.output_device, "", "back to the system's default");
     }
 
     /// A hung SDL output left behind would hang the next start and the end of the app with it.

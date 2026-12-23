@@ -30,6 +30,8 @@ final class GlassControlDrawable extends Drawable {
         DANGER,
         /** A row inside a group: no fill until it is touched. */
         ROW,
+        /** A row with a switch at its end, which says itself that it is on: the row stays as it is. */
+        SWITCH,
         /** Rows standing together. Never takes state. */
         GROUP,
         /**
@@ -99,6 +101,7 @@ final class GlassControlDrawable extends Drawable {
                 if (highContrast) strokes = color(glass, R.attr.nightjarDangerBorder);
                 break;
             case ROW:
+            case SWITCH:
                 fillColor = 0;
                 break;
             case GROUP:
@@ -148,7 +151,7 @@ final class GlassControlDrawable extends Drawable {
         boolean nowFocused = false, nowChecked = false, nowHovered = false, nowPressed = false;
         for (int s : state) {
             if (s == android.R.attr.state_focused) nowFocused = true;
-            else if (s == android.R.attr.state_checked) nowChecked = true;
+            else if (s == android.R.attr.state_checked) nowChecked = kind != Kind.SWITCH;
             // A key's or toggle row's selection is its on state: a button with a custom background is not checkable (T9-18).
             else if (s == android.R.attr.state_selected && (kind == Kind.KEY || kind == Kind.ROW)) nowChecked = true;
             else if (s == android.R.attr.state_pressed) nowPressed = true;

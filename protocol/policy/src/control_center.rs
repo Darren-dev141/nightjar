@@ -1,4 +1,4 @@
-//! The in-stream Control Center on both clients. Four tabs group the available actions into
+//! The in-stream Control Center on both clients. The available actions are grouped into
 //! modules, with Return to stream and the ways out under every page. Each offered tile has
 //! one home. A single Shortcuts card opens the full list and editor.
 //!
@@ -37,10 +37,12 @@ pub enum Module {
     Guests,
     /// Reconnecting and ending the PC's session.
     Power,
+    /// Split screen: who plays where, the bitrate share, and a second PC beside this stream.
+    Split,
 }
 
 impl Module {
-    pub const ALL: [Module; 8] = [
+    pub const ALL: [Module; 9] = [
         Module::Quick,
         Module::Picture,
         Module::Audio,
@@ -49,11 +51,12 @@ impl Module {
         Module::Controller,
         Module::Guests,
         Module::Power,
+        Module::Split,
     ];
 
     /// The name under its icon on the rail: `key` names Android's `control_center_<key>` string
-    /// and `en` is the English text the desktop translates. One short word, so eight fit a
-    /// phone's width.
+    /// and `en` is the English text the desktop translates. One short word or two, so four
+    /// fit side by side on a phone.
     pub fn label(self) -> Label {
         let (key, en) = match self {
             Module::Quick => ("quick", "Quick"),
@@ -64,6 +67,7 @@ impl Module {
             Module::Controller => ("controller", "Controller"),
             Module::Guests => ("guests", "Guests"),
             Module::Power => ("power", "Power"),
+            Module::Split => ("split", "Split screen"),
         };
         Label { key, en }
     }
@@ -115,6 +119,7 @@ pub fn module_of(tile: &str) -> Option<Module> {
         | "mouse_cursor"
         | "keyboard_keys" => Module::Controller,
         "guests" => Module::Guests,
+        "split_screen" => Module::Split,
         // Quick Suspend: the host offers one of the two, as its game runs or waits paused.
         "suspend_game" | "resume_game" | "reconnect" | "end_host_session" | "end_session" => {
             Module::Power
@@ -536,7 +541,8 @@ mod tests {
                 Module::Pc,
                 Module::Controller,
                 Module::Guests,
-                Module::Power
+                Module::Power,
+                Module::Split
             ]
         );
         assert!(
@@ -755,7 +761,8 @@ mod tests {
             Module::Pc,
             "Clips is skipped while it has nothing"
         );
-        assert_eq!(dock.step(Module::Power, true), Module::Power);
+        assert_eq!(dock.step(Module::Power, true), Module::Split);
+        assert_eq!(dock.step(Module::Split, true), Module::Split);
         assert_eq!(
             dock.step(Module::Clips, true),
             Module::Quick,
@@ -767,7 +774,7 @@ mod tests {
     fn module_names_are_stable_and_short() {
         for module in Module::ALL {
             assert_eq!(Module::parse(module.key()), Some(module));
-            assert!(module.label().en.chars().count() <= 10, "{module:?}");
+            assert!(module.label().en.chars().count() <= 12, "{module:?}");
         }
         assert_eq!(Module::parse("more"), None);
     }

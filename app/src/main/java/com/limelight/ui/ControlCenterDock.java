@@ -1,5 +1,6 @@
 /**
- * The Control Center over a stream: one floating panel with the game's name over a line of facts, the modules, the chosen module's
+ * The Control Center over a stream: one floating panel with the game's name over a line of facts, over a split
+ * screen the switch between its sides ({@link ControlCenterSides}), the modules, the chosen module's
  * page of tiles, switches and rows, and under every page Return to stream, Disconnect and Quit game. It stands at the end edge of a
  * wide window (a TV, a handheld, an unfolded fold, a phone on its side) and at the bottom of an upright phone
  * ({@link ControlCenterFrame}).
@@ -54,6 +55,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
     private final ActionSheet.FooterBar exits;
     private final Map<MaterialButton, Integer> exitMarks = new LinkedHashMap<>();
     private final ControlCenterHeader header;
+    private final ControlCenterSides sides;
     private final ControlCenterModules rail;
     private final ControlCenterFrame frame;
     private final ControlCenterPage page;
@@ -63,7 +65,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
     private final Set<Integer> handledKeys = new HashSet<>();
     private List<String> modules = new ArrayList<>();
     private String placement, shownModule;
-    private boolean compact, footInPage;
+    private boolean compact, footInPage, overBoth;
     private MaterialButton primary;
     private CharSequence primaryLabel;
     private Runnable backHandler, onClosed, onClosing;
@@ -115,6 +117,9 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         panel.setClipToPadding(false);
         header = new ControlCenterHeader(context, title, () -> { if (backHandler != null) backHandler.run(); });
         panel.addView(header.view);
+        sides = new ControlCenterSides(context);
+        panel.addView(sides.view(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
         rail = new ControlCenterModules(context);
         rail.setCallbacks(module -> { if (onSelect != null) onSelect.accept(module); }, () -> {
             View target = first();
@@ -143,9 +148,12 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         frame = new ControlCenterFrame(context, panel, this);
         setContentView(frame);
         surface = new ControlCenterSurface(owner, panel, glass);
-        View decor = owner.getWindow().getDecorView();
+        // Over a whole split screen its shape is that screen's, as with one stream, and not the half's it acts on.
+        Window over = StreamWindow.dialogWindow(owner);
+        overBoth = over != null;
+        View decor = (overBoth ? over : owner.getWindow()).getDecorView();
         float density = res.getDisplayMetrics().density;
-        android.content.res.Configuration config = res.getConfiguration();
+        android.content.res.Configuration config = (overBoth ? over.getContext().getResources() : res).getConfiguration();
         decide(decor.getWidth() > 0 ? decor.getWidth() : Math.round(config.screenWidthDp * density),
                 decor.getHeight() > 0 ? decor.getHeight() : Math.round(config.screenHeightDp * density));
         assemble();
@@ -157,7 +165,13 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         float density = res.getDisplayMetrics().density;
         float widthDp = width / density;
         float heightDp = height / density;
-        String form = ViewportScaler.form(res.getConfiguration(), widthDp);
+        android.content.res.Configuration config = res.getConfiguration();
+        if (overBoth) {
+            config = new android.content.res.Configuration(config);
+            config.orientation = width > height ? android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                    : android.content.res.Configuration.ORIENTATION_PORTRAIT;
+        }
+        String form = ViewportScaler.form(config, widthDp);
         String now = ControlCenterModel.placement(form, widthDp, heightDp);
         int nextHeightDp = Math.round(heightDp);
         boolean tight = television || widthDp < 600f || ControlCenterCards.isMediumWindow(context, nextHeightDp);
@@ -192,11 +206,28 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         header.heading.setMaxLines(low ? 1 : 2);
         header.subtitle.setMaxLines(low ? 1 : 2);
         margins(rail.view(), gap, 0);
+        placeSides(low, gap);
         // The page brings the ring's room itself: it starts and ends this much closer to its neighbours.
         margins(pageBox, gap - spacing, footInPage ? 0 : gap - spacing);
         placeFooter();
         placeActions();
         frame.place(sheet, compact, radii, page.scroll());
+    }
+
+    /**
+     * In a low window a split screen's side switch, which names both games, stands in place of the title rather than
+     * under it: the page keeps the room it has over one stream. A page a level down has its title and Back.
+     */
+    private void placeSides(boolean low, int gap) {
+        boolean instead = low && !isSheet() && sides.showing();
+        header.view.setVisibility(instead ? View.GONE : View.VISIBLE);
+        margins(sides.view(), instead ? 0 : gap, 0);
+    }
+
+    private void placeSides() {
+        boolean tight = compact && !isSheet();
+        placeSides(ControlCenterCards.isLowWindow(context, windowHeightDp), context.getResources().getDimensionPixelSize(
+                tight && !television ? R.dimen.control_center_part_gap_tight : R.dimen.control_center_part_gap));
     }
 
     // Under the page, always in sight; a phone's low window with large type has no room for both, so there they scroll with it.
@@ -226,6 +257,20 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         rail.setModules(shown, selected);
         shownModule = selected;
         showTriggers();
+    }
+
+    /**
+     * The two sides of a split screen, over the modules: the one this Control Center acts on is marked, and choosing the
+     * other shows that one. Null names for a stream with the screen to itself.
+     */
+    void setSides(String[] names, int shown, Runnable showOther) {
+        sides.set(names, shown, showOther);
+        placeSides();
+    }
+
+    /** A side's name in the switch, or null without a split screen. */
+    MaterialButton side(int side) {
+        return sides.entry(side);
     }
 
     private void showTriggers() {
@@ -311,6 +356,8 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         backHandler = handler;
         header.setOnPage(handler != null);
         rail.view().setVisibility(handler != null ? View.GONE : View.VISIBLE);
+        sides.setHidden(handler != null);
+        placeSides();
         showTriggers();
     }
 
@@ -337,6 +384,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
     void setCapsShown(boolean shown) {
         capsShown = shown;
         page.setCapsShown(shown);
+        sides.setCapsShown(shown);
         showTriggers();
     }
 
@@ -544,6 +592,7 @@ public final class ControlCenterDock extends Dialog implements ControlCenterFram
         if (vendor != padVendor) {
             padVendor = vendor;
             header.setPadVendor(vendor);
+            sides.setPadVendor(vendor);
         }
         if (!capsShown) {
             setCapsShown(true);

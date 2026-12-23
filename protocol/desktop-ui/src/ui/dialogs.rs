@@ -1069,8 +1069,8 @@ use menus::{
     PIN_LENGTH, PopoverOptions, next_of, pin_pad, popover, short_window, stored_favourite,
 };
 pub(super) use menus::{
-    approve_dialog, classic_of, game_menu, hide_keys_of, hover_takes_focus, open_game_of,
-    open_on_start_action, short_device_name, waking,
+    SheetChoice, approve_dialog, choice_sheet, classic_of, game_menu, hide_keys_of,
+    hover_takes_focus, open_game_of, open_on_start_action, short_device_name, waking,
 };
 use parts::{asking_line, choice_row, name_dialog, two_rows, waiting_line, waiting_width};
 pub(super) use parts::{

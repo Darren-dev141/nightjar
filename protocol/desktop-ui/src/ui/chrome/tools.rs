@@ -203,6 +203,20 @@ impl Launcher {
         }
     }
 
+    /// Split screen's setup, beside the PC picker, once there are two PCs to share the screen.
+    pub(super) fn split_button(&mut self, ui: &mut Ui, rect: Rect) {
+        let on = self.screen == Screen::SplitScreen;
+        let said = tr("Split screen");
+        let tone = if on { Tone::Selected } else { Tone::Quiet };
+        let face = Face::new(Some(Icon::Split), "", tone, Size::CONTROL).said(said);
+        let id = Id::unique("top-split-screen");
+        let response = button_in(ui, rect, id, face, true).on_hover_text(said);
+        self.focus_chrome(&response, "top-split-screen");
+        if response.clicked() && !on {
+            self.open(Screen::SplitScreen);
+        }
+    }
+
     /// Help, `on` while it is the page. True when it was pressed.
     pub(super) fn help_button(&mut self, ui: &mut Ui, rect: Rect, on: bool) -> bool {
         let tone = if on { Tone::Selected } else { Tone::Bare };
@@ -266,6 +280,7 @@ mod tests {
             current: Some(0),
             field: FIELD_W,
             picker: 144.0,
+            split: 0.0,
             tools: 87.0,
         };
         let all = Fit {
@@ -291,5 +306,12 @@ mod tests {
         assert!(cut.words && cut.picker < 144.0 && cut.picker >= PICKER_LEAST);
         let least = fit(&parts, 520.0, true);
         assert_eq!((least.icons, least.words), (true, false));
+        // Split screen's button takes its room from the same parts, in the same order.
+        let split = Parts {
+            split: 60.0,
+            ..parts
+        };
+        assert_eq!(fit(&split, 1200.0, true), all);
+        assert_eq!(fit(&split, 960.0, true), fit(&parts, 900.0, true));
     }
 }

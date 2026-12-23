@@ -41,6 +41,8 @@ pub enum Icon {
     Eye,
     EyeOff,
     Monitor,
+    /// Split screen: a screen cut in two.
+    Split,
     Work,
     Gear,
     Plus,
@@ -201,6 +203,10 @@ const fn drawing(icon: Icon) -> Drawing {
         Icon::Monitor => lines(
             "M5.4 4h13.2A2.4 2.4 0 0 1 21 6.4V14a2.4 2.4 0 0 1-2.4 2.4H5.4A2.4 2.4 0 0 1 3 14V6.4A2.4 2.4 0 0 \
              1 5.4 4ZM12 16.4V20M8.4 20h7.2",
+        ),
+        Icon::Split => lines(
+            "M5.4 4.8h13.2A2.4 2.4 0 0 1 21 7.2v9.6a2.4 2.4 0 0 1-2.4 2.4H5.4A2.4 2.4 0 0 1 3 16.8V7.2A2.4 \
+             2.4 0 0 1 5.4 4.8ZM12 4.8v14.4",
         ),
         Icon::Work => lines(
             "M5.4 4h8.2A2.4 2.4 0 0 1 16 6.4v5.7a2.4 2.4 0 0 1-2.4 2.4H5.4A2.4 2.4 0 0 1 3 12.1V6.4A2.4 2.4 0 \
@@ -606,6 +612,7 @@ mod tests {
         Icon::Eye,
         Icon::EyeOff,
         Icon::Monitor,
+        Icon::Split,
         Icon::Work,
         Icon::Gear,
         Icon::Plus,

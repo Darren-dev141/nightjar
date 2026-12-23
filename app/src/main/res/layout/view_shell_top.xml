@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The bar of a wide window and a TV, the same on every page: the mark and the name, the destinations, Search and the PC picker.
+<!-- The bar of a wide window and a TV, the same on every page: the mark and the name, the destinations, Search, split screen and the PC picker.
      ShellTopBar gives each its place; ShellFrame puts it on the page. -->
 <com.limelight.ui.ShellTopBar xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/shell_top" android:layout_width="match_parent" android:layout_height="@dimen/shell_top_height">
@@ -10,5 +10,6 @@
         android:textAppearance="@style/TextAppearance.Nightjar.Brand" android:textColor="?attr/colorOnSurface" />
     <include layout="@layout/view_shell_bar" android:layout_width="wrap_content" android:layout_height="@dimen/shell_item_height" />
     <include layout="@layout/view_shell_search" />
+    <include layout="@layout/view_shell_split" />
     <include layout="@layout/view_shell_pc" />
 </com.limelight.ui.ShellTopBar>

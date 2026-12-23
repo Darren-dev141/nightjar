@@ -609,7 +609,11 @@ impl Streaming {
 
     /// Whether a display plane may still take the pictures (`kms_scanout`).
     pub(in crate::stream) fn kms_usable(&self) -> bool {
-        if lut::gates_direct_paths(self.lut.is_active()) {
+        // In split screen only the side that presents holds the planes, with a plane for the
+        // other side (`split::set_split_planes`).
+        if lut::gates_direct_paths(self.lut.is_active())
+            || (self.split.is_some() && self.split_planes().is_none())
+        {
             return false;
         }
         #[cfg(target_os = "linux")]
@@ -622,7 +626,9 @@ impl Streaming {
     /// renderer, as before, with a notice the first time the planes give up.
     #[cfg(target_os = "linux")]
     pub(super) fn scan_out(&mut self, decoded: &pipeline::Decoded) -> bool {
-        if lut::gates_direct_paths(self.lut.is_active()) {
+        let half = self.split_planes();
+        if lut::gates_direct_paths(self.lut.is_active()) || (self.split.is_some() && half.is_none())
+        {
             return false;
         }
         let Some(kms) = self.kms.as_mut().filter(|kms| kms.usable()) else {
@@ -630,9 +636,13 @@ impl Streaming {
         };
         let (scaling, top) = (self.settings.video_scaling, self.settings.align_video_top);
         let result = match self.texture.scanout_hdr(decoded) {
-            Ok(hdr) => kms.prepare(decoded, hdr, |picture, area| {
-                let r = viewport(picture, area, scaling, top);
-                (r.x, r.y, r.w, r.h)
+            // Split screen: the picture fits this side's half (`split::half_viewport`).
+            Ok(hdr) => kms.prepare(decoded, hdr, |picture, area| match half {
+                Some(half) => super::split::half_viewport(picture, area, half, scaling, top),
+                None => {
+                    let r = viewport(picture, area, scaling, top);
+                    (r.x, r.y, r.w, r.h)
+                }
             }),
             Err(why) => {
                 kms.give_up(&why);

@@ -125,6 +125,20 @@ final class HostCapsule {
         sheet.show(rowsOf(screen.model()), this::showOptions);
     }
 
+    /** The split screen button beside the capsule: there once two PCs are paired, on a device that can show two streams. */
+    void showSplitScreen(View button) {
+        boolean offered = com.limelight.SplitScreenSetup.offered(activity, screen.allHosts());
+        int shown = offered ? View.VISIBLE : View.GONE;
+        if (button.getVisibility() != shown) {
+            button.setVisibility(shown);
+            com.limelight.ui.ShellBar.onPicker(button);
+        }
+        button.setOnClickListener(v -> {
+            ComputerManagerService.ComputerManagerBinder binder = screen.binder();
+            if (binder != null) com.limelight.SplitScreenSetup.show(activity, screen.allHosts(), binder.getUniqueId());
+        });
+    }
+
     /** Opens the existing options sheet for {@code uuid} without starting or resuming any game. */
     void showOptionsFor(String uuid) {
         if (uuid == null || uuid.isEmpty()) return;

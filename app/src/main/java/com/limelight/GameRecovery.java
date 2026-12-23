@@ -267,6 +267,12 @@ final class GameRecovery {
      * new stream rather than handing this one a new intent.
      */
     void handOff(Intent next) {
+        if (game instanceof GameSplitSide && SplitScreen.isSide(next)) {
+            // A split screen side starts over where it is: a new activity would leave its half, and the other
+            // side would take the whole screen. Its stop has already ended (startReconnect waited for it).
+            ((GameSplitSide) game).remake(next);
+            return;
+        }
         boolean multiWindow = game.isInMultiWindowMode();
         boolean pictureInPicture = game.isInPictureInPictureMode();
         boolean inPlace = handsOffInPlace(game.isTaskRoot(), multiWindow, pictureInPicture);

@@ -67,6 +67,9 @@ final class StreamMenuCatalog {
         if (o.micInputSwitcherAvailable) {
             entries.add(action(Section.QUICK, Item.MIC_INPUT_DEVICE, R.string.stream_mic_input_menu, R.drawable.ic_mic));
         }
+        if (o.splitScreenOffered) {
+            entries.add(action(Section.QUICK, Item.SPLIT_SCREEN, R.string.split_screen, R.drawable.ic_split_screen));
+        }
         if (o.audioHapticsAvailable) {
             entries.add(entry(Section.QUICK, Item.AUDIO_HAPTICS, R.string.stream_audio_haptics_menu,
                     R.drawable.ic_pulse, o.audioHapticsEnabled));

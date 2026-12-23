@@ -764,6 +764,91 @@ pub fn pc_sheet(
     (outcome, focused)
 }
 
+/// A line of a [`choice_sheet`]: its words, its icon, and whether it is the one chosen.
+pub(in crate::ui) type SheetChoice = (String, Option<Icon>, bool);
+
+/// A row's choices as the PC sheet lists the PCs: each on a line, a mark on the one chosen. `width` is
+/// at the least what it takes; a new list has the focus on the chosen line.
+pub(in crate::ui) fn choice_sheet(
+    ctx: &egui::Context,
+    anchor: Anchor,
+    width: f32,
+    choices: &[SheetChoice],
+    opened: bool,
+) -> MenuOutcome {
+    let screen = ctx.content_rect();
+    let mut outcome = MenuOutcome::Open;
+    let dismissed = menu_shell(ctx, "choices", anchor, |ui, id| {
+        ui.set_width(width.min(screen.width() - 32.0));
+        ui.spacing_mut().item_spacing.y = ROW_GAP;
+        // The shell remembers the last list's height, which may have been a shorter one.
+        let room = menu_room(ctx, screen, anchor).height() - 16.0 - 2.0 * MENU_MARGIN;
+        ui.set_max_height(room);
+        menu_list(ui, id, room.max(CONTROL_HEIGHT), |ui| {
+            let rows: Vec<Response> = choices
+                .iter()
+                .map(|(words, icon, chosen)| sheet_row(ui, words, *icon, *chosen))
+                .collect();
+            let lost = !rows.iter().any(Response::has_focus);
+            let asked = ui.input(|i| {
+                [Key::ArrowDown, Key::ArrowUp, Key::Tab]
+                    .iter()
+                    .any(|key| i.key_pressed(*key))
+            });
+            let at = choices.iter().position(|c| c.2).unwrap_or(0);
+            if let Some(row) = rows.get(at).filter(|_| lost && (opened || asked)) {
+                row.request_focus();
+                // That key's move ends here, not one further.
+                ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+            }
+            if let Some(n) = rows.iter().position(Response::clicked) {
+                outcome = MenuOutcome::Chosen(n);
+            }
+        });
+    });
+    if outcome == MenuOutcome::Open
+        && (dismissed || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)))
+    {
+        outcome = MenuOutcome::Dismissed;
+    }
+    outcome
+}
+
+fn sheet_row(ui: &mut Ui, words: &str, icon: Option<Icon>, chosen: bool) -> Response {
+    let size = vec2(ui.available_width(), design_tokens::SIZE_TOUCH_MIN);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let (lit, pressed) = hover_takes_focus(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, chosen, words.to_owned())
+    });
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    row_surface(ui, rect, &response, lit, pressed);
+    let icon_at = |x: f32| Rect::from_center_size(pos2(x, rect.center().y), Vec2::splat(ROW_ICON));
+    let mut left = rect.left() + ROW_PAD;
+    if let Some(icon) = icon {
+        let at = icon_at(left + ROW_ICON / 2.0);
+        icons::paint(ui.painter(), icon, at, *ON_SURFACE_VARIANT);
+        left = rect.left() + ROW_WORDS;
+    }
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        words.to_owned(),
+        semibold(text::CONTROL),
+        *ON_SURFACE,
+    );
+    let room = rect.right() - PC_ROW_MARK - left;
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(1.0));
+    let line = ui.painter().layout_job(job);
+    let y = rect.center().y - line.size().y / 2.0;
+    ui.painter().galley(pos2(left, y), line, *ON_SURFACE);
+    if chosen {
+        let mark = icon_at(rect.right() - ROW_PAD - ROW_ICON / 2.0);
+        icons::paint(ui.painter(), Icon::Check, mark, *ON_SURFACE);
+    }
+    response
+}
+
 /// A menu row's state: the pointer moving onto it takes the focus there, and only the focused row
 /// lights, so one highlight shows whether the pointer or the keys moved last (a resting pointer no
 /// longer lights a second row beside the focus). Lit and pressed; neither for a row that is off.

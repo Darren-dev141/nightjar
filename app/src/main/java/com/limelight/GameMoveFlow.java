@@ -318,6 +318,7 @@ final class GameMoveFlow {
                     game.pendingConfirmation = confirmation;
                     AlertDialog dialog =
                             new NavigationDialogBuilder(game)
+                                    .startOnCancel()
                                     .setTitle(R.string.launch_confirm_title)
                                     .setMessage(launchConfirmationMessage(game, confirmation, played))
                                     .setPositiveButton(
@@ -345,6 +346,7 @@ final class GameMoveFlow {
                     dialog.setCanceledOnTouchOutside(false);
                     dialog.show();
                     conn.launchConfirmationDialog = dialog;
+                    if (game instanceof GameSplitSide) ((GameSplitSide) game).split.asks(dialog);
                     Button cancel = dialog.getButton(DialogInterface.BUTTON_NEGATIVE);
                     if (cancel != null) {
                         if (Build.VERSION.SDK_INT >= 26) cancel.setFocusedByDefault(true);

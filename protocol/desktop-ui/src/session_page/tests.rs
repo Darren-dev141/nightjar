@@ -1058,6 +1058,8 @@ fn session_overlay_screenshots() {
                     surface: Surface::Baked,
                     input: crate::input_source::InputSource::Keyboard,
                     sub_page: true,
+                    side: None,
+                    sides: None,
                 };
                 let ctx = ui.ctx().clone();
                 center::show(

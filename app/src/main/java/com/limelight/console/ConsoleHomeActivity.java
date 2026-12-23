@@ -1005,7 +1005,10 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             }
             shownSnapshot = snapshot;
             this.model = model;
-            if (capsule != null) capsule.show(model);
+            if (capsule != null) {
+                capsule.show(model);
+                capsule.showSplitScreen(findViewById(R.id.home_split));
+            }
             destinations.refresh();
             focus.submitKeepingFocus(model);
             chrome.onContent();

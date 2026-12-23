@@ -586,6 +586,7 @@ impl Streaming {
             timings: VecDeque::new(),
             frame_warp: warp_presenter,
             lut: color_lut,
+            split: None,
             lens: render::Lens::default(),
         };
         streaming.report_keyboard_layout();

@@ -64,14 +64,22 @@ impl App {
                     self.command(Command::QuitAndLaunch { host, app, named })
                 }
                 Some(PinPending::ContinueHere { host, app }) => self.hosts.continue_here(host, app),
+                Some(PinPending::Split { setup, side }) => {
+                    // The answer is kept with the start, which asks for the other side's PC next.
+                    self.forget_pin_grant();
+                    self.start_split_or_say(*setup, side + 1);
+                }
                 None => {}
             },
             Command::PinCancelled => {
                 eprintln!("nightjar: stream start cancelled at the PIN");
-                if let Some(PinPending::Launch {
-                    from: LaunchFrom::CommandLine,
-                    ..
-                }) = self.pin_pending.take()
+                if let Some(
+                    PinPending::Launch {
+                        from: LaunchFrom::CommandLine,
+                        ..
+                    }
+                    | PinPending::Split { .. },
+                ) = self.pin_pending.take()
                     && let Some(cli) = self.cli.as_mut()
                 {
                     cli.cancel();
@@ -1047,6 +1055,9 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                     self.hosts.load_apps(host);
                 }
             }
+            Command::StartSplit(setup) => {
+                self.start_split_or_say(*setup, 0);
+            }
             Command::OpenApps(host) => {
                 if !matches!(self.hosts.get(host).map(|h| &h.apps), Some(Apps::Loaded(_))) {
                     self.hosts.load_apps(host);
@@ -1099,6 +1110,13 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 }
             }
             Command::CancelConnect => {
+                // The input that ended a split screen side does not cancel the other's reconnect.
+                if self.split_taking_over() {
+                    eprintln!(
+                        "nightjar: split screen: a cancel right after the other side ended is ignored"
+                    );
+                    return;
+                }
                 if let Some(cli) = self.cli.as_mut() {
                     cli.cancel();
                 }

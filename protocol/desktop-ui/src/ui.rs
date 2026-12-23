@@ -52,6 +52,7 @@ mod search;
 mod settings;
 pub use settings::ios::touch_mode_name;
 mod settings_previews;
+pub mod split_screen;
 mod spring;
 mod stage;
 mod store_badges;
@@ -92,7 +93,8 @@ pub use home::tip_flow::{TipPc, TipStream};
 pub use launch_scene::{Failure, settings_line};
 use library::*;
 pub use library::{
-    asked_start, at_sentence_start, join_target, playing_elsewhere, policy_role, running_name,
+    asked_start, at_sentence_start, join_target, playing_elsewhere, policy_role, quit_question,
+    running_name,
 };
 use nightjar_policy::http::PcPower;
 pub use settings::{DISPLAY_CHOICES, pick_display_choice};
@@ -124,6 +126,16 @@ pub struct Launcher {
     pub reconnecting: bool,
     pub settings: Settings,
     pub profiles: Profiles,
+    /// The split screen setup page's choices, kept while Nightjar runs.
+    pub split_draft: split_screen::SplitDraft,
+    /// The setup page's row whose choices are open, and the side the focus was last on.
+    split_pick: Option<split_screen::Pick>,
+    split_pick_opened: bool,
+    split_pick_closed: Option<split_screen::Pick>,
+    /// The setup page's bitrate field.
+    split_field: Option<Id>,
+    split_types: bool,
+    split_column: nightjar_policy::split_screen::Side,
     pub network: crate::network_types::Network,
     pub ssid_supported: bool,
     home_wifi_name: String,
@@ -498,6 +510,13 @@ impl Launcher {
             cards: Vec::new(),
             home_ready: false,
             no_pcs: false,
+            split_draft: Default::default(),
+            split_pick: None,
+            split_pick_opened: false,
+            split_pick_closed: None,
+            split_field: None,
+            split_types: false,
+            split_column: nightjar_policy::split_screen::Side::First,
             paired_notice: None,
             home_root: false,
             header_width: 0.0,
@@ -716,8 +735,11 @@ impl Launcher {
         if self.screen != Screen::AllGames {
             self.library_popover = None;
         }
+        if self.screen != Screen::SplitScreen {
+            self.split_pick = None;
+        }
         let menu_open = egui::Popup::is_any_open(&ctx);
-        let popover_open = self.library_popover.is_some();
+        let popover_open = self.library_popover.is_some() || self.split_pick.is_some();
         let numpad_open = numpad::is_open(&ctx);
         let work_dialog_open = self.work_ui.has_open_dialog();
         let escape = ctx.input(|i| i.key_pressed(Key::Escape))
@@ -884,6 +906,7 @@ impl Launcher {
                                 Screen::LatencyBenchmark => {
                                     self.latency_benchmark_page(ui, &view, &mut commands)
                                 }
+                                Screen::SplitScreen => self.split_page(ui, &view, &mut commands),
                                 Screen::Home
                                 | Screen::Game { .. }
                                 | Screen::Settings
@@ -979,6 +1002,7 @@ impl Launcher {
             && !self.panel_is_up(&view)
             && !egui::Popup::is_any_open(&ctx)
             && self.library_popover.is_none()
+            && self.split_pick.is_none()
             && !numpad::is_open(&ctx)
         {
             crate::gui::tv_focus(&ctx, focus_before);

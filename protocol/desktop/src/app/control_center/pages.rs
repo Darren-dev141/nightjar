@@ -52,6 +52,12 @@ pub(super) struct Host<'a> {
     pub(super) frame_generation: &'a mut nightjar_desktop_ui::ui::frame_generation::Control,
     /// Armed when Screenshot tile is clicked so capture runs on the next clean video frame.
     pub(super) screenshot_after_menu: &'a mut bool,
+    /// Split screen's row (`ui::split_screen::show_section`), while both sides play.
+    pub(super) split_card: Option<&'a ui::split_screen::CardView>,
+    /// The form for adding a second PC, on a stream that is not split.
+    pub(super) split_add: Option<&'a mut ui::split_screen::AddView>,
+    /// What split screen's row asked for this frame.
+    pub(super) split_action: &'a mut Option<ui::split_screen::CardAction>,
     /// The page to show from the next frame on.
     pub(super) next: Option<stream_menu::Page>,
     /// The module to turn to.
@@ -1234,6 +1240,16 @@ impl Host<'_> {
             }
             // The page is theirs alone: who waits to join and the guests show without a fold to open.
             "guests" => show_guests_section(ui, s),
+            "split_screen" => {
+                let action = match (self.split_card, self.split_add.as_deref_mut()) {
+                    (Some(view), _) => ui::split_screen::show_section(ui, view),
+                    (None, Some(add)) => ui::split_screen::show_add_section(ui, add),
+                    (None, None) => None,
+                };
+                if let Some(action) = action {
+                    *self.split_action = Some(action);
+                }
+            }
             // Copies need a clipboard and exports a place the player can open the file from: an
             // Apple TV has neither (the file would sit in the app's own container), so it keeps
             // only the diagnostics to read on screen.
@@ -1707,6 +1723,8 @@ mod control_center_80_shots {
                 surface: Surface::Baked,
                 input: input_source::InputSource::Pad(glyphs::Style::Xbox),
                 sub_page: false,
+                side: None,
+                sides: None,
             };
             let mut volume = 0.75_f32;
             let size = egui::vec2(1280.0, 800.0);

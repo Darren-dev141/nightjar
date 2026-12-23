@@ -188,7 +188,7 @@ impl App {
     /// Routes an event to the stream menu while it is open; returns whether the menu consumed it.
     /// With "Buttons to show/hide the Control Center" set, controller buttons pass the menu combo's
     /// gate first: the combo closes the menu, and its buttons do nothing in it on the way.
-    pub(super) fn dispatch_stream_menu(
+    pub(crate) fn dispatch_stream_menu(
         &mut self,
         event: &SDL_Event,
         kind: SDL_EventType,
@@ -217,11 +217,8 @@ impl App {
                 return true;
             }
             if b.button < 32 {
-                match self
-                    .overlay
-                    .menu_gate
-                    .step(1 << b.button, b.down, self.pads.menu_gate_mask())
-                {
+                let mask = split::menu_pads(self.split.as_ref(), &self.pads).menu_gate_mask();
+                match self.overlay.menu_gate.step(1 << b.button, b.down, mask) {
                     Step::Pass => {}
                     Step::Swallow => return true,
                     Step::Close => {
@@ -275,13 +272,14 @@ impl App {
             return false;
         };
         // What is in the hand names the Control Center's hints.
-        if let Some(source) = input_source::of(event, |id| self.pads.real_pad_type(id))
+        let pads = split::menu_pads(self.split.as_ref(), &self.pads);
+        if let Some(source) = input_source::of(event, |id| pads.real_pad_type(id))
             && source != self.overlay.input
         {
             self.overlay.input = source;
             streaming.needs_redraw = true;
         }
-        let back = overlay::menu_back(event, self.pads.swap_face_buttons);
+        let back = overlay::menu_back(event, pads.swap_face_buttons);
         let popup_open = egui::Popup::is_any_open(&self.gui.ctx);
         if popup_open && back {
             if kind == SDL_EVENT_GAMEPAD_BUTTON_DOWN {
@@ -354,7 +352,9 @@ impl App {
         {
             // SAFETY: union member read by event type.
             let button = SDL_GamepadButton(i32::from(unsafe { event.gbutton.button }));
-            if self.overlay.menu.button(button) {
+            // Split screen: the left stick's click shows the other side.
+            let sides = self.overlay.split_card.is_some();
+            if self.overlay.menu.button(button) || (sides && self.overlay.menu.other_side(button)) {
                 streaming.needs_redraw = true;
                 return true;
             }
@@ -438,7 +438,7 @@ impl App {
 
     /// Routes synthetic SC26 gamepad transitions into Control Center navigation or Launch Curtain
     /// dismissal/chords while cleaning up stick/repeat state on SC26 unplug.
-    pub(super) fn dispatch_sc26_stream_events(&mut self, events: &[SDL_Event], route_local: bool) {
+    pub(crate) fn dispatch_sc26_stream_events(&mut self, events: &[SDL_Event], route_local: bool) {
         if !route_local {
             self.stick_nav.clear();
             self.nav_repeat.clear();

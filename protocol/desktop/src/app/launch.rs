@@ -227,12 +227,18 @@ impl App {
                 None,
             ),
         };
+        let app = plan.app.name.clone();
+        self.pending_replace = Some(plan);
+        // The launcher is out of sight while the other side of a split screen plays.
+        if self.split_starts_beside() {
+            self.split_ask(&app, &running, played_on.as_deref(), None);
+            return;
+        }
         self.launcher.ask(Dialog::ConfirmReplace {
-            app: plan.app.name.clone(),
+            app,
             running,
             played_on,
         });
-        self.pending_replace = Some(plan);
     }
 
     /// A replace prompt closed without the answer (Cancel, Escape, or another dialog over it)
@@ -260,6 +266,60 @@ impl App {
             return;
         }
         let message = self.launcher.message_shown();
+        // Split screen: the first side's PC and game are found; now the second's.
+        if let Some(first) = cli.split_first {
+            let identity = self.hosts.identity().is_some();
+            let Some(second) = cli.split_second.as_mut() else {
+                return;
+            };
+            let seen = cli::Seen {
+                identity,
+                host: second.host_seen(&self.hosts),
+                message: None,
+                waking: self.waking.host() == Some(second.host),
+                busy: false,
+                confirming: false,
+            };
+            match second.next(&seen) {
+                cli::Step::Wait | cli::Step::OpenApps(_) => {}
+                cli::Step::LoadApps(id) => self.hosts.load_apps(id),
+                cli::Step::Wake(id) => {
+                    self.hosts.wake_from_anywhere(id);
+                    self.command(Command::Wake(id));
+                }
+                cli::Step::Launch(host, app, _) | cli::Step::Play(host, app) => {
+                    let target = cli.launch.split.clone().expect("split screen flags");
+                    cli.split_first = None;
+                    cli.split_second = None;
+                    let side = |host, app| SideSetup {
+                        host,
+                        app,
+                        profile: None,
+                        audio_output: String::new(),
+                        microphone: String::new(),
+                    };
+                    let setup = SplitSetup {
+                        layout: target.layout,
+                        share: target.share,
+                        resolution: target.resolution,
+                        bitrate_kbps: target.bitrate_kbps,
+                        sides: [side(first.0, first.1), side(host, app)],
+                    };
+                    if let Err(why) = self.start_split(setup) {
+                        if let Some(cli) = self.cli.as_mut() {
+                            cli.fail(why);
+                        }
+                        self.running = false;
+                    }
+                }
+                cli::Step::Fail(why) => {
+                    cli.fail(&format!("split screen: {why}"));
+                    self.running = false;
+                }
+                cli::Step::Close => self.running = false,
+            }
+            return;
+        }
         // The stream and any reconnect are over: --quit-on-exit closes Nightjar once any host reason arrives.
         if cli_stream_settled(
             self.streaming.is_some(),
@@ -283,6 +343,9 @@ impl App {
             cli::Step::Wait => {}
             cli::Step::OpenApps(id) => self.command(Command::OpenApps(id)),
             cli::Step::LoadApps(id) => self.hosts.load_apps(id),
+            cli::Step::Launch(host, app, _) if cli.split_second.is_some() => {
+                cli.split_first = Some((host, app));
+            }
             cli::Step::Wake(id) => {
                 self.hosts.wake_from_anywhere(id);
                 self.command(Command::Wake(id));
@@ -447,6 +510,7 @@ impl App {
         mode: Option<(u32, u32, u32, u32)>,
         body: String,
     ) {
+        self.split_launch_failed();
         self.show_failure(launch, name, mode, body, ui::Failure::Start);
     }
 
@@ -579,6 +643,11 @@ impl App {
     /// Whether the PIN lock holds a stream start on `host` back; it then asks for the PIN and
     /// keeps `pending` until the PIN screen answers (Command::PinPassed or PinCancelled).
     pub(crate) fn pin_holds(&mut self, host: u64, pending: PinPending) -> bool {
+        // Split screen asked for both PCs before its first side started (`start_split`): the
+        // second one's screen would stand behind the first side's stream.
+        if self.split_starts_on(host) {
+            return false;
+        }
         let Some(pin) = self.launcher.pin.as_mut() else {
             return false;
         };
@@ -835,14 +904,16 @@ impl App {
             return;
         }
         let listed = matches!(&host.apps, Apps::Loaded(apps) if apps.contains(&app));
-        let mut settings = host.record.settings(
-            &self.launcher.profiles.settings(
+        // A split screen side starts from its own profile, where it names one.
+        let base = self.split_base_settings(host_id).unwrap_or_else(|| {
+            self.launcher.profiles.settings(
                 &self.launcher.settings,
                 self.launcher
                     .network
                     .kind(&self.launcher.profiles.home_wifi),
-            ),
-        );
+            )
+        });
+        let mut settings = host.record.settings(&base);
         if let Some(overrides) = host.record.app_settings(&app.uuid, app.id) {
             settings = overrides.apply(&settings);
         }
@@ -898,6 +969,7 @@ impl App {
         if second_screen::this_process() {
             second_screen::stream_settings(&mut settings);
         }
+        self.apply_split_side(host_id, &mut settings);
         // On cellular or metered networks apply the dedicated mobile bitrate cap when configured.
         let metered_net = self.launcher.network.cellular || self.launcher.network.metered;
         if settings.mobile_bitrate_kbps > 0 && metered_net {
@@ -989,7 +1061,8 @@ impl App {
             // Do not switch back to the GPU renderer and invalidate the new plane probe.
             settings.prefer_yuv444 = false;
         }
-        self.switch_for_stream(&settings);
+        // Split screen: the first side's start makes the renderer for what either side needs.
+        self.switch_for_stream(&self.split_renderer_settings(&settings));
         // Linux and macOS (unix): check whether the SDL_GPU renderer is available for requested stream features.
         #[cfg(unix)]
         let (packed_without_gpu, kms_planes) = {
@@ -1338,7 +1411,7 @@ impl App {
         // decoder budget), re-evaluate renderer selection so macOS switches back from `"gpu"`
         // to `"metal"` and keeps zero-copy VideoToolbox (`macos_vt_direct`).
         if packed_modes == 0 && !settings.prefer_yuv444 {
-            self.switch_for_stream(&settings);
+            self.switch_for_stream(&self.split_renderer_settings(&settings));
         }
         let final_planes = kms_planned(&settings, self.renderer);
         // Automatic can return to OpenGL after losing 4:4:4. A GPU probe cannot tell
@@ -1463,6 +1536,8 @@ impl App {
             display_id: self.launcher.current_display_id.clone(),
             display_name: self.launcher.current_display_name.clone(),
             bitrate_before_manual: None,
+            start_or_resume: kind == LaunchKind::Stream
+                && self.split.as_ref().is_some_and(|s| s.is_starting()),
             resume_bitrate_kbps: None,
             resume_quality: None,
         };

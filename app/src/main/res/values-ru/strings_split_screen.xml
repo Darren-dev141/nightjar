@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="split_screen">Разделённый экран</string>
+    <string name="split_screen_summary">Две игры с двух ПК на одном экране. Каждая сторона передаёт половину выбранного здесь разрешения и долю битрейта.</string>
+    <string name="split_screen_add_help">Играйте в игру со второго ПК рядом с этой: этот поток сохранит свою половину.</string>
+    <string name="split_screen_needs_two">Для разделённого экрана нужны два сопряжённых ПК. Сначала выполните сопряжение с ещё одним ПК.</string>
+    <string name="split_screen_needs_another">Для разделённого экрана нужен ещё один сопряжённый ПК.</string>
+    <string name="split_screen_unavailable">Это устройство не может показать два потока рядом.</string>
+    <string name="split_screen_failed">Не удалось запустить разделённый экран</string>
+    <string name="split_screen_left">Левый</string>
+    <string name="split_screen_right">Правый</string>
+    <string name="split_screen_top">Сверху</string>
+    <string name="split_screen_bottom">Снизу</string>
+    <string name="split_screen_side_by_side">Рядом</string>
+    <string name="split_screen_top_bottom">Сверху и снизу</string>
+    <string name="split_screen_layout_help">«Рядом» делит экран пополам по вертикали, «сверху и снизу» — по горизонтали.</string>
+    <string name="split_screen_resolution_own">Собственное разрешение экрана (%1$d×%2$d)</string>
+    <string name="split_screen_resolution_help">Разрешение всего экрана: каждая сторона передаёт его половину.</string>
+    <string name="split_screen_share">Распределение битрейта</string>
+    <string name="split_screen_pick_pc">Выберите ПК</string>
+    <string name="split_screen_pick_game">Выберите игру</string>
+    <string name="split_screen_pc_help">ПК, с которого передаёт эта сторона.</string>
+    <string name="split_screen_game_help">Игра этой стороны; если она уже запущена, она продолжится.</string>
+    <string name="split_screen_reading_games">Чтение игр ПК…</string>
+    <string name="split_screen_profile_usual">Используемый профиль</string>
+    <string name="split_screen_profile_help">Настройки, с которыми транслирует эта сторона, включая частоту кадров, для всего, кроме разрешения и битрейта.</string>
+    <string name="split_screen_sound_output">Вывод звука</string>
+    <string name="split_screen_sound_output_help">Где звучит эта сторона.</string>
+    <string name="split_screen_microphone_help">Какой микрофон слышит ПК этой стороны.</string>
+    <string name="split_screen_start">Запустить разделённый экран</string>
+    <string name="split_screen_pick_both">Выберите ПК и игру для обеих сторон.</string>
+    <string name="split_screen_same_pc">Выберите два разных ПК: один ПК транслирует на это устройство только одну игру за раз.</string>
+    <string name="split_screen_who_plays_where">Кто где играет</string>
+    <string name="split_screen_selector_help">Выберите контроллер или клавиатуру с мышью, чтобы перенести их на другую сторону.</string>
+    <string name="split_screen_keyboard_mouse">Клавиатура и мышь</string>
+    <string name="split_screen_to_side_by_side">Расположить рядом</string>
+    <string name="split_screen_to_top_bottom">Расположить сверху и снизу</string>
+    <string name="split_screen_end_side">Завершить эту сторону</string>
+</resources>

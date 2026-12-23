@@ -278,6 +278,8 @@ pub enum Command {
     RemoteCheck(u64),
     /// Read a PC's app list if it was never read: Home's Play starts from it.
     LoadApps(u64),
+    /// Start split screen with this setup (`split_screen`).
+    StartSplit(Box<super::split_screen::SplitSetup>),
     /// Open a PC's web UI in the default browser.
     OpenWebUi(String),
     /// Open one of Nightjar's guides (a page under [`GUIDES`]) in the default browser.
@@ -430,13 +432,15 @@ pub enum Screen {
     LatencyBenchmark,
     /// Settings → Video → HDR display calibration: interactive 3-step PQ/HDR clip patterns.
     HdrCalibration,
+    /// Split screen's setup: two PCs' games on one screen (`split_screen`).
+    SplitScreen,
 }
 
 impl Screen {
     /// The top-level destination this page belongs to, marked in the top bar.
     pub fn destination(self) -> Screen {
         match self {
-            Self::Home | Self::AllGames | Self::Game { .. } => Self::Home,
+            Self::Home | Self::AllGames | Self::Game { .. } | Self::SplitScreen => Self::Home,
             Self::Hosts
             | Self::Apps(_)
             | Self::HostDetails(_)
@@ -466,6 +470,7 @@ impl Screen {
             Self::Home
             | Self::AllGames
             | Self::Game { .. }
+            | Self::SplitScreen
             | Self::Hosts
             | Self::Apps(_)
             | Self::HostDetails(_)

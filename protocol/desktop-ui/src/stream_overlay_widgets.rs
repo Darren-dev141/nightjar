@@ -75,7 +75,8 @@ fn ceiling_for(max_kbps: u32) -> u32 {
     }
 }
 
-fn positions_for(max_kbps: u32) -> u32 {
+/// How many steps a slider up to `max_kbps` has: its positions run from 0 to this.
+pub fn positions_for(max_kbps: u32) -> u32 {
     let mut from = MIN_KBPS;
     segments_for(max_kbps)
         .iter()

@@ -23,7 +23,9 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     private final Context context;
     private final boolean enableAudioFx;
-    private final String audioOutputDevice;
+    private volatile String audioOutputDevice;
+    // Another output was picked while the stream plays; the audio thread moves the sound there.
+    private volatile boolean outputPicked;
     public interface HeadphoneSink {
         boolean write(short[] pcm, int length, float volume);
         // Lets the audio thread skip AudioService volume reads while no headset route exists.
@@ -147,6 +149,32 @@ public class AndroidAudioRenderer implements AudioRenderer {
         this.headphoneSink = headphoneSink;
         this.audioTrack = new AudioTrackBackend(this, context, enableAudioFx);
         this.encodedOutput = new AudioEncodedOutput(this);
+    }
+
+    /** Picks another output while the stream plays: the next packet moves the sound there. */
+    public void setOutputPreference(String preference) {
+        String next = AudioOutputSupport.normalizeOutputPreference(preference);
+        if (next.equals(audioOutputDevice)) return;
+        audioOutputDevice = next;
+        outputPicked = true;
+    }
+
+    // On the audio thread. Another device can play at another rate, so AAudio opens again on it; a track moves as it plays.
+    private synchronized void followPickedOutput() {
+        outputPicked = false;
+        if (stopped) return;
+        LimeLog.info("Audio output: moving to preference " + audioOutputDevice);
+        if (nativeAudio != 0) {
+            closeNativeAudio();
+            driftTrim.reset();
+            trimHeadSamples = 0;
+            if (openNativeAudio()) return;
+            fallbackToAudioTrack("AAudio did not open on the output picked");
+            return;
+        }
+        AudioDeviceInfo preferred = preferredOutputDevice();
+        audioTrack.moveTo(preferred);
+        encodedOutput.moveTo(preferred);
     }
 
     /** Resolves the preferred output device fresh on each open/reopen for hot-plug safety (nightjar#285). */
@@ -362,6 +390,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     /** Plays decoded PCM with the Rust audio queue duration already supplied (-1 reads via JNI). */
     public void playDecodedAudio(short[] audioData, int length, int pendingMs) {
+        if (outputPicked) followPickedOutput();
         // AudioService calls run only for a live headset route, and never under the renderer
         // lock that stop() and cleanup() take from other threads.
         boolean headphones = headphoneSink != null && headphoneSink.active();
@@ -440,6 +469,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
      * handled, 0 for transient fallback to short[], or -1 when AAudio is not active.
      */
     public int playDecodedAudioDirect(long pcmPtr, int length, int pendingMs) {
+        if (outputPicked) followPickedOutput();
         if (nativeAudio == 0 || channels <= 0) return -1;
         if ((headphoneSink != null && headphoneSink.active()) || trimHeadSamples > 0) return 0;
         return playDecodedAudioDirectLocked(pcmPtr, length, pendingMs);
@@ -1043,6 +1073,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
     // A lost frame never reaches here: the sink hears a gap, never a broken frame.
     @Override
     public synchronized void playEncodedAudio(byte[] frame, int length) {
+        if (outputPicked) followPickedOutput();
         if (stopped) return;
         encodedOutput.play(frame, length);
     }

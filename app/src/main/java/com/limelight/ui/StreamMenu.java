@@ -44,7 +44,8 @@ public final class StreamMenu {
         NATIVE_PAGE, NATIVE_RESUME, SUSPEND_GAME, RESUME_GAME, SAVE_CLIP, RECORD, SHORTCUTS, CLOSE,
         OVERLAY_OFF, OVERLAY_MICRO, OVERLAY_COMPACT, OVERLAY_STATISTICS, OVERLAY_DEBUG,
         OVERLAY_TOP_LEFT, OVERLAY_TOP_RIGHT, OVERLAY_BOTTOM_LEFT, OVERLAY_BOTTOM_RIGHT,
-        OVERLAY_COPY, STREAM_DIAGNOSTICS, STREAM_HEALTH, LATENCY_TEST, PROBLEM_REPORT
+        OVERLAY_COPY, STREAM_DIAGNOSTICS, STREAM_HEALTH, LATENCY_TEST, PROBLEM_REPORT, SPLIT_SCREEN,
+        SPLIT_SELECTOR, SPLIT_LAYOUT, SPLIT_OUTPUT, SPLIT_MICROPHONE, SPLIT_END
     }
 
     public enum Section {
@@ -74,6 +75,12 @@ public final class StreamMenu {
     public static final class Session {
         String module;
         Item focused;
+
+        /** The next opening is on this module, at its first tile: where the other side of a split screen was. */
+        public void openOn(String shown) {
+            module = shown;
+            focused = null;
+        }
     }
 
     /** What this stream and its host offer right now; the stream activity fills it each time the menu opens. */
@@ -221,6 +228,10 @@ public final class StreamMenu {
         public com.limelight.nativeapi.NativeDisplays.Response monitorDisplays;
         /** Enables in-stream pure video surface screenshot card in the Quick tab (API 26+). */
         public boolean screenshotAvailable;
+        /** Split screen: a second PC beside this stream, or, on a split screen side, the sides' players and bitrate. */
+        public boolean splitScreenOffered;
+        /** The split screen this stream is a side of, or null when it has the screen to itself. */
+        public Split split;
         /** A call on this device paused the sound and the microphone; Keep playing turns them on again when offered. */
         public boolean callPaused, keepPlayingOffered;
 
@@ -334,6 +345,26 @@ public final class StreamMenu {
 
     public static List<Entry> overlayPage(Options o) {
         return StreamMenuCatalog.overlayPage(o);
+    }
+
+    /** A split screen's two sides, for the one Control Center they share and its split screen module. */
+    public static final class Split {
+        /** Each side's name with its game, the first side first. */
+        public final String[] names = new String[2];
+        /** The side this Control Center acts on. */
+        public int shown;
+        /** Shows the other side, on the module with this key. */
+        public java.util.function.Consumer<String> showOther;
+        /** The first side's share of the bitrate, in percent, how it reads, and its change. */
+        public int share;
+        public java.util.function.IntFunction<String> shareText;
+        public java.util.function.IntConsumer shareChange;
+        /** What cutting the screen the other way is called; 0 where this device cannot. */
+        public int layoutLabel;
+        /** The shown side's sound output as chosen; null where it plays none. Its microphone, or that it is off. */
+        public String output, microphone;
+        /** The shown side's PC hears a microphone, so another can be picked. */
+        public boolean microphoneOn;
     }
 
     /** Runs a chosen item. Items that close the menu run once it is gone. */
@@ -500,6 +531,12 @@ public final class StreamMenu {
             case SWITCH_DISPLAY: return ControlCenterModel.PICTURE;
             case STREAM_MUTE: return ControlCenterModel.AUDIO;
             case PRIVACY_CURTAIN: return ControlCenterModel.PC;
+            case SPLIT_SCREEN:
+            case SPLIT_SELECTOR:
+            case SPLIT_LAYOUT:
+            case SPLIT_OUTPUT:
+            case SPLIT_MICROPHONE:
+            case SPLIT_END: return ControlCenterModel.SPLIT;
             default: return null;
         }
     }
@@ -604,6 +641,7 @@ public final class StreamMenu {
         if (modules.isEmpty()) modules.add(ControlCenterModel.QUICK);
         if (!modules.contains(module)) module = modules.get(0);
         dock.setRail(modules, module);
+        dock.setSides(o.split == null ? null : o.split.names, o.split == null ? 0 : o.split.shown, this::showOtherSide);
         String[] header = target == Page.MAIN ? header(o) : null;
         dock.setHeading(target == Page.EDITOR ? activity.getString(shortcutsPage.editorHeading())
                 : header != null ? header[0] : activity.getString(StreamMenuCatalog.heading(target, o)));
@@ -766,6 +804,9 @@ public final class StreamMenu {
      * the pages: Y, X, LB or RB.
      */
     public boolean hotkey(int keyCode) {
+        if (keyCode == android.view.KeyEvent.KEYCODE_BUTTON_THUMBL || keyCode == android.view.KeyEvent.KEYCODE_F6) {
+            return page != Page.EDITOR && showOtherSide();
+        }
         if (page != Page.MAIN || model == null) return false;
         String key;
         switch (keyCode) {
@@ -803,6 +844,15 @@ public final class StreamMenu {
             }
         }
         return false;
+    }
+
+    /** On a split screen: the Control Center shows the other side, on the module it is on. False on any other stream. */
+    private boolean showOtherSide() {
+        Split split = options.get().split;
+        if (split == null) return false;
+        Haptics.feedback(dock.panel(), Haptics.Event.CONFIRM);
+        split.showOther.accept(module);
+        return true;
     }
 
     /** A built-in's name in this language. */

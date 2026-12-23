@@ -370,6 +370,7 @@ mod helpers;
 mod nothing;
 mod pc;
 mod play;
+pub use play::quit_question;
 
 pub(super) use availability::has_list_access;
 use helpers::count_chips;

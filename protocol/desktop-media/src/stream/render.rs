@@ -57,6 +57,18 @@ struct Flipped {
     device_lost: bool,
 }
 
+/// When the present that showed a picture went out, for [`Streaming::record_shown`].
+pub(super) struct Shown {
+    pub(super) begin_us: u64,
+    pub(super) issued_us: u64,
+    pub(super) returned_us: u64,
+    pub(super) scan: Option<race_probe::ScanReport>,
+    pub(super) flip: crate::timing_csv::Flip,
+    pub(super) glass: crate::timing_csv::Glass,
+    pub(super) to_glass: bool,
+    pub(super) by_kms: bool,
+}
+
 impl Streaming {
     /// `hold_for_turn` before the present lends the input, as Frame Warp's hold before its draw
     /// does: keys, clicks and controllers leave from their own threads while it waits
@@ -204,10 +216,24 @@ impl Streaming {
         }
     }
 
-    /// Draws the texture and the cursor into the renderer's target. `fresh` is a whole newly decoded
-    /// picture (for MetalFX reuse and the magnifier).
-    fn draw_picture(&mut self, renderer: *mut SDL_Renderer, fresh: bool) {
-        // SAFETY: drawing on a live renderer.
+    /// Draws the picture, and the cursor the app draws over it, into the window's target: over the
+    /// whole window, or into this stream's half of it in split screen ([`split::SplitView`]).
+    /// `clears` clears the window first; the second side of a split screen draws after the first
+    /// cleared it, so it clears nothing. Presents nothing.
+    ///
+    /// # Safety
+    /// `renderer` is the live renderer of the presenting thread.
+    pub(super) unsafe fn draw_picture(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        #[cfg_attr(
+            not(any(target_os = "macos", target_os = "ios", target_os = "tvos")),
+            allow(unused_variables)
+        )]
+        fresh: bool,
+        clears: bool,
+    ) {
+        // SAFETY: the caller's renderer is live on this thread.
         unsafe {
             let (mut w, mut h) = (0, 0);
             SDL_GetCurrentRenderOutputSize(renderer, &mut w, &mut h);
@@ -222,13 +248,18 @@ impl Streaming {
             } else {
                 super::mobile_runtime::SafeInsets::default()
             };
-            let dst = self.mobile.video_rect(
+            // In split screen the picture fits this side's half, where the window's whole size
+            // stays the frame of reference for input (`last_video_rect`).
+            let (origin, area) = split::area(self.split.as_ref(), (w, h));
+            let mut dst = self.mobile.video_rect(
                 self.texture.size(),
-                (w, h),
+                area,
                 density,
                 safe_insets,
                 &self.settings,
             );
+            dst.x += origin.0;
+            dst.y += origin.1;
             let output = (dst.w as i32, dst.h as i32);
             let input = self.texture.size();
             self.mobile.keep_video_rect(input, dst, (w, h));
@@ -288,17 +319,30 @@ impl Streaming {
             let unscaled_draw =
                 unscaled && !self.lens_reads_texture() && present::draws_one_to_one(&dst, input);
             #[cfg(target_os = "linux")]
-            self.clear_window(
-                renderer,
-                unscaled_draw,
-                has_video,
-                &dst,
-                (w, h),
-                self.texture.warp.is_identity(),
-                output_changed,
-            );
+            if clears {
+                self.clear_window(
+                    renderer,
+                    unscaled_draw,
+                    has_video,
+                    &dst,
+                    (w, h),
+                    self.texture.warp.is_identity(),
+                    output_changed,
+                );
+            } else {
+                // The side that cleared settled whether the frame writes PQ; this side's plane
+                // pass writes what it does.
+                let pq_target = self
+                    .split
+                    .as_ref()
+                    .and_then(|state| state.view)
+                    .is_some_and(|view| view.pq_target);
+                self.texture.set_pq_target(pq_target);
+            }
             #[cfg(not(target_os = "linux"))]
-            self.clear_window(renderer, unscaled_draw, skip_clear);
+            if clears {
+                self.clear_window(renderer, unscaled_draw, skip_clear);
+            }
             #[cfg(windows)]
             if !unscaled {
                 self.texture.release_back_buffers();
@@ -642,8 +686,9 @@ impl Streaming {
         }
     }
 
-    /// Draws the picture and the overlay and presents. `probe` reads the beam around the present;
-    /// `due_us` is when the picture was due, for the wait's budget against the next one.
+    /// Draws the texture and the overlay and presents. `fresh` is a whole newly decoded picture
+    /// (for MetalFX reuse); `probe` reads the beam around the present; `due_us` is when the
+    /// picture was due, for the wait's budget against the next one.
     fn render_flip(
         &mut self,
         renderer: *mut SDL_Renderer,
@@ -655,7 +700,8 @@ impl Streaming {
         if let Some(flipped) = self.monitor_flip(renderer, draw_overlay, probe, fresh) {
             return flipped;
         }
-        self.draw_picture(renderer, fresh);
+        // SAFETY: drawing on a live renderer.
+        unsafe { self.draw_picture(renderer, fresh, true) };
         draw_overlay(self, renderer);
         // The display probe reads the scan line around the present (nothing without a VRR check or
         // VRR sync on the scan).
@@ -884,7 +930,217 @@ impl Streaming {
         }
     }
 
-    fn handle_upload_failure(&mut self, p: &present::Pending) {
+    /// Phase lock: a picture about to be shown reports how long it waits for the display's
+    /// latch, once, so a host that takes the report times its frames to land just before it. In
+    /// split screen each side reports for its own PC against the one display both share.
+    pub(super) fn sample_phase(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        p: &mut present::Pending,
+        begin: u64,
+    ) {
+        if self.phase_lock_enabled() && self.focused && !self.menu_visible {
+            if !p.phase_sampled {
+                p.phase_sampled = true;
+                // A picture has to make its path's deadline, which comes before the refresh.
+                let refresh_hz = self.active_refresh_hz();
+                let skipping = self.no_wait_present
+                    && !self.skipped.waits()
+                    && self.pacer.skips_instead_of_waiting(refresh_hz);
+                let exclusive = exclusive_fullscreen(renderer);
+                let held = self.vrr.held(self.pacer.mode);
+                let fallback_refresh_ns = (1e9 / f64::from(refresh_hz.max(1.0))).round() as i64;
+                #[cfg(target_os = "linux")]
+                let refresh_ns = if self.kms_engaged() {
+                    fallback_refresh_ns
+                } else {
+                    self.glass
+                        .refresh_ns(refresh_hz)
+                        .unwrap_or(fallback_refresh_ns)
+                };
+                #[cfg(not(target_os = "linux"))]
+                let refresh_ns = fallback_refresh_ns;
+                let refresh_us = ((refresh_ns + 500) / 1000).max(1) as u64;
+                // A hold longer than a report's period (20 fps held 3 refreshes of 60 Hz) reports
+                // over a refresh instead.
+                let mut report_held = if self.held_report_refresh {
+                    1
+                } else {
+                    nightjar_policy::vsync::report_refreshes(held, refresh_ns.max(1) as u64)
+                };
+                // Elsewhere a held stream's grid is the clocked one (`phase::HeldClock`); separate
+                // whether a valid physical hold anchor exists from whether `held` fits inside a
+                // single wire phase report (`report_held`).
+                let has_hold_anchor = cfg!(windows)
+                    || (held > 1 && self.held_clock.has_anchor(begin, held, refresh_ns));
+                let clocked = if !cfg!(windows) && report_held > 1 {
+                    self.held_clock.timing_ns(begin, report_held, refresh_ns)
+                } else {
+                    None
+                };
+                if !cfg!(windows) && held > 1 && clocked.is_none() {
+                    report_held = 1;
+                }
+                // Split screen with VRR: the side beside the one that presents is shown at that
+                // side's presents, so they are its latches (`split::SplitView::clock`).
+                let beside_clock = self
+                    .split
+                    .as_ref()
+                    .and_then(|state| state.view)
+                    .filter(|view| !view.presents && self.pacer.mode != PacingMode::Vsync)
+                    .and_then(|view| view.clock);
+                let timing = beside_clock.or(clocked).or_else(|| {
+                    self.display_timing(renderer, begin, refresh_hz, report_held, true)
+                });
+                // Fractional V-Sync: the lock aims at the hold's own target, the present lead
+                // (`phase::held_present_lead_us`, the guard `held_guard_us` into the refresh), not at
+                // the deadline the turn must make: aimed at the deadline, the host delivered the
+                // picture after the refresh that opens its turn, so the hold never waited and its
+                // present raced the refresh.
+                let aim_us = if held > 1 && has_hold_anchor {
+                    phase::held_present_lead_us(refresh_us, self.held_guard_us) as i64
+                } else if let Some(aim_us) = self.pacer.grid_aim_us() {
+                    aim_us
+                } else {
+                    let deadline_us = self.deadline_us(renderer, refresh_hz);
+                    #[cfg(target_os = "linux")]
+                    let wayland = crate::sdl::video_driver_is("wayland");
+                    #[cfg(not(target_os = "linux"))]
+                    let wayland = false;
+                    let quickest = cfg!(target_os = "linux")
+                        && !wayland
+                        && self.settings.frame_pacing == config::FramePacing::Latency;
+                    present::phase_lock_aim_us(quickest, skipping, exclusive, deadline_us)
+                };
+                let timing = phase::aimed(timing, aim_us);
+                // Steady-report suppression requires a miss signal (`MissWatch` -> `phase.missed()`)
+                // so real refresh misses break through immediately; only Windows has `MissWatch`.
+                let steady_windows = if cfg!(windows) && skipping {
+                    self.phase_steady_windows
+                } else {
+                    0
+                };
+                if let Some(report) =
+                    self.phase
+                        .sample(p.decoded.ready_us, begin, timing, steady_windows)
+                {
+                    if self.timing_csv.is_some() {
+                        eprintln!(
+                            "nightjar: phase report: lead {} us, spread {} us, period {} us, aim {aim_us} us, held {held}",
+                            report.lead_ns / 1000,
+                            report.spread_ns / 1000,
+                            report.period_ns / 1000
+                        );
+                    }
+                    if self
+                        .session
+                        .send(ClientMessage::PhaseLockReport(report))
+                        .is_ok()
+                    {
+                        self.phase_reported = true;
+                    }
+                }
+            }
+        } else {
+            self.phase.reset();
+            self.maybe_release_phase_lock();
+        }
+    }
+
+    /// Counts a picture that reached the screen: the window's figures, the doctor's display time,
+    /// the timing CSV's row and the latencies. Both sides of a split screen count theirs after
+    /// the one present that showed them.
+    pub(super) fn record_shown(&mut self, p: present::Pending, at: Shown) {
+        let presented = at.returned_us;
+        let w = &mut self.window;
+        w.shown += 1;
+        let (drawing, present_call) = frame_shares(at.begin_us, at.issued_us, at.returned_us);
+        w.render_us += drawing;
+        w.present_us += present_call;
+        if let Some(wait) = display_wait_us(
+            p.decoded.ready_us,
+            at.begin_us,
+            at.issued_us,
+            at.returned_us,
+        ) {
+            w.display_wait_us += wait;
+            w.display_wait_n += 1;
+        }
+        w.hold_us += p.hold_us;
+        w.late += u32::from(p.late);
+        w.network_us += p.decoded.enqueue_us.saturating_sub(p.decoded.receive_us);
+        w.network_n += 1;
+        // While the glass times arrive, they give the display time instead of the present call.
+        // Only Linux on Wayland has them: on Windows and X11 the doctor's display time still
+        // ends at the present call, so the platforms' figures differ by the compositor's part.
+        self.doctor.shown(
+            p.decoded.host_latency,
+            if at.to_glass { 0 } else { p.decoded.ready_us },
+            presented,
+        );
+        self.tips.picture(
+            p.decoded.enqueue_us,
+            p.decoded.ready_us,
+            (!at.to_glass).then_some(presented),
+        );
+        if let Some(csv) = &self.timing_csv {
+            let d = &p.decoded;
+            csv.row(crate::timing_csv::Row {
+                number: d.number,
+                rtp: d.rtp,
+                receive_us: d.receive_us,
+                enqueue_us: d.enqueue_us,
+                input_us: d.input_us,
+                output_us: d.ready_us,
+                render_us: presented,
+                host_latency: d.host_latency,
+                drops: self.shared.counters.replaced.load(Ordering::Relaxed),
+                clock: self
+                    .offset
+                    .offset_at(d.enqueue_us as i64)
+                    .zip(self.offset.rtt_us()),
+                early: d.early,
+                first_block_us: d.first_block_us,
+                scan: at.scan.unwrap_or_default(),
+                due_us: p.present_us,
+                begin_us: at.begin_us,
+                flip: at.flip,
+                glass: at.glass,
+            });
+        }
+        let host_us = self.rtp_clock.host_us(p.decoded.rtp);
+        if let Some(offset) = self.offset.offset_at(presented as i64) {
+            let latency = presented as i64 - (host_us + offset);
+            if (0..2_000_000).contains(&latency) {
+                w.latency_us += latency;
+                w.latency_n += 1;
+            }
+        }
+        let capture_host_us = if p.decoded.capture_start_host_us != 0 {
+            Some(p.decoded.capture_start_host_us)
+        } else {
+            u64::try_from(host_us).ok().filter(|&us| us > 0)
+        };
+        // Without a decode time it waited while the window was minimized (`render::unseen`).
+        if let Some(host_capture_us) = capture_host_us.filter(|_| p.decoded.ready_us != 0) {
+            let now_us = session::now_us();
+            if let Some(estimate) = self.capture_clock.estimate(now_us, host_capture_us) {
+                let id = u64::from(p.decoded.number);
+                self.capture_latency
+                    .record_submit(Some(id), presented, host_capture_us, estimate);
+                if at.by_kms {
+                    self.capture_latency.record_display(id, presented, 0);
+                }
+            }
+        }
+        // A picture on a display plane stays out of the decoder's pool while it shows.
+        #[cfg(target_os = "linux")]
+        if let Some(kms) = self.kms.as_mut().filter(|kms| kms.engaged()) {
+            kms.keep(p);
+        }
+    }
+
+    pub(super) fn handle_upload_failure(&mut self, p: &present::Pending) {
         if p.decoded.setup.format & VIDEO_FORMAT_MASK_PYROWAVE != 0 {
             self.end_pyrowave_unshown();
         } else if p.decoded.setup.chroma_packing != 0 {
@@ -945,7 +1201,10 @@ impl Streaming {
         mut draw_overlay: impl FnMut(&mut Self, *mut SDL_Renderer),
     ) -> bool {
         phase::clear_frame_egl_sync();
-        if self.exit.is_some() || self.check_render_device_lost() || self.rests_unseen(renderer) {
+        if self.exit.is_some()
+            || self.check_render_device_lost()
+            || self.rests_unseen(renderer, self.draws_unseen())
+        {
             return false;
         }
         // The planes gave up, or a color LUT took the pictures from them: the renderer shows them.
@@ -1110,104 +1369,7 @@ impl Streaming {
         let kms_was_engaged = self.kms_engaged();
         let mut upload_failed: Option<present::Pending> = None;
         if let Some(p) = &mut picture {
-            if self.phase_lock_enabled() && self.focused && !self.menu_visible {
-                if !p.phase_sampled {
-                    p.phase_sampled = true;
-                    // A picture has to make its path's deadline, which comes before the refresh.
-                    let refresh_hz = self.active_refresh_hz();
-                    let skipping = self.no_wait_present
-                        && !self.skipped.waits()
-                        && self.pacer.skips_instead_of_waiting(refresh_hz);
-                    let exclusive = exclusive_fullscreen(renderer);
-                    let held = self.vrr.held(self.pacer.mode);
-                    let fallback_refresh_ns = (1e9 / f64::from(refresh_hz.max(1.0))).round() as i64;
-                    #[cfg(target_os = "linux")]
-                    let refresh_ns = if self.kms_engaged() {
-                        fallback_refresh_ns
-                    } else {
-                        self.glass
-                            .refresh_ns(refresh_hz)
-                            .unwrap_or(fallback_refresh_ns)
-                    };
-                    #[cfg(not(target_os = "linux"))]
-                    let refresh_ns = fallback_refresh_ns;
-                    let refresh_us = ((refresh_ns + 500) / 1000).max(1) as u64;
-                    // A hold longer than a report's period (20 fps held 3 refreshes of 60 Hz) reports
-                    // over a refresh instead.
-                    let mut report_held = if self.held_report_refresh {
-                        1
-                    } else {
-                        nightjar_policy::vsync::report_refreshes(held, refresh_ns.max(1) as u64)
-                    };
-                    // Elsewhere a held stream's grid is the clocked one (`phase::HeldClock`); separate
-                    // whether a valid physical hold anchor exists from whether `held` fits inside a
-                    // single wire phase report (`report_held`).
-                    let has_hold_anchor = cfg!(windows)
-                        || (held > 1 && self.held_clock.has_anchor(begin, held, refresh_ns));
-                    let clocked = if !cfg!(windows) && report_held > 1 {
-                        self.held_clock.timing_ns(begin, report_held, refresh_ns)
-                    } else {
-                        None
-                    };
-                    if !cfg!(windows) && held > 1 && clocked.is_none() {
-                        report_held = 1;
-                    }
-                    let timing = clocked.or_else(|| {
-                        self.display_timing(renderer, begin, refresh_hz, report_held, true)
-                    });
-                    // Fractional V-Sync: the lock aims at the hold's own target, the present lead
-                    // (`phase::held_present_lead_us`, the guard `held_guard_us` into the refresh), not at
-                    // the deadline the turn must make: aimed at the deadline, the host delivered the
-                    // picture after the refresh that opens its turn, so the hold never waited and its
-                    // present raced the refresh.
-                    let aim_us = if held > 1 && has_hold_anchor {
-                        phase::held_present_lead_us(refresh_us, self.held_guard_us) as i64
-                    } else if let Some(aim_us) = self.pacer.grid_aim_us() {
-                        aim_us
-                    } else {
-                        let deadline_us = self.deadline_us(renderer, refresh_hz);
-                        #[cfg(target_os = "linux")]
-                        let wayland = crate::sdl::video_driver_is("wayland");
-                        #[cfg(not(target_os = "linux"))]
-                        let wayland = false;
-                        let quickest = cfg!(target_os = "linux")
-                            && !wayland
-                            && self.settings.frame_pacing == config::FramePacing::Latency;
-                        present::phase_lock_aim_us(quickest, skipping, exclusive, deadline_us)
-                    };
-                    let timing = phase::aimed(timing, aim_us);
-                    // Steady-report suppression requires a miss signal (`MissWatch` -> `phase.missed()`)
-                    // so real refresh misses break through immediately; only Windows has `MissWatch`.
-                    let steady_windows = if cfg!(windows) && skipping {
-                        self.phase_steady_windows
-                    } else {
-                        0
-                    };
-                    if let Some(report) =
-                        self.phase
-                            .sample(p.decoded.ready_us, begin, timing, steady_windows)
-                    {
-                        if self.timing_csv.is_some() {
-                            eprintln!(
-                                "nightjar: phase report: lead {} us, spread {} us, period {} us, aim {aim_us} us, held {held}",
-                                report.lead_ns / 1000,
-                                report.spread_ns / 1000,
-                                report.period_ns / 1000
-                            );
-                        }
-                        if self
-                            .session
-                            .send(ClientMessage::PhaseLockReport(report))
-                            .is_ok()
-                        {
-                            self.phase_reported = true;
-                        }
-                    }
-                }
-            } else {
-                self.phase.reset();
-                self.maybe_release_phase_lock();
-            }
+            self.sample_phase(renderer, p, begin);
             // Only a picture on the screen counts as the stream's video (`has_picture`, the
             // no-video watchdog, `video_started`). A refused `skipped_picture` was already
             // uploaded into `self.texture` / `direct_planes` / `held`. After a texture reset,
@@ -1362,6 +1524,12 @@ impl Streaming {
         if flipped.device_lost {
             return true;
         }
+        if let Some(state) = self.split.as_mut() {
+            state.last_flip = Some(
+                (!flipped.refused && !flipped.present_failed)
+                    .then_some((flipped.issued_us, flipped.returned_us)),
+            );
+        }
         if !flipped.refused && !flipped.present_failed {
             #[cfg(windows)]
             if let Some(ws) = self.waitable_swapchain.as_mut() {
@@ -1490,103 +1658,25 @@ impl Streaming {
             }
         }
         if let Some(p) = picture {
-            let w = &mut self.window;
-            w.shown += 1;
-            let (drawing, present_call) =
-                frame_shares(begin, flipped.issued_us, flipped.returned_us);
-            w.render_us += drawing;
-            w.present_us += present_call;
-            if let Some(wait) = display_wait_us(
-                p.decoded.ready_us,
-                begin,
-                flipped.issued_us,
-                flipped.returned_us,
-            ) {
-                w.display_wait_us += wait;
-                w.display_wait_n += 1;
-            }
-            w.hold_us += p.hold_us;
-            w.late += u32::from(p.late);
-            w.network_us += p.decoded.enqueue_us.saturating_sub(p.decoded.receive_us);
-            w.network_n += 1;
-            // While the glass times arrive, they give the display time instead of the present call.
-            // Only Linux on Wayland has them: on Windows and X11 the doctor's display time still
-            // ends at the present call, so the platforms' figures differ by the compositor's part.
-            self.doctor.shown(
-                p.decoded.host_latency,
-                if to_glass { 0 } else { p.decoded.ready_us },
-                presented,
-            );
-            self.tips.picture(
-                p.decoded.enqueue_us,
-                p.decoded.ready_us,
-                (!to_glass).then_some(presented),
-            );
-            if let Some(csv) = &self.timing_csv {
-                let d = &p.decoded;
-                csv.row(crate::timing_csv::Row {
-                    number: d.number,
-                    rtp: d.rtp,
-                    receive_us: d.receive_us,
-                    enqueue_us: d.enqueue_us,
-                    input_us: d.input_us,
-                    output_us: d.ready_us,
-                    render_us: presented,
-                    host_latency: d.host_latency,
-                    drops: self.shared.counters.replaced.load(Ordering::Relaxed),
-                    clock: self
-                        .offset
-                        .offset_at(d.enqueue_us as i64)
-                        .zip(self.offset.rtt_us()),
-                    early: d.early,
-                    first_block_us: d.first_block_us,
-                    scan: scan.unwrap_or_default(),
-                    due_us: p.present_us,
+            self.record_shown(
+                p,
+                Shown {
                     begin_us: begin,
+                    issued_us: flipped.issued_us,
+                    returned_us: presented,
+                    scan,
                     flip,
                     glass: glass_row,
-                });
-            }
-            let host_us = self.rtp_clock.host_us(p.decoded.rtp);
-            if let Some(offset) = self.offset.offset_at(presented as i64) {
-                let latency = presented as i64 - (host_us + offset);
-                if (0..2_000_000).contains(&latency) {
-                    w.latency_us += latency;
-                    w.latency_n += 1;
-                }
-            }
-            let capture_host_us = if p.decoded.capture_start_host_us != 0 {
-                Some(p.decoded.capture_start_host_us)
-            } else {
-                u64::try_from(host_us).ok().filter(|&us| us > 0)
-            };
-            // Without a decode time it waited while the window was minimized (`render::unseen`).
-            if let Some(host_capture_us) = capture_host_us.filter(|_| p.decoded.ready_us != 0) {
-                let now_us = session::now_us();
-                if let Some(estimate) = self.capture_clock.estimate(now_us, host_capture_us) {
-                    let id = u64::from(p.decoded.number);
-                    self.capture_latency.record_submit(
-                        Some(id),
-                        presented,
-                        host_capture_us,
-                        estimate,
-                    );
-                    if by_kms {
-                        self.capture_latency.record_display(id, presented, 0);
-                    }
-                }
-            }
-            // A picture on a display plane stays out of the decoder's pool while it shows.
-            #[cfg(target_os = "linux")]
-            if let Some(kms) = self.kms.as_mut().filter(|kms| kms.engaged()) {
-                kms.keep(p);
-            }
+                    to_glass,
+                    by_kms,
+                },
+            );
         }
         true
     }
 
     #[cfg(target_os = "linux")]
-    fn scanout_changed(&mut self, renderer: *mut SDL_Renderer, returning_to_sdl: bool) {
+    pub(super) fn scanout_changed(&mut self, renderer: *mut SDL_Renderer, returning_to_sdl: bool) {
         self.kms_last_flip_us = None;
         if let Some(kms) = self.kms.as_mut() {
             kms.reset_late_commit();
@@ -1687,11 +1777,18 @@ impl Streaming {
     }
 
     pub(super) fn phase_lock_enabled(&self) -> bool {
+        // Split screen: the side that does not present times its frames to the other side's
+        // presents, with VRR too, so both PCs' frames go out in one present.
+        let beside = self
+            .split
+            .as_ref()
+            .and_then(|state| state.view)
+            .is_some_and(|view| !view.presents);
         phase_lock_active(
             self.facts.phase_lock,
             self.settings.phase_lock,
             self.pacer.mode,
-        )
+        ) || (beside && self.facts.phase_lock && self.settings.phase_lock)
     }
 
     /// Sends a reliable Phase Lock release sentinel once a stream that previously reported fixed-

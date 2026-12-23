@@ -548,6 +548,16 @@ public final class NightjarPolicyJni {
     public static native String displayProfile(String request);
 
     /**
+     * Split screen's shared rules ({@code protocol/android/src/split_screen.rs},
+     * {@code nightjar_policy::split_screen::json}): {@code {"op":"rects","window":[2400,1080],
+     * "layout":"side_by_side"}} answers each side's rectangle, {@code "side"} one side's stream size
+     * and bitrate, {@code "survivor"} the size and bitrate of the side left alone, {@code "pair"}
+     * whether two PCs may share the screen, {@code "direction"} the side a selector push moves toward
+     * and {@code "assign"} who plays where. A request that can't be read answers {@code {"error":…}}.
+     */
+    public static native String splitScreen(String request);
+
+    /**
      * Stream Doctor 2.0's verdict ({@code protocol/android/src/doctor_v2.rs}, {@code nightjar_policy::doctor_v2}): a request
      * {@code {"report", "host", "stream", "device", "abilities"}} answers {@code {"ok": <Diagnosis>}} or
      * {@code {"error": "invalid", "detail"}}.

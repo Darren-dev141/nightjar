@@ -37,6 +37,9 @@ pub struct LaunchPlan {
     /// Whether `app` is an entry of the PC's list; a resume of a game it does not list is not.
     pub listed: bool,
     pub resume: bool,
+    /// Starts the game or resumes it, as the PC says at the start: `resume` is only what was known
+    /// before. A split screen side's start, which asks for the game and not for a running one.
+    pub start_or_resume: bool,
     /// Also true for a manual monitor or input-only reconnect, which has neither
     /// an app to resume nor an automatic recovery budget.
     pub reconnecting: bool,

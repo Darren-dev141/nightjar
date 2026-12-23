@@ -32,7 +32,8 @@ fn about(tips: &tips::Tips, host: &hosts::Host) -> bool {
 impl App {
     /// The numbers of a stream that is about to end.
     pub(super) fn keep_tip_stream(&mut self, streaming: &mut Streaming) {
-        if second_screen::this_process() {
+        // Half a screen at a share of a bitrate says nothing about the settings of a stream alone.
+        if second_screen::this_process() || streaming.split_view().is_some() {
             return;
         }
         let Some((record, decoder)) = streaming.take_tips_record() else {

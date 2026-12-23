@@ -192,6 +192,7 @@ public final class ActionSheet extends BottomSheetDialog {
         if (owner != null && (owner.isFinishing() || owner.isDestroyed())) {
             return;
         }
+        StreamWindow.stand(getWindow(), owner);
         super.show();
     }
 
@@ -312,6 +313,38 @@ public final class ActionSheet extends BottomSheetDialog {
     /** Rows standing together, straight on the sheet. */
     LinearLayout addRowGroup(LinearLayout parent) {
         return ActionSheetRows.addRowGroup(parent, getContext(), spacing);
+    }
+
+    public LinearLayout addRowGroup() {
+        return addRowGroup(content);
+    }
+
+    /** A row in {@link #addRowGroup()} that leads on: its name, a value at its end, a chevron. */
+    public MenuRow addStatusRow(LinearLayout group, CharSequence label, CharSequence value) {
+        MenuRow row = new MenuRow(getContext(), label, value);
+        group.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
+
+    /** One of several to choose from: a check stands on the chosen one. */
+    public MenuRow addChoice(CharSequence label, CharSequence value, boolean chosen) {
+        MenuRow row = addStatusRow(content, label, value);
+        row.setChoice(chosen);
+        claimFirstAction(row);
+        return row;
+    }
+
+    /** The sheet's one ruby action, across its foot: what the choices over it are for. */
+    public MaterialButton addPrimary(CharSequence label) {
+        MaterialButton button = ActionSheetRows.addPrimary(getContext(), content, label, spacing);
+        claimFirstAction(button);
+        return button;
+    }
+
+    /** A switch in {@link #addRowGroup}, as Settings has one. A click flips {@code isChecked()} before its listener runs. */
+    public com.google.android.material.materialswitch.MaterialSwitch addSwitchRow(LinearLayout group, CharSequence label,
+                                                                                 boolean checked) {
+        return ActionSheetRows.addSwitchRow(getContext(), group, label, checked);
     }
 
     /**
@@ -498,7 +531,10 @@ public final class ActionSheet extends BottomSheetDialog {
      */
     public static void keepSystemBarsHidden(android.app.Dialog dialog, android.app.Activity owner) {
         android.view.Window window = dialog.getWindow();
-        if (window == null || !hidesSystemBars(ViewCompat.getRootWindowInsets(owner.getWindow().getDecorView()))) return;
+        // Over a whole split screen the stream's own window says nothing of the bars yet; it never shows them.
+        boolean overBoth = StreamWindow.dialogWindow(owner) != null;
+        if (window == null || !overBoth
+                && !hidesSystemBars(ViewCompat.getRootWindowInsets(owner.getWindow().getDecorView()))) return;
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
         controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         controller.hide(WindowInsetsCompat.Type.systemBars());

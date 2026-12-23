@@ -297,6 +297,14 @@
         <item name="android:windowDisablePreview">true</item>
     </style>
 
+    <!-- Split screen's screen over both sides: nothing of its own, so the two streams show through it (SplitOverlay). -->
+    <style name="SplitOverlayTheme" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+
     <!-- The stream menu's blur: an empty see-through window under the panel, rounded as the panel is. -->
     <style name="StreamMenuBlurWindow" parent="@android:style/Theme.Translucent.NoTitleBar">
         <item name="android:windowBackground">@drawable/stream_menu_blur</item>

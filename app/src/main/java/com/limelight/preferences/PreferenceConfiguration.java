@@ -524,6 +524,14 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
         editor.putBoolean(YUV444_PREF_STRING, automatic);
     }
 
+    /**
+     * Every stream of this process uses stream profile {@code id}, whatever its screen or network; null
+     * for the usual rules. For a split screen side, whose process streams that side alone.
+     */
+    public static void pinProfileForProcess(String id) {
+        PreferenceReader.pinnedProfile = id;
+    }
+
     public static PreferenceConfiguration readPreferences(Context context, String hostUuid) {
         return readPreferences(context, hostUuid, HostCapabilityCache.load(context, hostUuid));
     }

@@ -471,6 +471,8 @@ impl Launcher {
             surface: Surface::Baked,
             input: crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox),
             sub_page: question,
+            side: None,
+            sides: None,
         };
         let saved = &self.shortcuts;
         let focus_first = ctx.memory(|m| m.focused().is_none());

@@ -56,6 +56,16 @@ final class AudioOutputSupport {
     private AudioOutputSupport() {
     }
 
+    /** Has a playing track use {@code device}, or Android's own choice with null. */
+    static void moveTrack(AudioTrack track, AudioDeviceInfo device) {
+        if (track == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+        try {
+            track.setPreferredDevice(device);
+        } catch (RuntimeException released) {
+            LimeLog.warning("Audio output: the track could not move: " + released.getMessage());
+        }
+    }
+
     /** Normalizes a stored {@code audio_output_device} preference value to one of the supported modes. */
     static String normalizeOutputPreference(String value) {
         if (value == null) return OUTPUT_AUTO;

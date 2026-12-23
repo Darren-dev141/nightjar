@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="split_screen">Écran partagé</string>
+    <string name="split_screen_summary">Deux jeux de deux PC sur un écran. Chaque côté diffuse la moitié de la définition choisie ici et une part du débit.</string>
+    <string name="split_screen_add_help">Jouez au jeu d’un second PC à côté de celui-ci : cette diffusion garde sa moitié.</string>
+    <string name="split_screen_needs_two">L’écran partagé nécessite deux PC appairés. Appairez d’abord un autre PC.</string>
+    <string name="split_screen_needs_another">L’écran partagé nécessite un autre PC appairé.</string>
+    <string name="split_screen_unavailable">Cet appareil ne peut pas afficher deux streams côte à côte.</string>
+    <string name="split_screen_failed">L’écran partagé n’a pas pu démarrer</string>
+    <string name="split_screen_left">Gauche</string>
+    <string name="split_screen_right">Droite</string>
+    <string name="split_screen_top">En haut</string>
+    <string name="split_screen_bottom">Bas</string>
+    <string name="split_screen_side_by_side">Côte à côte</string>
+    <string name="split_screen_top_bottom">Haut et bas</string>
+    <string name="split_screen_layout_help">Côte à côte coupe l’écran verticalement au milieu ; haut et bas le coupe horizontalement.</string>
+    <string name="split_screen_resolution_own">Celle de l’écran (%1$d×%2$d)</string>
+    <string name="split_screen_resolution_help">Celle de tout l’écran : chaque côté en diffuse la moitié.</string>
+    <string name="split_screen_share">Répartition du débit</string>
+    <string name="split_screen_pick_pc">Choisir un PC</string>
+    <string name="split_screen_pick_game">Choisir un jeu</string>
+    <string name="split_screen_pc_help">Le PC depuis lequel ce côté diffuse.</string>
+    <string name="split_screen_game_help">Le jeu de ce côté, repris s’il tourne déjà.</string>
+    <string name="split_screen_reading_games">Lecture des jeux du PC…</string>
+    <string name="split_screen_profile_usual">Profil utilisé</string>
+    <string name="split_screen_profile_help">Les réglages avec lesquels ce côté diffuse, sa fréquence d’images comprise, pour tout sauf la résolution et le débit.</string>
+    <string name="split_screen_sound_output">Sortie audio</string>
+    <string name="split_screen_sound_output_help">Où le son de ce côté est joué.</string>
+    <string name="split_screen_microphone_help">Le micro qu’entend le PC de ce côté.</string>
+    <string name="split_screen_start">Démarrer l’écran partagé</string>
+    <string name="split_screen_pick_both">Choisissez un PC et un jeu pour les deux côtés.</string>
+    <string name="split_screen_same_pc">Choisissez deux PC différents : un PC ne diffuse qu’un jeu à la fois vers cet appareil.</string>
+    <string name="split_screen_who_plays_where">Qui joue où</string>
+    <string name="split_screen_selector_help">Sélectionnez une manette, ou le clavier et la souris, pour la passer de l’autre côté.</string>
+    <string name="split_screen_keyboard_mouse">Clavier et souris</string>
+    <string name="split_screen_to_side_by_side">Passer en côte à côte</string>
+    <string name="split_screen_to_top_bottom">Passer en haut et bas</string>
+    <string name="split_screen_end_side">Arrêter ce côté</string>
+</resources>

@@ -815,6 +815,18 @@ impl Gamepads {
         }
     }
 
+    /// A short pulse on one controller, so the player holding it feels it arrive on a split
+    /// screen side. Nothing with rumble turned off.
+    pub fn rumble_hello(&self, id: SDL_JoystickID) {
+        if self.disable_rumble {
+            return;
+        }
+        if let Some(pad) = self.pads.iter().find(|p| p.id == id) {
+            // SAFETY: an open gamepad.
+            unsafe { SDL_RumbleGamepad(pad.handle, 0x5000, 0x5000, 150) };
+        }
+    }
+
     /// Short, bounded hardware rumble pulse duration for Controller Studio's Rumble Test button.
     pub const STUDIO_RUMBLE_TEST_MS: u32 = 220;
 

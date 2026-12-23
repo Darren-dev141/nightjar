@@ -54,6 +54,124 @@ public class ControlCenterNavigationTest {
         forgetDevice();
     }
 
+    /** A split screen of Hades and Celeste, with {@code shown} in the Control Center. */
+    static StreamMenu.Split split(int shown, java.util.function.Consumer<String> showOther) {
+        StreamMenu.Split split = new StreamMenu.Split();
+        split.names[0] = "Left · Hades";
+        split.names[1] = "Right · Celeste";
+        split.shown = shown;
+        split.showOther = showOther;
+        split.share = 60;
+        split.shareText = share -> "Left " + share + "% · Right " + (100 - share) + "%";
+        split.shareChange = share -> { };
+        return split;
+    }
+
+    /** The half of a sideways phone a split screen's side has, its Control Center on the window over both. */
+    public static class Half extends Activity implements StreamWindow {
+        android.view.Window over;
+
+        @Override public boolean usesFullDisplayForVideo() { return true; }
+        @Override public boolean isWindowedStream() { return false; }
+        @Override public android.view.Window dialogWindow() { return over; }
+    }
+
+    /**
+     * Over a split screen the Control Center is where it is over one stream: a dock on a sideways phone, although each side
+     * is an upright half, which a sheet from the bottom would fit; and the side switch takes the title's place, not the page's.
+     */
+    @Test
+    @Config(qualifiers = "w320dp-h360dp-port-xxhdpi")
+    public void overASplitScreenItIsShapedAsOverOneStream() throws Exception {
+        StreamMenu.gamepadForTest = true;
+        try (var controller = Robolectric.buildActivity(Half.class).setup().visible();
+             var both = Robolectric.buildActivity(Activity.class).setup().visible()) {
+            Half half = controller.get();
+            StreamMenu.Options state = everything(NvApp.Role.STREAM);
+            StreamMenu upright = open(half, state, new ArrayList<>(), null);
+            assertEquals("the half alone", ControlCenterModel.SHEET, upright.sheet().placement());
+            upright.sheet().dismiss();
+
+            half.over = both.get().getWindow();
+            float density = half.getResources().getDisplayMetrics().density;
+            half.over.getDecorView().layout(0, 0, Math.round(640 * density), Math.round(360 * density));
+            state.split = split(1, tab -> { });
+            ControlCenterDock dock = open(half, state, new ArrayList<>(), null).sheet();
+            assertEquals(ControlCenterModel.DOCK, dock.placement());
+            assertEquals("Hades and Celeste are named in the switch", View.GONE, header(dock).getVisibility());
+            assertEquals(View.VISIBLE, ((View) dock.side(0).getParent()).getVisibility());
+        }
+    }
+
+    // The title's row, over the side switch in the panel's column.
+    private static View header(ControlCenterDock dock) {
+        ViewGroup column = (ViewGroup) dock.side(0).getParent().getParent();
+        return column.getChildAt(0);
+    }
+
+    /** One Control Center for both sides: it names them, and the left stick's click, F6 or the other's pill shows that one. */
+    @Test
+    public void aSplitScreensControlCenterSwitchesSidesOnTheModuleItIsOn() throws Exception {
+        StreamMenu.gamepadForTest = true;
+        try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
+            Activity activity = controller.get();
+            List<String> asked = new ArrayList<>();
+            StreamMenu.Options state = everything(NvApp.Role.STREAM);
+            state.splitScreenOffered = true;
+            state.split = split(0, asked::add);
+            StreamMenu menu = open(activity, state, new ArrayList<>(), null);
+            ControlCenterDock dock = menu.sheet();
+            assertEquals("Left · Hades", dock.side(0).getText().toString());
+            assertTrue(dock.side(0).isSelected());
+            assertFalse(dock.side(1).isSelected());
+            dock.side(0).performClick();
+            assertTrue("it shows this side already", asked.isEmpty());
+            dock.side(1).performClick();
+            menu.select(ControlCenterModel.AUDIO);
+            press(menu, KeyEvent.KEYCODE_BUTTON_THUMBL);
+            press(menu, KeyEvent.KEYCODE_F6);
+            assertEquals(Arrays.asList(ControlCenterModel.QUICK, ControlCenterModel.AUDIO, ControlCenterModel.AUDIO), asked);
+        }
+    }
+
+    /** Split screen is a module of its own, the last the triggers step to, with the choices themselves on a split side. */
+    @Test
+    public void splitScreenIsAModuleOfItsOwn() throws Exception {
+        StreamMenu.gamepadForTest = true;
+        try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
+            Activity activity = controller.get();
+            List<StreamMenu.Item> chosen = new ArrayList<>();
+            StreamMenu.Options state = everything(NvApp.Role.STREAM);
+            state.splitScreenOffered = true;
+            StreamMenu menu = open(activity, state, chosen, null);
+            assertNull("a stream alone has no sides", menu.sheet().side(0));
+            for (int i = 1; i < menu.modules().size(); i++) press(menu, KeyEvent.KEYCODE_BUTTON_R2);
+            assertEquals(ControlCenterModel.SPLIT, menu.module());
+            assertNotNull("a stream alone adds a second PC here", menu.row(SPLIT_SCREEN));
+            menu.sheet().dismiss();
+
+            state.split = split(0, tab -> { });
+            StreamMenu side = open(activity, state, chosen, null);
+            side.select(ControlCenterModel.SPLIT);
+            assertNull(side.row(SPLIT_SCREEN));
+            assertNull("a device that cannot cut the screen again", side.row(SPLIT_LAYOUT));
+            side.sheet().dismiss();
+            state.split.layoutLabel = R.string.split_screen_to_top_bottom;
+            side = open(activity, state, chosen, null);
+            side.select(ControlCenterModel.SPLIT);
+            assertEquals("Switch to top and bottom", side.row(SPLIT_LAYOUT).getText().toString());
+            layOut(activity, side);
+            byKeys(side.sheet().panel());
+            View share = side.row(SPLIT_SELECTOR).focusSearch(View.FOCUS_DOWN);
+            assertTrue(String.valueOf(share), share instanceof StepSlider);
+            assertSame("not on what ends the side", side.row(SPLIT_LAYOUT), share.focusSearch(View.FOCUS_DOWN));
+            side.row(SPLIT_SELECTOR).performClick();
+            side.row(SPLIT_LAYOUT).performClick();
+            side.row(SPLIT_END).performClick();
+            assertEquals(Arrays.asList(SPLIT_SELECTOR, SPLIT_LAYOUT, SPLIT_END), chosen);
+        }
+    }
+
     @Test
     public void triggersStepThroughTheModulesAndBumpersRunShortcuts() throws Exception {
         StreamMenu.gamepadForTest = true;

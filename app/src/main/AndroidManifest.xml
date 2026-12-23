@@ -106,6 +106,10 @@
         android:localeConfig="@xml/locales_config"
         android:enableOnBackInvokedCallback="false"
         android:theme="@style/AppTheme">
+        <!-- Split screen shows its two sides' activities side by side in one task (SplitScreen). -->
+        <property
+            android:name="android.window.PROPERTY_ACTIVITY_EMBEDDING_SPLITS_ENABLED"
+            android:value="true" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -443,6 +447,68 @@
             android:excludeFromRecents="true"
             android:theme="@style/StreamTheme"
             android:preferMinimalPostProcessing="true" />
+
+        <!-- Split screen: each side's stream runs in a process of its own (streaming engines keep one
+             stream's state per process), both in one task that activity embedding cuts in two. -->
+        <activity
+            android:name=".GameSplitFirst"
+            android:process=":split1"
+            android:taskAffinity="com.butterpollo.client.split"
+            android:windowSoftInputMode="stateHidden|adjustNothing"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:supportsPictureInPicture="false"
+            android:resizeableActivity="true"
+            android:enableOnBackInvokedCallback="false"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:theme="@style/StreamTheme"
+            android:preferMinimalPostProcessing="true" />
+        <activity
+            android:name=".GameSplitSecond"
+            android:process=":split2"
+            android:taskAffinity="com.butterpollo.client.split"
+            android:windowSoftInputMode="stateHidden|adjustNothing"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:supportsPictureInPicture="false"
+            android:resizeableActivity="true"
+            android:enableOnBackInvokedCallback="false"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:theme="@style/StreamTheme"
+            android:preferMinimalPostProcessing="true" />
+
+        <!-- What stands over both sides of a split screen, one for each side's process (SplitOverlay). -->
+        <activity
+            android:name=".SplitOverlayFirst"
+            android:process=":split1"
+            android:exported="false"
+            android:taskAffinity="com.butterpollo.client.split"
+            android:windowSoftInputMode="stateHidden|adjustNothing"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:resizeableActivity="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/SplitOverlayTheme" />
+        <activity
+            android:name=".SplitOverlaySecond"
+            android:process=":split2"
+            android:exported="false"
+            android:taskAffinity="com.butterpollo.client.split"
+            android:windowSoftInputMode="stateHidden|adjustNothing"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
+            android:resizeableActivity="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/SplitOverlayTheme" />
+
+        <!-- Keeps the first split screen side's process while the second plays (SplitKeeper). -->
+        <service
+            android:name=".SplitKeeper"
+            android:process=":split1"
+            android:exported="false" />
+
+        <!-- Split screen's coordinator, in the main process: both sides' processes bind it (SplitScreenService). -->
+        <service
+            android:name=".SplitScreenService"
+            android:exported="false" />
 
         <service
             android:name=".discovery.DiscoveryService"

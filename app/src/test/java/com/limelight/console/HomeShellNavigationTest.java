@@ -508,6 +508,16 @@ public class HomeShellNavigationTest extends HomeShellCase {
                 at = next;
             }
             assertEquals("a wall", at, at.focusSearch(View.FOCUS_RIGHT));
+            // With two PCs paired, split screen stands between Search and the PC picker.
+            View split = home.findViewById(R.id.home_split), search = home.findViewById(R.id.home_search);
+            assertEquals(View.GONE, split.getVisibility());
+            split.setVisibility(View.VISIBLE);
+            com.limelight.ui.ShellBar.onPicker(split);
+            layOut(home);
+            assertEquals(split, search.focusSearch(View.FOCUS_RIGHT));
+            assertEquals(home.findViewById(R.id.home_pc), split.focusSearch(View.FOCUS_RIGHT));
+            assertEquals(split, home.findViewById(R.id.home_pc).focusSearch(View.FOCUS_LEFT));
+            assertTrue("beside the picker", split.getLeft() >= search.getRight() && split.getRight() <= home.findViewById(R.id.home_pc).getLeft());
         } finally {
             controller.pause().stop().destroy();
         }

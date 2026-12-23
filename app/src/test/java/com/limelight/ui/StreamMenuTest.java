@@ -539,6 +539,7 @@ public class StreamMenuTest {
             options.colorLutAvailable = true;
             options.picturePositionAvailable = options.flipAvailable = true;
             options.audioHapticsAvailable = options.micInputSwitcherAvailable = options.waveformHapticsAvailable = true;
+            options.splitScreenOffered = true;
             reachable.addAll(items(StreamMenu.mainPage(options)));
             reachable.addAll(items(StreamMenu.overlayPage(options)));
             options.rateChange = true;
@@ -550,7 +551,8 @@ public class StreamMenuTest {
         reachable.addAll(EnumSet.of(SHORTCUTS, CLOSE, StreamMenu.Item.CONFIRM_DISCONNECT,
                 StreamMenu.Item.UPDATE_HOST, StreamMenu.Item.PRIVACY_CURTAIN,
                 StreamMenu.Item.STREAM_MUTE, StreamMenu.Item.SWITCH_DISPLAY, StreamMenu.Item.SCREENSHOT,
-                StreamMenu.Item.KEEP_PLAYING));
+                StreamMenu.Item.KEEP_PLAYING, StreamMenu.Item.SPLIT_SELECTOR, StreamMenu.Item.SPLIT_LAYOUT,
+                StreamMenu.Item.SPLIT_OUTPUT, StreamMenu.Item.SPLIT_MICROPHONE, StreamMenu.Item.SPLIT_END));
         assertEquals(EnumSet.allOf(StreamMenu.Item.class), reachable);
     }
 

@@ -222,6 +222,37 @@ final class ActionSheetRows {
         return group;
     }
 
+    /** A switch in a row group, as Settings has one: its name at the start, the switch at the end, the whole row one target. */
+    static com.google.android.material.materialswitch.MaterialSwitch addSwitchRow(Context context, LinearLayout group,
+                                                                                 CharSequence label, boolean checked) {
+        android.content.res.Resources res = context.getResources();
+        com.google.android.material.materialswitch.MaterialSwitch row =
+                new com.google.android.material.materialswitch.MaterialSwitch(context);
+        row.setText(label);
+        row.setTextAppearance(R.style.TextAppearance_Nightjar_RowName);
+        row.setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0));
+        row.setMaxLines(2);
+        row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.setMinimumHeight(res.getDimensionPixelSize(R.dimen.stream_menu_row_height));
+        int inset = spacing(context);
+        row.setPaddingRelative(inset, 0, inset, 0);
+        row.setBackground(new GlassControlDrawable(context, GlassControlDrawable.Kind.SWITCH, res.getDimension(R.dimen.nj_radius_control)));
+        row.setChecked(checked);
+        group.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
+
+    /** The one ruby action of a sheet, as the Control Center has Return to stream. */
+    static MaterialButton addPrimary(Context context, LinearLayout content, CharSequence label, int spacing) {
+        MaterialButton button = (MaterialButton) android.view.LayoutInflater.from(context)
+                .inflate(R.layout.control_center_primary, content, false);
+        button.setText(label);
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.getLayoutParams();
+        params.setMargins(spacing, spacing * 2, spacing, 0);
+        content.addView(button, params);
+        return button;
+    }
+
     static TextView addSliderRow(Context context, LinearLayout group, CharSequence label, CharSequence value,
                                  StepSlider slider, int spacing) {
         android.content.res.Resources res = context.getResources();

@@ -189,7 +189,7 @@ final class HomeFocusManager {
         rows.setRowFocus(shelves);
         shelves.setAboveFirst(from -> host.isTelevision() && ((GameStage) activity.findViewById(R.id.home_stage)).play().isShown()
                 ? ((GameStage) activity.findViewById(R.id.home_stage)).play()
-                : ShellBar.nearestInTopRow(activity, from, R.id.home_search, R.id.home_pc));
+                : ShellBar.nearestInTopRow(activity, from, R.id.home_search, R.id.home_split, R.id.home_pc));
         list.setLayoutManager(rows);
         list.setItemAnimator(null);
         list.setItemViewCacheSize(2);

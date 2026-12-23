@@ -35,7 +35,13 @@ impl Scanout {
         };
         let card = &self.card;
         let plain: Vec<Plane> = snapshot.planes.iter().map(|(p, _)| p.clone()).collect();
-        let layouts: Vec<Layout> = plan::candidates(
+        // Split screen: the stream's picture and the other side's, each on a plane of its own.
+        let candidates = if self.split.is_some() {
+            plan::split_candidates
+        } else {
+            plan::candidates
+        };
+        let layouts: Vec<Layout> = candidates(
             &plain,
             self.output.crtc_index,
             layout.format,
@@ -124,6 +130,7 @@ impl Scanout {
             restore: Vec::new(),
             props_dirty: true,
             vrr_on,
+            peer: None,
         };
         // The display mode for the stream's rate (or top refresh when VRR is engaged), of the size in use.
         let plan_modes: Vec<plan::Mode> =
@@ -160,6 +167,7 @@ impl Scanout {
             },
             None => None,
         };
+        let peer_test = self.peer_test_rect(&engaged);
         let (mut chosen, mut tried) = Self::test_layouts(
             card,
             &mut engaged,
@@ -168,6 +176,7 @@ impl Scanout {
             &layouts,
             mode_blob,
             (w, h),
+            peer_test,
         );
         if chosen.is_none()
             && let OverlayBacking::GpuDmabuf {
@@ -200,6 +209,7 @@ impl Scanout {
                 &layouts,
                 mode_blob,
                 (w, h),
+                peer_test,
             );
         }
         let Some(chosen) = chosen else {
@@ -210,6 +220,7 @@ impl Scanout {
             ));
         };
         engaged.overlay.plane = chosen.overlay.unwrap_or(0);
+        engaged.peer = chosen.peer.map(|_| super::peer::PeerPlane::new());
         engaged.layout = chosen;
         // The commit that takes the display with the first picture; the overlay plane stays down
         // until something shows. Only this commit's changes are put back at the end.
@@ -221,6 +232,7 @@ impl Scanout {
             &self.wishes,
             mode_blob,
             false,
+            None,
         ) {
             Ok((sets, hdr_blob)) => {
                 // `engage_sets` populates `engaged.restore` with `HDR_OUTPUT_METADATA`'s raw
@@ -334,6 +346,7 @@ impl Scanout {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn test_layouts(
         card: &Card,
         engaged: &mut Engaged,
@@ -342,6 +355,7 @@ impl Scanout {
         layouts: &[Layout],
         mode_blob: Option<u32>,
         (w, h): (u32, u32),
+        peer_test: Option<plan::PlaneRect>,
     ) -> (Option<Layout>, Vec<String>) {
         let mut tried = Vec::new();
         let card_mods = card.modifiers();
@@ -368,6 +382,13 @@ impl Scanout {
                     continue;
                 }
             }
+            if candidate.peer.is_some() && peer_test.is_none() {
+                tried.push(format!(
+                    "pictures on planes {} and {:?} (no half for the other side)",
+                    candidate.video, candidate.peer
+                ));
+                continue;
+            }
             if candidate.background.is_some() && engaged.background.is_none() {
                 match card.dumb_buffer(w, h, plan::XRGB8888) {
                     Ok(buffer) => engaged.background = Some(buffer),
@@ -383,7 +404,9 @@ impl Scanout {
             engaged.layout = candidate.clone();
             engaged.overlay.plane = overlay_id;
             // Tested with the overlay up, so showing it later fits the card's limits too.
-            let tested = match Self::engage_sets(card, engaged, output, wishes, mode_blob, true) {
+            let tested = match Self::engage_sets(
+                card, engaged, output, wishes, mode_blob, true, peer_test,
+            ) {
                 Ok((sets, probe_blob)) => {
                     let result = card
                         .commit(&sets, drm::ATOMIC_TEST_ONLY | drm::ATOMIC_ALLOW_MODESET)
@@ -403,7 +426,7 @@ impl Scanout {
         (None, tried)
     }
 
-    fn props_of(engaged: &Engaged, object: Object) -> Option<&Props> {
+    pub(super) fn props_of(engaged: &Engaged, object: Object) -> Option<&Props> {
         match object {
             Object::Connector => Some(&engaged.snapshot.connector),
             Object::Crtc => Some(&engaged.snapshot.crtc),
@@ -629,6 +652,8 @@ impl Scanout {
     /// The engaging commit: mode, stream properties, zpos, the picture plane with the first
     /// picture, the black background, the overlay (`overlay_up` for the test, else down), and
     /// every other plane on the CRTC down.
+    /// Split screen's second plane goes down, or for the test (`peer_test`) up with the stream's
+    /// own first picture in the other side's half.
     fn engage_sets(
         card: &Card,
         engaged: &mut Engaged,
@@ -636,6 +661,7 @@ impl Scanout {
         wishes: &Wishes,
         mode_blob: Option<u32>,
         overlay_up: bool,
+        peer_test: Option<plan::PlaneRect>,
     ) -> Result<(AtomicSets, Option<u32>), String> {
         let mut sets = Vec::new();
         if let Some(blob) = mode_blob {
@@ -680,7 +706,15 @@ impl Scanout {
             overlay_fb,
             overlay_up.then_some(full),
         );
-        let ours = [Some(video), engaged.layout.background, Some(overlay)];
+        if let Some(plane) = engaged.layout.peer {
+            Self::put_plane(engaged, output, &mut sets, plane, fb, peer_test);
+        }
+        let ours = [
+            Some(video),
+            engaged.layout.background,
+            Some(overlay),
+            engaged.layout.peer,
+        ];
         let others: Vec<u32> = engaged
             .snapshot
             .planes

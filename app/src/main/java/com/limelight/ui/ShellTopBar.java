@@ -8,7 +8,7 @@ import android.view.ViewGroup;
 import com.limelight.R;
 
 /**
- * The bar of a wide window: Nightjar's mark and name, the destinations, then Search and the PC picker at the end side. Where a narrow
+ * The bar of a wide window: Nightjar's mark and name, the destinations, then Search, split screen's button and the PC picker at the end side. Where a narrow
  * window, a large font or a long translation leaves too little room, the name goes first, then the mark; the picker's name shortens
  * before the destinations have to scroll.
  */
@@ -18,7 +18,7 @@ public final class ShellTopBar extends ViewGroup {
     private static final int MAX_WIDTH = 1760, PICKER_LEAST = 120;
     private final PageMetrics metrics;
     private final int markGap, brandEnd, endGap;
-    private View mark, name, tabs, search, picker;
+    private View mark, name, tabs, search, split, picker;
 
     public ShellTopBar(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -38,6 +38,7 @@ public final class ShellTopBar extends ViewGroup {
         name = findViewById(R.id.shell_name);
         tabs = findViewById(R.id.shell_bar);
         search = findViewById(R.id.home_search);
+        split = findViewById(R.id.home_split);
         picker = findViewById(R.id.home_pc);
         if (!metrics.large) return;
         mark.getLayoutParams().width = mark.getLayoutParams().height = metrics.px(30);
@@ -72,8 +73,8 @@ public final class ShellTopBar extends ViewGroup {
     protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
         int room = width - getPaddingLeft() - getPaddingRight() - 2 * side(width - getPaddingLeft() - getPaddingRight());
-        int marks = wish(mark) + brandEnd, word = wish(name) + markGap, places = wish(tabs), find = wish(search), pc = wish(picker);
-        int end = (find > 0 ? find + endGap : 0) + (pc > 0 ? endGap : 0);
+        int marks = wish(mark) + brandEnd, word = wish(name) + markGap, places = wish(tabs), find = wish(search), two = wish(split), pc = wish(picker);
+        int end = (find > 0 ? find + endGap : 0) + (two > 0 ? two + endGap : 0) + (pc > 0 ? endGap : 0);
         boolean showName = marks + word + places + end + pc <= room;
         boolean showMark = showName || marks + places + end + Math.min(pc, metrics.px(PICKER_LEAST)) <= room;
         int left = room - end - (showMark ? marks : 0) - (showName ? word : 0);
@@ -105,6 +106,11 @@ public final class ShellTopBar extends ViewGroup {
         if (picker.getVisibility() != GONE) {
             end -= picker.getMeasuredWidth();
             place(picker, end, width, side, rtl);
+            end -= endGap;
+        }
+        if (split.getVisibility() != GONE) {
+            end -= split.getMeasuredWidth();
+            place(split, end, width, side, rtl);
             end -= endGap;
         }
         if (search.getVisibility() != GONE) place(search, end - search.getMeasuredWidth(), width, side, rtl);

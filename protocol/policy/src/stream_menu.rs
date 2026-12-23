@@ -174,6 +174,8 @@ pub const TILES: &[Tile] = &[
     more("waveform_haptics"),
     more("controller_settings"),
     more("guests"),
+    // Split screen: who plays where, the bitrate share and each side (`crate::split_screen`).
+    more("split_screen"),
     more("controller_audio"),
     more("files"),
     more("host_web_ui"),

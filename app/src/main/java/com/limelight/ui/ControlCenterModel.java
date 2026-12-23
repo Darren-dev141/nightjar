@@ -25,9 +25,9 @@ public final class ControlCenterModel {
 
     /** The modules, by the policy's keys, in rail order. */
     public static final String QUICK = "quick", PICTURE = "picture", AUDIO = "audio", CLIPS = "clips", PC = "pc",
-            CONTROLLER = "controller", GUESTS = "guests", POWER = "power";
+            CONTROLLER = "controller", GUESTS = "guests", POWER = "power", SPLIT = "split";
     public static final List<String> MODULES = Collections.unmodifiableList(java.util.Arrays.asList(
-            QUICK, PICTURE, AUDIO, CLIPS, PC, CONTROLLER, GUESTS, POWER));
+            QUICK, PICTURE, AUDIO, CLIPS, PC, CONTROLLER, GUESTS, POWER, SPLIT));
 
     /** {@link #placement}'s answers. */
     public static final String SHEET = "sheet", DOCK = "dock";

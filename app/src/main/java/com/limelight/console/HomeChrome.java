@@ -93,7 +93,7 @@ final class HomeChrome {
         }
         if (form() != GlassForm.PHONE) {
             ShellFocus.setTabsNextFocusDown(activity, R.id.console_list);
-            for (int id : new int[] {R.id.home_pc, R.id.home_search}) activity.findViewById(id).setNextFocusDownId(R.id.console_list);
+            for (int id : new int[] {R.id.home_split, R.id.home_pc, R.id.home_search}) activity.findViewById(id).setNextFocusDownId(R.id.console_list);
         }
         activity.findViewById(R.id.home_pairing_banner).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (b - t != ob - ot) v.post(this::placeRecovery);

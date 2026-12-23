@@ -386,12 +386,12 @@ final class GameAdaptation {
     /**
      * What stands under the slider once the player set the bitrate, as desktop's {@code Streaming::start_bitrate}: the offer
      * to keep it for the next streams, or that they start with it. Null without a set one, or where a start would not take it
-     * or would take it for something else.
+     * or would take it for something else: a split screen side's is its share of the whole screen's.
      */
     CharSequence startBitrateText() {
         int kbps = game.sessionManualBitrate;
         if (kbps <= 0 || kbps != game.currentBitrate || !rateChange.countsAsStart()
-                || DualScreen.isSecond(game.getIntent())) return null;
+                || DualScreen.isSecond(game.getIntent()) || SplitScreen.isSide(game.getIntent())) return null;
         PreferenceConfiguration next = nextStart();
         if (!StartBitrate.keepable(next, pyroWave())) return null;
         return next.bitrate == kbps ? game.getString(R.string.stream_bitrate_kept, BitrateSlider.text(game, kbps))

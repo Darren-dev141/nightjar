@@ -1,0 +1,224 @@
+package com.limelight;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import android.app.Application;
+import android.content.Intent;
+import android.graphics.Rect;
+
+import com.limelight.preferences.PreferenceConfiguration;
+
+import com.limelight.nvstream.http.ComputerDetails;
+
+import com.limelight.nvstream.http.NvApp;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34, application = Application.class)
+public class SplitScreenTest {
+    private static Intent side(int side, String layout, int share, int kbps) {
+        return new Intent().putExtra(SplitScreen.EXTRA_SIDE, side).putExtra(SplitScreen.EXTRA_LAYOUT, layout)
+                .putExtra(SplitScreen.EXTRA_SHARE, share).putExtra(SplitScreen.EXTRA_BITRATE, kbps)
+                .putExtra(SplitScreen.EXTRA_FULL_SIZE, new int[] {1920, 1080});
+    }
+
+    @Test
+    public void theHalvesAreTheSharedRulesOnes() {
+        // The same rectangles desktop Nightjar draws in (nightjar_policy::split_screen::side_rects).
+        Rect[] across = SplitScreen.sideRects(SplitScreen.Layout.SIDE_BY_SIDE, 2400, 1080);
+        assertEquals(new Rect(0, 0, 1198, 1080), across[0]);
+        assertEquals(new Rect(1202, 0, 2400, 1080), across[1]);
+        Rect[] stacked = SplitScreen.sideRects(SplitScreen.Layout.TOP_BOTTOM, 1920, 1080);
+        assertEquals(538, stacked[0].height());
+        assertEquals(1080 - 538, stacked[1].top);
+    }
+
+    @Test
+    public void aSideStreamsItsHalfAndItsShareAtItsOwnFrameRate() {
+        PreferenceConfiguration config = new PreferenceConfiguration();
+        config.fps = 60;
+        config.resolutionFollowsScreen = true;
+        config.usbDriver = true;
+        config.onscreenController = true;
+        config.dualScreen = true;
+        config.hostDisplay = com.limelight.preferences.HostDisplayChoice.PHYSICAL;
+        Intent intent = side(1, "top_bottom", 60, 40000)
+                .putExtra(SplitScreen.EXTRA_AUDIO_OUTPUT, "usb").putExtra(SplitScreen.EXTRA_MICROPHONE, "wired");
+        SplitScreen.configureSide(config, intent);
+        assertEquals(1920, config.width);
+        assertEquals(538, config.height);
+        // The second side's 40% of the 40 Mbps chosen for the whole screen.
+        assertEquals(16000, config.bitrate);
+        assertEquals("usb", config.audioOutputDevice);
+        assertEquals("wired", config.micInputDevice);
+        assertFalse("the size is split screen's, not the side's display's", config.resolutionFollowsScreen);
+        assertTrue("the PC renders the side at its size", config.virtualDisplay);
+        // A stream in a process of its own: no USB drivers, no second screen, no on-screen controller.
+        assertFalse(config.usbDriver);
+        assertFalse(config.dualScreen);
+        assertFalse(config.onscreenController);
+        assertEquals(com.limelight.preferences.HostDisplayChoice.HOST_DEFAULT, config.hostDisplay);
+    }
+
+    @Test
+    public void theSideLeftAloneTakesTheWholeScreenAndBitrate() {
+        PreferenceConfiguration config = new PreferenceConfiguration();
+        config.fps = 60;
+        SplitScreen.configureSide(config, side(0, "side_by_side", 70, 40000).putExtra(SplitScreen.EXTRA_ALONE, true));
+        assertEquals(1920, config.width);
+        assertEquals(1080, config.height);
+        assertEquals(40000, config.bitrate);
+    }
+
+    @Test
+    public void automaticBitrateIsWhatTheWholeScreenWouldStartAt() {
+        PreferenceConfiguration first = new PreferenceConfiguration();
+        first.fps = 60;
+        SplitScreen.configureSide(first, side(0, "side_by_side", 50, 0));
+        PreferenceConfiguration second = new PreferenceConfiguration();
+        second.fps = 60;
+        SplitScreen.configureSide(second, side(1, "side_by_side", 50, 0));
+        assertTrue(first.bitrate > 0);
+        assertEquals(first.bitrate, second.bitrate);
+        assertEquals(958, first.width);
+    }
+
+    @Test
+    public void onlyASplitSidesIntentIsASide() {
+        assertTrue(SplitScreen.isSide(side(0, "side_by_side", 50, 0)));
+        assertFalse(SplitScreen.isSide(new Intent()));
+        assertFalse(SplitScreen.isSide(null));
+        assertEquals(1, SplitScreen.side(side(1, "top_bottom", 50, 0)));
+        assertEquals(SplitScreen.Layout.TOP_BOTTOM, SplitScreen.layout(side(1, "top_bottom", 50, 0)));
+        assertEquals(SplitScreen.Layout.SIDE_BY_SIDE, SplitScreen.layout(new Intent()));
+    }
+
+    @Test
+    public void aSplitSideNeverWritesTheSettings() {
+        // Its process read them at its start: a write from it would undo a change made since.
+        assertFalse(DualScreen.saveSettings(
+                android.preference.PreferenceManager.getDefaultSharedPreferences(
+                        org.robolectric.RuntimeEnvironment.getApplication()),
+                side(0, "side_by_side", 50, 0), editor -> editor.putString("split", "x")));
+    }
+
+    /** Each side has a process of its own, and both live in one task the split rule cuts in two. */
+    @Test
+    public void bothSidesRunInProcessesOfTheirOwnInOneTask() throws IOException {
+        Path manifest = Paths.get("src/main/AndroidManifest.xml");
+        String text = new String(Files.readAllBytes(manifest), StandardCharsets.UTF_8);
+        int first = text.indexOf("android:name=\".GameSplitFirst\"");
+        int second = text.indexOf("android:name=\".GameSplitSecond\"");
+        assertTrue(first > 0 && second > 0);
+        assertTrue(text.substring(first, text.indexOf("/>", first)).contains("android:process=\":split1\""));
+        assertTrue(text.substring(second, text.indexOf("/>", second)).contains("android:process=\":split2\""));
+        assertTrue(text.contains("android.window.PROPERTY_ACTIVITY_EMBEDDING_SPLITS_ENABLED"));
+        assertNotNull(SplitScreenService.class);
+    }
+
+    @Test
+    public void theSideThatOpenedTheControlCenterDrivesItUntilItCloses() {
+        int driver = SplitScreen.panelDriver(SplitScreenService.NO_SIDE, 0);
+        assertEquals(0, driver);
+        assertEquals("shown on the other side, it keeps its driver", 0, SplitScreen.panelDriver(driver, 1));
+        assertEquals(SplitScreenService.NO_SIDE, SplitScreen.panelDriver(driver, SplitScreenService.NO_SIDE));
+    }
+
+    /** A stream whose dialogs stand on another window, as a split screen side's do. */
+    public static class OverBoth extends android.app.Activity implements com.limelight.ui.StreamWindow {
+        android.view.Window over;
+
+        @Override public boolean usesFullDisplayForVideo() { return true; }
+        @Override public boolean isWindowedStream() { return false; }
+        @Override public android.view.Window dialogWindow() { return over; }
+    }
+
+    @Test
+    public void aSidesDialogsStandOnTheScreenOverBothSides() {
+        OverBoth side = org.robolectric.Robolectric.buildActivity(OverBoth.class).setup().get();
+        android.app.Dialog dialog = new android.app.Dialog(side);
+        com.limelight.ui.StreamWindow.stand(dialog.getWindow(), side);
+        assertNull("without one, in its own half", dialog.getWindow().getAttributes().token);
+        side.over = org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get().getWindow();
+        side.over.getAttributes().token = new android.os.Binder();
+        com.limelight.ui.StreamWindow.stand(dialog.getWindow(), side);
+        assertSame(side.over.getAttributes().token, dialog.getWindow().getAttributes().token);
+    }
+
+    private static ComputerDetails pc(String uuid) {
+        ComputerDetails pc = new ComputerDetails();
+        pc.uuid = uuid;
+        return pc;
+    }
+
+    @Test
+    public void pickingTheOtherSidesPcTradesTheTwo() {
+        SplitScreenSetup.Side[] sides = {new SplitScreenSetup.Side(), new SplitScreenSetup.Side()};
+        NvApp racing = new NvApp("Racing"), shooter = new NvApp("Shooter");
+        sides[0].pc = pc("a");
+        sides[0].app = racing;
+        sides[1].pc = pc("b");
+        sides[1].app = shooter;
+        sides[1].profile = "couch";
+        SplitScreenSetup.pick(sides, 0, pc("b"), true);
+        assertEquals("b", sides[0].pc.uuid);
+        assertSame(shooter, sides[0].app);
+        assertEquals("couch", sides[0].profile);
+        assertEquals("a", sides[1].pc.uuid);
+        assertSame(racing, sides[1].app);
+        // Beside a stream, whose side is given, nothing trades; and another PC has its game still to pick.
+        SplitScreenSetup.pick(sides, 1, pc("b"), false);
+        assertNull(sides[1].app);
+        assertEquals("b", sides[0].pc.uuid);
+        SplitScreenSetup.pick(sides, 0, pc("b"), true);
+        assertSame("the same again changes nothing", shooter, sides[0].app);
+    }
+
+    @Test
+    public void aStickOrHatSteersTheOpenMenuOneDirectionAtATime() {
+        assertEquals(0, SplitDialogInput.direction(0.3f, -0.4f));
+        assertEquals(android.view.KeyEvent.KEYCODE_DPAD_UP, SplitDialogInput.direction(0.3f, -1f));
+        assertEquals(android.view.KeyEvent.KEYCODE_DPAD_RIGHT, SplitDialogInput.direction(0.9f, 0.6f));
+    }
+
+    /** What a side's PC asks before its game starts comes before the selector, and both sides hear who asks. */
+    @Test
+    public void aSideThatAsksIsHeardByBothUntilItIsAnswered() throws Exception {
+        android.os.IBinder binder = org.robolectric.Robolectric.buildService(SplitScreenService.class).create().get().onBind(null);
+        android.os.Messenger service = new android.os.Messenger(binder);
+        int[] heard = {-2, -2};
+        for (int side = 0; side < 2; side++) {
+            int at = side;
+            android.os.Message hello = android.os.Message.obtain(null, SplitScreenService.MSG_HELLO, side, 0);
+            hello.setData(new android.os.Bundle());
+            hello.replyTo = new android.os.Messenger(new android.os.Handler(android.os.Looper.getMainLooper(), state -> {
+                heard[at] = state.getData().getInt(SplitScreenService.KEY_ASKS, -2);
+                return true;
+            }));
+            service.send(hello);
+        }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        org.junit.Assert.assertArrayEquals(new int[] {SplitScreenService.NO_SIDE, SplitScreenService.NO_SIDE}, heard);
+        int[][] steps = {{1, 1, 1}, {0, 1, 0}, {0, 0, 1}, {1, 0, SplitScreenService.NO_SIDE}};
+        for (int[] step : steps) {
+            service.send(android.os.Message.obtain(null, SplitScreenService.MSG_ASKS, step[0], step[1]));
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            org.junit.Assert.assertArrayEquals(new int[] {step[2], step[2]}, heard);
+        }
+    }
+}

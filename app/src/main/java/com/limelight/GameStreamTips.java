@@ -31,6 +31,8 @@ final class GameStreamTips {
         StreamTips.failed(false);
         if (game.app == null || game.app.getRole() == NvApp.Role.INPUT_ONLY || game.app.isMicOnly()
                 || game.app.isControlAction() || DualScreen.isSecond(game.getIntent())
+                // Half a screen at a share of a bitrate says nothing about the settings of a stream alone.
+                || SplitScreen.isSide(game.getIntent())
                 || game.decoderRenderer == null || game.prefConfig == null) return;
         recorder = TipRecorder.start(game, game.getIntent().getStringExtra(Game.EXTRA_PC_UUID),
                 HostLossWatch.parse(MoonBridge.getHostAddress()), game.prefConfig.layers,

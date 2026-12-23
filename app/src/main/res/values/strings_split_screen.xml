@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Split screen: two games from two PCs on one screen (docs/split-screen.md). Worded as desktop Nightjar's. -->
+<resources>
+    <string name="split_screen">Split screen</string>
+    <string name="split_screen_summary">Two games from two PCs on one screen. Each side streams half of the resolution chosen here and a share of the bitrate.</string>
+    <string name="split_screen_add_help">Play a second PC\'s game beside this one: this stream keeps its half.</string>
+    <string name="split_screen_needs_two">Split screen needs two paired PCs. Pair another PC first.</string>
+    <string name="split_screen_needs_another">Split screen needs another paired PC.</string>
+    <string name="split_screen_unavailable">This device cannot show two streams side by side.</string>
+    <string name="split_screen_failed">Split screen could not start</string>
+    <string name="split_screen_left">Left</string>
+    <string name="split_screen_right">Right</string>
+    <string name="split_screen_top">Top</string>
+    <string name="split_screen_bottom">Bottom</string>
+    <string name="split_screen_side_by_side">Side by side</string>
+    <string name="split_screen_top_bottom">Top and bottom</string>
+    <string name="split_screen_layout_help">Side by side cuts the screen down the middle; top and bottom cuts it across.</string>
+    <string name="split_screen_resolution_own">Screen\'s own (%1$d×%2$d)</string>
+    <string name="split_screen_resolution_help">The whole screen\'s: each side streams half of it.</string>
+    <string name="split_screen_share">Bitrate share</string>
+    <string name="split_screen_share_value" translatable="false">%1$s %2$d%% · %3$s %4$d%%</string>
+    <string name="split_screen_pick_pc">Pick a PC</string>
+    <string name="split_screen_pick_game">Pick a game</string>
+    <string name="split_screen_pc_help">The PC this side streams from.</string>
+    <string name="split_screen_game_help">The game this side plays, resumed if it already runs.</string>
+    <string name="split_screen_reading_games">Reading the PC\'s games…</string>
+    <string name="split_screen_profile_usual">Profile in use</string>
+    <string name="split_screen_profile_help">The settings this side streams with, its frame rate too, for everything but the resolution and bitrate.</string>
+    <string name="split_screen_sound_output">Sound output</string>
+    <string name="split_screen_sound_output_help">Where this side\'s sound plays.</string>
+    <string name="split_screen_microphone_help">Which microphone this side\'s PC hears.</string>
+    <string name="split_screen_start">Start split screen</string>
+    <string name="split_screen_pick_both">Pick a PC and a game for both sides.</string>
+    <string name="split_screen_same_pc">Pick two different PCs: a PC streams one game to this device at a time.</string>
+    <string name="split_screen_who_plays_where">Who plays where</string>
+    <string name="split_screen_selector_help">Select a controller, or the keyboard and mouse, to move it to the other side.</string>
+    <string name="split_screen_keyboard_mouse">Keyboard and mouse</string>
+    <string name="split_screen_to_side_by_side">Switch to side by side</string>
+    <string name="split_screen_to_top_bottom">Switch to top and bottom</string>
+    <string name="split_screen_end_side">End this side</string>
+</resources>

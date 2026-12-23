@@ -494,6 +494,25 @@ struct CachedCompactDevice {
 /// UI-owned in-stream menu/overlay state lifted off [`stream::Streaming`].
 #[derive(Default)]
 pub(crate) struct StreamOverlay {
+    /// Split screen's selector over the stream, while it is up (`app::split`).
+    pub(crate) split_selector: Option<ui::split_screen::SelectorView>,
+    /// Its Done was clicked.
+    pub(crate) split_selector_done: bool,
+    /// What the starting side's PC asks first, and the half that asks it (`app::split`).
+    pub(crate) split_question: Option<(SDL_FRect, ui::split_screen::QuestionView)>,
+    /// Its answer, clicked.
+    pub(crate) split_answer: Option<ui::split_screen::Answer>,
+    /// The half whose side starts beside the one playing, and what it says (`app::split`).
+    pub(crate) split_connecting: Option<(SDL_FRect, String)>,
+    /// Split screen's row in the Control Center, while both sides play.
+    pub(crate) split_card: Option<ui::split_screen::CardView>,
+    /// Split screen: the controllers that drive the Control Center, where they are not the shown
+    /// side's own (`split::menu_pads`).
+    pub(crate) split_driver: Option<MenuHands>,
+    /// The row's form for adding a second PC, on a stream that is not split.
+    pub(crate) split_add: Option<ui::split_screen::AddView>,
+    /// What that row asked for, for the app's next frame.
+    pub(crate) split_action: Option<ui::split_screen::CardAction>,
     pub(crate) menu: control_center::Navigation,
     /// What was in the hand last while the Control Center was open: its hints name that device.
     pub(crate) input: input_source::InputSource,
@@ -719,6 +738,12 @@ pub(crate) enum AgentBannerPointerRouting {
 }
 
 impl StreamOverlay {
+    /// Whether split screen has a panel up that takes the keys, the controllers and the pointer:
+    /// the selector, or a starting side's question.
+    pub(crate) fn split_panel_shown(&self) -> bool {
+        self.split_selector.is_some() || self.split_question.is_some()
+    }
+
     /// Whether the floating Control Center button shows: where it is on, and while a finger plays
     /// where the system keeps the tap that opens the Control Center. A finger also needs it while a
     /// game has the mouse; `curtain` is the launch curtain.
@@ -1508,6 +1533,7 @@ pub(crate) fn ensure_overlay_fonts(
     theme::fonts_for_scripts(ctx, lang, scripts);
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_overlay(
     gui: &mut Gui,
     window: *mut SDL_Window,
@@ -1516,7 +1542,10 @@ pub(crate) fn draw_overlay(
     overlay: &mut StreamOverlay,
     pads: &mut Gamepads,
     shortcuts: &mut shortcuts::Shortcuts,
+    split_other: Option<&Streaming>,
 ) -> bool {
+    // Split screen: the other side's statistics and toast, in its half.
+    let other_hud = split_other.filter(|o| o.overlay_visible || o.toast.is_some());
     // Glass holds nothing while a stream plays, and draws no live blur over its video.
     gui.set_over_video(true);
     let mut shortcuts_changed = false;
@@ -1575,7 +1604,7 @@ pub(crate) fn draw_overlay(
         overlay.radial_wheel.is_overlay_visible() && !s.menu_visible && curtain.is_none();
     let audio_muted_badge = !s.menu_visible && s.local_audio_available() && s.stream_muted();
     s.set_interactive_hud_visible(
-        overlay.pc_keyboard.visible || radial_visible,
+        overlay.pc_keyboard.visible || radial_visible || overlay.split_panel_shown(),
         agent_banner_shown,
     );
     // The picture is on a connected monitor: this screen says what it is for.
@@ -1602,6 +1631,9 @@ pub(crate) fn draw_overlay(
         && !agent_banner_shown
         && !radial_visible
         && !audio_muted_badge
+        && !overlay.split_panel_shown()
+        && other_hud.is_none()
+        && overlay.split_connecting.is_none()
         && !touchpad_text
         && !overlay.magnifier.is_shown()
     {
@@ -1620,8 +1652,10 @@ pub(crate) fn draw_overlay(
         // The tiles' buttons as the controllers in hand label them, none without one.
         nightjar_desktop_ui::stream_menu::set_pad_style(
             &gui.ctx,
-            (pads.connected_count() > 0)
-                .then(|| glyphs::Style::of_brands(pads.pads.iter().map(gamepad::Pad::brand))),
+            overlay
+                .split_driver
+                .unwrap_or_else(|| MenuHands::of(pads))
+                .style,
         );
     }
     // A stream started from the command line never drew the launcher, which loads these too.
@@ -1682,6 +1716,9 @@ pub(crate) fn draw_overlay(
     // The menu and the screens that take input always run egui. The overlay repaints the shapes it
     // drew while what it shows is unchanged: its lines change once a second, not every present.
     let live = s.menu_visible
+        || overlay.split_panel_shown()
+        || other_hud.is_some()
+        || overlay.split_connecting.is_some()
         || mic_only
         || input_only
         || curtain.is_some()
@@ -1743,6 +1780,20 @@ pub(crate) fn draw_overlay(
     let title = overlay.cached_title_str().to_owned();
     let output = gui.run(window, renderer, |ui| {
         let ctx = ui.ctx().clone();
+        // Split screen: this side's statistics and toasts stay in its half.
+        let half = s.split_view().map(|v| split_half_points(&ctx, v.area));
+        // Split screen's selector, over the whole window: who plays where.
+        if let Some(view) = &overlay.split_selector
+            && ui::split_screen::selector(&ctx, view)
+        {
+            overlay.split_selector_done = true;
+        }
+        if let Some((area, view)) = &overlay.split_question {
+            let area = split_half_points(&ctx, *area);
+            if let Some(answer) = ui::split_screen::question(&ctx, area, view) {
+                overlay.split_answer = Some(answer);
+            }
+        }
         // A screenshot leaves the lens out, as the picture does (`render::lens`).
         if !s.capture_wanted {
             overlay.magnifier.draw(&ctx);
@@ -1907,28 +1958,12 @@ pub(crate) fn draw_overlay(
         }
         // The HUD: shapes on `SURFACE_HUD_*`, no blur and no shadow, under the Control Center.
         if visible {
-            let stats = if mode == config::OverlayMode::Micro {
-                let line = &s.overlay.micro;
-                ui::stream_hud::Stats::Micro {
-                    mark: line.health.glyph(),
-                    health: stream::overlay::health_rgb(line.health),
-                    text: &line.text,
-                    notice: s.overlay.notice.as_deref(),
-                }
-            } else if mode == config::OverlayMode::Compact {
-                let line = compact_device_line.as_ref().unwrap_or(&s.overlay.compact);
-                ui::stream_hud::Stats::Compact {
-                    mark: line.health.glyph(),
-                    health: stream::overlay::health_rgb(line.health),
-                    text: &line.text,
-                    notice: s.overlay.notice.as_deref(),
-                }
-            } else {
-                ui::stream_hud::Stats::Lines {
-                    title: &title,
-                    lines: s.overlay.lines(mode),
-                }
-            };
+            let stats = hud_stats(
+                s,
+                mode,
+                &title,
+                compact_device_line.as_ref().unwrap_or(&s.overlay.compact),
+            );
             let (panel, text) = (
                 nightjar_policy::overlay::panel_alpha(s.overlay_opacity),
                 nightjar_policy::overlay::text_alpha(s.overlay_opacity),
@@ -1941,10 +1976,37 @@ pub(crate) fn draw_overlay(
                     egui::vec2(0.0, pane.top() + ui::stream_hud::LOWER_PANE_STATS),
                 )
             });
-            ui::stream_hud::stats_at(&ctx, anchor, offset, stats, panel, text);
+            match half {
+                Some(area) => ui::stream_hud::stats_in(&ctx, (area, 0), anchor, offset, stats, panel, text),
+                None => ui::stream_hud::stats_at(&ctx, anchor, offset, stats, panel, text),
+            };
         }
         if let Some(text) = &toast {
-            ui::stream_hud::toast(&ctx, text);
+            match half {
+                Some(area) => ui::stream_hud::toast_in(&ctx, area, 0, text),
+                None => ui::stream_hud::toast(&ctx, text),
+            };
+        }
+        if let Some((area, text)) = &overlay.split_connecting {
+            let area = split_half_points(&ctx, *area);
+            ui::stream_hud::toast_in(&ctx, area, 1, text);
+        }
+        if let Some(o) = other_hud
+            && let Some(area) = o.split_view().map(|v| split_half_points(&ctx, v.area))
+        {
+            if o.overlay_visible {
+                let title = format!("{} · {}", o.facts.app_name, o.facts.host_name);
+                let (anchor, offset) = overlay_anchor(o.overlay_corner, clear_of);
+                let (panel, text) = (
+                    nightjar_policy::overlay::panel_alpha(o.overlay_opacity),
+                    nightjar_policy::overlay::text_alpha(o.overlay_opacity),
+                );
+                let stats = hud_stats(o, o.overlay_mode, &title, &o.overlay.compact);
+                ui::stream_hud::stats_in(&ctx, (area, 1), anchor, offset, stats, panel, text);
+            }
+            if let Some((text, _)) = &o.toast {
+                ui::stream_hud::toast_in(&ctx, area, 1, text);
+            }
         }
         if !s.menu_visible
             && let Some(notice) = s.software_badge()
@@ -2204,6 +2266,63 @@ fn overlay_digest(
 
 /// Where the overlay sits: its corner, 16 points in from both edges and clear of a notch or a
 /// corner camera (`safe`).
+/// A split screen side's half, from the window's pixels into egui's points.
+pub(crate) fn split_half_points(ctx: &egui::Context, area: SDL_FRect) -> egui::Rect {
+    let ppp = ctx.pixels_per_point().max(0.1);
+    egui::Rect::from_min_size(
+        egui::pos2(area.x / ppp, area.y / ppp),
+        egui::vec2(area.w / ppp, area.h / ppp),
+    )
+}
+
+/// What the Control Center needs to know of the controllers that drive it.
+#[derive(Clone, Copy)]
+pub(crate) struct MenuHands {
+    /// How they label their buttons; None without one.
+    pub style: Option<glyphs::Style>,
+    pub swap_face_buttons: bool,
+}
+
+impl MenuHands {
+    pub(crate) fn of(pads: &Gamepads) -> Self {
+        Self {
+            style: (pads.connected_count() > 0)
+                .then(|| glyphs::Style::of_brands(pads.pads.iter().map(gamepad::Pad::brand))),
+            swap_face_buttons: pads.swap_face_buttons,
+        }
+    }
+}
+
+/// The statistics capsule's contents for a stream in this mode.
+fn hud_stats<'a>(
+    s: &'a Streaming,
+    mode: config::OverlayMode,
+    title: &'a str,
+    compact: &'a stream::overlay::Compact,
+) -> ui::stream_hud::Stats<'a> {
+    if mode == config::OverlayMode::Micro {
+        let line = &s.overlay.micro;
+        ui::stream_hud::Stats::Micro {
+            mark: line.health.glyph(),
+            health: stream::overlay::health_rgb(line.health),
+            text: &line.text,
+            notice: s.overlay.notice.as_deref(),
+        }
+    } else if mode == config::OverlayMode::Compact {
+        ui::stream_hud::Stats::Compact {
+            mark: compact.health.glyph(),
+            health: stream::overlay::health_rgb(compact.health),
+            text: &compact.text,
+            notice: s.overlay.notice.as_deref(),
+        }
+    } else {
+        ui::stream_hud::Stats::Lines {
+            title,
+            lines: s.overlay.lines(mode),
+        }
+    }
+}
+
 pub(crate) fn overlay_anchor(
     corner: config::OverlayCorner,
     safe: ui::safe_area::SafeAreaInsets,

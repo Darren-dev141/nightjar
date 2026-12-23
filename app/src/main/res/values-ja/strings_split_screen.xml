@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="split_screen">画面分割</string>
+    <string name="split_screen_summary">2 台の PC の 2 つのゲームを 1 つの画面で。各側はここで選んだ解像度の半分とビットレートの一部をストリーミングします。</string>
+    <string name="split_screen_add_help">2 台目の PC のゲームをこのゲームの横でプレイします。このストリームは半分を使います。</string>
+    <string name="split_screen_needs_two">画面分割にはペアリング済みの PC が 2 台必要です。先にもう 1 台の PC をペアリングしてください。</string>
+    <string name="split_screen_needs_another">画面分割にはもう 1 台ペアリング済みの PC が必要です。</string>
+    <string name="split_screen_unavailable">このデバイスでは2つのストリームを並べて表示できません。</string>
+    <string name="split_screen_failed">画面分割を開始できませんでした</string>
+    <string name="split_screen_left">左</string>
+    <string name="split_screen_right">右</string>
+    <string name="split_screen_top">上</string>
+    <string name="split_screen_bottom">下</string>
+    <string name="split_screen_side_by_side">左右</string>
+    <string name="split_screen_top_bottom">上下</string>
+    <string name="split_screen_layout_help">左右は画面を中央で縦に、上下は横に分割します。</string>
+    <string name="split_screen_resolution_own">画面の解像度（%1$d×%2$d）</string>
+    <string name="split_screen_resolution_help">画面全体の解像度です。各側はその半分をストリーミングします。</string>
+    <string name="split_screen_share">ビットレートの配分</string>
+    <string name="split_screen_pick_pc">PC を選択</string>
+    <string name="split_screen_pick_game">ゲームを選択</string>
+    <string name="split_screen_pc_help">この側がストリーミングする PC です。</string>
+    <string name="split_screen_game_help">この側でプレイするゲームです。起動中なら再開します。</string>
+    <string name="split_screen_reading_games">PC のゲームを読み込んでいます…</string>
+    <string name="split_screen_profile_usual">使用中のプロファイル</string>
+    <string name="split_screen_profile_help">この側がストリーミングに使う設定（フレームレートも含む）。解像度とビットレート以外のすべてに使います。</string>
+    <string name="split_screen_sound_output">音声出力</string>
+    <string name="split_screen_sound_output_help">この側の音声を再生する場所です。</string>
+    <string name="split_screen_microphone_help">この側の PC が聞くマイクです。</string>
+    <string name="split_screen_start">画面分割を開始</string>
+    <string name="split_screen_pick_both">両側のPCとゲームを選んでください。</string>
+    <string name="split_screen_same_pc">異なる2台のPCを選んでください。1台のPCがこのデバイスに同時にストリーミングできるゲームは1つです。</string>
+    <string name="split_screen_who_plays_where">誰がどこでプレイするか</string>
+    <string name="split_screen_selector_help">コントローラー、またはキーボードとマウスを選ぶと、反対側に移動します。</string>
+    <string name="split_screen_keyboard_mouse">キーボードとマウス</string>
+    <string name="split_screen_to_side_by_side">左右に切り替え</string>
+    <string name="split_screen_to_top_bottom">上下に切り替え</string>
+    <string name="split_screen_end_side">この側を終了</string>
+</resources>

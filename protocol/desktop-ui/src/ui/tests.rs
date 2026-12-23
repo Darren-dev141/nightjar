@@ -43,6 +43,7 @@ mod queue_and_navigation_tests;
 mod responsive_and_a11y_tests;
 mod scene_shots;
 mod settings_keys_and_fit_tests;
+mod split_screen_tests;
 mod stage_shots;
 mod tip_tests;
 mod wake_and_play_tests;

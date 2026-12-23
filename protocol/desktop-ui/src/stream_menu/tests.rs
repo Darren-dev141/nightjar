@@ -119,6 +119,7 @@ fn everything() -> Available {
         usb: true,
         controller_settings: true,
         guests: true,
+        split_screen: false,
         suspend: Some(false),
         dvr: None,
         party_audio: false,

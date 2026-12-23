@@ -338,7 +338,7 @@ impl Streaming {
         let sc26_input = (self.settings.controllers && self.facts.role != AppRole::RemoteMonitor)
             .then(|| self.session.input_handle());
         let sc26_send_live = sc26_live_forwarding_allowed(
-            self.menu_visible,
+            (self.menu_visible && !self.split_pads_play()) || self.split_input_held(),
             self.curtain_down(),
             virtual_keyboard_open || self.radial_wheel_visible,
             self.pads_focused(),

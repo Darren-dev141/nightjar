@@ -190,6 +190,55 @@ pub fn stats_at(
     panel_alpha: f32,
     text_alpha: f32,
 ) -> Rect {
+    stats_placed(ctx, None, anchor, offset, stats, panel_alpha, text_alpha)
+}
+
+/// [`stats_at`] in a corner of `area` instead of the window's: a split screen side's half
+/// (`split_screen`), told apart by `side` so both sides' capsules show at once.
+pub fn stats_in(
+    ctx: &Context,
+    (area, side): (Rect, usize),
+    anchor: Align2,
+    offset: Vec2,
+    stats: Stats<'_>,
+    panel_alpha: f32,
+    text_alpha: f32,
+) -> Rect {
+    stats_placed(
+        ctx,
+        Some((area, side)),
+        anchor,
+        offset,
+        stats,
+        panel_alpha,
+        text_alpha,
+    )
+}
+
+/// Places an egui area at `anchor` plus `offset` of the window, or of `within`'s rectangle.
+fn placed(
+    area: egui::Area,
+    within: Option<(Rect, usize)>,
+    anchor: Align2,
+    offset: Vec2,
+) -> egui::Area {
+    match within {
+        None => area.anchor(anchor, offset),
+        Some((rect, _)) => area
+            .pivot(anchor)
+            .fixed_pos(anchor.pos_in_rect(&rect) + offset),
+    }
+}
+
+fn stats_placed(
+    ctx: &Context,
+    within: Option<(Rect, usize)>,
+    anchor: Align2,
+    offset: Vec2,
+    stats: Stats<'_>,
+    panel_alpha: f32,
+    text_alpha: f32,
+) -> Rect {
     let (panel_alpha, text_alpha) = if crate::theme::high_contrast() {
         (1.0, 1.0)
     } else {
@@ -208,11 +257,14 @@ pub fn stats_at(
     } else {
         (Margin::symmetric(14, 12), CAPSULE_RADIUS)
     };
-    egui::Area::new(Id::unique("overlay"))
-        .order(Order::Background)
-        .interactable(false)
-        .fade_in(false)
-        .anchor(anchor, offset)
+    let area = egui::Area::new(match within {
+        None => Id::unique("overlay"),
+        Some((_, side)) => Id::unique(("overlay", side)),
+    })
+    .order(Order::Background)
+    .interactable(false)
+    .fade_in(false);
+    placed(area, within, anchor, offset)
         .show(ctx, |ui| {
             capsule_at(ui, margin, radius, panel_alpha, |ui| match stats {
                 Stats::Micro {
@@ -270,13 +322,26 @@ pub fn stats_at(
 
 /// A toast over the lower middle of the picture, above everything else.
 pub fn toast(ctx: &Context, text_: &str) -> Rect {
-    egui::Area::new(Id::unique("toast"))
-        .order(Order::Foreground)
-        .interactable(false)
-        .fade_in(false)
-        .anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -40.0))
+    toast_placed(ctx, None, text_)
+}
+
+/// [`toast`] over the lower middle of `area`: a split screen side's half, told apart by `side`.
+pub fn toast_in(ctx: &Context, area: Rect, side: usize, text_: &str) -> Rect {
+    toast_placed(ctx, Some((area, side)), text_)
+}
+
+fn toast_placed(ctx: &Context, within: Option<(Rect, usize)>, text_: &str) -> Rect {
+    let width = within.map_or_else(|| ctx.content_rect().width(), |(r, _)| r.width());
+    let area = egui::Area::new(match within {
+        None => Id::unique("toast"),
+        Some((_, side)) => Id::unique(("toast", side)),
+    })
+    .order(Order::Foreground)
+    .interactable(false)
+    .fade_in(false);
+    placed(area, within, Align2::CENTER_BOTTOM, egui::vec2(0.0, -40.0))
         .show(ctx, |ui| {
-            ui.set_max_width((ctx.content_rect().width() - 64.0).clamp(160.0, 720.0));
+            ui.set_max_width((width - 64.0).clamp(160.0, 720.0));
             capsule(ui, Margin::symmetric(16, 12), TOAST_RADIUS, |ui| {
                 ui.label(
                     RichText::new(text_)

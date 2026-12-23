@@ -781,6 +781,7 @@ final class GameConnection {
         game.runOnUiThread(() -> {
             game.pendingConfirmation = null;
             if (launchConfirmationDialog != null) { launchConfirmationDialog.dismiss(); launchConfirmationDialog = null; }
+            if (game instanceof GameSplitSide) ((GameSplitSide) game).split.answered();
         });
     }
 

@@ -239,6 +239,9 @@ pub struct Shared {
     /// Monotonic counter incremented on `SDL_EVENT_AUDIO_DEVICE_ADDED`/`REMOVED` so the audio
     /// thread reopens hotplugged or recovered output streams without waiting for restart.
     pub audio_devices_changed: AtomicU64,
+    /// Another sound output picked during the stream, by the name the pickers list it under (empty:
+    /// the system's default), until the audio thread has moved the sound there.
+    pub audio_output_picked: Mutex<Option<String>>,
     /// The output places the stream's surround around the player right now (Spatial sound).
     pub sound_placed: Arc<std::sync::atomic::AtomicBool>,
     /// SDL opened a microphone in this stream. On iOS SDL then owns the audio session and gives it
@@ -301,6 +304,7 @@ impl Shared {
             present_refused: AtomicU64::new(0),
             render_device_lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             audio_devices_changed: AtomicU64::new(0),
+            audio_output_picked: Mutex::new(None),
             sound_placed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             sdl_microphone: std::sync::atomic::AtomicBool::new(false),
             keep_decoder: std::sync::atomic::AtomicBool::new(false),

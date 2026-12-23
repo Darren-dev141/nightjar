@@ -156,7 +156,7 @@ pub(crate) fn connect(
     };
     let http_port = plan.http_port();
     // Input-only and monitor recovery can reconnect without resuming an app.
-    if plan.resume || plan.reconnecting {
+    if plan.resume || plan.reconnecting || plan.start_or_resume {
         let info = timeline
             .step("serverinfo", || client.server_info_https())
             .map_err(|e| ConnectError {
@@ -177,6 +177,12 @@ pub(crate) fn connect(
         }
         plan.info = info;
         crate::hosts_types::merge_native(&mut plan.info, plan.native.as_ref());
+    }
+    if plan.start_or_resume {
+        plan.resume = plan.app.matches_running_app(
+            plan.info.current_game,
+            plan.info.current_game_uuid.as_deref(),
+        );
     }
     if plan.resume {
         let running = plan.app.matches_running_app(
@@ -356,7 +362,20 @@ pub(crate) fn connect(
                     move |wait| told.notify(Notice::StartWaits(wait)),
                     || {
                         if plan.resume {
-                            client.resume(&request, &plan.info)
+                            match client.resume(&request, &plan.info) {
+                                Err(HttpError::Status { code, message })
+                                    if plan.start_or_resume
+                                        && nightjar_policy::continue_here::nothing_to_resume(
+                                            code, &message,
+                                        ) =>
+                                {
+                                    eprintln!(
+                                        "nightjar: the game closed before it could be resumed ({code}): starting it"
+                                    );
+                                    client.launch(&request, &plan.info)
+                                }
+                                answer => answer,
+                            }
                         } else {
                             client.launch(&request, &plan.info)
                         }

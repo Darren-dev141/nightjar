@@ -62,6 +62,8 @@ fn page(ctx: &Context, title: &str, state: &mut center::State, add: impl FnOnce(
         surface: Surface::Baked,
         input: InputSource::Pad(crate::glyphs::Style::Xbox),
         sub_page: true,
+        side: None,
+        sides: None,
     };
     center::show(
         ctx,

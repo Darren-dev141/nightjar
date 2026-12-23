@@ -36,8 +36,20 @@ impl Unseen {
 }
 
 impl Streaming {
+    /// Whether the pass has to draw although nobody sees the window ([`Unseen::pass`]). A split
+    /// screen side that presents also draws the other side's first picture.
+    pub(in crate::stream) fn draws_unseen(&self) -> bool {
+        !self.first_frame
+            || self.capture_wanted
+            || self.split.as_ref().is_some_and(|state| state.other_waits)
+    }
+
     /// Whether this pass draws nothing because nobody sees the window.
-    pub(super) fn rests_unseen(&mut self, renderer: *mut SDL_Renderer) -> bool {
+    pub(in crate::stream) fn rests_unseen(
+        &mut self,
+        renderer: *mut SDL_Renderer,
+        needed: bool,
+    ) -> bool {
         // SAFETY: a live renderer; no window has no flags.
         let away = unsafe {
             let window = SDL_GetRenderWindow(renderer);
@@ -45,10 +57,7 @@ impl Streaming {
                 && SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN) != 0
         };
         let now = session::now_us();
-        match self
-            .unseen
-            .pass(away, !self.first_frame || self.capture_wanted)
-        {
+        match self.unseen.pass(away, needed) {
             Pass::Draw => false,
             Pass::DrawAnew => {
                 self.needs_redraw = true;

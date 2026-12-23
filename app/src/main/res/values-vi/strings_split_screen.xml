@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="split_screen">Chia đôi màn hình</string>
+    <string name="split_screen_summary">Hai trò chơi từ hai PC trên một màn hình. Mỗi bên truyền một nửa độ phân giải chọn ở đây và một phần tốc độ bit.</string>
+    <string name="split_screen_add_help">Chơi trò chơi của PC thứ hai bên cạnh trò này: luồng này giữ một nửa của nó.</string>
+    <string name="split_screen_needs_two">Chia đôi màn hình cần hai PC đã ghép nối. Hãy ghép nối thêm một PC trước.</string>
+    <string name="split_screen_needs_another">Chia đôi màn hình cần thêm một PC đã ghép nối.</string>
+    <string name="split_screen_unavailable">Thiết bị này không thể hiển thị hai luồng cạnh nhau.</string>
+    <string name="split_screen_failed">Không thể bắt đầu chia đôi màn hình</string>
+    <string name="split_screen_left">Trái</string>
+    <string name="split_screen_right">Phải</string>
+    <string name="split_screen_top">Trên cùng</string>
+    <string name="split_screen_bottom">Dưới</string>
+    <string name="split_screen_side_by_side">Cạnh nhau</string>
+    <string name="split_screen_top_bottom">Trên và dưới</string>
+    <string name="split_screen_layout_help">Cạnh nhau chia màn hình theo chiều dọc ở giữa; trên và dưới chia theo chiều ngang.</string>
+    <string name="split_screen_resolution_own">Của màn hình (%1$d×%2$d)</string>
+    <string name="split_screen_resolution_help">Của cả màn hình: mỗi bên truyền một nửa.</string>
+    <string name="split_screen_share">Chia tốc độ bit</string>
+    <string name="split_screen_pick_pc">Chọn PC</string>
+    <string name="split_screen_pick_game">Chọn trò chơi</string>
+    <string name="split_screen_pc_help">PC mà bên này truyền từ đó.</string>
+    <string name="split_screen_game_help">Trò chơi của bên này, được tiếp tục nếu đang chạy.</string>
+    <string name="split_screen_reading_games">Đang đọc các trò chơi của PC…</string>
+    <string name="split_screen_profile_usual">Hồ sơ đang dùng</string>
+    <string name="split_screen_profile_help">Các thiết lập mà bên này dùng để phát, cả tốc độ khung hình, cho mọi thứ trừ độ phân giải và tốc độ bit.</string>
+    <string name="split_screen_sound_output">Đầu ra âm thanh</string>
+    <string name="split_screen_sound_output_help">Nơi phát âm thanh của bên này.</string>
+    <string name="split_screen_microphone_help">Micrô mà PC của bên này nghe.</string>
+    <string name="split_screen_start">Bắt đầu chia đôi màn hình</string>
+    <string name="split_screen_pick_both">Chọn một PC và một trò chơi cho cả hai bên.</string>
+    <string name="split_screen_same_pc">Chọn hai PC khác nhau: mỗi PC chỉ phát một trò chơi tới thiết bị này mỗi lúc.</string>
+    <string name="split_screen_who_plays_where">Ai chơi ở đâu</string>
+    <string name="split_screen_selector_help">Chọn một tay cầm, hoặc bàn phím và chuột, để chuyển sang bên kia.</string>
+    <string name="split_screen_keyboard_mouse">Bàn phím và chuột</string>
+    <string name="split_screen_to_side_by_side">Chuyển sang cạnh nhau</string>
+    <string name="split_screen_to_top_bottom">Chuyển sang trên và dưới</string>
+    <string name="split_screen_end_side">Kết thúc bên này</string>
+</resources>

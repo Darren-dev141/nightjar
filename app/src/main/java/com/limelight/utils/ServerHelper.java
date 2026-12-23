@@ -146,6 +146,11 @@ public class ServerHelper {
         if (!computer.hasRunningGame()) {
             return null;
         }
+        return cachedAppList(parent, computer);
+    }
+
+    /** The PC's games as last polled or cached, or null when there is no list yet. */
+    public static List<NvApp> cachedAppList(Context parent, ComputerDetails computer) {
         try {
             String list = computer.rawAppList != null ? computer.rawAppList : CacheHelper.readInputStreamToString(
                     CacheHelper.openCacheFileForInput(parent.getCacheDir(), "applist", computer.uuid));
@@ -166,6 +171,28 @@ public class ServerHelper {
     private static Intent createStartIntent(Activity parent, NvApp app, ComputerDetails computer,
                                             ComputerManagerService.ComputerManagerBinder managerBinder, boolean record,
                                             String source) {
+        return createStartIntent(parent, app, computer, managerBinder.getUniqueId(), record, source);
+    }
+
+    /**
+     * Split screen's start (see {@code com.limelight.SplitScreen}): the stream intents of its two sides, {@code apps[i]}
+     * from {@code pcs[i]}, which {@code setUp} makes the sides' and links (the first side starts the second), then the
+     * first side's start, behind the PIN screen when either PC needs the PIN; it is asked once for both.
+     */
+    public static void startSplitScreen(Activity parent, NvApp[] apps, ComputerDetails[] pcs, String uniqueId,
+                                        java.util.function.Function<Intent[], Intent> setUp) {
+        boolean pin = PinGate.needsPinForStream(parent, pcs[0].uuid) || PinGate.needsPinForStream(parent, pcs[1].uuid);
+        Intent[] sides = new Intent[2];
+        for (int i = 0; i < 2; i++) {
+            sides[i] = createStartIntent(parent, apps[i], pcs[i], uniqueId, !pin, LaunchSource.SPLIT_SCREEN);
+        }
+        Intent first = setUp.apply(sides);
+        parent.startActivity(pin ? PinLockActivity.forStream(parent, first, pcs[0], apps[0]) : first);
+    }
+
+    /** The same with this device's unique ID as the PCs know it. */
+    private static Intent createStartIntent(Activity parent, NvApp app, ComputerDetails computer, String uniqueId,
+                                            boolean record, String source) {
         if (record && app.getRole() == NvApp.Role.STREAM) {
             // Every start goes through here, so this is the list "Continue playing" reads.
             ConsoleRepository.recordLaunch(parent, computer, app);
@@ -184,7 +211,7 @@ public class ServerHelper {
             intent.putExtra(Game.EXTRA_APP_STABLE_ID, stableId);
         }
         intent.putExtra(Game.EXTRA_MONITOR_RESUME, app.getRole() == NvApp.Role.REMOTE_MONITOR);
-        intent.putExtra(Game.EXTRA_UNIQUEID, managerBinder.getUniqueId());
+        intent.putExtra(Game.EXTRA_UNIQUEID, uniqueId);
         intent.putExtra(Game.EXTRA_PC_UUID, computer.uuid);
         intent.putExtra(Game.EXTRA_SERVER_ID, computer.serverId());
         intent.putExtra(Game.EXTRA_PC_NAME, computer.displayName());

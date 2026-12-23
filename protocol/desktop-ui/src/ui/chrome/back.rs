@@ -109,7 +109,7 @@ impl Launcher {
         let above = match self.trail.last() {
             Some((screen, _)) => *screen,
             None => match self.screen {
-                Screen::Game { .. } | Screen::AllGames => Screen::Home,
+                Screen::Game { .. } | Screen::AllGames | Screen::SplitScreen => Screen::Home,
                 Screen::Apps(_) | Screen::HostDetails(_) | Screen::Files(_) => Screen::Hosts,
                 _ => Screen::Settings,
             },

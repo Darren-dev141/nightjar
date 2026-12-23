@@ -144,7 +144,7 @@ public final class ShellBar {
         PcPicker.attach(activity);
         refresh(activity);
         // A phone's bar is at the foot of the page, away from its top row.
-        if (!stacked) linkTopRow(activity, R.id.home_search, R.id.home_pc);
+        if (!stacked) linkTopRow(activity, R.id.home_search, R.id.home_split, R.id.home_pc);
     }
 
     /** Marks {@code current} as the destination shown: when the page is made, and when Games and Work switch in place. */
@@ -218,9 +218,9 @@ public final class ShellBar {
         linkTopRow(activity.getWindow().getDecorView(), ids);
     }
 
-    /** The PC picker came or went: the top row's end is another one. */
+    /** The PC picker or split screen's button beside it came or went: the top row's end is another one. */
     public static void onPicker(View picker) {
-        if (picker.getParent() instanceof ShellTopBar) linkTopRow((View) picker.getParent(), R.id.home_search, R.id.home_pc);
+        if (picker.getParent() instanceof ShellTopBar) linkTopRow((View) picker.getParent(), R.id.home_search, R.id.home_split, R.id.home_pc);
     }
 
     private static void linkTopRow(View top, int... ids) {
@@ -231,6 +231,8 @@ public final class ShellBar {
         for (int id : ids) {
             View next = top.findViewById(id);
             if (next == null) continue;
+            // Split screen's button is no part of the row until there are two PCs for it.
+            if (id == R.id.home_split && next.getVisibility() != View.VISIBLE) continue;
             previous.setNextFocusRightId(id);
             next.setNextFocusLeftId(previous.getId());
             previous = next;

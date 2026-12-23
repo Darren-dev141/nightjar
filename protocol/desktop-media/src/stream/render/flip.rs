@@ -335,9 +335,16 @@ impl Streaming {
                     output_changed,
                 )
             });
+            // In split screen the other side's picture is drawn into this frame too: video only
+            // when it draws with the plane pass as well.
             let planes_direct = unscaled
                 && self.texture.draws_planes_direct()
-                && !lut::gates_direct_paths(self.lut.is_active());
+                && !lut::gates_direct_paths(self.lut.is_active())
+                && self
+                    .split
+                    .as_ref()
+                    .and_then(|state| state.view)
+                    .is_none_or(|view| view.other_draws_planes_direct);
             // What `draw_overlay` in app/overlay.rs and `cursor.draw_overlay` draw: nothing, or
             // textured draws that write PQ themselves (`ui_pq`) where a frame could be video only
             // but for them.

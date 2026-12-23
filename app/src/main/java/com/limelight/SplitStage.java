@@ -1,0 +1,112 @@
+package com.limelight;
+
+import android.app.Dialog;
+import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Window;
+
+import java.util.ArrayDeque;
+
+/**
+ * Where a split screen side's dialogs stand: over the whole screen, on a {@link SplitOverlay} it opens for them and closes
+ * with the last. What needs it waits for it ({@link #with}); should it not come, that opens in the side's half. A side
+ * alone has the whole screen already. Main thread only.
+ */
+final class SplitStage {
+    /** How long a dialog waits for the screen before it opens in the half. */
+    private static final long WAIT_MS = 1500;
+
+    /** This process's side; a side made again in place takes over from the one before. */
+    private static SplitStage current;
+
+    private final GameSplitSide game;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ArrayDeque<Runnable> waiting = new ArrayDeque<>();
+    private final Runnable giveUp = this::runWaiting;
+    private SplitOverlay screen;
+
+    SplitStage(GameSplitSide game) {
+        this.game = game;
+        current = this;
+    }
+
+    static SplitStage current() {
+        return current;
+    }
+
+    GameSplitSide game() {
+        return game;
+    }
+
+    /** Something waits for the screen to open. */
+    boolean opening() {
+        return !waiting.isEmpty();
+    }
+
+    /** Dialogs shown now stand over the whole screen. */
+    boolean ready() {
+        return screen != null || game.split.alone();
+    }
+
+    /** The window a dialog of this side's stands on, or null for its own half. */
+    Window window() {
+        return screen == null ? null : screen.getWindow();
+    }
+
+    /** Runs {@code show} once dialogs stand over the whole screen: now, if they do. */
+    void with(Runnable show) {
+        if (ready()) {
+            show.run();
+            return;
+        }
+        boolean asked = opening();
+        waiting.add(show);
+        if (asked) return;
+        handler.postDelayed(giveUp, WAIT_MS);
+        game.startActivity(new Intent(game, game.split.side() == 0 ? SplitOverlayFirst.class : SplitOverlaySecond.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
+    }
+
+    void opened(SplitOverlay opened) {
+        screen = opened;
+        // Its window has its token once it is attached; the dialogs come after this pass.
+        handler.post(() -> {
+            if (screen == opened) runWaiting();
+        });
+    }
+
+    private void runWaiting() {
+        handler.removeCallbacks(giveUp);
+        ArrayDeque<Runnable> shows = new ArrayDeque<>(waiting);
+        waiting.clear();
+        if (!game.isFinishing() && !game.isDestroyed()) while (!shows.isEmpty()) shows.removeFirst().run();
+        leaveIfUnused();
+    }
+
+    /** Closes the screen once neither the Control Center, a dialog of the stream's nor the selector stands on it. */
+    void leaveIfUnused() {
+        if (screen == null || opening() || game.streamMenu != null || game.splitSelector.showing()) return;
+        SplitOverlay leaving = screen;
+        screen = null;
+        leaving.finish();
+    }
+
+    void closed(SplitOverlay gone) {
+        if (screen != gone) return;
+        // It went on its own (Home): what stood on it goes too.
+        screen = null;
+        Dialog dialog = game.streamMenu;
+        if (dialog != null) dialog.dismiss();
+        game.splitSelector.dismiss();
+    }
+
+    /** The side goes. */
+    void release() {
+        handler.removeCallbacksAndMessages(null);
+        waiting.clear();
+        if (screen != null) screen.finish();
+        screen = null;
+        if (current == this) current = null;
+    }
+}

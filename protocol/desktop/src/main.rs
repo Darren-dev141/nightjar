@@ -248,6 +248,13 @@ struct App {
     game_shortcut: Option<game_shortcut::Pending>,
     /// Dual screen mode: the second screen's process, for as long as this stream runs.
     second_screen: Option<second_screen::Companion>,
+    /// Split screen: two PCs' streams sharing the window (`app::split`), from its start until
+    /// one side is left.
+    split: Option<app::SplitScreen>,
+    /// When a split screen side ended for good and the other took the whole screen: for a moment,
+    /// input left from ending the side (a held Start, Escape, B) acts on neither the side left nor
+    /// its reconnect (`App::split_takeover_exit`).
+    split_takeover: Option<std::time::Instant>,
     /// The 4:4:4 and 10-bit decoder check for a decoder and the formats it checked, done at the
     /// first launch that asks: the decoder stays the same while Nightjar runs, and a renderer
     /// switch drops it.
@@ -1409,6 +1416,8 @@ fn init_app_inner(
         open_play,
         cli,
         second_screen: None,
+        split: None,
+        split_takeover: None,
         color_probed: None,
         base_probed: None,
         base_probe_retried: None,

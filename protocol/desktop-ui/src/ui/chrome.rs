@@ -96,6 +96,8 @@ pub(super) struct Parts<'a> {
     pub current: Option<usize>,
     pub field: f32,
     pub picker: f32,
+    /// Split screen's button beside the picker, with the gap before it; 0 where it is not offered.
+    pub split: f32,
     /// Help and Quit, with the gap before them.
     pub tools: f32,
 }
@@ -125,6 +127,7 @@ pub(super) fn fit(parts: &Parts<'_>, room: f32, field_offered: bool) -> Fit {
             } else {
                 0.0
             }
+            + parts.split
             + parts.tools
     };
     let cut_picker = |fit: Fit| {
@@ -182,6 +185,14 @@ pub(super) fn measure(ui: &Ui, text: &str, font: egui::FontId) -> f32 {
         .x
 }
 
+/// Whether Home offers split screen: on a computer (`split_screen::OFFERED`, and not in the LG TV app,
+/// which has one stream), with a paired PC for each side.
+fn splits_screen(tv: bool, view: &View<'_>) -> bool {
+    super::split_screen::OFFERED
+        && !tv
+        && view.hosts.list.iter().filter(|h| h.paired()).count() >= 2
+}
+
 /// The layer of the bar over every page.
 fn bar_layer() -> egui::LayerId {
     egui::LayerId::new(egui::Order::Middle, Id::unique("top-bar"))
@@ -223,7 +234,8 @@ impl Launcher {
         .collect()
     }
 
-    /// The destination this page belongs to. Help belongs to none.
+    /// The destination this page belongs to. Help and split screen belong to none: each has a button
+    /// of its own.
     pub(super) fn place(&self) -> Option<Place> {
         match self.screen {
             Screen::Home | Screen::Apps(_) if self.work_host.is_some() => Some(Place::Work),
@@ -231,7 +243,7 @@ impl Launcher {
                 Some(Place::Games)
             }
             Screen::Hosts | Screen::HostDetails(_) | Screen::Files(_) => Some(Place::Pcs),
-            Screen::Help => None,
+            Screen::Help | Screen::SplitScreen => None,
             _ => Some(Place::Settings),
         }
     }
@@ -332,10 +344,15 @@ impl Launcher {
             rect
         });
         let search = square(end, bar);
-        let room = search.left() - GAP - bar.left();
+        let split = splits_screen(self.tv, view);
+        let split_w = if split { GAP + bar.height() } else { 0.0 };
+        let room = search.left() - GAP - bar.left() - split_w;
         let width = self.picker_width(ui, view).min(room);
         let picker = Rect::from_min_size(bar.min, vec2(width, bar.height()));
         self.pc_picker(ui, picker, view);
+        if split {
+            self.split_button(ui, square(picker.right() + split_w, bar));
+        }
         self.search_button(ui, search, false);
         if let Some(rect) = quit {
             self.quit_button(ui, rect);
@@ -413,6 +430,11 @@ impl Launcher {
             field: if pcs { tools::FIELD_W } else { 0.0 },
             picker: if pcs {
                 self.picker_width(ui, view)
+            } else {
+                0.0
+            },
+            split: if splits_screen(self.tv, view) {
+                GAP + bar.height()
             } else {
                 0.0
             },
@@ -530,6 +552,11 @@ impl Launcher {
         if quit.is_some() || help.is_some() {
             end -= GAP / 2.0;
         }
+        let split = splits_screen(self.tv, view).then(|| {
+            let rect = square(end, bar);
+            end = rect.left() - GAP;
+            rect
+        });
         if pcs {
             let picker =
                 Rect::from_min_max(pos2(end - fit.picker, bar.top()), pos2(end, bar.bottom()));
@@ -543,6 +570,9 @@ impl Launcher {
             self.search_in_bar = fit.field;
             self.search_button(ui, search, fit.field);
             self.pc_picker(ui, picker, view);
+        }
+        if let Some(rect) = split {
+            self.split_button(ui, rect);
         }
         if let Some(rect) = help {
             let on = self.screen == Screen::Help;

@@ -62,6 +62,7 @@ mod renderers;
 pub mod session_actions;
 pub mod sharp_color;
 pub mod simple_profile;
+pub mod split_screen;
 mod slab;
 pub mod spatial_sound;
 pub mod stream_menu;

@@ -1303,6 +1303,8 @@ final class GameHostActions {
                     public void onSelectionChanged(com.limelight.binding.audio.MicRoute.InputMode mode, boolean allowBluetoothMic) {
                         game.prefConfig.micInputDevice = mode.key;
                         game.prefConfig.micAllowBluetooth = allowBluetoothMic;
+                        // A split screen side writes no settings: its microphone goes with it to its next stream.
+                        if (SplitScreen.isSide(game.getIntent())) game.getIntent().putExtra(SplitScreen.EXTRA_MICROPHONE, mode.key);
                         DualScreen.saveSettings(
                                 android.preference.PreferenceManager.getDefaultSharedPreferences(game),
                                 game.getIntent(),

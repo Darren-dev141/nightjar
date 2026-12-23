@@ -29,6 +29,7 @@ fn everything() -> Available {
         usb: true,
         controller_settings: true,
         guests: true,
+        split_screen: false,
         suspend: Some(false),
         dvr: None,
         party_audio: false,
@@ -68,6 +69,8 @@ struct Demo {
     chosen: Option<Chosen>,
     leave: Option<Leave>,
     shown: Shown,
+    /// Split screen: the side shown, and the switch.
+    sides: Option<(Side, SideSwitch<'static>)>,
     /// Drawn under the Control Center: the video.
     video: Option<(egui::TextureId, Color32)>,
     /// Every frame's texture changes, for the canvas.
@@ -124,6 +127,7 @@ impl Demo {
             chosen: None,
             leave: None,
             shown: Shown::default(),
+            sides: None,
             video: None,
             textures: Default::default(),
         }
@@ -205,6 +209,8 @@ impl Demo {
                 surface: self.surface,
                 input: self.input,
                 sub_page: self.sub_page.is_some(),
+                side: self.sides.map(|(current, _)| half(self.size, current)),
+                sides: self.sides.map(|(_, switch)| switch),
             };
             let (saved, kbps, night_mode, headphone_surround, adaptive_bitrate, keep_bitrate, picture_switches, audio_surround_row, usb_panel, controller_settings_note, notice, host_update, confirm_host_update, sub_page, guests) = (
                 &self.saved,
@@ -408,6 +414,19 @@ impl Demo {
                                         crate::stream_overlay_widgets::GuestsInviteView::None,
                                     );
                                 }
+                                "split_screen" => {
+                                    crate::ui::split_screen::show_section(
+                                        ui,
+                                        &crate::ui::split_screen::CardView {
+                                            layout: Default::default(),
+                                            current: self.sides.map_or(Side::First, |(side, _)| side),
+                                            sides: ["Racing".to_owned(), "Puzzle".to_owned()],
+                                            share: 50,
+                                            audio_output: Some(String::new()),
+                                            microphone: Some("Headset".to_owned()),
+                                        },
+                                    );
+                                }
                                 other => panic!("unhandled Control Center row in Demo: {other}"),
                             }
                         }
@@ -453,6 +472,30 @@ impl Demo {
         }
         panic!("Down did not reach Return to stream");
     }
+}
+
+/// The modules the Control Center shows, in order.
+fn demo_modules(demo: &Demo) -> Vec<Module> {
+    demo.dock().pages.iter().map(|page| page.module).collect()
+}
+
+/// The half of a side-by-side window a side plays in.
+fn half(size: egui::Vec2, side: Side) -> Rect {
+    let w = size.x / 2.0;
+    Rect::from_min_size(pos2(w * side.index() as f32, 0.0), vec2(w, size.y))
+}
+
+/// A split screen's Control Center on `current`'s side.
+fn split(current: Side) -> Demo {
+    let mut demo = Demo::new();
+    demo.available.split_screen = true;
+    show_side(&mut demo, current);
+    demo
+}
+
+fn show_side(demo: &mut Demo, current: Side) {
+    let sides = [("Left", "Racing"), ("Right", "Puzzle")];
+    demo.sides = Some((current, SideSwitch { sides, current }));
 }
 
 fn context() -> Context {
@@ -595,7 +638,7 @@ fn german_tv_quick_keeps_the_focused_row_and_pinned_actions_in_view() {
         demo.down_to_return(&ctx);
         let shapes = demo.settle(&ctx);
         let page = demo.state.page_area.unwrap();
-        for tab in Module::ALL {
+        for tab in demo_modules(&demo) {
             let hit = ctx.read_response(tab_id(tab)).unwrap().rect;
             assert!(
                 hit.width().min(hit.height()) >= tokens::LAYOUT_TOUCH_MIN,
@@ -633,7 +676,10 @@ fn the_grid_shows_the_modules_that_have_something() {
     demo.available.dvr = Some(false);
     demo.settle(&ctx);
     let place = |tab: Module| ctx.read_response(tab_id(tab)).expect("a module").rect;
-    let [first, second] = [&Module::ALL[..4], &Module::ALL[4..]];
+    // Every module but split screen's, which only a stream another PC can join has.
+    let modules = demo_modules(&demo);
+    assert_eq!(modules, Module::ALL[..8]);
+    let [first, second] = [&modules[..4], &modules[4..]];
     for row in [first, second] {
         for pair in row.windows(2) {
             let (a, b) = (place(pair[0]), place(pair[1]));
@@ -667,6 +713,93 @@ fn the_grid_shows_the_modules_that_have_something() {
             Module::Power
         ]
     );
+}
+
+#[test]
+fn split_screen_has_its_own_module_at_the_end_that_the_triggers_reach() {
+    let ctx = context();
+    let mut demo = split(Side::First);
+    demo.settle(&ctx);
+    assert_eq!(demo_modules(&demo).last(), Some(&Module::Split));
+    for _ in 0..Module::ALL.len() + 1 {
+        demo.state.request_step(true);
+        demo.frame(&ctx, Vec::new());
+    }
+    assert_eq!(demo.state.tab, Module::Split);
+    let shapes = demo.settle(&ctx);
+    let all = texts(&shapes);
+    for row in ["Who plays where", "End this side"] {
+        assert!(all.iter().any(|(t, _)| t == row), "{row}: {all:?}");
+    }
+    demo.state.request_step(false);
+    demo.frame(&ctx, Vec::new());
+    assert_eq!(demo.state.tab, Module::Power);
+    // A stream that is not split, with no PC to add, has no such module.
+    assert!(!demo_modules(&Demo::new()).contains(&Module::Split));
+}
+
+#[test]
+fn the_switch_asks_for_the_other_side_by_click_f6_and_left_stick() {
+    let ctx = context();
+    let mut demo = split(Side::First);
+    demo.settle(&ctx);
+    assert_eq!(demo.shown.side, None);
+    let pill = ctx.read_response(side_id(Side::Second)).unwrap().rect;
+    for events in click(pill.center()) {
+        demo.frame(&ctx, events);
+    }
+    assert_eq!(demo.shown.side, Some(Side::Second), "a click on its pill");
+    show_side(&mut demo, Side::Second);
+    demo.settle(&ctx);
+    assert_eq!(demo.shown.side, None, "asked once");
+    demo.frame(&ctx, key(Key::F6, Modifiers::NONE));
+    assert_eq!(demo.shown.side, Some(Side::First), "F6");
+    demo.state.request_other_side();
+    demo.frame(&ctx, Vec::new());
+    assert_eq!(demo.shown.side, Some(Side::First), "the left stick's click");
+    // A page over the modules is this side's own.
+    demo.sub_page = Some("Shortcuts");
+    demo.state.request_other_side();
+    demo.frame(&ctx, key(Key::F6, Modifiers::NONE));
+    assert_eq!(demo.shown.side, None);
+}
+
+#[test]
+fn the_switch_keeps_the_tab_and_the_selection_as_the_sides_swap_under_it() {
+    let ctx = context();
+    let mut demo = split(Side::First);
+    demo.state.select(&ctx, Module::Picture);
+    demo.settle(&ctx);
+    demo.frame(&ctx, key(Key::ArrowUp, Modifiers::NONE));
+    demo.settle(&ctx);
+    for _ in 0..4 {
+        if focused(&ctx).is_some_and(|id| Side::BOTH.map(side_id).contains(&id)) {
+            break;
+        }
+        demo.frame(&ctx, key(Key::ArrowUp, Modifiers::NONE));
+        demo.settle(&ctx);
+    }
+    let on = focused(&ctx).expect("a selection");
+    assert!(
+        Side::BOTH.map(side_id).contains(&on),
+        "Up from the modules reaches the switch"
+    );
+    // As the app does it: this side's pages end, the other side's begin.
+    demo.state.closed();
+    show_side(&mut demo, Side::Second);
+    demo.settle(&ctx);
+    assert_eq!(demo.state.tab, Module::Picture);
+    assert_eq!(focused(&ctx), Some(on), "the selection stays");
+    // Left and right move between the sides.
+    let target = Side::BOTH.map(side_id).into_iter().find(|id| *id != on);
+    let way = if on == side_id(Side::First) {
+        Key::ArrowRight
+    } else {
+        Key::ArrowLeft
+    };
+    demo.frame(&ctx, key(way, Modifiers::NONE));
+    demo.settle(&ctx);
+    assert_eq!(focused(&ctx), target);
 }
 
 #[test]
@@ -739,7 +872,7 @@ fn the_arrows_walk_every_module_and_down_enters_the_page() {
         demo.settle(&ctx);
     };
     press(&mut demo, Key::ArrowUp);
-    for tab in &Module::ALL[1..] {
+    for tab in &demo_modules(&demo)[1..] {
         press(&mut demo, Key::ArrowRight);
         assert_eq!((focused(&ctx), demo.state.tab), (Some(tab_id(*tab)), *tab));
     }
@@ -1178,7 +1311,7 @@ fn columns_are_even_until_a_name_needs_more_and_never_wider_than_the_panel() {
         assert!((got.iter().sum::<f32>() - room).abs() < 0.05, "{got:?}");
         assert!(got.iter().all(|w| *w > 15.0), "a module starves: {got:?}");
     }
-    assert_eq!([1, 4, 5, 6, 7, 8].map(columns), [1, 4, 3, 3, 4, 4]);
+    assert_eq!([1, 4, 5, 6, 7, 8, 9].map(columns), [1, 4, 3, 3, 4, 4, 3]);
 }
 
 fn sample_guests() -> nightjar_policy::http::SessionGuests {
@@ -1252,7 +1385,7 @@ fn spanish_german_and_japanese_control_center_tabs_and_rows_stay_inside_panel() 
             let g = geometry(Rect::from_min_size(egui::Pos2::ZERO, size));
             for tab in Module::ALL {
                 let ctx = context();
-                let mut demo = Demo::new();
+                let mut demo = split(Side::Second);
                 demo.size = size;
                 demo.lang = Some(lang);
                 demo.state.tab = tab;
@@ -1266,10 +1399,12 @@ fn spanish_german_and_japanese_control_center_tabs_and_rows_stay_inside_panel() 
                 let shapes = demo.settle(&ctx);
 
                 // Every module stays inside `g.content`, each row in order and none over another.
+                let modules = demo_modules(&demo);
+                let per_row = columns(modules.len());
                 let mut prev_right = g.content.left();
-                for (n, pill_tab) in Module::ALL.into_iter().enumerate() {
+                for (n, pill_tab) in modules.into_iter().enumerate() {
                     let pill = ctx.read_response(tab_id(pill_tab)).expect("a module").rect;
-                    if n % 4 == 0 {
+                    if n % per_row == 0 {
                         prev_right = g.content.left();
                     }
                     assert!(
@@ -1470,6 +1605,26 @@ fn control_center_screenshots() {
                     demo.guests = sample_guests();
                 });
             }
+        }
+    }
+    for (name, current, tab, lang) in [
+        ("cc-sides-left-quick", Side::First, Module::Quick, None),
+        ("cc-sides-right-split", Side::Second, Module::Split, None),
+        (
+            "cc-sides-right-split-de",
+            Side::Second,
+            Module::Split,
+            Some(De),
+        ),
+    ] {
+        if wanted(name) {
+            shoot(&dir, name, deck, Look::Night, true, |demo, _| {
+                demo.available.split_screen = true;
+                demo.state.tab = tab;
+                demo.lang = lang;
+                demo.input = InputSource::Pad(glyphs::Style::Xbox);
+                show_side(demo, current);
+            });
         }
     }
     let cases = [
@@ -1849,4 +2004,50 @@ fn down_walks_a_scrolling_page_to_its_end_before_the_footer_and_never_back() {
         after.rect.center().x < first.rect.center().x,
         "the left way out (Disconnect) first, under Return to stream"
     );
+}
+
+/// With split screen's module as the ninth the grid has three even rows, and the arrows reach it.
+#[test]
+fn nine_modules_stand_in_three_even_rows() {
+    let ctx = context();
+    let mut demo = split(Side::First);
+    demo.available.dvr = Some(false);
+    demo.settle(&ctx);
+    assert_eq!(demo_modules(&demo), Module::ALL);
+    let place = |tab: Module| ctx.read_response(tab_id(tab)).expect("a module").rect;
+    for row in Module::ALL.chunks(3) {
+        let tops: Vec<f32> = row.iter().map(|tab| place(*tab).top()).collect();
+        assert!(tops.iter().all(|top| *top == tops[0]), "{row:?}: {tops:?}");
+    }
+    let switch = ctx.read_response(side_id(Side::First)).unwrap().rect;
+    assert!(switch.bottom() <= place(Module::Quick).top() + 0.5);
+    demo.frame(&ctx, key(Key::ArrowUp, Modifiers::NONE));
+    demo.settle(&ctx);
+    for tab in &Module::ALL[1..] {
+        demo.frame(&ctx, key(Key::ArrowRight, Modifiers::NONE));
+        demo.settle(&ctx);
+        assert_eq!((focused(&ctx), demo.state.tab), (Some(tab_id(*tab)), *tab));
+    }
+}
+
+/// Split screen: the scrim covers the window less the side the Control Center acts on.
+#[test]
+fn the_scrim_leaves_the_sides_half_clear() {
+    let screen = Rect::from_min_max(pos2(0.0, 0.0), pos2(2560.0, 1440.0));
+    let left = Rect::from_min_max(pos2(0.0, 0.0), pos2(1276.0, 1440.0));
+    let around = super::scrim_around(screen, left);
+    assert_eq!(
+        around,
+        vec![Rect::from_min_max(pos2(1276.0, 0.0), pos2(2560.0, 1440.0))]
+    );
+    let bottom = Rect::from_min_max(pos2(0.0, 723.0), pos2(2560.0, 1440.0));
+    assert_eq!(
+        super::scrim_around(screen, bottom),
+        vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(2560.0, 723.0))]
+    );
+    let area: f32 = super::scrim_around(screen, left)
+        .iter()
+        .map(|r| r.area())
+        .sum();
+    assert_eq!(area + left.area(), screen.area());
 }

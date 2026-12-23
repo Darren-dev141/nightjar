@@ -382,6 +382,14 @@ pub fn execute_launch_or_resume(
                         verb: "resume".to_owned(),
                     });
                 }
+                // A start, not a resume the player asked for: the game closed since the PC was read.
+                Err(LaunchFlowError::HostStatus { code, message })
+                    if !opts.resume_only
+                        && !opts.join_running
+                        && continue_here::nothing_to_resume(code, &message) =>
+                {
+                    return launch_confirming(transport, target, opts, "launch", confirm);
+                }
                 Err(LaunchFlowError::HostStatus { code: 503, message }) => {
                     if opts.resume_only
                         && opts.allow_idle_session_end
@@ -588,6 +596,59 @@ mod tests {
         .unwrap();
         assert_eq!(out, LaunchOutcome::StoppedAutomaticStart);
         assert!(transport.calls.borrow().is_empty());
+    }
+
+    /// Started again right after it was quit: the PC still names the game, then has nothing to resume.
+    #[test]
+    fn a_start_launches_the_game_that_closed_before_its_resume() {
+        for (code, message) in [
+            (503, "no application or remote monitor to resume"),
+            (503, "No running app to resume"),
+        ] {
+            let run = |resume_only| {
+                let transport = FakeTransport {
+                    calls: RefCell::new(Vec::new()),
+                    results: RefCell::new(vec![
+                        Err(http::Error::Status {
+                            code,
+                            message: message.into(),
+                        }),
+                        Ok(None),
+                    ]),
+                    quit_result: Ok(true),
+                    ended: false,
+                    interrupt: Interrupt::default(),
+                    cancel_during: "",
+                };
+                let opts = LaunchFlowOptions {
+                    join_running: false,
+                    resume_only,
+                    allow_idle_session_end: false,
+                    never_replace: false,
+                    hdr: false,
+                };
+                let _ = execute_launch_or_resume(
+                    &transport,
+                    &parse_info(73),
+                    &sample_target(),
+                    opts,
+                    &StubConfirm(ConfirmChoice::Confirmed),
+                );
+                let verbs: Vec<String> = transport
+                    .calls
+                    .borrow()
+                    .iter()
+                    .map(|c| c.0.clone())
+                    .collect();
+                verbs
+            };
+            assert_eq!(run(false), ["resume", "launch"], "{message}");
+            assert_eq!(
+                run(true),
+                ["resume"],
+                "a reconnect starts nothing: {message}"
+            );
+        }
     }
 
     #[test]

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="split_screen">Bölünmüş ekran</string>
+    <string name="split_screen_summary">İki PC\'den iki oyun tek ekranda. Her taraf burada seçilen çözünürlüğün yarısını ve bit hızının bir payını yayınlar.</string>
+    <string name="split_screen_add_help">İkinci bir PC\'nin oyununu bunun yanında oynayın: bu yayın kendi yarısını korur.</string>
+    <string name="split_screen_needs_two">Bölünmüş ekran için iki eşleştirilmiş PC gerekir. Önce başka bir PC eşleştirin.</string>
+    <string name="split_screen_needs_another">Bölünmüş ekran için eşleştirilmiş bir PC daha gerekir.</string>
+    <string name="split_screen_unavailable">Bu cihaz iki yayını yan yana gösteremez.</string>
+    <string name="split_screen_failed">Bölünmüş ekran başlatılamadı</string>
+    <string name="split_screen_left">Sol</string>
+    <string name="split_screen_right">Sağ</string>
+    <string name="split_screen_top">Üst</string>
+    <string name="split_screen_bottom">Alt</string>
+    <string name="split_screen_side_by_side">Yan yana</string>
+    <string name="split_screen_top_bottom">Üst ve alt</string>
+    <string name="split_screen_layout_help">Yan yana, ekranı ortadan dikey böler; üst ve alt ise yatay böler.</string>
+    <string name="split_screen_resolution_own">Ekranın kendisi (%1$d×%2$d)</string>
+    <string name="split_screen_resolution_help">Tüm ekranınki: her taraf bunun yarısını yayınlar.</string>
+    <string name="split_screen_share">Bit hızı payı</string>
+    <string name="split_screen_pick_pc">Bir PC seçin</string>
+    <string name="split_screen_pick_game">Bir oyun seçin</string>
+    <string name="split_screen_pc_help">Bu tarafın yayın yaptığı PC.</string>
+    <string name="split_screen_game_help">Bu tarafın oyunu; zaten çalışıyorsa devam ettirilir.</string>
+    <string name="split_screen_reading_games">PC\'nin oyunları okunuyor…</string>
+    <string name="split_screen_profile_usual">Kullanılan profil</string>
+    <string name="split_screen_profile_help">Bu tarafın yayın yaptığı ayarlar, kare hızı da dahil; çözünürlük ve bit hızı dışındaki her şey için.</string>
+    <string name="split_screen_sound_output">Ses çıkışı</string>
+    <string name="split_screen_sound_output_help">Bu tarafın sesinin çaldığı yer.</string>
+    <string name="split_screen_microphone_help">Bu tarafın PC\'sinin duyduğu mikrofon.</string>
+    <string name="split_screen_start">Bölünmüş ekranı başlat</string>
+    <string name="split_screen_pick_both">Her iki taraf için bir PC ve bir oyun seçin.</string>
+    <string name="split_screen_same_pc">İki farklı PC seçin: Bir PC bu cihaza aynı anda tek bir oyun yayınlar.</string>
+    <string name="split_screen_who_plays_where">Kim nerede oynuyor</string>
+    <string name="split_screen_selector_help">Diğer tarafa taşımak için bir denetleyici ya da klavye ve fareyi seçin.</string>
+    <string name="split_screen_keyboard_mouse">Klavye ve fare</string>
+    <string name="split_screen_to_side_by_side">Yan yana düzene geç</string>
+    <string name="split_screen_to_top_bottom">Üst ve alt düzene geç</string>
+    <string name="split_screen_end_side">Bu tarafı sonlandır</string>
+</resources>

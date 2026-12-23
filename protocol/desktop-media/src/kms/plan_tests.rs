@@ -273,7 +273,8 @@ fn the_picture_goes_on_the_primary_plane_when_it_takes_the_format_and_the_overla
             video: 31,
             background: None,
             overlay: Some(40),
-            zpos: Vec::new()
+            zpos: Vec::new(),
+            peer: None
         }
     );
     assert!(layouts[0].video_on_primary(&planes));
@@ -284,7 +285,8 @@ fn the_picture_goes_on_the_primary_plane_when_it_takes_the_format_and_the_overla
             video: 40,
             background: Some(31),
             overlay: Some(49),
-            zpos: Vec::new()
+            zpos: Vec::new(),
+            peer: None
         }
     );
     // Layouts without an overlay plane come after every one with.
@@ -322,7 +324,8 @@ fn a_primary_without_the_format_puts_the_picture_on_an_overlay_plane_over_it() {
             video: 2,
             background: Some(1),
             overlay: None,
-            zpos: Vec::new()
+            zpos: Vec::new(),
+            peer: None
         }],
         "no third plane for the overlay"
     );
@@ -353,7 +356,8 @@ fn zpos_is_set_so_the_picture_is_above_the_primary_and_the_overlay_above_the_pic
             video: 3,
             background: Some(1),
             overlay: Some(2),
-            zpos: vec![(3, 1), (2, 2)]
+            zpos: vec![(3, 1), (2, 2)],
+            peer: None
         }
     );
 }
@@ -400,7 +404,8 @@ fn planes_of_another_crtc_are_left_out() {
             video: 1,
             background: None,
             overlay: None,
-            zpos: Vec::new()
+            zpos: Vec::new(),
+            peer: None
         }]
     );
     assert!(
@@ -953,4 +958,69 @@ fn the_edid_says_hdr10_in_its_hdr_static_metadata_block() {
     assert!(!edid_supports_pq(&colorimetry), "another extended block");
     assert!(!edid_supports_pq(&[0u8; 128]), "no extension");
     assert!(!edid_supports_pq(&[]));
+}
+
+#[test]
+fn split_screen_puts_each_side_on_a_plane_of_its_own_under_the_overlay() {
+    // An Intel-like pipe: a primary and three sprites, all with NV12 and ARGB.
+    let all = || -> [(u32, &'static [u64]); 2] { [(NV12, &[MOD_LINEAR]), (ARGB8888, &[MOD_LINEAR])] };
+    let planes = [
+        plane(31, PlaneKind::Primary, &all(), z(0, 3, 0)),
+        plane(40, PlaneKind::Overlay, &all(), z(0, 3, 1)),
+        plane(49, PlaneKind::Overlay, &all(), z(0, 3, 2)),
+        plane(58, PlaneKind::Overlay, &all(), z(0, 3, 3)),
+    ];
+    let layouts = split_candidates(&planes, 0, NV12, MOD_LINEAR);
+    // Both pictures on sprites over a black primary, the overlay on the sprite above them.
+    assert_eq!(
+        layouts[0],
+        Layout {
+            video: 40,
+            background: Some(31),
+            overlay: Some(58),
+            zpos: Vec::new(),
+            peer: Some(49),
+        }
+    );
+    // Every layout has two picture planes, never the same one twice.
+    assert!(layouts.iter().all(|l| l.peer.is_some_and(|p| p != l.video)));
+    assert!(layouts.iter().all(|l| l.overlay != l.peer && l.overlay != Some(l.video)));
+    // The first side on the primary comes after every layout over a black primary with an overlay.
+    let on_primary = layouts.iter().position(|l| l.video == 31).unwrap();
+    assert!(layouts[..on_primary].iter().all(|l| l.background == Some(31)));
+    // Without an overlay plane last.
+    let first_without = layouts.iter().position(|l| l.overlay.is_none()).unwrap();
+    assert!(layouts[first_without..].iter().all(|l| l.overlay.is_none()));
+}
+
+#[test]
+fn split_screen_needs_two_planes_that_take_the_pictures() {
+    // An AMD-like pipe: a primary and one overlay that take NV12.
+    let planes = [
+        plane(
+            1,
+            PlaneKind::Primary,
+            &[(NV12, &[MOD_LINEAR]), (ARGB8888, &[MOD_LINEAR])],
+            z(0, 0, 0),
+        ),
+        plane(
+            2,
+            PlaneKind::Overlay,
+            &[(NV12, &[MOD_LINEAR]), (ARGB8888, &[MOD_LINEAR])],
+            z(1, 254, 1),
+        ),
+    ];
+    // Only the first side on the primary and the second on the overlay, with no overlay plane left.
+    assert_eq!(
+        split_candidates(&planes, 0, NV12, MOD_LINEAR),
+        vec![Layout {
+            video: 1,
+            background: None,
+            overlay: None,
+            zpos: Vec::new(),
+            peer: Some(2),
+        }]
+    );
+    // P010 on neither: no layout, and the stream is drawn by the renderer.
+    assert!(split_candidates(&planes, 0, P010, MOD_LINEAR).is_empty());
 }

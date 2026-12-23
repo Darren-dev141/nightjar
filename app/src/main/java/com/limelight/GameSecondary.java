@@ -44,20 +44,28 @@ public class GameSecondary extends Game {
         if (isFinishing()) {
             // The settings this process read at its start are old by the next stream, and a settings
             // change in the main process never reaches it, so it goes once nothing is using it.
-            endProcessLater(new Handler(Looper.getMainLooper()), connectionStopThread,
-                    android.os.SystemClock.uptimeMillis());
+            endProcessLater(() -> alive, connectionStopThread);
         }
     }
 
-    private static void endProcessLater(Handler handler, Thread stopping, long destroyedAt) {
+    /**
+     * Ends this process once {@code alive} streams are left in it, after the linger and the last
+     * stream's {@code stopping} thread: for every activity that has a stream process of its own.
+     */
+    static void endProcessLater(java.util.function.IntSupplier alive, Thread stopping) {
+        endProcessLater(new Handler(Looper.getMainLooper()), alive, stopping, android.os.SystemClock.uptimeMillis());
+    }
+
+    private static void endProcessLater(Handler handler, java.util.function.IntSupplier alive, Thread stopping,
+            long destroyedAt) {
         handler.postDelayed(() -> {
             long since = android.os.SystemClock.uptimeMillis() - destroyedAt;
-            switch (processEnd(alive, stopping != null && stopping.isAlive(), since)) {
+            switch (processEnd(alive.getAsInt(), stopping != null && stopping.isAlive(), since)) {
                 case END:
                     Process.killProcess(Process.myPid());
                     break;
                 case WAIT:
-                    endProcessLater(handler, stopping, destroyedAt);
+                    endProcessLater(handler, alive, stopping, destroyedAt);
                     break;
                 case STAY:
                     break;

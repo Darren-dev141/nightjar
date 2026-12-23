@@ -383,6 +383,8 @@ impl<'a> App<'a> {
             surface: Surface::Baked,
             input: self.input_source,
             sub_page: page != MenuPage::Grid,
+            side: None,
+            sides: None,
         };
         let (mut chosen, mut confirmed, mut leave) = (None, None, None);
         let mut disconnect_answer = None;

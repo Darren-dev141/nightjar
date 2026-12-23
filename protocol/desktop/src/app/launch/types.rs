@@ -242,6 +242,11 @@ pub(crate) enum PinPending {
     },
     /// Continue here's press, and with it the stream start it leads to.
     ContinueHere { host: u64, app: i32 },
+    /// Split screen's start, at the PC of this side.
+    Split {
+        setup: Box<split::SplitSetup>,
+        side: usize,
+    },
 }
 
 /// What the player chose in a stream that a card leads back to: the start it makes builds its settings

@@ -139,10 +139,11 @@ public class ControlCenterTest {
         return at;
     }
 
-    /** The modules {@link #everything} fills: all but Clips, which waits for a PC's Instant Replay. */
+    /** The modules {@link #everything} fills: all but Clips, which waits for a PC's Instant Replay, and Split screen, for a second PC. */
     static List<String> allButClips() {
         List<String> modules = new ArrayList<>(ControlCenterModel.MODULES);
         modules.remove(ControlCenterModel.CLIPS);
+        modules.remove(ControlCenterModel.SPLIT);
         return modules;
     }
 

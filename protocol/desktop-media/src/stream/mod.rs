@@ -78,6 +78,7 @@ mod output_watch;
 #[cfg(target_os = "linux")]
 mod pactl;
 pub mod spatial_sound;
+pub mod split;
 mod upscale;
 pub fn metalfx_supported() -> bool {
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
@@ -771,6 +772,8 @@ pub struct Streaming {
     frame_warp: Option<frame_warp::Presenter>,
     /// Client-side 3D LUT color calibration state, GPU texture, and session A/B toggle.
     lut: lut::StreamLut,
+    /// This stream's half of a split screen, while it shares the window (`split`).
+    split: Option<split::SplitState>,
     /// The magnifier's lens over the picture, while the player has it open.
     lens: render::Lens,
 }

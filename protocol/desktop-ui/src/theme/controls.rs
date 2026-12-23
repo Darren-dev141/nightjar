@@ -156,6 +156,63 @@ pub fn log_slider<N: egui::emath::Numeric>(
     slider_along(ui, value, range, step, (true, false), shown, rail, field)
 }
 
+/// [`slider`] without the typed field: the rail alone, `width` wide, for a row that shows the value in
+/// its own words. `ringed`: the thumb shows the focus; a row that shows it whole passes false. A controller has one thing to land on, and nothing asks
+/// for a number.
+pub fn bare_slider<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    step: f64,
+    width: f32,
+    ringed: bool,
+) -> egui::Response {
+    use crate::ui::design_tokens as t;
+    let (low, high) = (range.start().to_f64(), range.end().to_f64());
+    let height = ui.available_height().min(t::LAYOUT_TOUCH_MIN);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let mut response = ui.interact(rect, id, egui::Sense::click_and_drag());
+    let before = value.to_f64();
+    let mut now = before;
+    if response.has_focus() && !crate::ui::numpad::is_open(ui.ctx()) {
+        // Left and right are the slider's while it has the focus.
+        let filter = egui::EventFilter {
+            horizontal_arrows: true,
+            ..Default::default()
+        };
+        ui.memory_mut(|m| m.set_focus_lock_filter(id, filter));
+        let steps = ui.input_mut(|i| {
+            let mut count = |key| i.count_and_consume_key(egui::Modifiers::NONE, key) as f64;
+            let fine = count(egui::Key::ArrowRight) - count(egui::Key::ArrowLeft);
+            let coarse = count(crate::ui::numpad::KEY_TRIGGER_RIGHT) + count(egui::Key::PageUp)
+                - count(crate::ui::numpad::KEY_TRIGGER_LEFT)
+                - count(egui::Key::PageDown);
+            fine * step + coarse * crate::ui::numpad::coarse_step_for(low, high, step)
+        });
+        now = (now + steps).clamp(low, high);
+    }
+    let reach = t::SIZE_SLIDER_THUMB / 2.0;
+    let run = rect.left() + reach..=rect.right() - reach;
+    if let Some(at) = response.interact_pointer_pos() {
+        let along = egui::remap_clamp(at.x, run, 0.0..=1.0);
+        let raw = low + f64::from(along) * (high - low);
+        now = (low + ((raw - low) / step).round() * step).clamp(low, high);
+    }
+    if now != before {
+        *value = N::from_f64(now);
+        response.mark_changed();
+    }
+    response.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), value.to_f64(), ""));
+    let along = rail_position(value.to_f64(), low, high, false);
+    let thumb = paint_bar(ui, rect, reach, along);
+    if ringed && response.has_focus() {
+        let spot = egui::Rect::from_center_size(thumb, egui::Vec2::splat(t::SIZE_SLIDER_THUMB));
+        crate::ui::focus_ring_around(ui, spot, (t::SIZE_SLIDER_THUMB / 2.0) as u8);
+    }
+    response
+}
+
 /// A whole percent as a slider's value shows it, `50%`.
 pub fn percent(value: f64) -> String {
     format!("{value:.0}%")
@@ -368,9 +425,19 @@ pub(super) fn filled_rail(bar: egui::Rect, thumb_x: f32, along: f32) -> Option<e
 /// The rail and its thumb; answers where the thumb's centre is.
 fn paint_rail(ui: &egui::Ui, slid: &egui::Response, along: f32) -> egui::Pos2 {
     use crate::ui::design_tokens as t;
-    let rect = slid.rect;
     // Where egui's slider has its thumb, so a drag stays under the pointer.
-    let reach = (rect.height() / 2.5).round();
+    let reach = (slid.rect.height() / 2.5).round();
+    let center = paint_bar(ui, slid.rect, reach, along);
+    if slid.has_focus() {
+        let spot = egui::Rect::from_center_size(center, egui::Vec2::splat(t::SIZE_SLIDER_THUMB));
+        crate::ui::focus_ring_around(ui, spot, (t::SIZE_SLIDER_THUMB / 2.0) as u8);
+    }
+    center
+}
+
+/// A slider's bar and thumb in `rect`, the thumb `along` it from `reach` inside either end.
+fn paint_bar(ui: &egui::Ui, rect: egui::Rect, reach: f32, along: f32) -> egui::Pos2 {
+    use crate::ui::design_tokens as t;
     let thumb_x = egui::lerp(rect.left() + reach..=rect.right() - reach, along);
     let middle = rect.center().y;
     let bar = egui::Rect::from_min_max(
@@ -394,10 +461,6 @@ fn paint_rail(ui: &egui::Ui, slid: &egui::Response, along: f32) -> egui::Pos2 {
     // White with the fill's ruby inside its edge, so it keeps its shape on a white surface too.
     painter.circle_filled(center, thumb_r, *MOON);
     painter.circle_filled(center, thumb_r - THUMB_RING, knob());
-    if slid.has_focus() {
-        let spot = egui::Rect::from_center_size(center, egui::Vec2::splat(t::SIZE_SLIDER_THUMB));
-        crate::ui::focus_ring_around(ui, spot, (t::SIZE_SLIDER_THUMB / 2.0) as u8);
-    }
     center
 }
 

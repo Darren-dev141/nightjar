@@ -85,6 +85,7 @@ impl Launcher {
             Screen::WheelPlaces => tr("Places on the wheel"),
             Screen::About => tr("About"),
             Screen::LatencyBenchmark => tr("Latency benchmark"),
+            Screen::SplitScreen => tr("Split screen"),
             Screen::HdrCalibration => tr("HDR display calibration"),
         };
         Some(said.to_owned())

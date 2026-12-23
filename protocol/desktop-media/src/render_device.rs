@@ -333,6 +333,7 @@ mod tests {
             microphone_muted: false,
             listed: true,
             negotiated_packet_size: 0,
+            start_or_resume: false,
             resume_bitrate_kbps: None,
             bitrate_before_manual: None,
             resume_quality: None,

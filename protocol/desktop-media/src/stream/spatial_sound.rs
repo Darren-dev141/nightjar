@@ -288,6 +288,21 @@ fn follow(
 }
 
 impl Streaming {
+    /// The player picked another output during the stream: it is the one watched and asked about
+    /// from now on, and looked at once it has settled.
+    pub(super) fn output_picked(&mut self, name: &str) {
+        let start = &mut self.facts.spatial_sound;
+        if !start.on {
+            return;
+        }
+        start.output_device = name.to_owned();
+        let shared = self.shared.clone();
+        self.spatial_sound.watch = output_watch::start(name, move || {
+            shared.audio_devices_changed.fetch_add(1, Ordering::AcqRel);
+        });
+        self.spatial_sound.due = Some(Instant::now() + SETTLES);
+    }
+
     /// Looks at the output again after a change, on a thread; called with the notices.
     pub(super) fn poll_spatial_sound(&mut self) {
         if !self.facts.spatial_sound.on {

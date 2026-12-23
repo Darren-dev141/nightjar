@@ -32,6 +32,8 @@ mod atomic;
 mod fb_cache;
 mod gpu_overlay;
 mod late_commit;
+mod peer;
+pub use peer::SplitWish;
 use fb_cache::{FB_CACHE_CAPACITY, FbCache, FbKey};
 use gpu_overlay::GpuOverlayTargets;
 use late_commit::{CommitOutcome, LateCommit};
@@ -331,6 +333,8 @@ struct Engaged {
     props_dirty: bool,
     /// The stream's VRR is on at this display (`plan::vrr_engaged`).
     vrr_on: bool,
+    /// Split screen: the other side's picture plane (`peer`).
+    peer: Option<peer::PeerPlane>,
 }
 
 /// Retains the previous scanned-out framebuffer and picture across a `DRM_MODE_ATOMIC_NONBLOCK`
@@ -404,6 +408,8 @@ pub struct Scanout {
     overlay_canvas: OverlayCanvas,
     engaged: Option<Engaged>,
     off: Option<String>,
+    /// Split screen: the planes take a half and a second plane for the other side (`peer`).
+    split: Option<SplitWish>,
 }
 
 impl Scanout {
@@ -490,6 +496,7 @@ impl Scanout {
             overlay_canvas,
             engaged: None,
             off: None,
+            split: None,
         })
     }
 
@@ -1019,6 +1026,14 @@ impl Scanout {
                 u64::from(fb),
             );
         }
+        // Split screen: the other side's picture on its plane, in the same commit. It waits for
+        // the refresh, so what it replaces is off the screen once the commit returns.
+        let first_peer = engaged.peer.as_ref().is_some_and(|p| p.shown_fb == 0);
+        let peer_changed = Self::peer_sets(engaged, output, sets);
+        if peer_changed {
+            only_fb = false;
+            allow_modeset |= first_peer;
+        }
         match overlay_commit_mode(engaged.overlay.shown, engaged.overlay.change) {
             OverlayCommit::None => {}
             OverlayCommit::FlipFb => {
@@ -1103,6 +1118,9 @@ impl Scanout {
         {
             card.destroy_blob(old);
         }
+        if peer_changed && let Some(peer) = engaged.peer.as_mut() {
+            peer.committed(card);
+        }
         let outgoing_fb = engaged.shown_fb;
         engaged.shown_fb = engaged.next_fb;
         engaged.shown_rect = Some(engaged.rect);
@@ -1135,6 +1153,9 @@ impl Scanout {
 
     /// Frees what an engagement made, without a commit (nothing of it was shown).
     fn release(card: &Card, mut engaged: Engaged) {
+        if let Some(peer) = engaged.peer.take() {
+            peer.release(card);
+        }
         for (fb, _) in engaged.fbs.take_all() {
             card.remove_fb(fb);
         }

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="split_screen">Розділений екран</string>
+    <string name="split_screen_summary">Дві гри з двох ПК на одному екрані. Кожна сторона передає половину вибраної тут роздільності й частку бітрейту.</string>
+    <string name="split_screen_add_help">Грайте в гру з другого ПК поруч із цією: цей потік збереже свою половину.</string>
+    <string name="split_screen_needs_two">Для розділеного екрана потрібні два сполучені ПК. Спершу сполучіть ще один ПК.</string>
+    <string name="split_screen_needs_another">Для розділеного екрана потрібен ще один сполучений ПК.</string>
+    <string name="split_screen_unavailable">Цей пристрій не може показати два потоки поруч.</string>
+    <string name="split_screen_failed">Не вдалося запустити розділений екран</string>
+    <string name="split_screen_left">Лівий</string>
+    <string name="split_screen_right">Правий</string>
+    <string name="split_screen_top">Угорі</string>
+    <string name="split_screen_bottom">Знизу</string>
+    <string name="split_screen_side_by_side">Поруч</string>
+    <string name="split_screen_top_bottom">Згори й знизу</string>
+    <string name="split_screen_layout_help">«Поруч» ділить екран навпіл по вертикалі, «згори й знизу» — по горизонталі.</string>
+    <string name="split_screen_resolution_own">Власна роздільність екрана (%1$d×%2$d)</string>
+    <string name="split_screen_resolution_help">Роздільність усього екрана: кожна сторона передає її половину.</string>
+    <string name="split_screen_share">Розподіл бітрейту</string>
+    <string name="split_screen_pick_pc">Виберіть ПК</string>
+    <string name="split_screen_pick_game">Виберіть гру</string>
+    <string name="split_screen_pc_help">ПК, з якого передає ця сторона.</string>
+    <string name="split_screen_game_help">Гра цієї сторони; якщо вона вже запущена, вона продовжиться.</string>
+    <string name="split_screen_reading_games">Читання ігор ПК…</string>
+    <string name="split_screen_profile_usual">Профіль, що використовується</string>
+    <string name="split_screen_profile_help">Налаштування, з якими транслює ця сторона, разом із частотою кадрів, для всього, крім роздільності й бітрейту.</string>
+    <string name="split_screen_sound_output">Виведення звуку</string>
+    <string name="split_screen_sound_output_help">Де звучить ця сторона.</string>
+    <string name="split_screen_microphone_help">Який мікрофон чує ПК цієї сторони.</string>
+    <string name="split_screen_start">Запустити розділений екран</string>
+    <string name="split_screen_pick_both">Виберіть ПК і гру для обох сторін.</string>
+    <string name="split_screen_same_pc">Виберіть два різні ПК: один ПК транслює на цей пристрій лише одну гру за раз.</string>
+    <string name="split_screen_who_plays_where">Хто де грає</string>
+    <string name="split_screen_selector_help">Виберіть контролер або клавіатуру з мишею, щоб перенести їх на інший бік.</string>
+    <string name="split_screen_keyboard_mouse">Клавіатура й миша</string>
+    <string name="split_screen_to_side_by_side">Розташувати поруч</string>
+    <string name="split_screen_to_top_bottom">Розташувати згори й знизу</string>
+    <string name="split_screen_end_side">Завершити цю сторону</string>
+</resources>

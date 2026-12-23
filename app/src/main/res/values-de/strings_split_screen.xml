@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="split_screen">Geteilter Bildschirm</string>
+    <string name="split_screen_summary">Zwei Spiele von zwei PCs auf einem Bildschirm. Jede Seite streamt die Hälfte der hier gewählten Auflösung und einen Anteil der Bitrate.</string>
+    <string name="split_screen_add_help">Das Spiel eines zweiten PCs neben diesem spielen: Dieser Stream behält seine Hälfte.</string>
+    <string name="split_screen_needs_two">Der geteilte Bildschirm braucht zwei gekoppelte PCs. Koppeln Sie zuerst einen weiteren PC.</string>
+    <string name="split_screen_needs_another">Der geteilte Bildschirm braucht einen weiteren gekoppelten PC.</string>
+    <string name="split_screen_unavailable">Dieses Gerät kann keine zwei Streams nebeneinander zeigen.</string>
+    <string name="split_screen_failed">Der geteilte Bildschirm konnte nicht starten</string>
+    <string name="split_screen_left">Links</string>
+    <string name="split_screen_right">Rechts</string>
+    <string name="split_screen_top">Oben</string>
+    <string name="split_screen_bottom">Unten</string>
+    <string name="split_screen_side_by_side">Nebeneinander</string>
+    <string name="split_screen_top_bottom">Übereinander</string>
+    <string name="split_screen_layout_help">Nebeneinander teilt den Bildschirm in der Mitte senkrecht, übereinander teilt ihn waagerecht.</string>
+    <string name="split_screen_resolution_own">Eigene des Bildschirms (%1$d×%2$d)</string>
+    <string name="split_screen_resolution_help">Die des ganzen Bildschirms: Jede Seite streamt die Hälfte davon.</string>
+    <string name="split_screen_share">Bitrate-Aufteilung</string>
+    <string name="split_screen_pick_pc">PC wählen</string>
+    <string name="split_screen_pick_game">Spiel wählen</string>
+    <string name="split_screen_pc_help">Der PC, von dem diese Seite streamt.</string>
+    <string name="split_screen_game_help">Das Spiel dieser Seite; läuft es schon, wird es fortgesetzt.</string>
+    <string name="split_screen_reading_games">Die Spiele des PCs werden gelesen…</string>
+    <string name="split_screen_profile_usual">Verwendetes Profil</string>
+    <string name="split_screen_profile_help">Die Einstellungen, mit denen diese Seite streamt, auch ihre Bildrate, für alles außer Auflösung und Bitrate.</string>
+    <string name="split_screen_sound_output">Tonausgabe</string>
+    <string name="split_screen_sound_output_help">Wo der Ton dieser Seite spielt.</string>
+    <string name="split_screen_microphone_help">Welches Mikrofon der PC dieser Seite hört.</string>
+    <string name="split_screen_start">Geteilten Bildschirm starten</string>
+    <string name="split_screen_pick_both">Wählen Sie für beide Seiten einen PC und ein Spiel.</string>
+    <string name="split_screen_same_pc">Wählen Sie zwei verschiedene PCs: Ein PC streamt diesem Gerät jeweils nur ein Spiel.</string>
+    <string name="split_screen_who_plays_where">Wer wo spielt</string>
+    <string name="split_screen_selector_help">Wählen Sie einen Controller oder Tastatur und Maus, um sie auf die andere Seite zu verschieben.</string>
+    <string name="split_screen_keyboard_mouse">Tastatur und Maus</string>
+    <string name="split_screen_to_side_by_side">Nebeneinander anordnen</string>
+    <string name="split_screen_to_top_bottom">Übereinander anordnen</string>
+    <string name="split_screen_end_side">Diese Seite beenden</string>
+</resources>

@@ -90,6 +90,7 @@ The tables below have no macOS or iOS column. The Mac client shares the desktop 
 | Custom Vulkan GPU drivers (Adreno and ARM Mali / MediaTek) | Yes | N/A | N/A | Import Adreno or Mali/MediaTek (PanVK/Mesa) Vulkan driver ZIPs on arm64 Android for PyroWave and the Vulkan video renderer (H.264, HEVC, AV1) with automatic system-driver fallback. |
 | Resolution, fractional refresh, virtual display, display arrangement | Yes | Yes | Yes | |
 | Live monitor switching (`Ctrl+Alt+Shift+F1`–`F12`) | Yes | Yes | Yes | Switches capture across active PC displays mid-stream without disconnecting on hosts that support it (Rubylight 6.5.3+, keyboard permission); joined guests follow automatically. |
+| Split screen | Yes | Yes | Yes | Two games from two different PCs on one screen, side by side or top and bottom, each side with half the resolution, a share of the bitrate, its own PC's profile, sound output, microphone and controllers, and one Control Center for both. Any host. [Split screen](split-screen.md) |
 | Dual screen mode | Yes | Yes | Yes | Off by default. A second stream of the same game on a second screen (the desktop: full screen on another monitor), with sound, controllers and the microphone on the first. Needs a host with `SecondScreenVersion` (Rubylight 3.11). |
 | Ready the decoder for folding | Yes | N/A | N/A | Foldables: a fold or turn needs no decoder restart. Off by default. |
 | Variable refresh rate | Yes | Yes | Yes | See [Variable refresh rate](#variable-refresh-rate). |
@@ -159,7 +160,7 @@ Android needs no scan-line check: SurfaceFlinger never flips mid-scan.
 
 | Feature | Android | Windows | Linux | Notes |
 | --- | --- | --- | --- | --- |
-| The Control Center | Yes | Yes | Yes | The same eight sections everywhere (**Quick**, **Picture**, **Audio**, **Clips**, **PC**, **Controller**, **Guests**, **Power**) under the game's name and one line about the stream; floats at the right edge, or rises as a sheet on a phone held upright (Android) or in a narrow upright window (desktop). Change the section with the triggers, or `Ctrl+Tab` on desktop. |
+| The Control Center | Yes | Yes | Yes | The same eight sections everywhere (**Quick**, **Picture**, **Audio**, **Clips**, **PC**, **Controller**, **Guests**, **Power**, and **Split screen** where a second PC is paired) under the game's name and one line about the stream; floats at the right edge, or rises as a sheet on a phone held upright (Android) or in a narrow upright window (desktop). Change the section with the triggers, or `Ctrl+Tab` on desktop. |
 | Controller editor (**Settings → Controller**) | Yes | Yes | Yes | Separate top-level section beside **Touch & keyboard** (Android) / **Mouse & keyboard** (desktop). The desktop's has no on-screen controls. |
 | Controllers and per-model mapping | Yes | Yes | Yes | The desktop drives rumble, motion, touchpads, LEDs, battery and DualSense features through SDL's gamepad API. |
 | Controller test, stick and trigger dead zones, Back button | Yes | Yes | Yes | Controller Studio previews simulated or physical input and plots the response curve. Android's **Tune dead zones** previews changes before applying them to all controllers. Desktop also offers per-controller dead zones. |

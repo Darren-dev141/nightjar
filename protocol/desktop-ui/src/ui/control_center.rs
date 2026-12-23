@@ -9,9 +9,11 @@
 //! `LIVE_BACKDROP`; closed, it costs the stream nothing.
 
 use egui::{
-    Color32, Context, FontId, Id, Key, Modifiers, Order, Rect, Sense, Ui, UiBuilder, pos2, vec2,
+    Color32, Context, FontId, Id, Key, Modifiers, Order, Rect, Sense, Stroke, StrokeKind, Ui,
+    UiBuilder, pos2, vec2,
 };
 use nightjar_policy::control_center::{self as model, Dock, Module, Placement, Surface};
+use nightjar_policy::split_screen::Side;
 use nightjar_policy::ui_feedback_contract::Event;
 use nightjar_policy::viewport_scale::FormFactor;
 
@@ -63,6 +65,7 @@ pub fn tab_label(tab: Module) -> &'static str {
         Module::Controller => en("Controller"),
         Module::Guests => en("Guests"),
         Module::Power => en("Power"),
+        Module::Split => en("Split screen"),
     };
     debug_assert_eq!(key, tab.label().en);
     tr(key)
@@ -85,6 +88,8 @@ pub struct State {
     horiz_from: Option<Id>,
     /// Where the scrolling page showed last frame, for Up and Down ([`vertical_target`]).
     page_area: Option<Rect>,
+    /// Split screen: the left stick's click asked for the other side ([`SideSwitch`]).
+    other_side: bool,
 }
 
 impl Default for State {
@@ -97,6 +102,7 @@ impl Default for State {
             step: None,
             horiz_from: None,
             page_area: None,
+            other_side: false,
         }
     }
 }
@@ -108,6 +114,7 @@ impl State {
         self.on_tabs = false;
         self.step = None;
         self.horiz_from = None;
+        self.other_side = false;
     }
 
     pub fn is_open(&self) -> bool {
@@ -117,6 +124,11 @@ impl State {
     /// A bumper (`LB`/`RB`) or trigger (`LT`/`RT`) steps to the next (`forward`) or previous module.
     pub fn request_step(&mut self, forward: bool) {
         self.step = Some(forward);
+    }
+
+    /// Split screen: a controller's left stick click shows the other side ([`SideSwitch`]).
+    pub fn request_other_side(&mut self) {
+        self.other_side = true;
     }
 
     /// Shows `module` (a hotkey, a guest who joins) and clears stale focus from the one left behind.
@@ -148,6 +160,21 @@ fn surrender(ctx: &Context) {
 /// A module's own focus and interaction id in the grid.
 pub fn tab_id(tab: Module) -> Id {
     Id::unique(("control-center-tab", tab.key()))
+}
+
+/// Split screen's switch in the one Control Center both sides share: the sides, and which one the
+/// page acts on. A click, A on it, the left stick's click or F6 changes the side in place.
+#[derive(Clone, Copy, Debug)]
+pub struct SideSwitch<'a> {
+    /// Each side's name for the layout and what plays there (`Left`, `Racing`).
+    pub sides: [(&'a str, &'a str); 2],
+    /// The side the page acts on.
+    pub current: Side,
+}
+
+/// A side's own focus and interaction id in the [`SideSwitch`].
+pub fn side_id(side: Side) -> Id {
+    Id::unique(("control-center-side", side.index()))
 }
 
 /// Where the Control Center's parts are in a window.
@@ -286,6 +313,11 @@ pub struct Frame<'a> {
     pub input: InputSource,
     /// A sub-page or confirmation is up: the modules make room for it until it is left.
     pub sub_page: bool,
+    /// Split screen: the half of the window whose stream this Control Center acts on. It stays
+    /// clear of the scrim, outlined, so it is plain which side the page is for.
+    pub side: Option<Rect>,
+    /// Split screen: the switch between the sides, over the modules.
+    pub sides: Option<SideSwitch<'a>>,
 }
 
 /// What the user did around the page.
@@ -293,6 +325,8 @@ pub struct Frame<'a> {
 pub struct Shown {
     /// A click on the video beside the panel: back to the stream.
     pub scrim_clicked: bool,
+    /// Split screen: the side the switch was moved to.
+    pub side: Option<Side>,
 }
 
 /// The shoulder triggers that step through the modules, as the controller in hand names them.
@@ -306,11 +340,27 @@ fn triggers(style: glyphs::Style) -> (&'static str, &'static str) {
     }
 }
 
-/// The dimmed video and the panel on it: flat, an edge only in high contrast.
-fn paint_panel(ui: &Ui, g: &Geometry) {
+/// The dimmed video and the panel on it: flat, an edge only in high contrast. In split screen the
+/// half the panel acts on (`side`) stays clear, outlined.
+fn paint_panel(ui: &Ui, g: &Geometry, side: Option<Rect>) {
     let ctx = ui.ctx();
-    ui.painter()
-        .rect_filled(ctx.content_rect(), 0, ob::DRAWER_SCRIM);
+    let screen = ctx.content_rect();
+    match side {
+        Some(side) => {
+            for rect in scrim_around(screen, side) {
+                ui.painter().rect_filled(rect, 0, ob::DRAWER_SCRIM);
+            }
+            ui.painter().rect_stroke(
+                side.shrink(1.5),
+                0,
+                Stroke::new(3.0, ob::RUBY_FILL),
+                StrokeKind::Inside,
+            );
+        }
+        None => {
+            ui.painter().rect_filled(screen, 0, ob::DRAWER_SCRIM);
+        }
+    }
     let mut shapes = Vec::new();
     if high_contrast() {
         glass::solid(&mut shapes, ctx, g.panel, RADIUS, ob::GLASS_SOLID_FILL);
@@ -321,6 +371,20 @@ fn paint_panel(ui: &Ui, g: &Geometry) {
         glass::solid(&mut shapes, ctx, g.panel, RADIUS, ob::DRAWER_PANEL_FILL);
     }
     ui.painter().extend(shapes);
+}
+
+/// The scrim's rectangles around `side`: the screen less the side the Control Center acts on.
+fn scrim_around(screen: Rect, side: Rect) -> Vec<Rect> {
+    let side = side.intersect(screen);
+    [
+        Rect::from_min_max(screen.min, pos2(screen.max.x, side.min.y)),
+        Rect::from_min_max(pos2(screen.min.x, side.max.y), screen.max),
+        Rect::from_min_max(pos2(screen.min.x, side.min.y), pos2(side.min.x, side.max.y)),
+        Rect::from_min_max(pos2(side.max.x, side.min.y), pos2(screen.max.x, side.max.y)),
+    ]
+    .into_iter()
+    .filter(|r| r.width() > 0.0 && r.height() > 0.0)
+    .collect()
 }
 
 /// The game with the keys that step through the modules at its right, and the line of facts under it.
@@ -382,7 +446,7 @@ fn header(ui: &mut Ui, g: &Geometry, frame: &Frame<'_>) -> f32 {
 fn columns(count: usize) -> usize {
     match count {
         0..=4 => count.max(1),
-        5 | 6 => 3,
+        5 | 6 | 9 => 3,
         _ => 4,
     }
 }
@@ -400,6 +464,135 @@ fn cell_height(compact: bool) -> f32 {
 fn track_height(count: usize, compact: bool) -> f32 {
     let rows = count.div_ceil(columns(count)).max(1) as f32;
     rows * cell_height(compact) + (rows - 1.0) * CELL_GAP + 2.0 * TRACK_PAD
+}
+
+/// How high split screen's [`side_switch`] is: one row of the modules' own track.
+fn side_switch_height(compact: bool) -> f32 {
+    cell_height(compact) + 2.0 * TRACK_PAD
+}
+
+/// Split screen's [`SideSwitch`]: a track like the modules' with a cell for each side, the shown one
+/// outlined as its half of the screen is, and the button that changes sides at the end. Returns the
+/// side chosen.
+fn side_switch(
+    ui: &mut Ui,
+    frame: &Frame<'_>,
+    switch: &SideSwitch<'_>,
+    bar: Rect,
+    allow_focus: bool,
+    asked: bool,
+) -> Option<Side> {
+    let ctx = ui.ctx().clone();
+    let (ink, quiet) = inks();
+    let high = high_contrast();
+    let enabled = !frame.sub_page;
+    let mut chosen = (asked && enabled).then(|| switch.current.other());
+    let hint = match frame.input {
+        InputSource::Pad(style) => Some(vec![Piece::Pill(left_stick_click(style))]),
+        InputSource::Keyboard => Some(vec![Piece::Key("F6".to_owned())]),
+        InputSource::None | InputSource::Remote => None,
+    }
+    .filter(|_| enabled);
+    let hint_w = hint.as_ref().map_or(0.0, |pieces| {
+        let w = glyphs::width(ui, pieces);
+        glyphs::paint(
+            ui,
+            pos2(bar.right() - HEADER_INSET - w, bar.center().y),
+            pieces,
+        );
+        w + HEADER_INSET + 8.0
+    });
+    let track = bar.with_max_x(bar.right() - hint_w);
+    let inner = track.shrink(TRACK_PAD);
+    let w = (inner.width() - CELL_GAP) / 2.0;
+    let r = f32::from(radius::SMALL);
+    let mut shapes = Vec::new();
+    if !high {
+        glass::solid(
+            &mut shapes,
+            &ctx,
+            track,
+            f32::from(radius::CONTROL),
+            ob::DRAWER_RAIL_FILL,
+        );
+    }
+    let sense = if enabled && allow_focus {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let mut cells = Vec::with_capacity(2);
+    for side in Side::BOTH {
+        let left = inner.left() + side.index() as f32 * (w + CELL_GAP);
+        let cell = Rect::from_min_size(pos2(left, inner.top()), vec2(w, inner.height()));
+        // A finger gets 48 points: a compact row takes what it lacks from outside the track.
+        let spare = (tokens::LAYOUT_TOUCH_MIN - cell.height()).max(0.0) / 2.0;
+        let hit = cell.expand2(vec2(CELL_GAP / 2.0, spare));
+        let selected = side == switch.current;
+        let mut response = ui
+            .interact(hit, side_id(side), sense)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.clicked() && !selected {
+            chosen = Some(side);
+        }
+        if selected {
+            super::Tone::Selected.paint(&mut shapes, &ctx, cell, r);
+        }
+        super::lift_shapes(
+            &mut shapes,
+            &ctx,
+            cell,
+            r,
+            enabled && response.hovered(),
+            response.is_pointer_button_down_on(),
+        );
+        if selected && !high {
+            // The outline its half of the screen has.
+            shapes.push(egui::Shape::Rect(egui::epaint::RectShape::stroke(
+                cell,
+                radius::SMALL,
+                Stroke::new(2.0, ob::RUBY_FILL),
+                StrokeKind::Inside,
+            )));
+        }
+        let (name, plays) = switch.sides[side.index()];
+        let label = format!("{name} · {plays}");
+        let lit = selected || (enabled && response.hovered()) || response.has_focus();
+        let font = if high && selected { bold } else { semibold };
+        let words = line(
+            ui,
+            &label,
+            font(text::CAPTION),
+            if lit { ink } else { quiet },
+            (cell.width() - 16.0).max(16.0),
+        );
+        if words.elided {
+            response = response.on_hover_text(&label);
+        }
+        shapes.push(egui::Shape::galley(
+            cell.center() - words.size() / 2.0,
+            words,
+            ink,
+        ));
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, selected, &label)
+        });
+        cells.push((cell, response));
+    }
+    ui.painter().extend(shapes);
+    for (cell, response) in &cells {
+        super::focus_ring(ui, *cell, response, radius::SMALL);
+    }
+    chosen
+}
+
+/// The left stick's click, as the controller in hand names it.
+fn left_stick_click(style: glyphs::Style) -> &'static str {
+    if style == glyphs::Style::PlayStation {
+        "L3"
+    } else {
+        "LS"
+    }
 }
 
 /// The columns' widths for names this wide (row by row, `per_row` to a row): the same for all while
@@ -643,7 +836,11 @@ pub fn show(
     }
     let mut step = state.step.take();
     let mut arrow = arrow(ctx);
+    let mut other_side = std::mem::take(&mut state.other_side);
     if !frame.sub_page {
+        if frame.sides.is_some() {
+            other_side |= ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6));
+        }
         ctx.input_mut(|i| {
             if i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab) {
                 step = Some(false);
@@ -718,9 +915,17 @@ pub fn show(
                 .interact(screen, Id::unique("control-center-scrim"), Sense::CLICK)
                 .clicked();
             ui.interact(g.panel, Id::unique("control-center-panel"), Sense::CLICK);
-            paint_panel(ui, &g);
+            paint_panel(ui, &g, frame.side);
 
-            let header_bottom = header(ui, &g, frame);
+            let mut header_bottom = header(ui, &g, frame);
+            let sides_rect = frame.sides.map(|_| {
+                let rect = Rect::from_min_size(
+                    pos2(g.content.left(), header_bottom + super::space::M),
+                    vec2(g.content.width(), side_switch_height(g.compact)),
+                );
+                header_bottom = rect.bottom();
+                rect
+            });
             let track = Rect::from_min_size(
                 pos2(g.content.left(), header_bottom + super::space::M),
                 vec2(g.content.width(), track_height(modules.len(), g.compact)),
@@ -833,6 +1038,14 @@ pub fn show(
                 // (nightjar#256: on 960x540 TV viewports, a module scores closer than the next card).
                 let allow_focus = state.on_tabs || !horiz_key;
                 module_grid(ui, state, &modules, track, g.compact, allow_focus);
+            }
+            if let Some((switch, rect)) = frame.sides.as_ref().zip(sides_rect) {
+                let on_switch = ctx.memory(|m| {
+                    m.focused()
+                        .is_some_and(|id| Side::BOTH.map(side_id).contains(&id))
+                });
+                let allow_focus = on_switch || !horiz_key;
+                shown.side = side_switch(ui, frame, switch, rect, allow_focus, other_side);
             }
         });
 

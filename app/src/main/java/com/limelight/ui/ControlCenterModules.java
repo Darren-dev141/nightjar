@@ -1,5 +1,5 @@
 /**
- * The modules at the head of the Control Center ({@link ControlCenterDock}): up to eight names, four to a row, on one surface, the
+ * The modules at the head of the Control Center ({@link ControlCenterDock}): up to nine names, four to a row, on one surface, the
  * chosen one on the neutral selected fill. A window too low for two rows has them in one that scrolls. A tap or a swipe chooses, and
  * so do the triggers and the D-pad's left and right; down and OK go on into the page. The D-pad has one stop here, the chosen module.
  */
@@ -9,7 +9,6 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.graphics.Canvas;
-import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -46,20 +45,10 @@ final class ControlCenterModules {
 
     ControlCenterModules(Context context) {
         this.context = context;
-        Resources res = context.getResources();
-        float density = res.getDisplayMetrics().density;
         surface = new FrameLayout(context);
         surface.setClipChildren(false);
         surface.setClipToPadding(false);
-        GradientDrawable fill = new GradientDrawable();
-        fill.setCornerRadius(res.getDimension(R.dimen.nj_radius_control));
-        if (AppTheme.isHighContrast(context)) {
-            fill.setColor(ContextCompat.getColor(context, R.color.nj_hc_color_night));
-            fill.setStroke(Math.round(2 * density), ContextCompat.getColor(context, R.color.nj_hc_color_rim));
-        } else {
-            fill.setColor(ContextCompat.getColor(context, R.color.nj_surface_control_center_rail_fill));
-        }
-        surface.setBackground(fill);
+        surface.setBackground(ControlCenterSides.rail(context));
 
         scroller = new Scroller(context);
         scroller.setFillViewport(true);
@@ -88,7 +77,7 @@ final class ControlCenterModules {
         return surface;
     }
 
-    /** Two rows of four where the window has the height for them, else one that scrolls. */
+    /** Rows of four where the window has the height for them, else one that scrolls. */
     void setOneRow(boolean oneRow) {
         if (grid.oneRow == oneRow) return;
         grid.oneRow = oneRow;

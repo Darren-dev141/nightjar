@@ -512,6 +512,7 @@ pub(super) fn rejoin(mut plan: LaunchPlan, role: AppRole) -> Option<LaunchPlan> 
     plan.join = false;
     plan.reconnecting = true;
     plan.resume = role == AppRole::Stream;
+    plan.start_or_resume = false;
     if plan.resume && plan.app.control != nightjar_core::http::AppControl::None {
         if plan.info.current_game == 0 {
             return None;
