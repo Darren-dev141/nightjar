@@ -336,14 +336,17 @@ public class GameRecoveryHandoffTest {
     @Test
     @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void retryKeepsTheOriginalPcAndCannotTurnAResumeOrJoinIntoALaunch() throws Exception {
-        for (String kind : new String[] {"launch", "resume", "output", "join"}) {
+        for (String kind : new String[] {"launch", "resume", "output", "join", "back after a Windows session switch"}) {
             Game game = recoveryGame();
             try {
                 Intent intent = new Intent(game, Game.class).putExtra(Game.EXTRA_HOST, "pc.test")
                         .putExtra(Game.EXTRA_PC_UUID, "pc-id").putExtra(Game.EXTRA_APP_ID, 73)
                         .putExtra(Game.EXTRA_APP_UUID, "running-game");
                 game.app.setAppUuid("running-game");
-                if (kind.equals("resume")) intent.putExtra("RecoveryAttempts", 1);
+                boolean starts = kind.equals("launch") || kind.startsWith("back");
+                if (kind.equals("resume") || kind.startsWith("back")) intent.putExtra("RecoveryAttempts", 1);
+                // The PC refused the return, as somebody else is signed in now: the press starts the game there.
+                if (kind.startsWith("back")) intent.putExtra(GameRecovery.EXTRA_RECOVERY_RELAUNCH, true);
                 if (kind.equals("output")) intent.putExtra("rubylight.outputResumeOnly", true);
                 if (kind.equals("join")) intent.putExtra(GameRecovery.EXTRA_JOIN_RUNNING, true);
                 game.setIntent(intent);
@@ -356,8 +359,14 @@ public class GameRecoveryHandoffTest {
                 assertEquals("pc.test", retry.getStringExtra(Game.EXTRA_HOST));
                 assertEquals(73, retry.getIntExtra(Game.EXTRA_APP_ID, 0));
                 assertEquals("running-game", retry.getStringExtra(Game.EXTRA_APP_UUID));
-                if (kind.equals("launch")) assertFalse(retry.getBooleanExtra("rubylight.outputResumeOnly", false));
-                else assertResumesOnly(retry);
+                if (!starts) assertResumesOnly(retry);
+                else {
+                    Game next = Robolectric.buildActivity(Game.class).get();
+                    next.setIntent(retry);
+                    assertFalse(kind, next.streamRecovery.isResumeOnlyStream());
+                    // An ordinary start, not another return by itself.
+                    assertFalse(kind, retry.hasExtra(GameRecovery.EXTRA_RECOVERY_RELAUNCH));
+                }
             } finally {
                 cleanupRecovery(game);
             }
