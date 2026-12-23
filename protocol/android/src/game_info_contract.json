@@ -20,6 +20,24 @@
     "response": {"ok": {"clean": "Desktop", "key": "name:desktop", "steam": null, "game": false}}
   },
   {
+    "name": "the pictures a PC brings itself",
+    "request": {"op": "built_in"},
+    "response": {"ok": {"pictures": [
+      {"bytes": 53404, "sha256": "917a787ba5838b934c30512ec497276875fad66500ea0d65d15a3351fcfee3df"},
+      {"bytes": 998, "sha256": "f5992b68a72ef6f74c6e4970d0eb081fd7c51e8b5556c6a3f87dc414fda0473b"},
+      {"bytes": 680, "sha256": "d9164ebd069b5f735eb8efc557801778498da37f572ef70e3d35604739e6c613"},
+      {"bytes": 47373, "sha256": "bc68e73fc3c8f892e66a41fab79e9a5b5cce6e80acf14ad5ed5868b36a42005d"},
+      {"bytes": 25012, "sha256": "14bbcb8b3fb988d9968d1a329114d2b0d4f014db3b7d1283098e3c07be1ed2aa"},
+      {"bytes": 51024, "sha256": "4b146c43c6e867b49b0af721c3f9c87336b5f1ef7da56a4c5fc2e4e5fcbf337a"},
+      {"bytes": 24833, "sha256": "ed59b134e64597baeb109a3567ad7c29936e77d0074398a5ad23606fb48d3108"},
+      {"bytes": 31433, "sha256": "1ed8572791f12c9328618a568628695938ac7a624738867760b08f35c74e3c0e"},
+      {"bytes": 8231, "sha256": "477c3fbcd1e9c796a0e23bd201220706c30cd787e5be5753f9e0d385b7577761"},
+      {"bytes": 32211, "sha256": "f7901de2dec622ca2b5e896dd9f52391798b2ae3f72010e78898599c80676cdb"},
+      {"bytes": 8737, "sha256": "d78b2200827aee21f1d5549e229d8629d711558348737b1dd6456ebf30b1a418"},
+      {"bytes": 98678, "sha256": "8ebcf8363453673ba309597980bdbedacc85347376d580cf90c320a47f1a9398"}
+    ]}}
+  },
+  {
     "name": "a record still holds while no new key was added",
     "request": {"op": "fresh", "record": {"key": "steam:1", "fetched_at": 1000, "art": "found", "info": "skipped"}, "now_secs": 2000, "keys": {"steamgriddb": "k"}},
     "response": {"ok": {"fresh": true}}

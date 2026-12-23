@@ -161,6 +161,8 @@ public final class ConnectingScreen {
         coverCard = dialog.findViewById(R.id.conn_cover);
         coverImage = dialog.findViewById(R.id.conn_cover_image);
         coverTile = dialog.findViewById(R.id.conn_cover_tile);
+        // The title stands in large words on the same screen.
+        coverTile.setBesideName(true);
         word = dialog.findViewById(R.id.conn_word);
         line = dialog.findViewById(R.id.conn_line);
         hint = dialog.findViewById(R.id.conn_menu_hint);

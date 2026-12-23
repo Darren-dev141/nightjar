@@ -71,15 +71,19 @@ On a TV the page keeps the backdrop that Home showed for the game. The line abov
 With your own keys in Settings → Advanced → Artwork and game info, Nightjar
 fills in what a PC leaves out, for any host:
 
-- **Covers from SteamGridDB** for games the PC has no cover for, or only the
-  host's grey placeholder. A cover the PC or its launcher set always wins.
-  Games are found by their Steam app id when the PC gives one, else by their
-  name without trademark signs, editions and platform tags. Get a key in your
-  SteamGridDB profile's preferences.
+- **Covers from SteamGridDB** for games the PC has no cover for, or only a
+  picture the host brings itself. A cover the PC or its launcher set always
+  wins. Games are found by their Steam app id when the PC gives one, else by
+  their name without trademark signs, editions and platform tags. Get a key in
+  your SteamGridDB profile's preferences.
 - **Genres, themes and time to beat from IGDB** on a game's page, and **Genre**
   and **Length** filters in All games (under 5 hours, 5 to 15, 15 to 40, over
   40, by the usual time to finish). IGDB needs a Twitch developer app's client
   ID and client secret (dev.twitch.tv, with two-factor sign-in on).
+
+Entries that are no games, such as Desktop and Steam Big Picture, are never
+looked up. They show a picture in Nightjar's own look, also in place of the
+grey one a host brings.
 
 Lookups run in the background, one at a time and at most four requests a
 second, and are kept for 30 days (7 when nothing was found, an hour after a

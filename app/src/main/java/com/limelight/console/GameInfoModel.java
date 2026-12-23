@@ -9,7 +9,11 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.LongSupplier;
 
 /**
@@ -129,6 +133,23 @@ public final class GameInfoModel {
         JSONObject ok = ask(request);
         return new Cleaned(ok.getString("clean"), ok.getString("key"), ok.isNull("steam") ? null : ok.getLong("steam"),
                 ok.getBoolean("game"));
+    }
+
+    /** The pictures a PC brings itself (its grey box, its desktop, Steam's mark): their SHA-256 by their length in bytes. */
+    public static Map<Long, Set<String>> builtInPictures() {
+        try {
+            JSONArray pictures = ask(new JSONObject().put("op", "built_in")).getJSONArray("pictures");
+            Map<Long, Set<String>> byLength = new HashMap<>();
+            for (int i = 0; i < pictures.length(); i++) {
+                JSONObject picture = pictures.getJSONObject(i);
+                Set<String> digests = byLength.get(picture.getLong("bytes"));
+                if (digests == null) byLength.put(picture.getLong("bytes"), digests = new HashSet<>());
+                digests.add(picture.getString("sha256"));
+            }
+            return byLength;
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     static boolean fresh(JSONObject record, long nowSecs, Keys keys, boolean wantArt, boolean wantInfo) throws JSONException {

@@ -27,6 +27,7 @@ import com.limelight.R;
 import com.limelight.ui.CoverCard;
 import com.limelight.ui.GlassButton;
 import com.limelight.ui.GlassForm;
+import com.limelight.ui.NoArtTile;
 import com.limelight.ui.PageMetrics;
 import com.limelight.ui.StageArt;
 
@@ -97,6 +98,7 @@ public final class GameStage extends ViewGroup {
         cover = findViewById(R.id.hero_cover);
         coverImage = findViewById(R.id.hero_cover_image);
         coverText = findViewById(R.id.hero_cover_text);
+        ((NoArtTile) coverText).setBesideName(true);
         TextViewCompat.setTextAppearance(title, titleStyle(metrics));
         // The appearance brings Material's own ink.
         title.setTextColor(MaterialColors.getColor(title, com.google.android.material.R.attr.colorOnSurface));

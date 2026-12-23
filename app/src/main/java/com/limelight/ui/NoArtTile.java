@@ -46,6 +46,8 @@ public class NoArtTile extends AppCompatTextView {
     private static final float TRACKING = -.01f;
     private static final float GLYPH_TOP = .22f;
     private static final float GLYPH_WIDTH = .46f;
+    /** The symbol where it stands alone, in the tile's middle. */
+    private static final float GLYPH_ALONE = .56f;
     private static final int[][] PAIR = {
             {R.color.nj_tile_pair0_top, R.color.nj_tile_pair0_bottom}, {R.color.nj_tile_pair1_top, R.color.nj_tile_pair1_bottom},
             {R.color.nj_tile_pair2_top, R.color.nj_tile_pair2_bottom}, {R.color.nj_tile_pair3_top, R.color.nj_tile_pair3_bottom},
@@ -63,6 +65,7 @@ public class NoArtTile extends AppCompatTextView {
     private final float titleMinScale;
     private final float insetScale;
     private Drawable glyph;
+    private boolean besideName;
     private int shapedW;
     private int shapedH;
     private String shapedTitle;
@@ -86,6 +89,22 @@ public class NoArtTile extends AppCompatTextView {
         setEllipsize(TextUtils.TruncateAt.END);
         setIncludeFontPadding(false);
         setLetterSpacing(TRACKING);
+    }
+
+    /**
+     * For a tile whose title stands beside it in large words: one with a symbol shows the symbol alone, so "Desktop" is not
+     * read twice. A tile without a symbol keeps its title, as a cover has it too.
+     */
+    public void setBesideName(boolean besideName) {
+        if (this.besideName == besideName) return;
+        this.besideName = besideName;
+        shapedTitle = null;
+        invalidate();
+    }
+
+    /** False while the symbol alone stands for {@code title}. */
+    boolean writes(String title) {
+        return !besideName || glyphOf(title) == 0;
     }
 
     /** FNV-1a over the lowercase title's UTF-8. */
@@ -208,8 +227,8 @@ public class NoArtTile extends AppCompatTextView {
         if (glyph == null) return;
         glyph = glyph.mutate();
         glyph.setTint(Color.WHITE);
-        int size = Math.round(w * GLYPH_WIDTH);
-        int top = Math.round(h * GLYPH_TOP);
+        int size = Math.round(w * (besideName ? GLYPH_ALONE : GLYPH_WIDTH));
+        int top = besideName ? (h - size) / 2 : Math.round(h * GLYPH_TOP);
         glyph.setBounds((w - size) / 2, top, (w + size) / 2, top + size);
     }
 
@@ -225,6 +244,6 @@ public class NoArtTile extends AppCompatTextView {
             canvas.drawPath(faces[i], light);
         }
         if (glyph != null) glyph.draw(canvas);
-        super.onDraw(canvas);
+        if (writes(title)) super.onDraw(canvas);
     }
 }

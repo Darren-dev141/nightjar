@@ -26,6 +26,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -80,6 +82,19 @@ public class GameInfoModelTest {
             assertEquals(name, PadVisibility.isDesktopAppName(name), !GameInfoModel.clean(name, null, null, null).game);
         }
         assertFalse(GameInfoModel.clean("Steam Big Picture", null, null, null).game);
+    }
+
+    @Test
+    public void thePicturesAPcBringsItselfAreTheContracts() throws Exception {
+        JSONArray pictures = caseOf("built_in", 0).getJSONObject("response").getJSONObject("ok").getJSONArray("pictures");
+        Map<Long, Set<String>> known = GameInfoModel.builtInPictures();
+        int count = 0;
+        for (Set<String> digests : known.values()) count += digests.size();
+        assertEquals(pictures.length(), count);
+        for (int i = 0; i < pictures.length(); i++) {
+            JSONObject picture = pictures.getJSONObject(i);
+            assertTrue(known.get(picture.getLong("bytes")).contains(picture.getString("sha256")));
+        }
     }
 
     @Test

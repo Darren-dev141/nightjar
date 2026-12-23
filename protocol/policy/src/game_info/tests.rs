@@ -1335,3 +1335,33 @@ fn igdb_games_parses_ratings_synopsis_release_year_and_publisher() {
     assert_eq!(legacy.summary, None);
     assert_eq!(legacy.publisher, None);
 }
+
+// --- The pictures a PC brings itself -----------------------------------------------------------
+
+#[test]
+fn a_built_in_picture_is_known_by_its_size_and_content() {
+    use super::built_in::{BUILT_IN, is_built_in};
+    for picture in BUILT_IN {
+        assert!(
+            picture.sha256.len() == 64
+                && picture
+                    .sha256
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "{} of {}",
+            picture.file,
+            picture.since
+        );
+        assert!(is_built_in(picture.bytes, || picture.sha256.to_owned()));
+        assert!(!is_built_in(picture.bytes, || "0".repeat(64)));
+        assert_eq!(
+            BUILT_IN
+                .iter()
+                .filter(|p| p.sha256 == picture.sha256)
+                .count(),
+            1
+        );
+    }
+    // A cover of another size is never hashed.
+    assert!(!is_built_in(123_456, || panic!("hashed")));
+}

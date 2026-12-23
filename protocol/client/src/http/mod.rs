@@ -163,31 +163,16 @@ pub fn certificate_sha256(pem: &str) -> Result<[u8; 32], Error> {
     Ok(hash)
 }
 
-/// The `box.png` hosts send from `/appasset` for an app with no cover of its own, by length and SHA-256:
-/// Rubylight's and Sunshine-family hosts' since Sunshine 0.21, and Sunshine 0.20 and older. Android's
-/// `PlaceholderArt` knows the same two.
-const PLACEHOLDER_BOX_ART: [(usize, &str); 2] = [
-    (
-        680,
-        "d9164ebd069b5f735eb8efc557801778498da37f572ef70e3d35604739e6c613",
-    ),
-    (
-        998,
-        "f5992b68a72ef6f74c6e4970d0eb081fd7c51e8b5556c6a3f87dc414fda0473b",
-    ),
-];
-
-/// True when box art is a host's grey placeholder rather than the app's own cover: hosts answer
-/// `/appasset` with it instead of a 404, and the app's title stands in for it.
+/// True when box art is one of the pictures a PC brings itself (its grey box, its desktop, Steam's
+/// mark) rather than the app's own cover: hosts answer `/appasset` with it instead of a 404, and the
+/// app's title stands in for it. The list is [`nightjar_policy::game_info::built_in`].
 pub fn is_placeholder_box_art(bytes: &[u8]) -> bool {
-    PLACEHOLDER_BOX_ART.iter().any(|(len, sha256)| {
-        bytes.len() == *len
-            && ring::digest::digest(&ring::digest::SHA256, bytes)
-                .as_ref()
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-                == *sha256
+    nightjar_policy::game_info::built_in::is_built_in(bytes.len() as u64, || {
+        ring::digest::digest(&ring::digest::SHA256, bytes)
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
     })
 }
 

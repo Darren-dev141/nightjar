@@ -2,6 +2,7 @@ package com.limelight.ui;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -74,6 +75,17 @@ public class NoArtTileTest {
         assertEquals(R.drawable.ic_gamepad, NoArtTile.glyphOf("Big Picture"));
         assertEquals(R.drawable.ic_gamepad, NoArtTile.glyphOf("Steam Big Picture"));
         assertEquals(0, NoArtTile.glyphOf("Desktop Tower"));
+    }
+
+    /** On the stage the title stands beside the tile: "Desktop" is not read twice there, and a tile without a symbol is not left bare. */
+    @Test
+    public void besideItsNameATileWithASymbolShowsTheSymbolAlone() {
+        NoArtTile tile = laidOut("Desktop", 300);
+        assertTrue(tile.writes("Desktop"));
+        tile.setBesideName(true);
+        assertFalse(tile.writes("Desktop"));
+        assertFalse(tile.writes("Steam Big Picture"));
+        assertTrue(tile.writes("Lunar Base"));
     }
 
     private static Context themed() {

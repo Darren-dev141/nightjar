@@ -2,6 +2,7 @@
 //! Every request is an object with an `op`; every answer is `{"ok": ...}` or `{"error": "invalid",
 //! "detail": why}`. The app's `GameInfoModelTest` and this module's test read the same contract file.
 //!
+//! - `{"op": "built_in"}`: `{"pictures": [{"bytes": n, "sha256": hex}]}`, the pictures a PC brings itself
 //! - `{"op": "clean", "name": n, "game_id": id | null, "store": {"source", "id"} | null}`: `{"clean": text, "key": key, "steam": id | null,
 //!   "game": bool}`; `game` is false for an entry never looked up by itself, such as the desktop
 //! - `{"op": "start", "game": {"name", "steam"}, "keys": {...}, "wants": {...}, "session": s | null,
@@ -23,6 +24,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::built_in;
 use super::cache::{Facts, Record, image_file, record_file};
 use super::job::{Game, Job, Keys, Reply, Session, Wants};
 use super::library::{self, Length};
@@ -33,6 +35,7 @@ use super::redact::redact;
 #[allow(clippy::large_enum_variant)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Call {
+    BuiltIn,
     Clean {
         name: String,
         #[serde(default)]
@@ -97,6 +100,7 @@ struct StoreEntry {
 
 fn answer(call: Call) -> Value {
     match call {
+        Call::BuiltIn => json!({"pictures": built_in::BUILT_IN}),
         Call::Clean {
             name,
             game_id,

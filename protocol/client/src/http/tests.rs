@@ -100,7 +100,7 @@ fn only_a_second_screens_client_marks_its_requests() {
 }
 
 #[test]
-fn the_hosts_placeholder_box_art_is_no_cover() {
+fn the_pictures_a_host_brings_itself_are_no_covers() {
     let placeholder = include_bytes!("../../tests/fixtures/box-placeholder.png");
     assert!(is_placeholder_box_art(placeholder));
     let mut other = placeholder.to_vec();
@@ -110,13 +110,22 @@ fn the_hosts_placeholder_box_art_is_no_cover() {
         "a cover of the same size is a cover"
     );
     assert!(!is_placeholder_box_art(&[]));
-    // In the monorepo the fixture is the host's own placeholder.
-    let host = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../rust/assets/package/box.png"
-    );
-    if let Ok(host) = std::fs::read(host) {
-        assert_eq!(host, placeholder.to_vec());
+    // The desktop and Steam's mark are the PC's as well.
+    let desktop = include_bytes!("../../tests/fixtures/desktop-placeholder.png");
+    assert!(is_placeholder_box_art(desktop));
+    // In the monorepo the fixtures are the host's own pictures, and none it ships is missing here.
+    let host = |name: &str| {
+        std::fs::read(format!(
+            "{}/../../../rust/assets/package/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+    };
+    if let Ok(grey) = host("box.png") {
+        assert_eq!(grey, placeholder.to_vec());
+        assert_eq!(host("desktop.png").unwrap(), desktop.to_vec());
+        for name in ["desktop-alt.png", "steam.png"] {
+            assert!(is_placeholder_box_art(&host(name).unwrap()), "{name}");
+        }
     }
 }
 

@@ -10,6 +10,7 @@
 //! and the IGDB API (`https://api-docs.igdb.com`), which authenticates with a Twitch client ID and
 //! secret through the client-credentials token flow.
 
+pub mod built_in;
 pub mod cache;
 pub mod job;
 pub mod json;

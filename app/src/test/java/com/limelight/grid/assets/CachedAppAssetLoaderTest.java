@@ -222,6 +222,33 @@ public class CachedAppAssetLoaderTest {
         }
     }
 
+    /** Hosts send their own desktop.png for "Desktop" and steam.png for Steam: no cover either, and the title's own tile shows. */
+    @Config(sdk = 25)
+    @Test public void theHostsOwnDesktopPictureIsNoCoverEither() throws Exception {
+        byte[] desktop = java.nio.file.Files.readAllBytes(
+                new java.io.File("../protocol/client/tests/fixtures/desktop-placeholder.png").toPath());
+        CachedAppAssetLoader loader = placeholderLoader("desktop-host", () -> new java.io.ByteArrayInputStream(desktop));
+        try {
+            ImageView image = new ImageView(RuntimeEnvironment.getApplication());
+            TextView name = new TextView(RuntimeEnvironment.getApplication());
+            NvApp app = new NvApp("Desktop", 51, false);
+            loader.populateImageView(app, image, name);
+            drain(loader);
+            assertEquals(android.view.View.VISIBLE, name.getVisibility());
+            assertFalse(CachedAppAssetLoader.hasArtwork(image));
+            assertTrue(loader.hasNoArt(app));
+        } finally {
+            close(loader);
+        }
+        // In the monorepo: every picture Rubylight ships for its own entries is known.
+        java.io.File shipped = new java.io.File("../../rust/assets/package");
+        if (shipped.isDirectory()) {
+            for (String own : new String[] {"box.png", "desktop.png", "desktop-alt.png", "steam.png"}) {
+                assertTrue(own, PlaceholderArt.matches(new java.io.File(shipped, own)));
+            }
+        }
+    }
+
     @Test public void onlyTheHostsOwnPlaceholderIsTakenForOne() throws Exception {
         byte[] placeholder = hostPlaceholder();
         assertEquals("d9164ebd069b5f735eb8efc557801778498da37f572ef70e3d35604739e6c613", PlaceholderArt.sha256(placeholder));
