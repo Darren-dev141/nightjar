@@ -9,9 +9,12 @@ package com.limelight.binding.video;
 public final class UserLimitProof {
     /** Android itself runs some phones above the limit for a moment, such as on the lock screen: one look isn't enough. */
     private static final long ABOVE_MS = 500;
+    /** Looks further apart than this belong to two streams. */
+    private static final long SAME_STREAM_MS = 3_000;
     private boolean known;
     private float settingHz;
     private long countsFromMs;
+    private long lookedAtMs;
     private long aboveSinceMs;
     private boolean above;
     private boolean ranAbove;
@@ -28,6 +31,8 @@ public final class UserLimitProof {
             settingHz = hz;
             above = ranAbove = false;
         }
+        if (nowMs - lookedAtMs > SAME_STREAM_MS) above = false;
+        lookedAtMs = nowMs;
         if (nowMs < countsFromMs || activeHz <= hz + DisplayFrameRatePolicy.LIMIT_TOLERANCE_HZ) {
             above = false;
         } else if (!above) {
