@@ -67,6 +67,9 @@ final class MediaCodecCodecSelector {
     private Boolean cachedPyroWaveSupported;
     private PreferenceConfiguration.FormatOption cachedPyroWaveFormat;
 
+    /** The line of {@link MediaCodecCapabilities#describePartialFrames} for this stream's decoders. */
+    String partialFrames = "";
+
     MediaCodecCodecSelector(MediaCodecDecoderRenderer renderer) {
         this.r = renderer;
     }
@@ -174,6 +177,8 @@ final class MediaCodecCodecSelector {
         // Use the larger of the two slices per frame preferences
         optimalSlicesPerFrame = (byte) Math.max(avcOptimalSlicesPerFrame, hevcOptimalSlicesPerFrame);
         LimeLog.info("Requesting " + optimalSlicesPerFrame + " slices per frame");
+        partialFrames = MediaCodecCapabilities.describePartialFrames(r.avcDecoder, r.hevcDecoder, r.av1Decoder);
+        LimeLog.info(partialFrames);
 
         // A 10-bit SDR stream may run on other decoders, so the same values are worked out for
         // them and getCapabilities(format) reports those of the decoder that will run the format.

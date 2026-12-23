@@ -461,6 +461,27 @@ final class MediaCodecCapabilities {
         return false;
     }
 
+    /**
+     * Whether these decoders would start on a picture before all of it has arrived, for the log and the problem report.
+     * Nothing decodes that way: people's reports are to say first which chips could.
+     */
+    static String describePartialFrames(MediaCodecInfo avc, MediaCodecInfo hevc, MediaCodecInfo av1) {
+        return "Decoders that take a picture in parts (partial-frame): H.264 " + takesPartialFrames(avc, "video/avc") +
+                ", HEVC " + takesPartialFrames(hevc, "video/hevc") + ", AV1 " + takesPartialFrames(av1, "video/av01");
+    }
+
+    private static String takesPartialFrames(MediaCodecInfo decoder, String mimeType) {
+        if (decoder == null) return "none chosen";
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return "unknown before Android 8";
+        try {
+            return (decoder.getCapabilitiesForType(mimeType).isFeatureSupported(CodecCapabilities.FEATURE_PartialFrame) ?
+                    "yes" : "no") + " (" + decoder.getName() + ")";
+        } catch (RuntimeException e) {
+            // Tolerate buggy codecs
+            return "unknown (" + decoder.getName() + ": " + e.getClass().getSimpleName() + ")";
+        }
+    }
+
     private static volatile Boolean cachedHasMediaTekDecoder;
 
     /** Whether this device exposes a MediaTek hardware video decoder ({@code c2.mtk.*} or {@code omx.mtk.*}). */

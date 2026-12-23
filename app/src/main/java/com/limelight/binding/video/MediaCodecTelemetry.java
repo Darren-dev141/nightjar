@@ -602,7 +602,7 @@ final class MediaCodecTelemetry {
                         (r.session.lowLatencyKeysExperimental
                                 ? "\nVendor keys not run on this hardware" : "");
         ProblemReport.setDecoderDiagnostics(r.initialWidth + "x" + r.initialHeight + " @ " + r.refreshRate + " FPS\n" +
-                decoderDiagnostics + keyReport);
+                decoderDiagnostics + keyReport + '\n' + r.codecSelector.partialFrames);
     }
 
     static String describeKeys(List<String> keys) {
