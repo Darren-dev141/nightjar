@@ -135,8 +135,7 @@ final class HostCapsule {
         }
         button.setOnClickListener(v -> {
             ComputerManagerService.ComputerManagerBinder binder = screen.binder();
-            if (binder == null) return;
-            com.limelight.SplitScreenSetup.show(activity, screen.allHosts(), binder.getUniqueId(), binder::pollComputerNow);
+            if (binder != null) com.limelight.SplitScreenSetup.show(activity, screen.allHosts(), binder);
         });
     }
 

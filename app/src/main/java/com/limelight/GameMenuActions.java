@@ -1014,7 +1014,7 @@ final class GameMenuActions {
                 pc = SplitScreenSetup.streaming(pc, stream.getStringExtra(Game.EXTRA_HOST),
                         stream.getIntExtra(Game.EXTRA_PORT, com.limelight.nvstream.http.NvHTTP.DEFAULT_HTTP_PORT),
                         stream.getIntExtra(Game.EXTRA_HTTPS_PORT, 0));
-                SplitScreenSetup.showBeside(game, saved, stream.getStringExtra(Game.EXTRA_UNIQUEID), manager::pollComputerNow,
+                SplitScreenSetup.showBeside(game, saved, stream.getStringExtra(Game.EXTRA_UNIQUEID), manager,
                         pc, game.app, this::leaveForSplitScreen, this::unbind);
             }
 

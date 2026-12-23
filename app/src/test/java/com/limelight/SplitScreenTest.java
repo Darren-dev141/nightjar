@@ -241,52 +241,70 @@ public class SplitScreenTest {
                 .orElseThrow(() -> new AssertionError("no row " + label));
     }
 
-    /** A PC that sleeps is in the setup and says so, also in a list opened before it was found out; picking it wakes it. */
+    /** Beside a stream every other PC is asked again: one that went to sleep says so, and Start stays off with it. */
     @Test
-    public void aPcThatSleepsSaysSoInTheSetupAndIsWoken() throws Exception {
+    public void aPcThatSleepsSaysSoInTheSetupAndIsNotStarted() throws Exception {
         try (var controller = org.robolectric.Robolectric.buildActivity(com.limelight.ui.ToolbarIconTintTest.Screen.class).setup().visible()) {
             android.app.Activity screen = controller.get();
-            new com.limelight.nvstream.wol.WakeTargets(screen).store("asleep", com.limelight.nativeapi.NativeApiFixtures.wake("02:e0:4c:68:00:01"));
-            java.util.concurrent.BlockingQueue<ComputerDetails> answers = new java.util.concurrent.LinkedBlockingQueue<>();
+            java.util.concurrent.BlockingQueue<ComputerDetails.State> answers = new java.util.concurrent.LinkedBlockingQueue<>();
             java.util.List<String> asked = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
-            int[] closed = {0};
-            ComputerDetails here = SplitScreenSetup.streaming(saved("this-pc", null), "192.0.2.7", 47989, 47984);
-            SplitScreenSetup.beside(screen, java.util.Arrays.asList(saved("this-pc", null), saved("asleep", null)), "client", uuid -> {
-                asked.add(uuid);
-                try {
-                    return answers.poll(10, java.util.concurrent.TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    return null;
+            com.limelight.nvstream.http.PairingManager.PairState paired = com.limelight.nvstream.http.PairingManager.PairState.PAIRED;
+            com.limelight.computers.ComputerManagerService service = new com.limelight.computers.ComputerManagerService();
+            com.limelight.computers.ComputerManagerService.ComputerManagerBinder manager = service.new ComputerManagerBinder() {
+                @Override public void invalidateStateForComputer(String uuid) { asked.add("forget " + uuid); }
+                @Override public ComputerDetails pollComputerNow(String uuid) {
+                    asked.add(uuid);
+                    try {
+                        ComputerDetails answer = saved(uuid, null);
+                        answer.state = answers.poll(10, java.util.concurrent.TimeUnit.SECONDS);
+                        return answer;
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
                 }
-            }, packet -> {}, here, new NvApp("Racing"), () -> {}, () -> closed[0]++);
+            };
+            // Online when the stream began: that is what is still known of both.
+            ComputerDetails here = saved("this-pc", paired), other = saved("asleep", paired);
+            other.state = ComputerDetails.State.ONLINE;
+            SplitScreenSetup.beside(screen, java.util.Arrays.asList(here, other), "client", manager,
+                    SplitScreenSetup.streaming(here, "192.0.2.7", 47989, 47984), new NvApp("Racing"), () -> {});
             String pc = screen.getString(R.string.host_details_host), offline = screen.getString(R.string.pc_offline);
-            android.app.Dialog sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            android.view.View start = primary(org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView(),
+                    screen.getString(R.string.split_screen_start));
+            assertTrue(start.isEnabled());
             row(pc, 1).performClick();
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-            assertNull("not known yet", row("asleep", 0).value());
-            assertNull(row("this-pc", 0).value());
+            assertNull("the PC that streams is there", row("this-pc", 0).value());
+            assertEquals(screen.getString(R.string.pc_checking), String.valueOf(row("asleep", 0).value()));
 
-            ComputerDetails sleeps = saved("asleep", null);
-            sleeps.state = ComputerDetails.State.OFFLINE;
-            answers.add(sleeps);
-            String wakes = screen.getString(R.string.settings_joined, offline, screen.getString(R.string.pc_action_wake));
-            for (int i = 0; i < 100 && row("asleep", 0).value() == null; i++) {
+            // The manager calls a PC offline only after a few checks without an answer.
+            java.util.Collections.addAll(answers, ComputerDetails.State.UNKNOWN, ComputerDetails.State.UNKNOWN, ComputerDetails.State.OFFLINE);
+            for (int i = 0; i < 100 && !offline.contentEquals(row("asleep", 0).value()); i++) {
                 Thread.sleep(50);
                 org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             }
-            assertEquals(wakes, String.valueOf(row("asleep", 0).value()));
-            assertEquals("the PC that streams is not asked", java.util.Collections.singletonList("asleep"), asked);
+            assertEquals("in the list already open", offline, String.valueOf(row("asleep", 0).value()));
+            assertEquals(java.util.Arrays.asList("forget asleep", "asleep", "asleep", "asleep"), asked);
 
             row("asleep", 0).performClick();
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-            android.app.Dialog waking = org.robolectric.shadows.ShadowDialog.getLatestDialog();
-            org.junit.Assert.assertNotSame("the wait shows", sheet, waking);
-            assertTrue(waking.isShowing());
-            sheet.dismiss();
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-            assertFalse("the wait ends with the setup", waking.isShowing());
-            assertEquals(1, closed[0]);
+            assertEquals(screen.getString(R.string.pair_pc_offline), org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+            assertEquals(screen.getString(R.string.settings_joined, "asleep", offline), String.valueOf(row(pc, 1).value()));
+            assertFalse("Start would end the stream for nothing", start.isEnabled());
         }
+    }
+
+    private static android.view.View primary(android.view.View view, String label) {
+        if (view instanceof com.google.android.material.button.MaterialButton
+                && label.contentEquals(((com.google.android.material.button.MaterialButton) view).getText())) return view;
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                android.view.View found = primary(group.getChildAt(i), label);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     /** A PC whose page was never opened on this device: the setup reads its games itself, and keeps them. */
