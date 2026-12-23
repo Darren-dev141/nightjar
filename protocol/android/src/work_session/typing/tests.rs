@@ -44,9 +44,11 @@ struct Desk {
     got: Vec<String>,
 }
 
+type Open = Box<dyn FnMut(&[u8]) -> Event>;
+
 struct Input {
     route: Route,
-    open: Box<dyn FnMut(&[u8]) -> Event>,
+    open: Open,
     window: char,
     held: BTreeSet<u16>,
 }
