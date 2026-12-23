@@ -526,26 +526,43 @@ fn a_cover_found_earlier_shows_everywhere_and_no_page_looks_one_up() {
 /// start at the top of the page.
 #[test]
 fn a_game_keeps_the_focus_when_its_cover_comes() {
-    for (page, pc) in PAGES[..4].iter().flat_map(|page| [(page, 0), (page, 1)]) {
-        let (mut f, _) = games_without_covers();
-        add_den(&mut f);
-        f.hosts.set_facts_source(Some(Arc::new(OfferedArt)));
-        let texture = cover_texture(&f, "found");
-        show(&mut f, page);
-        let of_game = f.l.cards.iter().filter(|(_, game)| game == "game:steam:0");
-        let of_game: Vec<String> = of_game.map(|(key, _)| key.clone()).collect();
-        assert!(!of_game.is_empty(), "{page}: {:?}", f.l.cards);
-        for key in of_game {
-            f.l.restore_key = Some(key.clone());
-            f.settle();
-            let focus = f.ctx.memory(|m| m.focused());
-            assert!(focus.is_some() && f.l.focused_key.as_ref() == Some(&key));
-            let cover = Art::Ready(texture.clone());
-            Arc::make_mut(&mut f.hosts.list[pc].art).insert(BARE as i32, cover);
-            assert!(times_drawn(&mut f, &texture) > 0, "{page}, {key}, PC {pc}");
-            let after = f.ctx.memory(|m| m.focused());
-            assert_eq!(after, focus, "{page}, {key}, PC {pc}");
-            Arc::make_mut(&mut f.hosts.list[pc].art).clear();
+    // How many places show it then, by the PC it is from: Home's stage shows only what the starred copy has.
+    let expected = [PLACES, [2, 2, 2, 1, 0]];
+    let mut wrong = Vec::new();
+    for (pc, places) in expected.into_iter().enumerate() {
+        for (page, places) in PAGES[..4].iter().zip(places) {
+            let (mut f, _) = games_without_covers();
+            add_den(&mut f);
+            f.hosts.set_facts_source(Some(Arc::new(OfferedArt)));
+            let texture = cover_texture(&f, "found");
+            show(&mut f, page);
+            let of_game = f.l.cards.iter().filter(|(_, game)| game == "game:steam:0");
+            let of_game: Vec<String> = of_game.map(|(key, _)| key.clone()).collect();
+            assert!(!of_game.is_empty(), "{page}: {:?}", f.l.cards);
+            for key in of_game {
+                f.l.restore_key = Some(key.clone());
+                f.settle();
+                let focus = f.ctx.memory(|m| m.focused());
+                assert!(focus.is_some() && f.l.focused_key.as_ref() == Some(&key));
+
+                // It counts for the list it was found for, so its version comes with it.
+                let host = &mut f.hosts.list[pc];
+                let version = host.cover_version(BARE as i32).to_owned();
+                assert!(host.begin_art(BARE as i32, &version).is_some());
+                Arc::make_mut(&mut host.art).insert(BARE as i32, Art::Ready(texture.clone()));
+                let drawn = times_drawn(&mut f, &texture);
+                if drawn != places {
+                    wrong.push(format!("{page}, {key}, PC {pc}: shown {drawn} times"));
+                }
+                if f.ctx.memory(|m| m.focused()) != focus {
+                    wrong.push(format!("{page}, {key}, PC {pc}: the focus is gone"));
+                }
+
+                let host = &mut f.hosts.list[pc];
+                Arc::make_mut(&mut host.art).clear();
+                Arc::make_mut(&mut host.art_versions).clear();
+            }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
