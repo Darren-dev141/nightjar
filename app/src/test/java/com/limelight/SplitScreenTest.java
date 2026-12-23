@@ -192,6 +192,18 @@ public class SplitScreenTest {
         assertSame("the same again changes nothing", shooter, sides[0].app);
     }
 
+    /** A PC whose page was never opened on this device: the setup reads its games itself, and keeps them. */
+    @Test
+    public void theGamesTheSetupReadAreThereForEveryPage() throws Exception {
+        android.app.Application app = org.robolectric.RuntimeEnvironment.getApplication();
+        ComputerDetails pc = pc("never-opened");
+        assertNull(com.limelight.utils.ServerHelper.cachedAppList(app, pc));
+        String raw = "<?xml version=\"1.0\"?><root status_code=\"200\">"
+                + "<App><AppTitle>Racing</AppTitle><ID>7</ID></App></root>";
+        assertEquals("Racing", SplitScreenSetup.keepGames(app, pc, raw).get(0).getAppName());
+        assertEquals(7, com.limelight.utils.ServerHelper.cachedAppList(app, pc("never-opened")).get(0).getAppId());
+    }
+
     @Test
     public void aStickOrHatSteersTheOpenMenuOneDirectionAtATime() {
         assertEquals(0, SplitDialogInput.direction(0.3f, -0.4f));

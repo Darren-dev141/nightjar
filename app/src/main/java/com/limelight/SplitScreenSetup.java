@@ -11,6 +11,7 @@ import android.widget.Toast;
 import com.limelight.binding.input.ControllerHandler;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
+import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.jni.NightjarPolicyJni;
 import com.limelight.preferences.StreamProfiles;
@@ -18,6 +19,7 @@ import com.limelight.ui.ActionSheet;
 import com.limelight.ui.BitrateSlider;
 import com.limelight.ui.MenuRow;
 import com.limelight.ui.StepSlider;
+import com.limelight.utils.CacheHelper;
 import com.limelight.utils.ServerHelper;
 
 import org.json.JSONArray;
@@ -287,6 +289,33 @@ public final class SplitScreenSetup {
         here.pc = pc;
     }
 
+    /** Asks {@code pc} for its games beside the UI and keeps them as the PC's own page does; null when it did not answer. */
+    private void readGames(ComputerDetails pc, java.util.function.Consumer<List<NvApp>> then) {
+        android.content.Context context = activity.getApplicationContext();
+        new Thread(() -> {
+            List<NvApp> read = null;
+            try (NvHTTP http = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(pc), pc.httpsPort, uniqueId, pc.serverCert,
+                    com.limelight.binding.PlatformBinding.getCryptoProvider(context))) {
+                read = keepGames(context, pc, http.getAppListRaw());
+            } catch (java.io.IOException | org.xmlpull.v1.XmlPullParserException | RuntimeException e) {
+                com.limelight.LimeLog.warning("Split screen: the PC's games could not be read: " + e);
+            }
+            List<NvApp> games = read;
+            activity.runOnUiThread(() -> then.accept(games));
+        }, "Split screen games").start();
+    }
+
+    /** Keeps a PC's list of games where every page of the app looks for it, and reads it. */
+    static List<NvApp> keepGames(android.content.Context context, ComputerDetails pc, String raw)
+            throws java.io.IOException, org.xmlpull.v1.XmlPullParserException {
+        List<NvApp> games = NvHTTP.getAppListByReader(new java.io.StringReader(raw), pc.caps);
+        pc.rawAppList = raw;
+        try (java.io.OutputStream out = CacheHelper.openCacheFileForOutput(context.getCacheDir(), "applist", pc.uuid)) {
+            CacheHelper.writeStringToOutputStream(out, raw);
+        }
+        return games;
+    }
+
     private void fillSide(int index) {
         Side side = sides[index];
         sheet.addSection(sideName(index));
@@ -316,20 +345,36 @@ public final class SplitScreenSetup {
                 }
                 sheet.showActionPage(v, activity.getString(R.string.audio_haptics_scene_game), () -> {
                     sheet.setSubtitle(activity.getString(R.string.split_screen_game_help));
+                    java.util.function.Consumer<List<NvApp>> showGames = apps -> {
+                        for (NvApp app : apps) {
+                            if (app.isControlAction()) continue;
+                            boolean current = side.app != null && side.app.getAppId() == app.getAppId();
+                            sheet.addChoice(app.getAppName(), null, current).setOnClickListener(c -> {
+                                side.app = app;
+                                sheet.back();
+                                gameRow.setValue(app.getAppName());
+                            });
+                        }
+                    };
                     List<NvApp> apps = ServerHelper.cachedAppList(activity, side.pc);
-                    if (apps == null || apps.isEmpty()) {
-                        sheet.addNote(sheet.addGroup(), activity.getString(R.string.split_screen_reading_games), false);
+                    if (apps != null && !apps.isEmpty()) {
+                        showGames.accept(apps);
                         return;
                     }
-                    for (NvApp app : apps) {
-                        if (app.isControlAction()) continue;
-                        boolean current = side.app != null && side.app.getAppId() == app.getAppId();
-                        sheet.addChoice(app.getAppName(), null, current).setOnClickListener(c -> {
-                            side.app = app;
-                            sheet.back();
-                            gameRow.setValue(app.getAppName());
-                        });
-                    }
+                    // This device never opened the PC's games: ask it now. The note is on this page only, so an
+                    // answer after the page was left changes nothing on screen, and the next opening has the list.
+                    android.widget.TextView note = sheet.addNote(sheet.addGroup(),
+                            activity.getString(R.string.split_screen_reading_games), false);
+                    readGames(side.pc, games -> {
+                        if (!note.isAttachedToWindow()) return;
+                        if (games == null) {
+                            note.setText(R.string.native_error_unreachable);
+                            return;
+                        }
+                        note.setVisibility(View.GONE);
+                        showGames.accept(games);
+                        sheet.focusFirstAction();
+                    });
                 });
             });
         }
