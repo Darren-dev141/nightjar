@@ -34,6 +34,7 @@ import com.limelight.binding.input.ControllerButtonMap;
 import com.limelight.binding.input.ControllerTestModel;
 import com.limelight.binding.input.RumblePolicy;
 import com.limelight.binding.input.driver.AbstractController;
+import com.limelight.binding.input.driver.WiredXboxRumble;
 import com.limelight.binding.input.haptics.GameSirHidRumbleSink;
 import com.limelight.binding.input.haptics.GameSirRumbleChoice;
 import com.limelight.binding.usb.UsbForwarding;
@@ -97,6 +98,7 @@ final class ControllerTestOutputs {
     private boolean showingCompanionRumbleActions;
     /** For a GameSir controller Nightjar doesn't know: runs its motors once and asks (nightjar#320). */
     private final ControllerRumbleTrial trial;
+    private PreferenceConfiguration config;
     private boolean paused;
     private boolean destroyed;
     private LightsManager.LightsSession lightsSession;
@@ -252,6 +254,7 @@ final class ControllerTestOutputs {
     }
 
     void configure(PreferenceConfiguration config) {
+        this.config = config;
         rumbleDisabledForStreams = config.disableRumble;
         motionFallbackToDevice = config.gamepadMotionSensorsFallbackToDevice;
         rumbleFeel = RumblePolicy.Feel.fromKey(config.rumbleFeel);
@@ -743,12 +746,18 @@ final class ControllerTestOutputs {
                 rumbleActions.requestFocus();
             });
         }
+        UsbDevice wiredXbox = androidPad && untried == null
+                ? WiredXboxRumble.find(context, usbManager, device, config) : null;
+        if (wiredXbox != null) addWiredXboxAction(wiredXbox);
         rumbleActions.setVisibility(rumbleActions.getChildCount() > 0 ? View.VISIBLE : View.GONE);
         lightActions.setVisibility(lightActions.getChildCount() > 0 ? View.VISIBLE : View.GONE);
 
         boolean anyController = device != null || usbController != null;
         String rumbleText = !anyController ? context.getString(R.string.controller_test_waiting_short) :
-                canRumble ? null : context.getString(R.string.controller_test_not_available);
+                canRumble ? null : wiredXbox != null ? wiredXboxNote(wiredXbox) :
+                androidPad && WiredXboxRumble.needsAlwaysUsb(context, usbManager, device, config) ?
+                context.getString(R.string.wired_xbox_rumble_note_always, context.getString(R.string.title_checkbox_usb_bind_all)) :
+                context.getString(R.string.controller_test_not_available);
         if (canRumble && rumbleDisabledForStreams) {
             rumbleText = context.getString(R.string.controller_test_rumble_disabled_note);
         }
@@ -774,6 +783,21 @@ final class ControllerTestOutputs {
             if (focused) rumbleActions.requestFocus();
             rumbleNote.setFocusable(false);
         }
+    }
+
+    /** Where the answer to the stream's question about a wired Xbox controller can be given early or changed. */
+    private void addWiredXboxAction(UsbDevice pad) {
+        boolean runs = WiredXboxRumble.answer(context, pad) == WiredXboxRumble.Answer.YES;
+        addAction(rumbleActions, runs ? R.string.wired_xbox_rumble_no : R.string.wired_xbox_rumble_yes, v -> {
+            WiredXboxRumble.remember(context, pad, !runs);
+            buildActions();
+            rumbleActions.requestFocus();
+        });
+    }
+
+    private String wiredXboxNote(UsbDevice pad) {
+        return rumbleNoteWith(WiredXboxRumble.answer(context, pad) == WiredXboxRumble.Answer.YES
+                ? R.string.wired_xbox_rumble_note_on : R.string.wired_xbox_rumble_note_off);
     }
 
     @RequiresApi(31)

@@ -257,6 +257,7 @@ final class GameStreamLoops {
                 game.usbDriverBinder = binder;
                 binder.setListener(game.controllerHandler);
                 binder.setStateListener(game);
+                if (game.xboxRumbleQuestion.allowed()) binder.takeForRumble(game.xboxRumbleQuestion);
                 binder.start();
             }
 

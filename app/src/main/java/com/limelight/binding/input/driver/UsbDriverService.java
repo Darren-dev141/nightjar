@@ -55,11 +55,17 @@ public class UsbDriverService extends Service implements UsbDriverListener {
     private final CopyOnWriteArraySet<AbstractController> readyControllers = new CopyOnWriteArraySet<>();
     private final Set<Integer> claimedControllerIds = ConcurrentHashMap.newKeySet();
     private final ReentrantReadWriteLock reportLock = new ReentrantReadWriteLock();
+    /** Until each has let go, which can be after this service is gone: then {@link WiredXboxReturn} looks after it. */
+    private final Set<AbstractController> takenForRumble = ConcurrentHashMap.newKeySet();
     private final Set<String> forwardedDevices = Collections.synchronizedSet(new HashSet<>());
     private final Set<String> waveformPermittedDevices = Collections.synchronizedSet(new HashSet<>());
 
     private volatile UsbDriverListener listener;
     private UsbDriverStateListener stateListener;
+    /** Set while a stream runs that may take wired Xbox controllers for their vibration ({@link WiredXboxRumble}). */
+    private WiredXboxRumble.Asker rumbleAsker;
+    /** The attached controllers whose USB access was refused after a yes, by device name: Android keeps them. */
+    private final Set<String> rumbleRefused = new HashSet<>();
     private int nextDeviceId;
     private final Set<Integer> pendingPermissions = new HashSet<>();
     private final Handler handler = new Handler(android.os.Looper.getMainLooper());
@@ -143,13 +149,18 @@ public class UsbDriverService extends Service implements UsbDriverListener {
     // A controller leaves the claimed set under reportLock's write lock as soon as it is detached,
     // released, or stopped, so no reader thread can deliver input after unclaim returns.
     private void unclaimController(AbstractController controller) {
+        boolean backToAndroid;
         reportLock.writeLock().lock();
         try {
             controllers.remove(controller);
             readyControllers.remove(controller);
+            backToAndroid = takenForRumble.remove(controller);
             claimedControllerIds.remove(controller.getControllerId());
         } finally {
             reportLock.writeLock().unlock();
+        }
+        if (backToAndroid) {
+            WiredXboxReturn.watch(getApplicationContext(), ((AbstractXboxController) controller).device);
         }
     }
 
@@ -233,6 +244,7 @@ public class UsbDriverService extends Service implements UsbDriverListener {
                 String key = deviceKey(device);
                 forwardedDevices.remove(key);
                 waveformPermittedDevices.remove(key);
+                rumbleRefused.remove(key);
                 if (pendingPermissions.remove(device.getDeviceId()) && stateListener != null) {
                     stateListener.onUsbPermissionPromptCompleted();
                 }
@@ -266,6 +278,11 @@ public class UsbDriverService extends Service implements UsbDriverListener {
                 else if (SwitchProController.canClaimDevice(device)) {
                     LimeLog.info("USB permission denied");
                     showDenied(R.string.usb_switch_pro_denied);
+                }
+                else if (isWantedForRumble(device)) {
+                    LimeLog.info("Controller rumble: no USB access for wired Xbox controller " + WiredXboxRumble.key(device));
+                    rumbleRefused.add(deviceKey(device));
+                    showDenied(R.string.wired_xbox_rumble_denied);
                 }
             }
         }
@@ -303,6 +320,20 @@ public class UsbDriverService extends Service implements UsbDriverListener {
 
         public void setStateListener(UsbDriverStateListener stateListener) {
             UsbDriverService.this.stateListener = stateListener;
+        }
+
+        /**
+         * Before {@link #start()}: this is a stream that sends its controllers and vibrates them, so a wired Xbox
+         * controller Android can't make vibrate is taken after a yes, and {@code asker} puts the question. Without
+         * this, as in Controller test, such a controller stays with Android.
+         */
+        public void takeForRumble(WiredXboxRumble.Asker asker) {
+            rumbleAsker = asker;
+        }
+
+        /** The question about {@code device} was answered. */
+        public void rumbleAnswered(UsbDevice device) {
+            handler.post(() -> handleUsbDeviceState(device));
         }
 
         public void start() {
@@ -445,6 +476,16 @@ public class UsbDriverService extends Service implements UsbDriverListener {
         });
     }
 
+    /** Whether one of our drivers has {@code device} now. */
+    static boolean isRunning(UsbDevice device) {
+        for (UsbDriverService service : activeServices) {
+            for (AbstractController controller : service.controllers) {
+                if (isControllerForDevice(controller, device)) return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean isControllerForDevice(AbstractController controller, UsbDevice device) {
         return (controller instanceof SteamController2026Driver &&
                 ((SteamController2026Driver)controller).getUsbDeviceId() == device.getDeviceId()) ||
@@ -474,7 +515,16 @@ public class UsbDriverService extends Service implements UsbDriverListener {
         // Are we able to operate it?
         boolean waveformOverride = DualSenseController.canClaimDevice(device)
                 && waveformPermittedDevices.contains(deviceKey(device));
-        if (shouldClaimDevice(this, device, prefConfig) || waveformOverride) {
+        boolean forDriver = shouldClaimDevice(this, device, prefConfig) || waveformOverride;
+        if (!forDriver && isOpenForRumble(device)) {
+            rumbleAsker.ask(device);
+            return;
+        }
+        boolean forRumble = !forDriver && isWantedForRumble(device)
+                && (usbManager.hasPermission(device) || !rumbleRefused.contains(deviceKey(device)));
+        // Still ours from the stream before, or from a Nightjar that was closed: Android doesn't list it yet.
+        forRumble |= forDriver && rumbleAsker != null && WiredXboxReturn.isHeld(this, device);
+        if (forDriver || forRumble) {
             // Do we have permission yet?
             if (!usbManager.hasPermission(device)) {
                 // Let's ask for permission
@@ -567,8 +617,25 @@ public class UsbDriverService extends Service implements UsbDriverListener {
                 return;
             }
 
+            if (forRumble && controller instanceof AbstractXboxController) {
+                LimeLog.info("Controller rumble: Nightjar runs wired Xbox controller " + WiredXboxRumble.key(device)
+                        + " for this stream");
+                ((AbstractXboxController) controller).letGoQuickly();
+                takenForRumble.add(controller);
+                WiredXboxReturn.taken(this, device);
+            }
             claimAndStart(controller, device);
         }
+    }
+
+    /** Whether the person still has to say who runs {@code device} during a stream. */
+    private boolean isOpenForRumble(UsbDevice device) {
+        return rumbleAsker != null && WiredXboxRumble.answer(this, device) == WiredXboxRumble.Answer.UNASKED
+                && WiredXboxRumble.applies(this, device, prefConfig);
+    }
+
+    private boolean isWantedForRumble(UsbDevice device) {
+        return rumbleAsker != null && WiredXboxRumble.isWanted(this, device, prefConfig);
     }
 
     /** Opens {@code device}, or logs why not and returns null. */
@@ -726,7 +793,7 @@ public class UsbDriverService extends Service implements UsbDriverListener {
 
         // Enumerate existing devices
         for (UsbDevice dev : usbManager.getDeviceList().values()) {
-            if (shouldClaimDevice(this, dev, prefConfig)) {
+            if (shouldClaimDevice(this, dev, prefConfig) || isOpenForRumble(dev) || isWantedForRumble(dev)) {
                 // Start the process of claiming this device
                 handleUsbDeviceState(dev);
             }
@@ -764,6 +831,8 @@ public class UsbDriverService extends Service implements UsbDriverListener {
         }
         controllers.clear();
         readyControllers.clear();
+        rumbleRefused.clear();
+        rumbleAsker = null;
     }
 
     @Override

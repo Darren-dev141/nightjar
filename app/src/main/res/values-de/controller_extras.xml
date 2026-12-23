@@ -64,4 +64,13 @@
     <string name="controller_test_rumble_forget">Vibration wieder ausschalten</string>
     <string name="controller_test_rumble_try_left">Der Controller hat die Verbindung getrennt, während Nightjar seine Vibration ausprobiert hat. Wenn er nicht von selbst zurückkommt, schließe ihn neu an. Wähle dann noch einmal „Vibration ausprobieren“.</string>
     <string name="controller_test_rumble_try_not_asked">Android hat seine Frage nach dem USB-Zugriff nicht gezeigt. Ohne diesen Zugriff kann Nightjar die Vibration nicht ausprobieren. Schließe den Controller neu an und wähle noch einmal „Vibration ausprobieren“.</string>
+    <string name="wired_xbox_rumble_title">Vibration für diesen Controller</string>
+    <string name="wired_xbox_rumble_question">Android kann diesen Controller nicht vibrieren lassen. Soll Nightjar das übernehmen, während du spielst?\n\nNightjar steuert den Controller dann während des Streams selbst und gibt ihn danach an Android zurück. Android fragt eventuell nach dem USB-Zugriff.</string>
+    <string name="wired_xbox_rumble_yes">Nightjar übernimmt das</string>
+    <string name="wired_xbox_rumble_no">Bei Android lassen</string>
+    <string name="wired_xbox_rumble_denied">Ohne USB-Zugriff kann Nightjar diesen Controller nicht vibrieren lassen. Er funktioniert weiter, nur ohne Vibration.</string>
+    <string name="wired_xbox_rumble_not_returned">Android hat den Controller nicht wieder übernommen. Zieh ihn ab und schließe ihn neu an. Ab jetzt lässt Nightjar ihn bei Android.</string>
+    <string name="wired_xbox_rumble_note_on">Android kann diesen Controller nicht vibrieren lassen. Nightjar übernimmt das, während du spielst.</string>
+    <string name="wired_xbox_rumble_note_off">Android kann diesen Controller nicht vibrieren lassen. Nightjar kann das übernehmen, während du spielst.</string>
+    <string name="wired_xbox_rumble_note_always">Android kann diesen Controller nicht vibrieren lassen. Damit Nightjar das übernimmt, schalte in den Einstellungen „%1$s“ ein und schließe den Controller neu an.</string>
 </resources>

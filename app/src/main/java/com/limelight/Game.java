@@ -407,6 +407,7 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     boolean usbDriverServiceBound;
     boolean usbDriverReleased;
     UsbDriverService.UsbDriverBinder usbDriverBinder;
+    final GameXboxRumbleQuestion xboxRumbleQuestion = new GameXboxRumbleQuestion(this);
     SteamControllerBleManager steamControllerBleManager;
     static final int REQUEST_BLUETOOTH_CONNECT = 0x5C26;
     ServiceConnection usbDriverServiceConnection = streamLoops.usbDriverServiceConnection();

@@ -66,4 +66,13 @@
     <string name="controller_test_rumble_forget">Disattiva di nuovo la vibrazione</string>
     <string name="controller_test_rumble_try_left">Il controller si è scollegato mentre Nightjar ne provava la vibrazione. Se non torna da solo, ricollegalo. Poi scegli di nuovo “Prova la vibrazione”.</string>
     <string name="controller_test_rumble_try_not_asked">Android non ha mostrato la sua domanda sull’accesso USB, e senza questo accesso Nightjar non può provare la vibrazione. Ricollega il controller e scegli di nuovo “Prova la vibrazione”.</string>
+    <string name="wired_xbox_rumble_title">Vibrazione per questo controller</string>
+    <string name="wired_xbox_rumble_question">Android non può far vibrare questo controller. Vuoi che lo faccia Nightjar mentre giochi?\n\nNightjar gestirà il controller durante lo stream e poi lo restituirà ad Android. Android potrebbe chiedere l’accesso USB.</string>
+    <string name="wired_xbox_rumble_yes">Lascia fare a Nightjar</string>
+    <string name="wired_xbox_rumble_no">Lascialo ad Android</string>
+    <string name="wired_xbox_rumble_denied">Senza accesso USB, Nightjar non può far vibrare questo controller. Continua a funzionare senza vibrazione.</string>
+    <string name="wired_xbox_rumble_not_returned">Android non ha ripreso il controller. Scollegalo e ricollegalo. D’ora in poi Nightjar lo lascia ad Android.</string>
+    <string name="wired_xbox_rumble_note_on">Android non può far vibrare questo controller. Lo fa Nightjar mentre giochi.</string>
+    <string name="wired_xbox_rumble_note_off">Android non può far vibrare questo controller. Può farlo Nightjar mentre giochi.</string>
+    <string name="wired_xbox_rumble_note_always">Android non può far vibrare questo controller. Perché lo faccia Nightjar, attiva “%1$s” nelle impostazioni e ricollega il controller.</string>
 </resources>

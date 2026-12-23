@@ -285,6 +285,14 @@ public final class ControllerButtonMap {
         }
     }
 
+    /** Whether every mapped button also comes in a USB driver's reports, so the mapping plays the same there. */
+    public boolean worksOverUsbReports() {
+        for (int source : mappings.keySet()) {
+            if (buttonFlag(source) == 0) return false;
+        }
+        return true;
+    }
+
     /** The pinned controller type, or {@link #CONNECT_AS_AUTOMATIC}. */
     public byte connectAs() {
         return connectAs;

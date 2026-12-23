@@ -8,12 +8,18 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.hardware.input.InputManager;
 import android.hardware.usb.UsbConfiguration;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbInterface;
 import android.hardware.usb.UsbManager;
+import android.os.Looper;
+import android.util.SparseArray;
+import android.view.InputDevice;
 
 import com.limelight.binding.input.ControllerHandler;
+import com.limelight.binding.input.driver.UsbPads;
+import com.limelight.binding.input.driver.WiredXboxRumble;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -30,9 +36,11 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowInputDevice;
 import org.robolectric.shadows.ShadowUsbManager;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -105,6 +113,52 @@ public class RumbleUsbPermissionTest {
         plugIn("/dev/bus/usb/001/002", true);
         new RumbleUsbPermission(app).resume();
         assertEquals(Collections.emptyList(), AskedUsb.asked);
+    }
+
+    /** Android lists the controller a moment after it is plugged in, and only then shows whether it can vibrate. */
+    @Test
+    @Config(sdk = 29, shadows = com.limelight.PcViewLifecycleTest.NoNativeMoonBridge.class,
+            instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aWiredXboxControllerNightjarRunsInStreamsIsAskedAboutHereToo() {
+        android.preference.PreferenceManager.getDefaultSharedPreferences(app).edit()
+                .putBoolean("checkbox_usb_driver", true).commit();
+        UsbDevice pad = UsbPads.xboxOne("/dev/bus/usb/001/004");
+        shadowOf(usb).addOrUpdateUsbDevice(pad, false);
+        RumbleUsbPermission page = new RumbleUsbPermission(app);
+        page.resume();
+        list(pad);
+        app.sendBroadcast(new Intent(UsbManager.ACTION_USB_DEVICE_ATTACHED).putExtra(UsbManager.EXTRA_DEVICE, pad));
+        idleFor(2000);
+        assertEquals("nobody said yes", Collections.emptyList(), AskedUsb.asked);
+
+        WiredXboxRumble.remember(app, pad, true);
+        page.pause();
+        unlist();
+        page.resume();
+        app.sendBroadcast(new Intent(UsbManager.ACTION_USB_DEVICE_ATTACHED).putExtra(UsbManager.EXTRA_DEVICE, pad));
+        idleFor(0);
+        assertEquals(Collections.emptyList(), AskedUsb.asked);
+        list(pad);
+        idleFor(1500);
+        assertEquals(Collections.singletonList("/dev/bus/usb/001/004"), AskedUsb.asked);
+        page.pause();
+    }
+
+    private static void idleFor(long ms) {
+        shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS);
+    }
+
+    private void list(UsbDevice pad) {
+        InputDevice input = ShadowInputDevice.makeInputDeviceNamed("Microsoft X-Box One pad");
+        ReflectionHelpers.setField(input, "mId", 7);
+        ReflectionHelpers.setField(input, "mVendorId", pad.getVendorId());
+        ReflectionHelpers.setField(input, "mProductId", pad.getProductId());
+        ReflectionHelpers.setField(input, "mMotionRanges", new ArrayList<InputDevice.MotionRange>());
+        shadowOf((InputManager) app.getSystemService(Context.INPUT_SERVICE)).addInputDevice(input);
+    }
+
+    private void unlist() {
+        ReflectionHelpers.<SparseArray<InputDevice>>getField(app.getSystemService(Context.INPUT_SERVICE), "mInputDevices").clear();
     }
 
     @Test

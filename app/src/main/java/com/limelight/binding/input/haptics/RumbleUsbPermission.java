@@ -8,8 +8,12 @@ import android.content.IntentFilter;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 
 import com.limelight.LimeLog;
+import com.limelight.binding.input.driver.WiredXboxReturn;
+import com.limelight.binding.input.driver.WiredXboxRumble;
 import com.limelight.preferences.PreferenceConfiguration;
 
 import java.util.HashMap;
@@ -20,7 +24,8 @@ import java.util.Set;
 /**
  * Android's question about USB access for a controller whose motors need it ({@link UsbRumbleCompanion}). It is asked on
  * Nightjar's own pages, once per plugging in, so it doesn't come up over the start of a stream; the companion finds the
- * access there. Main thread only.
+ * access there. The same goes for a wired Xbox controller Nightjar runs during a stream ({@link WiredXboxRumble}).
+ * Main thread only.
  */
 public final class RumbleUsbPermission {
     /** The device names already asked about; a controller that is plugged in again gets a new one. */
@@ -28,6 +33,9 @@ public final class RumbleUsbPermission {
 
     private final Context app;
     private BroadcastReceiver attached;
+    private static final long LISTED_WITHIN_MS = 1500;
+    private final Handler later = new Handler(Looper.getMainLooper());
+    private final Runnable askLater = this::askOnce;
 
     public RumbleUsbPermission(Context context) {
         app = context.getApplicationContext();
@@ -38,7 +46,12 @@ public final class RumbleUsbPermission {
     public void resume() {
         if (attached != null) return;
         attached = new BroadcastReceiver() {
-            @Override public void onReceive(Context context, Intent intent) { askOnce(); }
+            @Override public void onReceive(Context context, Intent intent) {
+                askOnce();
+                // Whether Android can make a wired Xbox controller vibrate shows once it lists the controller.
+                later.removeCallbacks(askLater);
+                later.postDelayed(askLater, LISTED_WITHIN_MS);
+            }
         };
         // Only Android itself sends this. ContextCompat would ask for a permission of its own before Android 13.
         IntentFilter filter = new IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED);
@@ -52,6 +65,7 @@ public final class RumbleUsbPermission {
 
     public void pause() {
         if (attached == null) return;
+        later.removeCallbacks(askLater);
         app.unregisterReceiver(attached);
         attached = null;
     }
@@ -63,7 +77,8 @@ public final class RumbleUsbPermission {
         Set<String> present = new HashSet<>();
         try {
             for (UsbDevice device : usb.getDeviceList().values()) {
-                if (!GameSirRumbleChoice.supports(app, device)) continue;
+                WiredXboxReturn.lookAfter(app, device);
+                if (!GameSirRumbleChoice.supports(app, device) && !runsWiredXbox(device)) continue;
                 present.add(device.getDeviceName());
                 if (!usb.hasPermission(device)) waiting.put(device.getDeviceName(), device);
             }
@@ -78,6 +93,12 @@ public final class RumbleUsbPermission {
             asked.add(device.getDeviceName());
             request(app, usb, device);
         }
+    }
+
+    /** The person let Nightjar run this wired Xbox controller during a stream, which needs the same access. */
+    private boolean runsWiredXbox(UsbDevice device) {
+        return WiredXboxRumble.answer(app, device) == WiredXboxRumble.Answer.YES
+                && WiredXboxRumble.applies(app, device, PreferenceConfiguration.readPreferences(app));
     }
 
     /** Asks for access to {@code device}; a running {@link UsbRumbleCompanion} hears the answer. */

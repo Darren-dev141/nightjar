@@ -34,6 +34,19 @@ public class XboxOneController extends AbstractXboxController {
             0x3537, // GameSir
     };
 
+    /**
+     * Models whose input report carries Share, and how far its byte is from the report's end, as the Linux kernel's
+     * xpad driver reads it (drivers/input/joystick/xpad.c).
+     */
+    private static final int[][] SHARE_FROM_END = {
+            {0x045e, 0x0b12, 26}, // Xbox Series X|S Controller
+            {0x20d6, 0x2064, 18}, // PowerA Wired Controller for Xbox
+            {0x2dc8, 0x200a, 18}, // 8BitDo M30 Wired Controller for Xbox
+            {0x2dc8, 0x201e, 18}, // 8BitDo Pro 2 Wired Controller for Xbox
+            {0x2e24, 0x072e, 18}, // Hyperkin Xenon Controller
+            {0x3537, 0x109c, 18}, // GameSir G7 Pro
+    };
+
     private static final byte[] FW2015_INIT = {0x05, 0x20, 0x00, 0x01, 0x00};
     private static final byte[] ONE_S_INIT = {0x05, 0x20, 0x00, 0x0f, 0x06};
     private static final byte[] SERIES_S_INIT = {0x05, 0x20, 0x00, 0x0f, 0x06};
@@ -66,6 +79,8 @@ public class XboxOneController extends AbstractXboxController {
             new InitPacket(0x24c6, 0x543a, RUMBLE_INIT2),
     };
 
+    /** 0 for a controller without Share. */
+    private final int shareFromEnd;
     private byte seqNum = 0;
     // Guards pending rumble state and output thread lifecycle. Separate from `this` so
     // ackModeReport()'s 3000 ms USB write never blocks rumble() or rumbleTriggers().
@@ -81,6 +96,15 @@ public class XboxOneController extends AbstractXboxController {
     public XboxOneController(UsbDevice device, UsbDeviceConnection connection, int deviceId, UsbDriverListener listener) {
         super(device, connection, deviceId, listener);
         capabilities |= MoonBridge.LI_CCAP_TRIGGER_RUMBLE;
+        shareFromEnd = shareFromEnd(device.getVendorId(), device.getProductId());
+        if (shareFromEnd != 0) supportedButtonFlags |= ControllerPacket.MISC_FLAG;
+    }
+
+    private static int shareFromEnd(int vendorId, int productId) {
+        for (int[] model : SHARE_FROM_END) {
+            if (model[0] == vendorId && model[1] == productId) return model[2];
+        }
+        return 0;
     }
 
     private void processButtons(ByteBuffer buffer) {
@@ -136,6 +160,9 @@ public class XboxOneController extends AbstractXboxController {
                     return false;
                 }
 
+                if (shareFromEnd != 0 && buffer.limit() >= shareFromEnd) {
+                    setButtonFlag(ControllerPacket.MISC_FLAG, buffer.get(buffer.limit() - shareFromEnd) & 0x01);
+                }
                 buffer.position(buffer.position()+3);
                 processButtons(buffer);
                 return true;
