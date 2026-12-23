@@ -23,6 +23,43 @@ fn immediate_pacing_takes_the_newest_ready_picture_without_holding_it() {
     assert!(pacer.next_due().is_none());
 }
 
+// Fastest promises each picture the moment it is ready, and held it for Real VRR's steady delay all
+// the same: 7 ms and more after a few late pictures.
+#[test]
+fn variable_refresh_rate_on_fastest_holds_no_picture() {
+    let holds = |at_once: bool| {
+        let mut pacer = Pacer::new(PacingMode::HostTimes, 8_333).with_at_once(at_once);
+        assert_eq!(pacer.at_once(), at_once);
+        let mut held = 0;
+        for frame in 0..240_u64 {
+            // One in ten pictures comes 7 ms late, so the steady delay learns to wait for it.
+            let late = if frame % 10 == 9 { 7_000 } else { 0 };
+            let mut picture = decoded(1_000_000 + frame * 16_667 + late);
+            picture.rtp = (frame * 1_500) as u32;
+            pacer.accept(picture);
+            let due = crate::stream::pipeline::lock(&pacer.pending)
+                .pop_back()
+                .unwrap();
+            assert_eq!(
+                due.present_us as i64 - due.decoded.ready_us as i64,
+                due.hold_us
+            );
+            held = held.max(due.hold_us);
+        }
+        held
+    };
+    assert_eq!(holds(true), 0);
+    assert!(holds(false) >= 5_000, "On keeps the PC's rhythm");
+}
+
+// V-Sync, which a display that does not refresh on present falls back to, keeps its own pacing.
+#[test]
+fn at_once_is_variable_refresh_rates_alone() {
+    let mut pacer = Pacer::new(PacingMode::HostTimes, 8_333).with_at_once(true);
+    pacer.mode = PacingMode::Vsync;
+    assert!(!pacer.at_once());
+}
+
 // Real VRR's delay follows the link and stays within a ceiling above the typical frame: on Wi-Fi
 // the unbounded percentile rule held every frame for the lateness tail (ADAPTIVE_SPREAD_US).
 #[test]

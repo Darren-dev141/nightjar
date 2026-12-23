@@ -202,6 +202,11 @@ pub struct Glass {
     /// The swapchain as of the last pictures.
     facts: super::wl_scanout::SwapFacts,
     pictures: u64,
+    /// The display's shortest refresh (µs), 0 while unknown.
+    refresh_us: u64,
+    /// Whether the compositor throws pictures away that ask for tearing.
+    tearing: super::present::TearingWatch,
+    tearing_loss: Option<super::present::TearingLoss>,
 }
 
 #[cfg(target_os = "linux")]
@@ -212,6 +217,27 @@ impl Glass {
         self.last_timed_us = None;
         self.last_glass_us = None;
         self.last_refresh_ns = None;
+        self.tearing.new_display();
+        self.tearing_loss = None;
+    }
+
+    /// The display's shortest refresh interval (µs), which the answers are read against.
+    pub fn set_refresh_us(&mut self, refresh_us: Option<i64>) {
+        self.refresh_us = refresh_us.map_or(0, |us| us.max(0) as u64);
+    }
+
+    /// Whether the compositor threw a clear share of the pictures away since the last call.
+    pub fn take_tearing_loss(&mut self) -> Option<super::present::TearingLoss> {
+        self.tearing_loss.take()
+    }
+
+    /// The stream presents without tearing to its end (`present::TearingWatch::leave`).
+    pub fn leave_tearing(&mut self) {
+        self.tearing.leave();
+    }
+
+    pub fn left_tearing(&self) -> bool {
+        self.tearing.left()
     }
 
     /// The coming present shows frame `frame`, decoded at `ready_us`.
@@ -221,7 +247,9 @@ impl Glass {
 
     /// Right before the present: asks for its feedback if it shows a picture (`next_picture`).
     pub fn request(&mut self, window: *mut sdl3_sys::everything::SDL_Window, now_us: u64) {
-        let Some((frame, ready_us)) = self.next.take() else {
+        let next = self.next.take();
+        self.tearing.presented(next.map(|(frame, _)| frame), now_us);
+        let Some((frame, ready_us)) = next else {
             return;
         };
         if self.feedback.is_none() {
@@ -285,6 +313,8 @@ impl Glass {
         let shown = feedback.take_out(self.display_since_us);
         for answer in shown {
             self.stats.add(answer.outcome);
+            let loss = self.tearing.answered(answer, self.refresh_us);
+            self.tearing_loss = self.tearing_loss.or(loss);
             if let Some(glass_us) = answer.glass_us() {
                 self.unanswered_us = None;
                 self.last_timed_us = Some(now_us);

@@ -156,11 +156,12 @@ impl Streaming {
             let wayland = crate::sdl::video_driver() == "wayland";
             crate::sdl::prefer_immediate(
                 renderer,
-                present::prefers_immediate(
-                    self.vrr.display_vrr(),
-                    wayland,
-                    crate::handheld::gamescope(),
-                ),
+                !self.glass.left_tearing()
+                    && present::prefers_immediate(
+                        self.vrr.display_vrr(),
+                        wayland,
+                        crate::handheld::gamescope(),
+                    ),
             );
         }
         #[cfg(target_os = "linux")]
@@ -1178,6 +1179,8 @@ impl Streaming {
     /// to the glass, and the next held picture's turn counts from there.
     #[cfg(target_os = "linux")]
     fn take_glass_answers(&mut self) {
+        self.glass
+            .set_refresh_us(self.plan.display.refresh_interval_us());
         for shown in self.glass.poll(session::now_us()) {
             if self.vrr.check
                 && self.vrr.fallback == PacingMode::Vsync
@@ -1252,6 +1255,8 @@ impl Streaming {
         #[cfg(target_os = "linux")]
         self.take_glass_answers();
         self.sync_vrr(renderer, false);
+        #[cfg(target_os = "linux")]
+        self.leave_tearing(renderer);
         self.tell_slower_games();
         if !self.phase_lock_enabled() {
             self.phase.reset();

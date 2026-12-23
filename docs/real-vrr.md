@@ -90,8 +90,16 @@ with tearing. How the wait is done depends on the system:
   how long the hand-overs took. It has not been measured on a screen: if you try it, tell us what
   you see.
 - **Linux on a Wayland desktop:** the compositor shows whole frames. Fastest presents with tearing
-  where the compositor allows it. Up to Nightjar 5.3.0, V-Sync off decided that; its switch is
-  hidden while Variable refresh rate is on.
+  where the compositor allows it, and each frame goes out as soon as it is ready. Up to Nightjar
+  5.3.0, V-Sync off decided that; its switch is hidden while Variable refresh rate is on. Where the
+  desktop draws the window into its own picture, KDE's compositor can throw frames away that ask for
+  tearing: on one 120 Hz HDR screen a third of them never reached it. Nightjar reads what the
+  compositor reports for each frame. Once it has thrown frames away ten times within 200, with nothing
+  newer to take their place, the stream goes on without tearing until it ends: still each frame as
+  soon as it is ready, but whole. At 60 fps that takes about half a second when a third is lost, and
+  about three seconds when one in twenty is. The log then
+  says `the compositor never showed … pictures presented with tearing`. Where the window goes
+  straight to the screen, tearing stays.
 - **Linux under gamescope or X11:** frames are presented at once with both choices. gamescope
   shows them whole unless Steam's **Allow tearing** is on.
 - **Android and macOS:** the system shows whole frames with both choices.
@@ -135,7 +143,8 @@ or waits. Nightjar leaves those repeats to the driver and the compositor. Timing
 Windows was built and measured, and is not on: see [Limits](#limits).
 
 On the desktop, the overlay's **Pacing** line reads **VRR, PC frame times**, with the average hold,
-and how many frames came later than the delay. On Android the decoder line of a PyroWave stream ends in **PC frame times**.
+and how many frames came later than the delay. With **Fastest** on a Wayland desktop it reads **VRR,
+each picture at once**. On Android the decoder line of a PyroWave stream ends in **PC frame times**.
 
 ## Measured
 

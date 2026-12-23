@@ -118,6 +118,10 @@ pub fn prefers_immediate(vrr: bool, wayland: bool, gamescope: bool) -> bool {
 mod gamescope_fifo;
 pub use gamescope_fifo::*;
 
+#[path = "tearing_watch.rs"]
+mod tearing_watch;
+pub use tearing_watch::*;
+
 /// The longest a picture waits in the in-order frame pacings before a newer due one replaces it:
 /// one frame of the stream, at most 250 ms (Android's `FramePacingPolicy.shouldDrainOutput`).
 pub fn frame_us(fps: u32) -> u64 {
@@ -508,6 +512,8 @@ pub struct Pacer {
     pub(super) frame_pacing: FramePacing,
     /// The pictures go straight to the display (KMS), where each present waits for the refresh.
     kms: bool,
+    /// The PC's frame times without their steady delay (`with_at_once`).
+    at_once: bool,
     /// The display's refreshes and how long before one a picture has to be there (µs), for Balanced
     /// (`host_grid`), as last told (`set_grid`).
     grid: Option<Grid>,
@@ -555,6 +561,7 @@ impl Pacer {
             pending,
             frame_pacing: FramePacing::Latency,
             kms: false,
+            at_once: false,
             grid: None,
             deadline_us: 0,
             min_interval_us,
@@ -599,6 +606,18 @@ impl Pacer {
     pub fn with_kms(mut self, kms: bool) -> Self {
         self.kms = kms;
         self
+    }
+
+    /// Variable refresh rate on Fastest: with the PC's frame times (`PacingMode::HostTimes`) each
+    /// picture goes out as soon as it is ready, instead of after the delay that keeps the PC's rhythm.
+    pub fn with_at_once(mut self, at_once: bool) -> Self {
+        self.at_once = at_once;
+        self
+    }
+
+    /// Whether the pictures go out as soon as they are ready although the mode is the PC's frame times.
+    pub fn at_once(&self) -> bool {
+        self.at_once && self.mode == PacingMode::HostTimes
     }
 
     /// Whether the stream has a picture for every refresh: the display's own rate, within 2%.
@@ -796,7 +815,7 @@ impl Pacer {
             }
         }
         let (present_us, hold_us, late) = match self.mode {
-            PacingMode::HostTimes => {
+            PacingMode::HostTimes if !self.at_once => {
                 let s = if self.decode_queue_observed {
                     let behind = self.clock.is_decoder_behind();
                     self.clock

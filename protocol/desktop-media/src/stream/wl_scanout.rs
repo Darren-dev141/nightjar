@@ -571,7 +571,9 @@ pub fn launcher_color_scale(
 /// out to end (AdaptiveAsync), a picture that comes during one tearing instead of waiting. Only
 /// without Tear-free VRR (`vrr_tear_free`), the setting that asks for whole frames under VRR on
 /// every platform: with it (the default) the stream keeps MAILBOX, which the compositor shows
-/// whole. V-Sync is not asked: its row is hidden while VRR is on.
+/// whole. V-Sync is not asked: its row is hidden while VRR is on. A compositor that throws pictures
+/// away for it, as KWin can when it composes the window, ends it for the stream
+/// (`present::TearingWatch`).
 pub fn vrr_tearing(tear_free: bool, switched_on: bool) -> bool {
     !tear_free && switched_on
 }
