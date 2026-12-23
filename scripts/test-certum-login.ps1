@@ -3,7 +3,7 @@
 # server for the time, and is skipped when that doesn't answer. The stand-in sits at SimplySign's
 # path, has its two fields and its Enter, and writes down what it was sent. Like a runner on a bad day it takes
 # Ctrl+A for a plain "a". Each case spoils one more thing. Should the two scripts ever disagree on that path, the
-# login script still can't install the real one: it gets no SHA-256 for it ("no stand-in" shows that).
+# login script still can't install the real one: it gets no SHA-256 for it ("no stand-in" shows that), or a wrong one.
 param([string]$Script = "$PSScriptRoot\certum-login.ps1", [string[]]$Only)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This puts a program at SimplySign''s path and runs only on a GitHub runner' }
@@ -122,6 +122,8 @@ $cases = @(
     @('clock ahead', 1, 0, 'This PC and 127.0.0.1 differ by (19|20|21) seconds. Nothing was sent'),
     @('clock behind', 1, 0, 'This PC and 127.0.0.1 differ by -(19|20|21) seconds. Nothing was sent'),
     @('late answer', 1, 0, '127.0.0.1 didn''t say the time within 5 seconds, three times. Nothing was sent'),
+    @('late and ahead', 1, 0, 'This PC and 127.0.0.1 differ by (8|9) seconds. Nothing was sent'),
+    @('another clock', 1, 0, 'Another time server is for the tests, which can''t install SimplySign. Nothing was sent'),
     @('unreadable', 1, 0, 'e-mail address reads back empty or not at all'),
     @('other form', 1, 0, 'doesn''t have the two fields this knows'),
     @('restless', 1, 0, 'The cursor doesn''t stay in SimplySign''s field for the code. Nothing was sent'),
@@ -147,12 +149,12 @@ try {
         if ($fill) { $env:CERTUM_USERNAME = $env:CERTUM_TOTP_SECRET = $null } else { $env:CERTUM_USERNAME = $account; $env:CERTUM_TOTP_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ' }
         $env:GITHUB_OUTPUT = "$work\output.txt"; $env:GITHUB_ENV = "$work\env.txt"
         # A refused login brings no certificate; the others find the stand-in's.
-        $arguments = @('-NoProfile', '-File', $Script, '-Subject', $(if ($mode -eq 'refused') { 'CN=Nobody' } else { $subject }), '-TimeoutSeconds', '20', '-MsiSha256', 'none')
+        $arguments = @('-NoProfile', '-File', $Script, '-Subject', $(if ($mode -eq 'refused') { 'CN=Nobody' } else { $subject }), '-TimeoutSeconds', '20', '-MsiSha256', $(if ($mode -eq 'another clock') { '0' * 64 } else { 'none' }))
         Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue
         if ($fill) { $arguments += '-FillOnly', '3' } elseif ($mode -eq 'fill zero') { $arguments += '-FillOnly', '0' }
         if ($mode -ne 'server time') { $arguments += '-TimeServer', $clock }
-        [Clock]::Ahead = switch ($mode) { 'clock ahead' { -20 } 'clock behind' { 20 } 'late answer' { -8 } default { 0 } }
-        [Clock]::Late = if ($mode -eq 'late answer') { 9 } else { 0 }
+        [Clock]::Ahead = switch ($mode) { 'clock ahead' { -20 } 'clock behind' { 20 } { $_ -in 'late answer', 'late and ahead' } { -8 } default { 0 } }
+        [Clock]::Late = switch ($mode) { 'late answer' { 9 } 'late and ahead' { 4 } default { 0 } }
         if ($mode -eq 'covered') { Copy-Item "$work\stand-in.exe" "$work\cover.exe"; Start-Process "$work\cover.exe" }
         $watch = [Diagnostics.Stopwatch]::StartNew()
         $log = (& pwsh @arguments 2>&1 | Out-String); $code = $LASTEXITCODE

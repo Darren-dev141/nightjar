@@ -15,10 +15,11 @@
 # presses Enter. The characters go straight to the fields, not through the keyboard: typed keys lost
 # their Ctrl, and an "a" for "select all" ended up in front of the address (23 December 2026).
 # Enter is the only key this ever presses, once, and only when both fields read back exactly right,
-# the window is in front, the cursor is in the code's field and the code is still valid for 3 seconds.
+# the window is in front, the cursor is in the code's field and the code is still valid for 6 seconds.
 # Otherwise it stops without sending, after a few tries where another one can help, as it does when it
 # can't find or read the fields or when this PC's clock is more than 5 seconds off. "Sending the login"
-# is the last line before Enter: without it in the log nothing was sent, and the job may run again.
+# is the last line before Enter: a log that ends with this script's own error and doesn't have that line
+# says that nothing was sent, and the job may run again. A log that just breaks off says nothing.
 # Wrong codes lock the account: a login that is refused or brings no certificate prints which windows
 # are open and what SimplySign's say. Don't run the job again then; the maintainer looks at the
 # account first. Rubylight and Nightjar share the account and nothing keeps their jobs apart: never
@@ -80,6 +81,7 @@ if ($FillOnly) {
 if ($account -match '[\x00-\x1F]') { throw 'The account has a control character in it' }
 if ($key.Length -lt 10) { throw 'The TOTP secret is too short' }
 if (!$FillOnly) {
+    if ($PSBoundParameters.ContainsKey('TimeServer') -and $MsiSha256 -match '^[0-9a-f]{64}$') { throw 'Another time server is for the tests, which can''t install SimplySign. Nothing was sent, no login was used' }
     # A code from a clock that is off is a wrong code. Certum's file server says the time; github.com's answers
     # can be stored ones, 12 seconds old.
     $server = ([uri]$TimeServer).Host
@@ -93,7 +95,9 @@ if (!$FillOnly) {
         } catch { Start-Sleep -Seconds 2 }
     }
     if (!$there) { throw "$server didn't say the time within 5 seconds, three times. Nothing was sent, no login was used" }
-    if ($there -lt $asked.AddSeconds(-5) -or $there -gt $answered.AddSeconds(5)) { throw "This PC and $server differ by $([int]($asked - $there).TotalSeconds) seconds. Nothing was sent, no login was used" }
+    # The server said it somewhere between the two: within 5 seconds of both, or this doesn't know.
+    $ahead = if ($there -lt $answered.AddSeconds(-5)) { $answered - $there } elseif ($there -gt $asked.AddSeconds(5)) { $asked - $there }
+    if ($ahead) { throw "This PC and $server differ by $([int]$ahead.TotalSeconds) seconds. Nothing was sent, no login was used" }
 }
 
 # SimplySign Desktop, pinned by version and SHA-256, signed by its publisher.
@@ -311,7 +315,7 @@ function Test-Login([IntPtr]$Window, [IntPtr[]]$Fields, [string]$Code) {
     elseif ($difference = Get-Difference $Fields[1] $Code) { "SimplySign's field for the code $difference" }
     elseif ([CertumWindow]::GetForegroundWindow() -ne $Window) { "SimplySign's login window doesn't stay in front" }
     elseif (![CertumWindow]::HasFocus($Fields[1])) { "The cursor doesn't stay in SimplySign's field for the code" }
-    elseif (!$FillOnly -and $Code -cne (Get-Totp $key ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 3))) { 'The code ran out before it could be sent' }
+    elseif (!$FillOnly -and $Code -cne (Get-Totp $key ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 6))) { 'The code ran out before it could be sent' }
     else { '' }
 }
 function Get-Certificate {
