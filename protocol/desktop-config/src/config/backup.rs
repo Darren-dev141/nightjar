@@ -874,7 +874,7 @@ mod tests {
             old.put(name, r#"{"x":"STAYS"}"#);
         }
         old.put(PAD_SHORTCUTS_FILE, r#"{"version":1,"data":[]}"#);
-        let bytes = collect(&old.0, true, "8.0.3", 1).unwrap();
+        let bytes = collect(&old.0, true, "8.1.0", 1).unwrap();
         let text = String::from_utf8(bytes).unwrap();
         assert!(!text.contains("STAYS"));
         assert!(text.contains(PAD_SHORTCUTS_FILE));

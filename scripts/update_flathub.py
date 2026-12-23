@@ -44,7 +44,7 @@ WATCHED = (
 def check_tag(tag: str) -> str:
     """Flathub's stable repository takes stable releases only."""
     if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
-        raise ValueError(f"{tag!r} is not a stable release tag such as v8.0.3")
+        raise ValueError(f"{tag!r} is not a stable release tag such as v8.1.0")
     return tag
 
 

@@ -8,9 +8,7 @@ When `release.yml` publishes a tag `vX.Y.Z`, `scripts/extract_release_notes.py` 
 - Structure each `## New in X.Y.Z` section into three tiers: a 1–2 sentence upgrade summary, `## What's new` / `## Fixes` (with contributor credits `Thanks to **Name** (@login, #N).` above the fold), and `<details><summary>Under the hood</summary>`.
 - Use full GitHub URLs (`https://github.com/RamazanKara/Rubylight/issues/N`) whenever referencing an issue or PR in the Rubylight host repository.
 
-## Unreleased
-
-<!-- DRAFT for 8.1. At the release, rename this heading to "New in 8.1.0". Every bullet is one line. CHECK at the end of a line: settle it before the release. List them: grep -n '<!--' client/RELEASE_NOTES.md. No mark may be left at the release, this one included. The paragraph about the Mac, iPhone and Apple TV files is added by release.yml. -->
+## New in 8.1.0
 
 **Nightjar 8.1 has a new look and a red icon on every device, with your last game right on Home. Your controls stay steadier on a poor connection, and away from home it finds your PC sooner.** Coming from Moonlight, you no longer have to pair your PCs again.
 

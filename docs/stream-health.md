@@ -44,7 +44,7 @@ Nothing changes by itself, nothing shows during a stream and nothing leaves the 
 
 ## Colors of HDR games
 
-Some games ask the graphics card's driver for an HDR display instead of asking Windows, among them Elden Ring, Sekiro, Armored Core VI, the Resident Evil 2 and 3 remakes and Atomfall. On a virtual display their HDR switch stays gray. On a real HDR display it works, but Windows still calls the picture an ordinary one, so the stream can look washed out. A PC that recognizes this (Rubylight 8.0.3) says so on the first page of the Control Center and in the Stream Doctor, with one button right under the text:
+Some games ask the graphics card's driver for an HDR display instead of asking Windows, among them Elden Ring, Sekiro, Armored Core VI, the Resident Evil 2 and 3 remakes and Atomfall. On a virtual display their HDR switch stays gray. On a real HDR display it works, but Windows still calls the picture an ordinary one, so the stream can look washed out. A PC that recognizes this (Rubylight 8.1) says so on the first page of the Control Center and in the Stream Doctor, with one button right under the text:
 
 - **Read as HDR10**: the PC reads this stream's picture as HDR10. It is a guess from the picture, so nothing changes until you press it. If the colors look wrong afterwards, press **Undo**. It lasts for this stream.
 - **Play on** the PC's HDR display **next time**: from the game's next start, the PC plays it on its real HDR display. Turn HDR on in the game then. The PC saves this for the game, and **Undo** puts the game's earlier settings back. It needs **Host control** for this device in the PC's web UI.

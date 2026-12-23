@@ -2254,7 +2254,7 @@ fn finish_pending_video_reply(
 }
 
 /// The host refused a layout. The connection stays, with its sound, clipboard and files.
-/// A host before 8.0.3 closes it itself, which the next read shows.
+/// A host before 8.1 closes it itself, which the next read shows.
 fn refuse_video(
     state: &mut WorkSessionState,
     wanted_workspace: bool,
@@ -9111,7 +9111,7 @@ mod tests {
             .with(opened.handle, WorkSessionState::surface_json)
             .unwrap();
         assert_eq!(surface_snapshot(opened.handle).unwrap().surfaces.len(), 1);
-        // The window may still be there. A host before 8.0.3 closes the connection now.
+        // The window may still be there. A host before 8.1 closes the connection now.
         let refused = poll_until(opened.handle, "video_waiting");
         assert_eq!(refused.service.as_deref(), Some("video"));
         assert!(!refused.negotiation_pending);
