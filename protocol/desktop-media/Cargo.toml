@@ -73,6 +73,9 @@ objc2 = "0.5"
 [target.'cfg(any(target_os = "ios", target_os = "tvos"))'.dependencies]
 sdl3-sys = { version = "0.7", default-features = false, features = ["no-link"] }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.5"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 sdl3-sys = { version = "0.7", default-features = false, features = ["build-from-source-static"] }
 zbus = { version = "5.19", default-features = false, features = ["tokio", "blocking-api"] }

@@ -164,7 +164,7 @@ pub fn remake_keeps(made: Option<&str>, space_kept: bool, kind: &str, out_of_tim
 
 /// Whether `renderer` draws in scRGB (`SDL_COLORSPACE_SRGB_LINEAR`), as one made for the GPU
 /// renderer's start is.
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "ios"))]
 pub fn renderer_linear(renderer: *mut SDL_Renderer) -> bool {
     // SAFETY: a live renderer; the call only reads its properties.
     let space = unsafe { SDL_GetNumberProperty(SDL_GetRendererProperties(renderer), SDL_PROP_RENDERER_OUTPUT_COLORSPACE_NUMBER, 0) };
@@ -173,7 +173,7 @@ pub fn renderer_linear(renderer: *mut SDL_Renderer) -> bool {
 
 /// The Metal layer of a live SDR `renderer`. None for an HDR one, whose layer SDL sets up, and for
 /// SDL's GPU renderer, which has a layer of its own.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub fn sdr_layer(renderer: *mut SDL_Renderer) -> Option<std::ptr::NonNull<std::ffi::c_void>> {
     // SAFETY: a live renderer.
     let layer = std::ptr::NonNull::new(unsafe { SDL_GetRenderMetalLayer(renderer) })?;
@@ -498,7 +498,7 @@ pub fn create_renderer_with(window: *mut SDL_Window, shaders: bool, _: bool) -> 
             let used = SDL_GetBooleanProperty(SDL_GetWindowProperties(window), HIGHLIGHT_SHOULDER_USED.as_ptr(), false);
             eprintln!("nightjar: Duo video shaders: {}", if used { "in use" } else { "SDL's own, the shaders did not compile" });
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         if !renderer.is_null()
             && let Some(layer) = sdr_layer(renderer)
             && crate::mac_layer::leave_hdr(layer)

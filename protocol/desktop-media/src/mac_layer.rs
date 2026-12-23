@@ -1,4 +1,5 @@
-//! The Metal layer SDL draws a Mac's picture into, given back by HDR.
+//! The Metal layer SDL draws the picture into on a Mac, an iPhone and an iPad, given back by HDR. On an
+//! Apple TV SDL draws no HDR, so nothing is left behind there.
 //!
 //! SDL keeps one layer for a window and uses it again for every Metal renderer it makes there. For HDR
 //! it gives the layer 16-bit pixels, linear sRGB and the display's extended range, and for SDR it sets
@@ -8,8 +9,8 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 
 use objc2::encode::{Encoding, RefEncode};
-use objc2::msg_send;
 use objc2::runtime::AnyObject;
+use objc2::{msg_send, sel};
 
 /// What CoreGraphics' `CGColorSpaceRef` points to.
 #[repr(C)]
@@ -42,8 +43,11 @@ pub unsafe fn state(layer: NonNull<c_void>) -> State {
     // SAFETY: the caller's layer; these only read it.
     unsafe {
         let space: *mut CGColorSpace = msg_send![layer, colorspace];
+        // iPhones and iPads know it since iOS 16, and SDL draws HDR only there.
+        let known: bool =
+            msg_send![layer, respondsToSelector: sel!(wantsExtendedDynamicRangeContent)];
         State {
-            extended_range: msg_send![layer, wantsExtendedDynamicRangeContent],
+            extended_range: known && msg_send![layer, wantsExtendedDynamicRangeContent],
             pixel_format: msg_send![layer, pixelFormat],
             names_a_color_space: !space.is_null(),
         }

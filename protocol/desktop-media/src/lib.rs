@@ -43,7 +43,7 @@ pub mod linux_video;
     allow(dead_code)
 )]
 pub mod mac_display;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod mac_layer;
 pub mod media;
 pub mod mp4;
