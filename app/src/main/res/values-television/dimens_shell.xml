@@ -8,4 +8,9 @@
     <dimen name="section_head_gap">2dp</dimen>
     <!-- The shell bar's first tab, the top app bar's title and the page content share one edge, 80dp from the screen. -->
     <dimen name="shell_inset">@dimen/space_s</dimen>
+    <!-- No finger has to hit the bar's controls here: they are lower, and the page starts higher. Their middle stays where it was,
+         36dp under the edge: the words keep out of the overscan. -->
+    <dimen name="shell_item_height">40dp</dimen>
+    <dimen name="shell_top_height">64dp</dimen>
+    <dimen name="shell_top_shift">4dp</dimen>
 </resources>

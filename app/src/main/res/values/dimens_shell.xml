@@ -4,6 +4,9 @@
     <dimen name="shell_overscan_horizontal">0dp</dimen>
     <!-- The bar of a wide window and a TV; a phone's is nj_size_tab_bar_height. -->
     <dimen name="shell_top_height">72dp</dimen>
+    <!-- The bar's controls, and how far under the bar's middle theirs is. -->
+    <dimen name="shell_item_height">@dimen/touch_target</dimen>
+    <dimen name="shell_top_shift">0dp</dimen>
     <dimen name="shell_overscan_vertical">0dp</dimen>
     <!-- How far a shelf heading's target reaches past its words, and the target at its end past its icon. A TV has neither: its targets
          keep out of the overscan. -->

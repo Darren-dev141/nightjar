@@ -122,7 +122,7 @@ public final class ShellBar {
                 params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             } else {
                 if (large) button.setPaddingRelative(Math.round(14 * density), 0, Math.round(14 * density), 0);
-                params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, bar.getResources().getDimensionPixelSize(R.dimen.touch_target));
+                params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, bar.getResources().getDimensionPixelSize(R.dimen.shell_item_height));
                 params.setMarginStart(i == 0 ? 0 : Math.round(2 * density));
             }
             items.addView(button, params);

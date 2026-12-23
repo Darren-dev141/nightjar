@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The PC picker: whether the PC answers, its name, and that there is more behind it. -->
 <com.limelight.ui.GlassSurface xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/home_pc"
-    android:layout_width="wrap_content" android:layout_height="@dimen/touch_target"
+    android:layout_width="wrap_content" android:layout_height="@dimen/shell_item_height"
     android:focusable="true" android:clickable="true" android:defaultFocusHighlightEnabled="false" android:visibility="gone">
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal"
         android:gravity="center_vertical" android:paddingStart="18dp" android:paddingEnd="14dp">

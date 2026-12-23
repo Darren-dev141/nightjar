@@ -15,7 +15,7 @@ import com.limelight.R;
 public final class ShellTopBar extends ViewGroup {
     private static final int MAX_WIDTH = 1760, PICKER_LEAST = 120;
     private final PageMetrics metrics;
-    private final int markGap, brandEnd, endGap;
+    private final int markGap, brandEnd, endGap, shift;
     private View mark, name, tabs, search, picker;
 
     public ShellTopBar(Context context, AttributeSet attrs) {
@@ -24,6 +24,7 @@ public final class ShellTopBar extends ViewGroup {
         markGap = metrics.px(metrics.large ? 10 : 8);
         brandEnd = metrics.px(metrics.large ? 20 : 12);
         endGap = metrics.px(8);
+        shift = getResources().getDimensionPixelSize(R.dimen.shell_top_shift);
         setClipChildren(false);
         setClipToPadding(false);
     }
@@ -111,7 +112,7 @@ public final class ShellTopBar extends ViewGroup {
         int w = view.getMeasuredWidth(), h = view.getMeasuredHeight();
         int start = side + at;
         int left = rtl ? width - getPaddingRight() - start - w : getPaddingLeft() + start;
-        int top = getPaddingTop() + (getHeight() - getPaddingTop() - getPaddingBottom() - h) / 2;
+        int top = getPaddingTop() + (getHeight() - getPaddingTop() - getPaddingBottom() - h) / 2 + shift;
         view.layout(left, top, left + w, top + h);
         return at + w;
     }

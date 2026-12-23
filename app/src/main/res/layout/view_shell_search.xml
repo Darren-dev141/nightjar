@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <com.limelight.ui.GlassSurface xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/home_search"
-    android:layout_width="@dimen/touch_target" android:layout_height="@dimen/touch_target"
+    android:layout_width="@dimen/shell_item_height" android:layout_height="@dimen/shell_item_height"
     android:focusable="true" android:clickable="true" android:defaultFocusHighlightEnabled="false"
     android:contentDescription="@string/library_search">
     <ImageView android:layout_width="21dp" android:layout_height="21dp" android:layout_gravity="center"

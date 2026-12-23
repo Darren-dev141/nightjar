@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <com.limelight.ui.ShellItem xmlns:android="http://schemas.android.com/apk/res/android"
     style="@style/Widget.Nightjar.ShellItem"
-    android:layout_width="wrap_content" android:layout_height="@dimen/touch_target" />
+    android:layout_width="wrap_content" android:layout_height="@dimen/shell_item_height" />
