@@ -1,5 +1,5 @@
 //! That a stream is decoded in software (`Notice::DecoderFallback`), said in two ways: for the
-//! rest of the stream in the statistics and the Control Center ("SW decode"), and for a few
+//! rest of the stream in the Control Center ("SW decode") and the statistics ("SW"), and for a few
 //! seconds in a badge on the picture (`nightjar_desktop_ui::ui::stream_hud::sw_decode_badge`).
 //! The badge shows whatever **Hide connection warnings** says, which is on by default: no stream
 //! falls back without a word. The overlay asks only for the badge on show, so once it is gone

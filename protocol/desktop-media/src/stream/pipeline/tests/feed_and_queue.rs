@@ -637,7 +637,7 @@ fn pictures_the_presenter_cannot_show_from_software_end_the_stream_saying_why() 
     assert_eq!(shared.present_refused.load(Ordering::Relaxed), 0, "taken");
 }
 
-/// `Notice::DecoderFallback` puts a badge on the picture, and "SW decode" in the statistics for
+/// `Notice::DecoderFallback` puts a badge on the picture, and "SW decode" in the Control Center for
 /// the rest of the stream, so only a software decoder may send it.
 #[test]
 fn only_a_software_decoder_that_takes_over_is_called_software_decoding() {
