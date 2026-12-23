@@ -64,4 +64,6 @@
     <string name="controller_test_rumble_try_failed">このコントローラーを振動させる方法が見つかりませんでした。振動はオフのままです。</string>
     <string name="controller_test_rumble_try_not_felt">このコントローラーの振動はオフのままです。コントローラー本体の振動の強さが0になっている場合は、上げてからもう一度お試しください。</string>
     <string name="controller_test_rumble_forget">振動をオフに戻す</string>
+    <string name="controller_test_rumble_try_left">振動を試している間に、コントローラーの接続が切れました。自動で戻らない場合は、つなぎ直してください。そのあと、もう一度「振動を試す」を選んでください。</string>
+    <string name="controller_test_rumble_try_not_asked">AndroidのUSBアクセスの確認が表示されませんでした。USBアクセスがないと振動を試せません。コントローラーをつなぎ直してから、もう一度「振動を試す」を選んでください。</string>
 </resources>

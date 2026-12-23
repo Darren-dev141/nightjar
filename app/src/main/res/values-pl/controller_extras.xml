@@ -64,4 +64,6 @@
     <string name="controller_test_rumble_try_failed">Nightjar nie znalazł sposobu na uruchomienie wibracji tego kontrolera. Jego wibracje pozostają wyłączone.</string>
     <string name="controller_test_rumble_try_not_felt">Wibracje tego kontrolera pozostają wyłączone. Jeśli siła wibracji ustawiona w samym kontrolerze wynosi 0, zwiększ ją i spróbuj ponownie.</string>
     <string name="controller_test_rumble_forget">Wyłącz ponownie wibracje</string>
+    <string name="controller_test_rumble_try_left">Kontroler rozłączył się, gdy Nightjar wypróbowywał jego wibracje. Jeśli nie wróci sam, podłącz go ponownie. Potem jeszcze raz wybierz „Wypróbuj wibracje”.</string>
+    <string name="controller_test_rumble_try_not_asked">Android nie pokazał pytania o dostęp do USB, a bez niego Nightjar nie może wypróbować wibracji. Podłącz kontroler ponownie i jeszcze raz wybierz „Wypróbuj wibracje”.</string>
 </resources>

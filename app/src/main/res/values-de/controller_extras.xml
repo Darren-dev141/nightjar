@@ -62,4 +62,6 @@
     <string name="controller_test_rumble_try_failed">Nightjar hat keinen Weg gefunden, diesen Controller vibrieren zu lassen. Seine Vibration bleibt aus.</string>
     <string name="controller_test_rumble_try_not_felt">Die Vibration dieses Controllers bleibt aus. Wenn seine eigene Vibrationsstärke auf 0 steht, erhöhe sie und versuche es noch einmal.</string>
     <string name="controller_test_rumble_forget">Vibration wieder ausschalten</string>
+    <string name="controller_test_rumble_try_left">Der Controller hat die Verbindung getrennt, während Nightjar seine Vibration ausprobiert hat. Wenn er nicht von selbst zurückkommt, schließe ihn neu an. Wähle dann noch einmal „Vibration ausprobieren“.</string>
+    <string name="controller_test_rumble_try_not_asked">Android hat seine Frage nach dem USB-Zugriff nicht gezeigt. Ohne diesen Zugriff kann Nightjar die Vibration nicht ausprobieren. Schließe den Controller neu an und wähle noch einmal „Vibration ausprobieren“.</string>
 </resources>

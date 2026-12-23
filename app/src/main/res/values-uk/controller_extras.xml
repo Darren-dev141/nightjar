@@ -64,4 +64,6 @@
     <string name="controller_test_rumble_try_failed">Nightjar не знайшов способу ввімкнути вібрацію цього контролера. Його вібрація залишається вимкненою.</string>
     <string name="controller_test_rumble_try_not_felt">Вібрація цього контролера залишається вимкненою. Якщо сила вібрації в самому контролері дорівнює 0, збільште її та спробуйте ще раз.</string>
     <string name="controller_test_rumble_forget">Знову вимкнути вібрацію</string>
+    <string name="controller_test_rumble_try_left">Контролер від’єднався, поки Nightjar пробував його вібрацію. Якщо він не повернеться сам, під’єднайте його знову. Потім ще раз виберіть «Спробувати вібрацію».</string>
+    <string name="controller_test_rumble_try_not_asked">Android не показав запит на доступ до USB, а без нього Nightjar не може спробувати вібрацію. Під’єднайте контролер знову та ще раз виберіть «Спробувати вібрацію».</string>
 </resources>

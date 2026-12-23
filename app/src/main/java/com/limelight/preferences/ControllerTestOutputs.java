@@ -157,20 +157,23 @@ final class ControllerTestOutputs {
         this.lightsNote = lightsNote;
         this.trial = new ControllerRumbleTrial(context, usbManager, handler, companionIoExecutor,
                 new ControllerRumbleTrial.Page() {
-            @Override public boolean shows(UsbDevice device) {
-                InputDevice current = deviceSupplier.get();
-                return !paused && !destroyed && current != null && usbSupplier.get() == null
-                        && current.getVendorId() == device.getVendorId()
-                        && current.getProductId() == device.getProductId();
+            @Override public boolean inFront() {
+                return !paused && !destroyed;
             }
 
-            @Override public void requestPermission(UsbDevice device) {
-                requestCompanionPermission(device);
+            @Override public boolean covered() {
+                return !inFront() || !rumbleActions.hasWindowFocus();
+            }
+
+            @Override public boolean requestPermission(UsbDevice device) {
+                return requestCompanionPermission(device);
             }
 
             @Override public void noteChanged() {
-                UsbDevice device = usbSupplier.get() == null ? trial.candidate(deviceSupplier.get()) : null;
-                if (device != null) setNote(rumbleNote, rumbleNoteWith(trial.note(device)));
+                InputDevice current = deviceSupplier.get();
+                UsbDevice device = usbSupplier.get() == null ? trial.candidate(current) : null;
+                int text = device != null ? trial.note(device) : usbSupplier.get() == null ? trial.goneNote(current) : 0;
+                if (text != 0) setNote(rumbleNote, rumbleNoteWith(text));
             }
 
             @Override public void felt(UsbDevice device, GameSirHidRumbleSink sink) {
@@ -531,7 +534,8 @@ final class ControllerTestOutputs {
         }
     }
 
-    private void requestCompanionPermission(UsbDevice dev) {
+    /** False if Android refused to take the question. */
+    private boolean requestCompanionPermission(UsbDevice dev) {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             flags |= PendingIntent.FLAG_MUTABLE;
@@ -541,8 +545,10 @@ final class ControllerTestOutputs {
         PendingIntent pi = PendingIntent.getBroadcast(context, dev.getDeviceId(), intent, flags);
         try {
             usbManager.requestPermission(dev, pi);
+            return true;
         } catch (RuntimeException e) {
             LimeLog.warning("Controller test USB rumble permission request failed: " + e.getMessage());
+            return false;
         }
     }
 
@@ -733,7 +739,8 @@ final class ControllerTestOutputs {
         if (canRumble && rumbleDisabledForStreams) {
             rumbleText = context.getString(R.string.controller_test_rumble_disabled_note);
         }
-        setNote(rumbleNote, untried != null ? rumbleNoteWith(trial.note(untried)) : rumbleText);
+        int trialText = untried != null ? trial.note(untried) : usbController == null ? trial.goneNote(device) : 0;
+        setNote(rumbleNote, trialText != 0 ? rumbleNoteWith(trialText) : rumbleText);
         boolean lightsApi = usbController != null || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
         setNote(lightsNote, lightActions.getChildCount() > 0 ? null : !anyController ?
                 context.getString(R.string.controller_test_waiting_short) : lightsApi ?

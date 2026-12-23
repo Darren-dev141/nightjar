@@ -64,4 +64,6 @@
     <string name="controller_test_rumble_try_failed">Nightjar 找不到讓此控制器震動的方法。它的震動維持關閉。</string>
     <string name="controller_test_rumble_try_not_felt">此控制器的震動維持關閉。如果控制器本身的震動強度設為 0，請調高後再試一次。</string>
     <string name="controller_test_rumble_forget">重新關閉震動</string>
+    <string name="controller_test_rumble_try_left">Nightjar 嘗試震動時，控制器中斷了連線。如果它沒有自動恢復，請重新連接，然後再次選擇「試試震動」。</string>
+    <string name="controller_test_rumble_try_not_asked">Android 沒有顯示 USB 存取權限的詢問，沒有此權限 Nightjar 就無法嘗試震動。請重新連接控制器，然後再次選擇「試試震動」。</string>
 </resources>

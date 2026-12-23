@@ -64,4 +64,6 @@
     <string name="controller_test_rumble_try_failed">Nightjar n’a trouvé aucun moyen de faire vibrer cette manette. Ses vibrations restent désactivées.</string>
     <string name="controller_test_rumble_try_not_felt">Les vibrations de cette manette restent désactivées. Si l’intensité réglée sur la manette elle-même est à 0, augmentez-la et réessayez.</string>
     <string name="controller_test_rumble_forget">Désactiver à nouveau les vibrations</string>
+    <string name="controller_test_rumble_try_left">La manette s’est déconnectée pendant que Nightjar essayait ses vibrations. Si elle ne revient pas d’elle-même, reconnectez-la. Choisissez ensuite à nouveau « Essayer les vibrations ».</string>
+    <string name="controller_test_rumble_try_not_asked">Android n’a pas affiché sa question sur l’accès USB. Sans cet accès, Nightjar ne peut pas essayer les vibrations. Reconnectez la manette, puis choisissez à nouveau « Essayer les vibrations ».</string>
 </resources>

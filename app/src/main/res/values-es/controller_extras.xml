@@ -64,4 +64,6 @@
     <string name="controller_test_rumble_try_failed">Nightjar no ha encontrado la forma de hacer vibrar este mando. Su vibración sigue desactivada.</string>
     <string name="controller_test_rumble_try_not_felt">La vibración de este mando sigue desactivada. Si la intensidad de vibración del propio mando está en 0, súbela y vuelve a intentarlo.</string>
     <string name="controller_test_rumble_forget">Volver a desactivar la vibración</string>
+    <string name="controller_test_rumble_try_left">El mando se ha desconectado mientras Nightjar probaba su vibración. Si no vuelve solo, conéctalo de nuevo. Después, elige otra vez «Probar la vibración».</string>
+    <string name="controller_test_rumble_try_not_asked">Android no ha mostrado su pregunta sobre el acceso USB, y sin él Nightjar no puede probar la vibración. Conecta de nuevo el mando y elige otra vez «Probar la vibración».</string>
 </resources>

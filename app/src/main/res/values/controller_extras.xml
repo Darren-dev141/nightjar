@@ -64,4 +64,6 @@
     <string name="controller_test_rumble_try_failed">Nightjar found no way to make this controller vibrate. Rumble stays off for it.</string>
     <string name="controller_test_rumble_try_not_felt">Rumble stays off for this controller. If its own vibration strength is set to 0, raise it and try again.</string>
     <string name="controller_test_rumble_forget">Turn rumble off again</string>
+    <string name="controller_test_rumble_try_left">The controller disconnected while Nightjar tried its rumble. If it doesn’t come back by itself, connect it again. Then choose Try rumble once more.</string>
+    <string name="controller_test_rumble_try_not_asked">Android didn’t show its question about USB access, and Nightjar can’t try the rumble without it. Connect the controller again, then choose Try rumble once more.</string>
 </resources>

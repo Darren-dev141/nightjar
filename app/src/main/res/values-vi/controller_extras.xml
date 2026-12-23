@@ -64,4 +64,6 @@
     <string name="controller_test_rumble_try_failed">Nightjar không tìm được cách làm tay cầm này rung. Tính năng rung của tay cầm vẫn tắt.</string>
     <string name="controller_test_rumble_try_not_felt">Tính năng rung của tay cầm này vẫn tắt. Nếu độ rung đặt trên chính tay cầm là 0, hãy tăng lên rồi thử lại.</string>
     <string name="controller_test_rumble_forget">Tắt rung trở lại</string>
+    <string name="controller_test_rumble_try_left">Tay cầm đã ngắt kết nối khi Nightjar đang thử rung. Nếu tay cầm không tự kết nối lại, hãy kết nối lại. Sau đó chọn “Thử rung” một lần nữa.</string>
+    <string name="controller_test_rumble_try_not_asked">Android không hiện câu hỏi về quyền truy cập USB. Không có quyền này, Nightjar không thể thử rung. Hãy kết nối lại tay cầm rồi chọn “Thử rung” một lần nữa.</string>
 </resources>

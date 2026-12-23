@@ -64,4 +64,6 @@
     <string name="controller_test_rumble_try_failed">Nightjar 没有找到让此手柄振动的方法。它的振动保持关闭。</string>
     <string name="controller_test_rumble_try_not_felt">此手柄的振动保持关闭。如果手柄自身的振动强度设为 0，请调高后再试。</string>
     <string name="controller_test_rumble_forget">重新关闭振动</string>
+    <string name="controller_test_rumble_try_left">Nightjar 尝试振动时，手柄断开了连接。如果它没有自动恢复，请重新连接，然后再次选择“试试振动”。</string>
+    <string name="controller_test_rumble_try_not_asked">Android 没有显示 USB 访问权限的询问，没有此权限 Nightjar 就无法尝试振动。请重新连接手柄，然后再次选择“试试振动”。</string>
 </resources>
