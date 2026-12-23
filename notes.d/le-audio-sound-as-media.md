@@ -1,2 +1,0 @@
-## en
-- **Bluetooth LE Audio earbuds that sound worse during a stream ([#441](https://github.com/RamazanKara/nightjar/issues/441)):** with such earbuds connected, **Settings → Audio** now has **Play sound as media**. The stream's sound is then played as media, like a music app's, instead of as a game's. It can add a little delay. 8.1.0 told you to give back the microphone permission. That was wrong, and the button is gone.

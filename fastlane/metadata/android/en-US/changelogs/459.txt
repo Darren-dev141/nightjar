@@ -1,0 +1,10 @@
+Choose a game's picture: from SteamGridDB with your own key or a photo.
+Turn on Lossless Scaling's generated frames while you play.
+Split screen: two games from two PCs.
+Balanced and Smoothest move more evenly.
+Grid or list for each PC's games.
+Settings show more at once on a TV.
+Work works with several programs open.
+Work's picture no longer breaks into blocks.
+Streams go on if a firewall blocks the control connection.
+A controller or remote no longer lands on plain text.

@@ -8,6 +8,79 @@ When `release.yml` publishes a tag `vX.Y.Z`, `scripts/extract_release_notes.py` 
 - Structure each `## New in X.Y.Z` section into three tiers: a 1–2 sentence upgrade summary, `## What's new` / `## Fixes` (with contributor credits `Thanks to **Name** (@login, #N).` above the fold), and `<details><summary>Under the hood</summary>`.
 - Use full GitHub URLs (`https://github.com/RamazanKara/Rubylight/issues/N`) whenever referencing an issue or PR in the Rubylight host repository.
 
+## New in 8.1.1
+
+**On Windows, Mac and Linux, Work no longer stays black. You can choose the picture of every game yourself, and on Android, 120 fps runs more evenly on a 120 Hz screen.** For smooth windows and working dialogs in Work, update your PC to [Rubylight 8.1.1](https://github.com/RamazanKara/Rubylight/releases/tag/v8.1.1) too.
+
+### What's new
+
+- **Choose a game's picture:** **Choose picture** in a game's options gives it another cover on this device, **Desktop** too: one from SteamGridDB with your own free key, one of your own pictures (not on a TV), or Nightjar's tile. **Automatic** brings the usual one back.
+- **Choose picture on Windows, Mac, Linux, iPhone and iPad, too:** It is in a game's options there as well, with the same choices.
+- **Switch on generated frames while you play:** With Lossless Scaling on your Rubylight PC, turn on **Generate frames** in the Control Center's **Picture** section and pick a **Game frame rate**, such as 60 for a game locked to 60 fps. The PC remembers both for each game. Generated frames add delay, so leave them off where a fast reaction counts. This needs Rubylight 8.1.1 and **Host control** for your device in its console.
+- **Split screen with two PCs:** Two games from two different PCs share one screen, side by side or one above the other, each with its own controllers and sound. Start it with **Split screen** beside the PC selector on Home, or add the second PC from the Control Center. It works on Windows, Mac and Linux, and on most phones and tablets from Android 12L on. Thanks to **karsyboy** (@karsyboy, [#343](https://github.com/RamazanKara/Rubylight/pull/343)).
+- **Grid or list for a PC's games (Android):** A PC's game list now lets you choose its layout and the size of the covers, whatever streaming software the PC runs.
+- **No more grey picture for Desktop:** **Desktop** and **Steam Big Picture** get a tile in Nightjar's own look instead of the PC's old picture, also with other PCs such as Sunshine and Apollo.
+- **One package for every LG TV from 2018 on:** If you have webOS 4 and added Nightjar in Homebrew Channel, you don't have to change anything; the new package comes as a normal update.
+- **More than 1080p on LG TVs with webOS 4 ([#449](https://github.com/RamazanKara/nightjar/issues/449)):** Choose 1440p or 4K in **Settings**, and Nightjar uses the largest picture your TV can play. On an LG C8 from 2018, that's 4K at 60 fps. Above 1080p, the bitrate you set counts; left on automatic, Nightjar uses at most 50 Mbps there. If it stutters, choose 1080p. **Native** and **Automatic** stay at up to 1080p and 60 fps.
+- **"Set on this PC" (Android):** This page in a PC's settings, formerly "Synced profiles & PC overrides", lists what that PC has set for this device and for single games.
+
+### Fixes
+
+#### Work on Windows, Mac and Linux
+- **Work could stay black although the PC was ready to show it ([#443](https://github.com/RamazanKara/nightjar/issues/443)):** Nightjar lost the PC's answer and then said that the PC had refused. Now the picture comes.
+- **Work's windows stay open when another one opens or closes.** They used to close and come back, and lost their place, their size and the keyboard. This needs Rubylight 8.1.1 on the PC.
+- **Work's windows fit on your screen** when they open or grow, also when the PC's screen is larger than yours. The title bar stays in reach and shows the PC's name.
+- **Work's windows keep their shape, and a click lands where you see it.** Windows with another shape than the stream looked squashed, with black bars in them, and clicks landed beside the spot.
+- **In Work's app windows, Nightjar's toolbar is now a small arrow** at the upper edge. Click it or press **Ctrl+Alt+Shift+R** to open the toolbar. It used to lie over the top of the window, so fields and buttons under it couldn't be clicked.
+- **A new Work window opens with its picture.** It used to stand there black for up to a second.
+- **The bar in Work's window showed empty boxes** instead of letters. Now you can read it, in every language.
+- **If Work has no picture, Nightjar says why** and what helps, and keeps asking the PC.
+
+#### Windows, Mac and Linux
+- **Play over the internet works from a PC that runs Rubylight itself:** Nightjar on such a Windows PC now reaches your other PC, too.
+- **The Control Center's bitrate slider stays where you put it.** It no longer blinks or loses the controller's selection, and you can go on moving it while the PC answers. A list there closes when you pick with a controller, and the Library's filter lists move one line at a time. Thanks to **karsyboy** (@karsyboy, [#343](https://github.com/RamazanKara/Rubylight/pull/343)).
+- **Right colors after an HDR stream on a Mac, iPhone or iPad ([Rubylight #315](https://github.com/RamazanKara/Rubylight/issues/315)):** The next stream without HDR was too bright and pale until you restarted Nightjar, and so was Nightjar itself after the HDR calibration. Now both look right.
+- **Covers from SteamGridDB also show on Home and in All games.** If your PC has no cover for a game, the one Nightjar found with your own key used to show only in the PC's own list.
+- **The notice that the picture is decoded in software goes away after a few seconds ([#437](https://github.com/RamazanKara/nightjar/issues/437)).** It shows for about 8 seconds and used to stay for the whole stream. The Control Center still says **SW decode**.
+
+#### Android
+- **More even motion at 120 fps on a 120 Hz screen ([Rubylight #291](https://github.com/RamazanKara/Rubylight/issues/291)):** With **Balanced** or **Smoothest video** and **Render through Vulkan** off, many pictures were shown twice and others skipped. On an even connection, that happened 3 to 7 times a minute in our test instead of 55 to 98, and on an uneven one it's less frequent, too. In return, pictures show up to about 3 ms later, or up to 8 ms while they keep arriving just before the screen takes them.
+- **Smoothest video is more even on slower screens, too:** On a 60 Hz screen, 8 pictures a minute were shown twice in our test instead of 27. In return, pictures show 1.3 ms later on average, and up to 4.5 ms while a game's pictures drift past the moment the screen takes them. While they keep arriving just before it, it can be a whole refresh of the screen, 17 ms at 60 Hz.
+- **Balanced is more even on slower screens, too:** On a 60 Hz screen, 6 pictures a minute were shown twice in our test instead of 29. In return, pictures showed 0.9 ms later on average. Nightjar keeps that to about 2 ms in the long run, even if some pictures are then shown twice again.
+- **Work on Android works with several programs open.** It shows one window at a time. With Rubylight 8.1.1 on the PC, a program you start from Nightjar comes to the front. The switcher goes on to the next one.
+- **Launch in Work tells you when a program is already open.** It used to say that the operation is unavailable. With several windows open, the switcher takes you to the program.
+- **Work's picture on Android no longer breaks into blocks, stripes and wrong colors.** In 8.1.0, that happened in program windows as soon as more than a small part of one changed.
+- **In Work on Android, a tap lands where you see it.** It used to land beside the spot, most of all in small windows. Each window now also shows as large as your screen allows.
+- **With a mouse in Work on Android, a right click opens the menu.** Before, the right and middle buttons were swapped, and they stayed pressed on the PC.
+- **Work starts from a PC's own page, too:** Under **PCs**, a PC's **Work** tab said that this version of Nightjar can't start a Work session. Now it starts there as it does from Home.
+- **End workstation works at the first press,** also after you started a program in Work. Before, that first press was refused. **Apply displays** works right away then, too, without **Refresh displays** first.
+- **The last picture stays while a stream reconnects:** After a short drop, you see it with a small notice instead of the reconnect screen, for up to ten seconds or until you press **Back**. Thanks to **sparky3387** (@sparky3387, [#354](https://github.com/RamazanKara/Rubylight/pull/354)).
+- **Bluetooth LE Audio earbuds that sound worse during a stream ([#441](https://github.com/RamazanKara/nightjar/issues/441)):** With such earbuds connected, **Settings → Audio** now has the switch **Play sound as media**. Nightjar then plays the stream's sound as a music app does, which can add a little delay. What 8.1.0 said about the microphone permission was wrong, and its button is gone.
+- **A stream comes back after "I forgot my PIN" on the PC,** and your game starts again. This needs Rubylight 8.1.1 on the PC. Thanks to **sparky3387** (@sparky3387, [#350](https://github.com/RamazanKara/Rubylight/pull/350)).
+- **If somebody else has signed in to Windows before your stream comes back,** Nightjar says so and leaves it to you: **Try again** starts the game on that account. This needs Rubylight 8.1.1 on the PC.
+- **A controller or remote no longer lands on blocks of plain text,** such as while a game starts ([#448](https://github.com/RamazanKara/nightjar/issues/448)). The PIN screens show the selected row or key again.
+- **A tap opens the keyboard for a field that's already selected,** such as the one in Windows' Run window. With a mouse, only the left button does.
+- **On a TV, Settings shows more rows at once** at the same text size, and the bar on top is lower ([#445](https://github.com/RamazanKara/nightjar/issues/445)). **More settings** now selects its first entry instead of jumping past it.
+- **The bitrate settings follow the codec:** up to 8000 Mbps with PyroWave, 2000 with the others. Your PyroWave bitrate stays saved.
+- **The bitrate goes on adapting to the network after a reconnect.** It stopped if you had changed only the frame rate during the stream.
+- **When the PC can't show Work,** Nightjar says so and what helps. It used to say that no window was open.
+- **Report a problem says more about uneven motion:** how many pictures nobody saw, and how often one was shown again.
+- **Report a problem names the HDR format ([#360](https://github.com/RamazanKara/nightjar/issues/360)),** such as HDR10+, and says why HDR10+ or 4:4:4 wasn't used. Windows, Mac and Linux do the same, and their statistics now show packed 4:4:4 as 4:4:4 instead of 4:2:0.
+
+#### Every device
+- **Typing goes on while a Work window opens:** Nightjar holds what you type until the window is ready and sends it in order. Before, those letters were lost.
+- **Quick Suspend names the anti-cheat ([Rubylight #342](https://github.com/RamazanKara/Rubylight/issues/342)):** When one keeps the PC from pausing a game, Nightjar says which, if the PC has Rubylight 8.1.1. With **Auto Quick Suspend on sleep**, Android also tells you afterwards that the game kept running, and why.
+- **OLED black:** Groups of settings now stand out from the black page.
+- **A stream goes on when a firewall blocks its control connection.** **sparky3387** saw Windows do this on their PC when it changed the network from Public to Private. With Rubylight on the PC, Nightjar now moves to a new port after about 3 seconds. In 8.1.0, the stream ended after about 11. Thanks to **sparky3387** (@sparky3387, [#349](https://github.com/RamazanKara/Rubylight/pull/349)).
+- **The stream menu shows the right bitrate after Stream Doctor lowered it.** If the frame rate was changing at that moment, the old number came back.
+- **A game's page no longer shows a time to beat of thousands of hours.**
+
+<details><summary>Under the hood</summary>
+
+- A PC that rounds the bitrate got the same request every half second. The slider now keeps the PC's own number until you move it.
+
+</details>
+
 ## New in 8.1.0
 
 **Nightjar 8.1 has a new look and a red icon on every device, with your last game right on Home. Your controls stay steadier on a poor connection, and away from home it finds your PC sooner.** Coming from Moonlight, you no longer have to pair your PCs again.

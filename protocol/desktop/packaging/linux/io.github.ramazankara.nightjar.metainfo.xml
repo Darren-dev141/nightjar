@@ -68,6 +68,16 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="8.1.1" date="2026-12-23">
+      <url type="details">https://github.com/RamazanKara/nightjar/releases/tag/v8.1.1</url>
+      <description>
+        <p>
+          Work no longer stays black. Its windows open with their picture and fit on your
+          screen, and their bar can be read again. The bitrate slider stays where you put it,
+          and Desktop and Steam have a tile in Nightjar's own look.
+        </p>
+      </description>
+    </release>
     <release version="8.1.0" date="2026-12-23">
       <url type="details">https://github.com/RamazanKara/nightjar/releases/tag/v8.1.0</url>
       <description>
