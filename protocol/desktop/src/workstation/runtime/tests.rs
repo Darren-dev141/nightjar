@@ -1387,8 +1387,6 @@ fn loopback_wheel_pen_capability_gating_and_focus_loss_pen_lift() {
 
 #[test]
 fn loopback_multi_window_a_to_b_focus_switch_rebinds_input() {
-    use std::time::Duration;
-
     let (server, ticket, record, client_id) = loopback_pc();
     let token = ticket.attachment_token.clone();
     let generation = ticket.generation;
@@ -1429,24 +1427,24 @@ fn loopback_multi_window_a_to_b_focus_switch_rebinds_input() {
     let app_b = sample_surface(102, SurfaceKind::Application, None);
     runtime.switch_presentation(PresentationMode::AppWindows);
     assert_eq!(runtime.windows().surface_count(), 2);
+    // The second one opens with its first picture.
+    assert!(
+        runtime
+            .windows
+            .upload_decoded_frame(app_b.key, &picture(app_b.key))
+    );
 
     // Multi-track video install does not guess focus for 2+ windows; the
     // platform's focus gesture selects window A first.
     runtime.handle_window_focus(app_a.key);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && runtime.input_surface() != Some(app_a.key) {
-        let _ = runtime.poll_channels();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut runtime, &mut sink, |rt| rt.input_surface().is_none());
     assert_eq!(runtime.input_surface(), Some(app_a.key));
 
     // Switch focus A -> B: retires A's input route and binds B's live input route!
     runtime.handle_window_focus(app_b.key);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && runtime.input_surface() != Some(app_b.key) {
-        let _ = runtime.poll_channels();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    poll_while(&mut runtime, &mut sink, |rt| {
+        rt.input_surface() != Some(app_b.key)
+    });
     assert_eq!(runtime.input_surface(), Some(app_b.key));
 
     server_thread.join().unwrap();
@@ -1485,9 +1483,126 @@ fn is_input_bind(raw: &[u8]) -> bool {
     raw.starts_with(b"RWBN") && raw.get(5) == Some(&4)
 }
 
+/// Waits until Nightjar asks for a keyboard, answers, and says for which window that was.
+fn answer_input_bind(
+    transport: &mut ServerTransport,
+    token: &str,
+    generation: u64,
+    route: Option<[u8; 16]>,
+) -> SurfaceKey {
+    let raw = transport.receive().unwrap();
+    assert!(is_input_bind(&raw), "asked for {:?}", raw.get(5));
+    let _ = transport.respond(|srv, raw, send| -> Result<(), WireError> {
+        let bind = srv.receive(token, generation, raw)?;
+        let (_, reply) = bind.input(route.ok_or(WireError::Denied)?)?;
+        send_reply(send, &reply)
+    });
+    let number = |at: usize| u64::from_le_bytes(raw[at..at + 8].try_into().unwrap());
+    window_key(number(40), number(48))
+}
+
+/// The PC refuses while a program is busy or the window just comes to its front. With 8.1.0 and
+/// older that ends the window's picture too, and it comes back with the next list.
+#[test]
+fn a_keyboard_refused_once_comes_by_itself() {
+    for picture_ends in [false, true] {
+        let (server, ticket, record, client_id) = loopback_pc();
+        let token = ticket.attachment_token.clone();
+        let generation = ticket.generation;
+        let lists = 1 + u64::from(picture_ends);
+        let host = std::thread::spawn(move || {
+            let mut transport = accept(server, &token, generation);
+            for list in 1..=lists {
+                let id = [0xb0 + list as u8; 16];
+                let tracks = tracks_of(&[10, 20], list);
+                server_accept_video_bind(&mut transport, &token, generation, id, &tracks);
+                if list == 1 {
+                    let asked = answer_input_bind(&mut transport, &token, generation, None);
+                    assert_eq!(asked, window_key(20, 1));
+                }
+            }
+            let id = Some([0xb5; 16]);
+            let asked = answer_input_bind(&mut transport, &token, generation, id);
+            assert_eq!(asked, window_key(20, lists));
+            assert!(!transport.receive().unwrap().starts_with(b"RWBN"), "a key");
+            while transport.receive().is_ok() {}
+        });
+
+        let mut rt = connect(ticket, &record, &client_id).unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt, &mut sink);
+        let window = window_key(20, 1);
+        assert!(rt.windows.upload_decoded_frame(window, &picture(window)));
+        rt.handle_window_focus(window);
+        poll_while(&mut rt, &mut sink, |rt| rt.refused_input.is_none());
+        assert_eq!(rt.input_surface(), None, "refused");
+        if picture_ends {
+            // The one more try is due before the next list.
+            assert!(rt.layout_renewal.ask(Instant::now()));
+            rt.note_ended_window(window, Instant::now());
+        }
+        poll_while(&mut rt, &mut sink, |rt| !rt.has_input_route());
+        assert_eq!(rt.input_surface(), Some(window_key(20, lists)), "no click");
+        let _ = rt.handle_sdl_key(SDL_SCANCODE_A, SDL_KMOD_NONE, true, false, &mut sink);
+        assert_eq!(rt.controller().held_inputs().len(), 1);
+        drop(rt);
+        host.join().unwrap();
+    }
+}
+
+/// A program opens another window. The PC has it in front already, so nobody may ask for the
+/// keyboard of the one before: the PC would bring that one to its front, and a window that closes
+/// when it loses the focus would be gone before it shows here.
+#[test]
+fn nobody_asks_for_the_window_before_while_a_new_one_opens() {
+    let (server, ticket, record, client_id) = loopback_pc();
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+    let host = std::thread::spawn(move || {
+        let mut transport = accept(server, &token, generation);
+        for (list, windows) in [(1, &[10, 20][..]), (2, &[10, 20, 30])] {
+            let id = [0xc0 + list as u8; 16];
+            let tracks = tracks_of(windows, list);
+            server_accept_video_bind(&mut transport, &token, generation, id, &tracks);
+            let id = Some([0xc5 + list as u8; 16]);
+            let asked = answer_input_bind(&mut transport, &token, generation, id);
+            assert_eq!(asked, window_key(10 + 10 * list, list));
+            if list == 1 {
+                assert!(transport.receive().unwrap().starts_with(b"RWST"));
+            }
+        }
+        while transport.receive().is_ok() {}
+    });
+
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
+    let mut sink = NoopVideoSink::default();
+    drain_video_bind(&mut rt, &mut sink);
+    let window = window_key(20, 1);
+    assert!(rt.windows.upload_decoded_frame(window, &picture(window)));
+    rt.handle_window_focus(window);
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_input_route());
+    assert_eq!(rt.input_surface(), Some(window));
+
+    rt.request_video_renegotiation();
+    let new = window_key(30, 2);
+    poll_while(&mut rt, &mut sink, |rt| !had_a_picture(rt, new));
+    poll_a_while(&mut rt, &mut sink);
+    assert!(rt.windows().waits_for_a_new_window());
+    assert!(rt.windows.upload_decoded_frame(new, &picture(new)));
+    // It is open, and the system needs a moment to give it the focus.
+    poll_a_while(&mut rt, &mut sink);
+    assert!(!rt.windows().waits_for_a_new_window());
+    assert_eq!(rt.input_surface(), None);
+    rt.handle_window_focus(new);
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_input_route());
+    assert_eq!(rt.input_surface(), Some(new));
+    drop(rt);
+    host.join().unwrap();
+}
+
 /// Every refusal can end the pictures too. With each list after it the window asked again.
 #[test]
-fn a_refused_keyboard_waits_for_a_click_through_the_next_lists() {
+fn a_keyboard_refused_twice_waits_for_a_click_through_the_next_lists() {
     use std::sync::atomic::Ordering::SeqCst;
 
     let (server, ticket, record, client_id) = loopback_pc();
@@ -1497,44 +1612,50 @@ fn a_refused_keyboard_waits_for_a_click_through_the_next_lists() {
     let there = clicked.clone();
     let host = std::thread::spawn(move || {
         let mut transport = accept(server, &token, generation);
-        for list in 1..=3 {
+        for list in 1..=4 {
             let id = [0x60 + list as u8; 16];
             let tracks = tracks_of(&[10, 20], list);
             server_accept_video_bind(&mut transport, &token, generation, id, &tracks);
-            if list == 1 {
-                assert!(is_input_bind(&transport.receive().unwrap()));
-                let _ = transport.respond(|srv, raw, _send| -> Result<(), WireError> {
-                    let _ = srv.receive(&token, generation, raw)?;
-                    Err(WireError::Denied)
-                });
+            if list <= 2 {
+                answer_input_bind(&mut transport, &token, generation, None);
             }
         }
         assert!(is_input_bind(&transport.receive().unwrap()));
         assert!(there.load(SeqCst), "asked without a click");
-        accept_input(&mut transport, &token, generation, [0x64; 16]).unwrap();
+        accept_input(&mut transport, &token, generation, [0x65; 16]).unwrap();
         while transport.receive().is_ok() {}
     });
 
     let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
-    rt.handle_window_focus(window_key(20, 1));
-    poll_while(&mut rt, &mut sink, |rt| rt.desired.input.is_some());
-    assert_eq!(rt.desired.input, None, "refused");
-    for list in 2..=3 {
+    let window = window_key(20, 1);
+    assert!(rt.windows.upload_decoded_frame(window, &picture(window)));
+    rt.handle_window_focus(window);
+    let tries = |rt: &WorkSessionRuntime<FakeWindowBackend>| match &rt.refused_input {
+        Some(refused) if refused.ask_again.is_some() => 1,
+        Some(_) if rt.desired.input.is_none() => 2,
+        _ => 0,
+    };
+    poll_while(&mut rt, &mut sink, |rt| tries(rt) != 1);
+    assert_eq!(tries(&rt), 1, "refused");
+    for list in 2..=4 {
         let window = window_key(20, list);
         rt.request_video_renegotiation();
-        poll_while(&mut rt, &mut sink, |rt| !had_a_picture(rt, window));
+        poll_while(&mut rt, &mut sink, |rt| {
+            !had_a_picture(rt, window) || tries(rt) != 2
+        });
         poll_a_while(&mut rt, &mut sink);
         assert!(had_a_picture(&rt, window));
+        assert_eq!(tries(&rt), 2);
         assert_eq!(rt.controller().focused(), Some(window), "still in use");
         assert_eq!(rt.input_surface(), None);
     }
 
     clicked.store(true, SeqCst);
-    rt.handle_sdl_pointer(window_key(20, 3), 10.0, 10.0, PointerAction::Down(1));
+    rt.handle_sdl_pointer(window_key(20, 4), 10.0, 10.0, PointerAction::Down(1));
     poll_while(&mut rt, &mut sink, |rt| rt.input_surface().is_none());
-    assert_eq!(rt.input_surface(), Some(window_key(20, 3)));
+    assert_eq!(rt.input_surface(), Some(window_key(20, 4)));
     drop(rt);
     host.join().unwrap();
 }
@@ -1801,8 +1922,12 @@ fn the_window_in_use_keeps_the_input_when_another_one_opens() {
     let open = [10, 20].map(|window| rt.windows().handle_for(key(window, 1)));
 
     rt.request_video_renegotiation();
+    poll_while(&mut rt, &mut sink, |rt| !shows(rt, key(30, 2)));
+    // It opens here without taking the focus.
+    let new = key(30, 2);
+    assert!(rt.windows.upload_decoded_frame(new, &picture(new)));
     poll_while(&mut rt, &mut sink, |rt| {
-        rt.input_surface() != Some(key(20, 2)) || !shows(rt, key(30, 2))
+        rt.input_surface() != Some(key(20, 2))
     });
     assert_eq!(rt.input_surface(), Some(key(20, 2)), "without a gesture");
     assert!(shows(&rt, key(30, 2)));
@@ -1980,13 +2105,10 @@ fn host_refused_input_bind_blocks_presented_frame_retries_until_pointer_gesture(
         let mut transport = accept(server, &token, generation);
         let keys = accept_desktop(&mut transport, &token, generation, 0x51);
 
-        // Refuse the first input bind.
-        let raw = transport.receive().expect("initial input bind");
-        assert!(raw.starts_with(b"RWBN") && raw.get(5) == Some(&4));
-        let _ = transport.respond(|srv, raw, _send| -> Result<(), WireError> {
-            let _ = srv.receive(&token, generation, raw)?;
-            Err(WireError::Denied)
-        });
+        // Refuse the first input bind, and the one more try.
+        for _ in 0..2 {
+            answer_input_bind(&mut transport, &token, generation, None);
+        }
         for frame_num in 2..=5 {
             for rec in test_aes_gcm::build_rwvd_idr_records(
                 generation, 10, 1, &keys[0], frame_num, HEVC_IDR,
@@ -2025,19 +2147,16 @@ fn host_refused_input_bind_blocks_presented_frame_retries_until_pointer_gesture(
 
     let mut rt = connect(ticket, &record, &client_id).unwrap();
     let mut sink = NoopVideoSink::default();
-    let mut saw_refused = false;
+    let mut refusals = 0;
     let deadline = Instant::now() + Duration::from_secs(4);
-    while Instant::now() < deadline {
+    while Instant::now() < deadline && refusals < 2 {
         match rt.poll_channels_or_teardown(&mut sink) {
-            Ok(Some(ChannelEvent::Refused(Service::Input))) => {
-                saw_refused = true;
-                break;
-            }
+            Ok(Some(ChannelEvent::Refused(Service::Input))) => refusals += 1,
             _ => std::thread::sleep(Duration::from_millis(5)),
         }
     }
     refused_rx.recv_timeout(Duration::from_secs(1)).ok();
-    assert!(saw_refused, "client must observe input bind refusal");
+    assert_eq!(refusals, 2, "client must observe both refusals");
     assert!(!rt.has_input_route());
     assert!(rt.desired.input.is_none());
     assert!(rt.media_input().is_released_locally());

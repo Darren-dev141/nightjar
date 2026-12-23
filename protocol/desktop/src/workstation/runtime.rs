@@ -12,7 +12,7 @@ use std::fs::File as FsFile;
 use std::path::PathBuf;
 #[cfg(test)]
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use nightjar_core::http::native_api::workstation::{
     AttachmentTicket, FileEntrySummary, PreparedUpload, WORK_ALPN, WorkRole as WireRole,
@@ -84,6 +84,10 @@ use super::windows::{MultiWindowManager, NativeWindowBackend, NativeWindowId, Sd
 /// Maximum automatic retries for transient `work_video` negotiation failures (`Denied`/`Conflict`/`Unavailable`)
 /// before surfacing an explicit terminal video negotiation error without starving other channels (B1).
 const MAX_VIDEO_NEGOTIATION_RETRIES: u8 = 2;
+/// How long to wait before asking once more for a keyboard that the PC refused.
+const REFUSED_INPUT_WAIT: Duration = Duration::from_millis(500);
+/// How long a window that just opened may take to get the focus.
+const NEW_FOCUS_WAIT: Duration = Duration::from_millis(300);
 /// Bounded queue of authenticated stream ids whose RWFC cancellation could
 /// not yet be delivered on the current connection. Survives detach/reattach
 /// for the same controller owner and is flushed before new file activity.
@@ -255,6 +259,14 @@ struct DesiredChannels {
     clipboard: Option<(ClipboardAccess, bool)>,
     input: Option<SurfaceKey>,
     webauthn: bool,
+}
+
+/// A window whose keyboard the PC refused. That can be because its program was busy for a moment or
+/// the PC's windows just changed, so Nightjar asks once more by itself. After a second refusal the
+/// window waits for a click: a PC with 8.1.0 or older ends its picture each time.
+struct RefusedInput {
+    window: WindowId,
+    ask_again: Option<Instant>,
 }
 
 struct PendingVideoNegotiation {
@@ -525,9 +537,12 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     pending_input_surface: Option<SurfaceKey>,
     /// Surface whose input bind was refused or whose host input route was
     /// stopped. Reconcile must not automatically retry it on every presented
-    /// frame; an explicit focus or pointer gesture clears this fence. In a new
-    /// layout [`Self::hand_input_over`] decides.
+    /// frame; an explicit focus or pointer gesture clears this fence, and once
+    /// `refused_input`. In a new layout [`Self::hand_input_over`] decides.
     input_blocked_surface: Option<SurfaceKey>,
+    refused_input: Option<RefusedInput>,
+    /// When the last new window opened here, until one has the focus.
+    new_window_opened: Option<Instant>,
     pending_video: Option<PendingVideoNegotiation>,
     video: Option<Video>,
     /// Number of the request the live layout answers.
@@ -654,6 +669,8 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             pending_service_bind: None,
             pending_input_surface: None,
             input_blocked_surface: None,
+            refused_input: None,
+            new_window_opened: None,
             pending_video: None,
             video: None,
             video_revision: 0,
@@ -1434,7 +1451,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.pending_clipboard_bind = None;
         self.pending_service_bind = None;
         self.pending_input_surface = None;
-        self.input_blocked_surface = None;
+        self.clear_input_waits();
         self.pending_video = None;
         self.layout_renewal = LayoutRenewal::default();
         self.abort_pending_file(en("Connection lost; confirm resume after reattaching."));
@@ -1487,6 +1504,55 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         // B1: Keep `self.desired.video = true` until host replies `Ok(...)` so rejected or
         // interrupted video negotiation never silently drops the desired video request!
         Ok(())
+    }
+
+    /// The person chose a window, the PC gave the keyboard, or Work starts anew.
+    fn clear_input_waits(&mut self) {
+        self.input_blocked_surface = None;
+        self.refused_input = None;
+        self.new_window_opened = None;
+    }
+
+    /// A new window is about to open, or did just now and gets the focus in a moment. Asking for
+    /// the keyboard of the one before would bring that one to the PC's front again.
+    fn focus_is_about_to_move(&self) -> bool {
+        self.windows.waits_for_a_new_window()
+            || self
+                .new_window_opened
+                .is_some_and(|at| at.elapsed() < NEW_FOCUS_WAIT)
+    }
+
+    fn note_refused_input(&mut self, surface: Option<SurfaceKey>) {
+        self.input_blocked_surface = surface;
+        let before = self.refused_input.take().map(|refused| refused.window);
+        self.refused_input = surface.map(|surface| RefusedInput {
+            window: surface.window,
+            ask_again: (before != Some(surface.window))
+                .then(|| Instant::now() + REFUSED_INPUT_WAIT),
+        });
+    }
+
+    fn ask_again_for_refused_input(&mut self, now: Instant) {
+        let Some(blocked) = self.input_blocked_surface else {
+            return;
+        };
+        // Without its picture the PC refuses in any case. The next list brings both.
+        if self.soft_suspended
+            || self.desired.video
+            || self.pending_video.is_some()
+            || self.lost_pictures.contains(&blocked)
+            || self.controller.focused() != Some(blocked)
+        {
+            return;
+        }
+        if let Some(refused) = self.refused_input.as_mut()
+            && refused.window == blocked.window
+            && refused.ask_again.take_if(|at| now >= *at).is_some()
+        {
+            self.input_blocked_surface = None;
+            self.desired.input = Some(blocked);
+            self.media_input.engage();
+        }
     }
 
     fn stop_input_route(&mut self) {
@@ -1678,17 +1744,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             .and_then(|old| live.iter().copied().find(|key| key.window == old.window));
         if blocked.is_some() && self.desired.input.is_none() {
             // The PC refused it, which may have ended the pictures too. Asking in every layout
-            // would end them again and again, so the window waits for a click.
+            // would end them again and again, so only the one more try is left, or a click.
             self.input_blocked_surface = blocked;
         } else if blocked.is_some() {
-            // It stopped together with the window's picture and goes on with it. If a new window
-            // opens, that one is mostly a dialog, and the PC refuses until it is closed.
+            // It stopped together with the window's picture and goes on with it.
             self.desired.input = blocked;
-            if self.windows.waits_for_a_new_window() {
-                self.input_blocked_surface = blocked;
-            } else {
-                self.media_input.engage();
-            }
+            self.media_input.engage();
         }
         if self.endpoint.role == Role::Control
             && self.desired.input.is_none_or(|key| !live.contains(&key))
@@ -1907,6 +1968,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             && let Some(target) = self.desired.input
             && self.input_blocked_surface != Some(target)
             && self.routes.input_surface != Some(target)
+            && !self.focus_is_about_to_move()
         {
             if self.routes.input.is_some() {
                 self.stop_input_route();
@@ -2529,7 +2591,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                                     self.media_clipboard.set_access(negotiated_access);
                                 }
                             }
-                            Service::Input => self.input_blocked_surface = None,
+                            Service::Input => self.clear_input_waits(),
                             Service::WebAuthn => {}
                         }
                     }
@@ -2611,10 +2673,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                                     .is_some_and(|surface| Some(surface) != self.desired.input);
                             if !refused_is_obsolete {
                                 if self.endpoint.role == Role::Control {
-                                    self.input_blocked_surface = refused_surface;
+                                    self.note_refused_input(refused_surface);
                                 }
-                                // Clear desired input on refusal so we do not tight-loop
-                                // until an explicit focus or pointer gesture retries it.
+                                // Clear desired input on refusal so we do not tight-loop.
                                 self.desired.input = None;
                                 let _ = self.media_input.release_all_held(&mut self.controller);
                             }
@@ -2713,7 +2774,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 let now = Instant::now();
                 self.request_lost_keyframes(now);
                 self.note_overdue_picture(now);
+                let waited = self.windows.waits_for_a_new_window();
                 self.windows.open_new_windows(now, self.soft_suspended);
+                if waited && !self.windows.waits_for_a_new_window() {
+                    self.new_window_opened = Some(now);
+                }
+                self.ask_again_for_refused_input(now);
                 self.reconcile_channels();
                 self.pump_file_transfers();
                 if self.transport_failed {
@@ -4249,7 +4315,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             let _ = self.windows.focus_surface(&mut self.controller, surface);
             let focused = self.controller.focused().unwrap_or(surface);
             let _ = self.webauthn.set_focused(true);
-            self.input_blocked_surface = None;
+            self.clear_input_waits();
             if self.endpoint.role == Role::Control {
                 self.desired.input = Some(focused);
             }
@@ -4455,7 +4521,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     /// previous surface on `A -> B` switches, re-engages local input, updates `desired.input`,
     /// retires the previous surface's input route, and reconciles live TLS channels (H2).
     pub fn handle_window_focus(&mut self, surface: SurfaceKey) {
-        self.input_blocked_surface = None;
+        self.clear_input_waits();
         let focused = self
             .windows
             .focus_surface(&mut self.controller, surface)
@@ -4628,7 +4694,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         self.confirmed_clipboard_access = None;
         self.pending_clipboard_bind = None;
         self.desired.input = None;
-        self.input_blocked_surface = None;
+        self.clear_input_waits();
         self.sync_channels();
         TeardownReport {
             reason,
@@ -4733,7 +4799,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         }
         self.routes.clear();
         self.pending_input_surface = None;
-        self.input_blocked_surface = None;
+        self.clear_input_waits();
         #[cfg(test)]
         if let Some(trace) = self.drop_trace.as_ref()
             && let Ok(mut guard) = trace.lock()
