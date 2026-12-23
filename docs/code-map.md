@@ -89,11 +89,12 @@ Native code beside the engines, in `app/src/main/jni/`: `pyrowave-renderer/`, `v
 
 ## The webOS app
 
-A native app for LG TVs on webOS 5 and later, built for the TV's 32-bit ARM userland (`armv7-unknown-linux-gnueabi`, linked with zig) by `protocol/build-webos.sh` and packaged as an `.ipk` by `scripts/package-webos.py`; `scripts/check_webos_package.py` checks the finished package. It draws the desktop's interface (`nightjar-desktop-ui`) with the desktop's settings catalog (`nightjar-desktop-config`), and uses `nightjar-core`'s `HostManager`, pairing and launch flow as Android does.
+A native app for LG TVs on webOS 4 and later, built for the TV's 32-bit ARM userland (`armv7-unknown-linux-gnueabi`, linked with zig) by `protocol/build-webos.sh` and packaged as an `.ipk` by `scripts/package-webos.py`; `scripts/check_webos_package.py` checks the finished package. It draws the desktop's interface (`nightjar-desktop-ui`) with the desktop's settings catalog (`nightjar-desktop-config`), and uses `nightjar-core`'s `HostManager`, pairing and launch flow as Android does.
 
 Start in `protocol/webos/src/main.rs` and `protocol/webos/src/app.rs`, a stream in `protocol/webos/src/stream.rs`. What its files' headers don't say:
 
 - The desktop's page runs with `tv` set, which leaves out the settings listed in [tv.rs](../protocol/desktop-ui/src/ui/settings/tv.rs).
+- webOS 5 and later play through NDL's v2 calls, webOS 4 through v1 ([ndl.rs](../protocol/webos/src/ndl.rs)) with a picture size the TV itself names ([decoder_limit.rs](../protocol/webos/src/decoder_limit.rs)).
 - SDL-webOS 2.30.12 comes in the package's lib/backports folder and is opened at run time, else the TV's own SDL2 is.
 - Over a stream the window is cleared transparent, so that the TV's video plane shows.
 - `HostManager`'s background polls pause while connecting and streaming.

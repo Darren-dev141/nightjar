@@ -2,11 +2,9 @@
 
 [Nightjar docs](index.md) › [Get started](index.md#get-started) · [Building](building.md) · [Code map](code-map.md)
 
-Nightjar runs as a native app on LG TVs with webOS 5 or later; it is tested on webOS 26 (an LG C5) and webOS 25 (an LG B2, 2022). It streams from PCs running Sunshine or another Moonlight host. You install it in the TV's Developer Mode as an `.ipk`.
+Nightjar runs as a native app on LG TVs from 2018 on (webOS 4 and later); it is tested on webOS 26 (an LG C5), webOS 25 (an LG B2, 2022) and webOS 4.4 (an LG UK6500, 2018). It streams from PCs running Sunshine or another Moonlight host. You install it in the TV's Developer Mode as an `.ipk`; one file is for every TV.
 
-**On LG TVs from 2018 and 2019 (webOS 4)**, add `https://ramazankara.github.io/nightjar/webos44/repo.json` in Homebrew Channel, or install `com.butterpollo.nightjar_<version>_arm-webos44.ipk` from the [stable release](https://github.com/RamazanKara/nightjar/releases/latest) with Dev Manager. A release can come without this package; the repository then keeps the version before. It is tested on a 2018 TV with webOS 4.4 (LG UK6500); nobody has reported on a 2019 TV yet. If the TV needs the older video decoder, use H.264 at up to 1080p60.
-
-The package for webOS 5 closes at once on these TVs, before it can show a message: it needs a newer system library (glibc 2.28) than they have. Both packages share an app ID, so each replaces the other.
+**On LG TVs from 2018 and 2019 (webOS 4)** Nightjar plays H.264 with stereo sound, because these TVs give apps an older video decoder. See [TVs with webOS 4](#tvs-with-webos-4).
 
 ## What it does
 
@@ -14,7 +12,7 @@ The TV app shows Nightjar's own interface, the one the desktop app draws: Home w
 
 - **PCs:** found on your network, or added by address. While Nightjar knows no PC, it asks the network again every 20 seconds, and **Search again** does so at once. Pairing shows a PIN to type into the host's web page; for Sunshine that is `https://<pc>:47990`, then **PIN**. Where the host makes a one-time PIN (Rubylight, Apollo), **Pair with one-time PIN** in the PC's menu pairs with that PIN and its passphrase instead. Wake-on-LAN, rename, unpair and remove work as on the desktop; Nightjar keeps waking a PC for up to 90 seconds until it answers. On a PC that offers Nightjar's native API (Rubylight), the PC's menu also puts it to sleep, restarts or shuts it down and installs its host update, and the TV lets in or turns away other devices waiting to pair. **Manage PC → View details** tests whether the PC answers from the network the TV is on, and joins a Nucleus Co-op session that runs on it. Reconnect does not lead back into such a session: choose **Show sessions → Return to my slot** there.
 - **Games:** every paired PC that is online lists its games on Home, with covers; Home keeps them while the PC is off. Start, resume and quit them, with each PC's and each game's own settings. Favourite and hidden games, and settings profiles, work as on the desktop. When a game is being played on another device and the PC can move a stream (Rubylight), Nightjar asks first: continue here, join or stream here too, or leave it. A native-API PC adds its library (last played, play time, collections); its launch curtain covers the screen while a game starts.
-- **Settings:** the shared Nightjar settings. Native resolution and Automatic frame rate follow the TV's panel as webOS reports it. On unsupported TVs that report a webOS version below 5, Native uses up to 1080p and Automatic uses up to 60 fps. You can still select a higher resolution or frame rate. Above 4K or 60 fps, Settings warns that it may be more than the TV can decode in time; choose a lower frame rate or resolution if the stream falls behind. Turn off **Hide connection warnings** to be told at the start of a stream too, also about a codec the TV can't play, and while the TV's decoder falls behind. On the TV a stream follows Resolution, Frame rate, Bitrate, Video codec (Automatic, H.264, HEVC or AV1; PyroWave needs a GPU decoder the TV lacks, so a PyroWave chosen on another device streams as Automatic), HDR, 10-bit SDR color (HEVC or AV1; the stream says when the PC sends 8-bit instead), Audio (surround plays as 5.1 where the TV's output takes it), Play audio on the PC, Optimise game settings, Mouse mode (Captured for relative mouse look or Desktop pointer for absolute positioning), Mouse speed, Mouse back/forward buttons, Send system keys, Auto-reconnect, Network dropout timeout, PC display (PC display mode, PC render resolution and PC display scaling, under Display & image), the statistics overlay and Interface size. Settings that only the desktop app uses (its windows, decoders, upscaling, other mouse and keyboard options, microphone, other network tuning, updates and Debug) are hidden on the TV.
+- **Settings:** the shared Nightjar settings. Native resolution and Automatic frame rate follow the TV's panel as webOS reports it. On TVs with webOS 4, Native uses up to 1080p and Automatic uses up to 60 fps; you can [choose more](#tvs-with-webos-4). Above 4K or 60 fps, Settings warns that it may be more than the TV can decode in time; choose a lower frame rate or resolution if the stream falls behind. Turn off **Hide connection warnings** to be told at the start of a stream too, also about a codec the TV can't play, and while the TV's decoder falls behind. On the TV a stream follows Resolution, Frame rate, Bitrate, Video codec (Automatic, H.264, HEVC or AV1; PyroWave needs a GPU decoder the TV lacks, so a PyroWave chosen on another device streams as Automatic), HDR, 10-bit SDR color (HEVC or AV1; the stream says when the PC sends 8-bit instead), Audio (surround plays as 5.1 where the TV's output takes it), Play audio on the PC, Optimise game settings, Mouse mode (Captured for relative mouse look or Desktop pointer for absolute positioning), Mouse speed, Mouse back/forward buttons, Send system keys, Auto-reconnect, Network dropout timeout, PC display (PC display mode, PC render resolution and PC display scaling, under Display & image), the statistics overlay and Interface size. Settings that only the desktop app uses (its windows, decoders, upscaling, other mouse and keyboard options, microphone, other network tuning, updates and Debug) are hidden on the TV.
 - **Input:** the remote (arrows, OK, BACK, and Hold OK or a coloured key for options), the Magic Remote's pointer, USB mice, game controllers and USB keyboards. During a stream, the TV's own pointer hides automatically (returning in the Control Center, on-screen keyboard, and launcher); **Mouse mode** defaults to **Captured** (relative movement for games) and can be switched to **Desktop pointer** (absolute). With **Send system keys** on (default), webOS's Back/Esc key and the Windows key (webOS 23 and later) are forwarded to the PC alongside Alt+Tab; turn it off if you prefer short **BACK** on the remote to open the Control Center. A text field (Add a PC, a name, a number in Settings) opens the TV's keyboard when you choose it with OK or the pointer, or when it opens ready to type; **BACK** closes the keyboard and OK on the field opens it again. The arrows pass over a text field without opening it. During a stream it also opens when a text field on a Rubylight PC gets the focus, and closes with it; **Auto-open keyboard for text fields** turns that off.
 - **Controllers:** Settings → Controller works as on the desktop: Controllers (each player, one player or off), Emulated controller, the buttons page with each controller model's mapping and the controller test, dead zones, motion, vibration, Nintendo layout, the buttons that leave the stream, the controller mouse (hold Start), holding Guide or pressing Back for the Control Center. Motion and the touchpad reach the PC, and a game's trigger rumble and light bar colour reach the controller, where the TV's SDL supports them. While a game starts without a controller, the connecting screen says so; when the last one disconnects in a stream, a message says what to do.
 - **During a stream:** **Hold BACK** on the remote (or short **BACK** when Send system keys is off), **Start + Back** on a controller, or **Ctrl+Alt+Shift+Tab** on a keyboard opens the Control Center. It offers back to game, the TV's keyboard (it types on the PC; **BACK** closes it), statistics, keyboard shortcuts for the PC (send, add, edit and delete them), reconnect, disconnect (the game keeps running unless **Quit game when I leave** is on for it; Nightjar then asks first, also after the controller's quit combo) and quit game, plus a bitrate slider where the PC changes its bitrate mid-stream, the PC's own commands where it offers them (Apollo, Vibepollo), the controller mouse, Controller settings (leaves the stream for Settings → Controller; the game keeps running) and the Stream Doctor (Picture → Why did my stream stutter?), which can step the bitrate down and back. Its first page also says what is wrong with the stream: a TV that takes no picture or sound, controllers that are off for this stream and, on a PC with the Stream Doctor (Rubylight), what the PC reports, such as no sound, a stopped picture, a missing controller driver or refused input, with **Reconnect** where that helps. On such a PC the Stream Doctor also names the part of the PC that fell behind. A native-API PC adds End session and Quit game, Quick Suspend, Instant Replay clips, its night mode and headphone surround, and the Guests page (let devices join, change what they may do, invite).
@@ -27,32 +25,37 @@ The TV app shows Nightjar's own interface, the one the desktop app draws: Home w
 - **Not on the TV:** the microphone, clipboard, USB forwarding, a DualSense's speaker and waveform haptics, and files: sending them, shared folders and saved clips. The TV has no browser for Nightjar to open either, so its guides, a PC's web UI and other links show their address to open on another device.
 - **The TV's own settings:** the remote's settings key opens them at any time, also over a running game. On webOS 26 this also leaves a controller's View button to webOS, which may open LG's Gaming Portal.
 
+## TVs with webOS 4
+
+LG's 4K TVs from 2018 and 2019 differ in what their decoder takes: 4K at 60 fps on some, 4K at 30 fps on others. Nightjar asks the TV when it starts and keeps every stream within the answer.
+
+- **Native and Automatic** stay at up to 1080p and 60 fps, which every one of these TVs plays.
+- **For 4K**, choose the resolution and frame rate in **Settings**. If the TV can't have both, Nightjar keeps the frame rate and makes the picture smaller: 4K at 60 fps then becomes 1440p at 60 fps. A message at the start says what the stream uses. A picture above 1080p gets at most 50 Mbps, the most LG names for these TVs.
+- **If the TV doesn't answer**, 1080p at 60 fps is the limit.
+- **If the screen stays black** above 1080p at 60 fps, Nightjar ends the stream after about five seconds and says so. From then on it uses a smaller picture on this TV. To try the larger one again, delete `decoder-refused.txt` in [Nightjar's data folder](#troubleshooting).
+- **If 4K stutters**, go back to 1080p: a TV can take more pictures than it shows in time.
+- HEVC, AV1, HDR and surround sound need webOS 5 or later.
+
+`nightjar.log` has the TV's answer in the lines that begin with `decoder:`.
+
 ## Install with Homebrew Channel (automatic updates)
 
 If your LG TV already has the [webOS Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) installed, add Nightjar's repository once to install Nightjar and receive updates directly on the TV:
 
 1. Open **Homebrew Channel** on the TV and go to **Settings → Repositories**.
-2. Add the repository URL for your TV:
-
-   **webOS 5 or later** (TVs from 2020)
+2. Add the repository URL:
 
    ```text
    https://ramazankara.github.io/nightjar/webos/repo.json
    ```
 
-   **webOS 4** (TVs from 2018 and 2019)
+3. Return to the main list, pick **Nightjar**, and choose **Install** (or **Update** whenever a new release ships).
 
-   ```text
-   https://ramazankara.github.io/nightjar/webos44/repo.json
-   ```
+Each stable GitHub release automatically publishes an updated repository manifest and SHA-256 checksum to this address.
 
-3. Return to the main list, pick **Nightjar** (**Nightjar (webOS 4)** from the second address), and choose **Install** (or **Update** whenever a new release ships).
+**If you added `https://ramazankara.github.io/nightjar/webos44/repo.json`** for a TV with webOS 4, you don't have to change anything. Until version 8.1, these TVs had a package of their own there; the address now brings the same package as the other one, as a normal update that keeps your PCs and settings.
 
-Add only the address for your TV: Homebrew Channel lists every package whatever webOS the TV has. If a webOS 4 TV already has the package for webOS 5, remove the other address and choose **Uninstall** first. Both have the same version number, so Homebrew Channel would not offer to install the right one over it.
-
-Each stable GitHub release automatically publishes an updated repository manifest and SHA-256 checksum to these addresses.
-
-For catalog maintainers, releases containing the webOS 4.4 package also include `com.butterpollo.nightjar.manifest.json`. Its download URL and SHA-256 digest identify the 4.4 package for that exact release.
+For catalog maintainers, every stable release has `com.butterpollo.nightjar.manifest.json`. Its download URL and SHA-256 digest identify the package of that exact release.
 
 ## Install with webOS Dev Manager
 
@@ -65,24 +68,25 @@ For catalog maintainers, releases containing the webOS 4.4 package also include 
    1. Install [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop/releases) on your computer.
    2. Add the TV with its IP address and the passphrase the Developer Mode app shows.
    3. On webOS 26, use Dev Manager **1.99.20 or later**. Older versions cannot install on webOS 11.x, which is the version webOS 26 reports.
-3. **Install Nightjar:** in Dev Manager open **Apps**, choose **Install**, and pick the file ending in `_arm.ipk` for webOS 5 or later, or `_arm-webos44.ipk` for webOS 4.
+3. **Install Nightjar:** in Dev Manager open **Apps**, choose **Install**, and pick the file ending in `_arm.ipk`. It is on the page of the [latest release](https://github.com/RamazanKara/nightjar/releases/latest).
 4. Start **Nightjar** from the TV's home screen.
 
 Developer Mode expires after 50 hours unless you extend it in the Developer Mode app. Dev Manager can extend it for you.
 
 ## Build the .ipk
 
-On Linux or macOS, with [rustup](https://rustup.rs) and [zig](https://ziglang.org) installed:
+On Linux or macOS, with [rustup](https://rustup.rs), [zig](https://ziglang.org) 0.15.2 and CMake installed:
 
 ```bash
 protocol/build-webos.sh
 ```
 
 - **Output:** `protocol/target/webos/com.butterpollo.nightjar_<version>_arm.ipk`. The version is the Android app's `versionName`.
-- **No LG SDK needed:** zig cross-compiles and links for the TV's 32-bit ARM userland. The app opens NDL DirectMedia and libopus from the TV at run time.
+- **No LG SDK needed:** zig cross-compiles and links for the TV's 32-bit ARM userland, against the system library (glibc 2.24) of webOS 4, so that the app starts there too. The app opens NDL DirectMedia and libopus from the TV at run time.
 - **SDL comes with the app:** the first build downloads webosbrew's [SDL-webOS](https://github.com/webosbrew/SDL-webOS) 2.30.12, the build moonlight-tv ships. The download is checked against a fixed SHA-256 and packaged in `lib/backports/`. LG's own SDL 2.0.14 does not deliver the remote's arrow keys to the app.
 - **`NIGHTJAR_WEBOS_SDL=/path/libSDL2-2.0.so.0`** ships another SDL build instead. **`NIGHTJAR_WEBOS_SDL=system`** ships none and uses the TV's SDL.
-- **`NIGHTJAR_WEBOS_OPUS=/path/libopus.so.0`** bundles your own libopus instead of using the TV's copy.
+- **Opus comes with the app too:** webOS 4 has no libopus. The first build downloads Opus 1.5.2, checks it against a fixed SHA-256 and compiles it into `lib/`. A TV that has its own libopus uses that.
+- **`NIGHTJAR_WEBOS_OPUS=/path/libopus.so.0`** ships another libopus instead of building one.
 
 ## Troubleshooting
 

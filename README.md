@@ -255,7 +255,7 @@ Grab the package for your screen from the [latest release](https://github.com/Ra
 | Steam Deck &amp; SteamOS | Follow the [Flatpak, Game Mode &amp; Decky Loader guide](docs/steam-deck.md). |
 | iPhone &amp; iPad | [Sideload the iOS IPA](docs/ios.md) (`nightjar-ios-<version>-arm64.ipa`) with AltStore, SideStore, Sideloadly or Xcode. |
 | Apple TV 4K | [Re-sign and install the tvOS IPA](docs/tvos.md) (`nightjar-tvos-<version>-arm64.ipa`, when the release includes it) with an Apple TV provisioning profile. |
-| LG TV (webOS 5+) | Follow the [LG webOS guide](docs/webos.md) for Homebrew Channel or Developer Mode. For TVs from 2018 and 2019 (webOS 4), add `https://ramazankara.github.io/nightjar/webos44/repo.json` in Homebrew Channel. |
+| LG TV (webOS 4+) | Follow the [LG webOS guide](docs/webos.md) for Homebrew Channel or Developer Mode. |
 
 <details>
 <summary>Desktop package names and Linux install commands</summary>
@@ -305,7 +305,7 @@ Error correction, host-side automatic bitrate, PyroWave and Dolby passthrough al
 | macOS | macOS 13+ on Apple Silicon or Intel (VideoToolbox + Metal + MetalFX + ProMotion + Own Space). PyroWave defaults to CPU; choose **GPU** in Settings on Apple Silicon for native [Metal decoding](docs/pyrowave-decode.md). |
 | iOS &amp; iPadOS | iOS / iPadOS 16+ (`arm64`), built with the iOS 27.1 SDK for **iPhone Duo** full-screen and half-open layouts while preserving iOS 16+ support. |
 | Apple TV | Apple TV 4K with tvOS 17+. |
-| LG TV | webOS 5+, or webOS 4 (tested on 4.4) with [a package of its own](docs/webos.md). |
+| LG TV | webOS 5+. On webOS 4 (TVs from 2018 and 2019) [H.264 and stereo sound](docs/webos.md#tvs-with-webos-4). |
 | PC | Any Moonlight-compatible streaming host. |
 
 Run the built-in decoder benchmark to measure your own hardware, or browse community-submitted [device results](docs/devices.md#devices).

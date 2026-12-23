@@ -4,7 +4,7 @@
 
 ## What do I need?
 
-A device with Android 7.1 or newer, Windows 10 or 11, x86-64 Linux with glibc 2.35 or newer, Linux on ARM64, macOS 13 or newer, iOS or iPadOS 16 or newer, Apple TV 4K with tvOS 17 or newer, or an LG TV with webOS 5 or newer (webOS 4.4 has [its own package](webos.md) when the release includes it); a PC running a Moonlight-compatible host such as Sunshine, Apollo, Vibepollo or Rubylight; and a network between them. Start with the [quick start](quick-start.md). Some features, such as PyroWave, the HDR formats and audio passthrough, have further device or host requirements, listed with each feature.
+A device with Android 7.1 or newer, Windows 10 or 11, x86-64 Linux with glibc 2.35 or newer, Linux on ARM64, macOS 13 or newer, iOS or iPadOS 16 or newer, Apple TV 4K with tvOS 17 or newer, or an LG TV from 2018 or newer ([webOS 4](webos.md#tvs-with-webos-4) and up); a PC running a Moonlight-compatible host such as Sunshine, Apollo, Vibepollo or Rubylight; and a network between them. Start with the [quick start](quick-start.md). Some features, such as PyroWave, the HDR formats and audio passthrough, have further device or host requirements, listed with each feature.
 
 ## Does Nightjar run the game on this device?
 
