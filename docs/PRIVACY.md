@@ -169,9 +169,11 @@ apply. Clear the fields to stop it.
 game when you open it, with your key: it sends the game's name or Steam app id,
 also of an entry like Desktop, and what you type into its search. The covers it
 lists come from steamgriddb.com's own servers, which do not get the key. Without
-a key it sends nothing. A picture of your own never leaves this device. The
+a key it sends nothing. Nightjar never sends a picture of your own anywhere. The
 picture you choose is kept in the app's own files until you choose another or
-**Automatic**, or remove the PC; backups leave it out.
+**Automatic**, or remove the PC. Android's backup and a backup saved in Nightjar
+leave it out. On an iPhone, iPad or Mac, the system's own backup takes it along
+with the app's other files.
 
 ## Sharing a problem or crash report
 

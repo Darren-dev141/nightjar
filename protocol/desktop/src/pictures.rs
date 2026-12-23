@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::io::Cursor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -160,10 +160,9 @@ fn fetch(http: &dyn Http, url: &str) -> Option<Vec<u8>> {
     (status == 200 && !body.is_empty()).then_some(body)
 }
 
-/// A picture as it is kept: upright, no larger than a cover needs, the middle of a very long one, and
-/// written anew, so nothing of a photo's file but what it shows is left (where it was taken). None when
-/// `file` holds no picture that can be read here.
-fn kept_form(file: &[u8]) -> Option<Vec<u8>> {
+/// The picture in `file`, none of it read yet but its header. None when it is no picture that can be read
+/// here, or one that takes more than [`MOST_MEMORY`].
+fn opened(file: &[u8]) -> Option<impl ImageDecoder> {
     let mut reader = ImageReader::new(Cursor::new(file))
         .with_guessed_format()
         .ok()?;
@@ -172,7 +171,16 @@ fn kept_form(file: &[u8]) -> Option<Vec<u8>> {
     limits.max_image_height = Some(MOST_SIDE);
     limits.max_alloc = Some(MOST_MEMORY);
     reader.limits(limits);
-    let mut decoder = reader.into_decoder().ok()?;
+    let decoder = reader.into_decoder().ok()?;
+    // The limits hold for what the decoder needs beside the picture, not for the picture itself.
+    (decoder.total_bytes() <= MOST_MEMORY).then_some(decoder)
+}
+
+/// A picture as it is kept: upright, no larger than a cover needs, the middle of a very long one, and
+/// written anew, so nothing of a photo's file but what it shows is left (where it was taken). None when
+/// `file` holds no picture that can be read here.
+fn kept_form(file: &[u8]) -> Option<Vec<u8>> {
+    let mut decoder = opened(file)?;
     let turned = decoder.orientation().ok();
     let mut picture = DynamicImage::from_decoder(decoder).ok()?;
     if let Some(turned) = turned {
@@ -274,12 +282,17 @@ impl Loading {
     }
 }
 
-/// The bytes of a picture of this device.
-fn read(path: PathBuf) -> Option<Vec<u8>> {
-    let size = std::fs::metadata(&path).ok()?.len();
-    (size <= MOST_FILE)
+/// The bytes of a picture of this device. `copy`: the system made this file for Nightjar alone, so it goes
+/// once it is read: a photo can say where it was taken.
+fn read(path: &Path, copy: bool) -> Option<Vec<u8>> {
+    let size = std::fs::metadata(path).ok()?.len();
+    let file = (size <= MOST_FILE)
         .then(|| std::fs::read(path).ok())
-        .flatten()
+        .flatten();
+    if copy {
+        let _ = std::fs::remove_file(path);
+    }
+    file
 }
 
 impl crate::App {
@@ -324,7 +337,9 @@ impl crate::App {
                 Ok(Some(_)) if !self.launcher.picture_wanted(ask) => {}
                 Ok(Some(path)) => {
                     let waker = Arc::clone(&self.waker);
-                    let loading = Loading::start(ask, copies, waker, move || read(path));
+                    // An iPhone or iPad hands over a copy (`ios_bridge.m`), all others the player's own file.
+                    let load = move || read(&path, cfg!(target_os = "ios"));
+                    let loading = Loading::start(ask, copies, waker, load);
                     self.choosing.loading = Some(loading);
                 }
                 Ok(None) => self.launcher.picture_answered(ask, Err(None)),

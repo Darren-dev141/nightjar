@@ -113,6 +113,34 @@ fn what_is_no_picture_is_refused() {
 }
 
 #[test]
+fn a_picture_that_would_fill_the_memory_is_not_read() {
+    // A PNG that says it is 20,000 pixels wide, with that header's checksum. A file of a few MB can be
+    // one, when it is mostly of one colour. Read, the first takes 1.02 GB, the second 1.2 GB.
+    let wide = |height: u32, checksum: [u8; 4]| {
+        let mut file = saved(RgbImage::new(4, 4), ImageFormat::Png);
+        file[16..20].copy_from_slice(&20_000u32.to_be_bytes());
+        file[20..24].copy_from_slice(&height.to_be_bytes());
+        file[29..33].copy_from_slice(&checksum);
+        file
+    };
+    assert!(opened(&wide(17_000, [0x48, 0xb9, 0x33, 0x1b])).is_some());
+    assert!(opened(&wide(20_000, [0x6c, 0x12, 0xd1, 0x6e])).is_none());
+}
+
+#[test]
+fn a_copy_made_for_nightjar_goes_once_it_is_read_and_the_players_file_stays() {
+    let dir = folder("copy");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("photo.jpg");
+    std::fs::write(&file, photo()).unwrap();
+    assert_eq!(read(&file, false), Some(photo()));
+    assert!(file.exists());
+    assert_eq!(read(&file, true), Some(photo()));
+    assert!(!file.exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn covers_come_from_steamgriddb_alone_and_never_with_the_key() {
     let dir = folder("picker");
     let keys = Keys {
