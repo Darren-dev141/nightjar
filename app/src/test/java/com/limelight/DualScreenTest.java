@@ -148,14 +148,15 @@ public class DualScreenTest {
 
     /** The magnifier is open on the screen it was opened on, also after that screen's stream reconnected. */
     @Test
-    public void theSecondScreenDoesNotOpenTheFirstOnesMagnifier() {
+    public void theSecondScreenTakesNeitherTheFirstOnesMagnifierNorItsLeaveToStartTheGame() {
         Application app = RuntimeEnvironment.getApplication();
         String uuid = "dual-host";
         com.limelight.computers.HostCapabilityCache.save(app, uuid,
                 com.limelight.nvstream.http.TestHosts.fixture("rubylight-30-serverinfo.xml"));
         int displayId = org.robolectric.shadows.ShadowDisplayManager.addDisplay("w1920dp-h1080dp");
         Intent intent = new Intent(app, Game.class).putExtra(Game.EXTRA_PC_UUID, uuid)
-                .putExtra(Game.EXTRA_APP_ID, 73).putExtra(Game.EXTRA_MAGNIFIER_OPEN, true);
+                .putExtra(Game.EXTRA_APP_ID, 73).putExtra(Game.EXTRA_MAGNIFIER_OPEN, true)
+                .putExtra(GameRecovery.EXTRA_RECOVERY_RELAUNCH, true);
         try {
             Game game = Robolectric.buildActivity(Game.class, intent).get();
             PreferenceConfiguration prefs = new PreferenceConfiguration();
@@ -172,7 +173,9 @@ public class DualScreenTest {
             assertNotNull("the second stream starts", second);
             assertTrue(DualScreen.isSecond(second));
             assertFalse(second.hasExtra(Game.EXTRA_MAGNIFIER_OPEN));
+            assertFalse(second.hasExtra(GameRecovery.EXTRA_RECOVERY_RELAUNCH));
             assertTrue("the first keeps its own", game.getIntent().hasExtra(Game.EXTRA_MAGNIFIER_OPEN));
+            assertTrue(game.getIntent().hasExtra(GameRecovery.EXTRA_RECOVERY_RELAUNCH));
         } finally {
             org.robolectric.shadows.ShadowDisplayManager.removeDisplay(displayId);
         }

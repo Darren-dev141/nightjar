@@ -197,6 +197,7 @@ final class DualScreen {
                 .putExtra(Game.EXTRA_APP_UUID, appUuid);
         intent.removeExtra(Game.EXTRA_REPLACED_APP_NAME);
         intent.removeExtra(Game.EXTRA_MAGNIFIER_OPEN);
+        intent.removeExtra(GameRecovery.EXTRA_RECOVERY_RELAUNCH);
         intent.removeExtra(GameVideoOutput.EXTRA_OUTPUT_DISPLAY);
         LaunchSource.put(intent, LaunchSource.DUAL_SCREEN);
         launch(game, intent, second.getDisplayId());

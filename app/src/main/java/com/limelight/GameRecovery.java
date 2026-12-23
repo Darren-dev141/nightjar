@@ -45,7 +45,7 @@ final class GameRecovery {
     // This recovery chain began when the PC's host restarted for a Windows session switch: its
     // starts may launch the stream's game again (Windows ended it with the old session), not
     // only resume it. Carried by every attempt of the chain until one shows video.
-    private static final String EXTRA_RECOVERY_RELAUNCH = "rubylight.recoveryRelaunch";
+    static final String EXTRA_RECOVERY_RELAUNCH = "rubylight.recoveryRelaunch";
 
     // The stream that just ended did so for a Windows session switch on the PC (noteTermination).
     private boolean endedForSessionSwitch;
@@ -97,6 +97,8 @@ final class GameRecovery {
         again.removeExtra(Game.EXTRA_TRIP_RESUME_STARTED);
         // Only the press that asked for it joins: a recovery checks what it finds.
         again.removeExtra(EXTRA_JOIN_RUNNING);
+        // Only tryAutomaticRecovery hands it on: a return or an output change never starts a game.
+        again.removeExtra(EXTRA_RECOVERY_RELAUNCH);
         putSessionBitrate(again, false);
         if (game.conn != null) {
             again.putExtra(EXTRA_RECOVERY_PACKET_SIZE, game.conn.resumePacketSize())
@@ -581,7 +583,6 @@ final class GameRecovery {
         // Only a drop after video marks the chain; a restart before it (packed chroma) carries what it had.
         if (videoStarted()) retry.putExtra(EXTRA_RECOVERY_VIDEO, true);
         if (relaunchesNext()) retry.putExtra(EXTRA_RECOVERY_RELAUNCH, true);
-        else retry.removeExtra(EXTRA_RECOVERY_RELAUNCH);
         return queueAutomaticRecovery(retry, packedOff, false, immediate);
     }
 

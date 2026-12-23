@@ -512,6 +512,54 @@ public class GameRecoveryTest {
         }
     }
 
+    /**
+     * The PC moved to another Windows session, which ended the game: every attempt may start it again until one
+     * shows video. After that the leave is used up: Home and back, another drop or an output change only resumes.
+     */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aSessionSwitchMayStartTheGameAgainOnlyUntilTheStreamIsBack() throws Exception {
+        Game dropped = establishedGame();
+        ReflectionHelpers.setField(dropped, "conn", new MuteConnection());
+        Game early = establishedGame();
+        ReflectionHelpers.setField(ReflectionHelpers.getField(early, "decoderRenderer"), "lastVideoFrameTimeMs", 0L);
+        Game back = establishedGame();
+        try {
+            dropped.connectionTerminated(MoonBridge.CLIENT_ERROR_SESSION_SWITCH);
+            startStream(early, awaitRecoveryLaunch(dropped, 1));
+            assertFalse("the reconnect may start the game", early.streamRecovery.isResumeOnlyStream());
+
+            assertTrue(early.streamRecovery.tryAutomaticRecovery(false));
+            startStream(back, awaitRecoveryLaunch(early, 5));
+            assertFalse("so may the next attempt when no video came", back.streamRecovery.isResumeOnlyStream());
+
+            assertTrue("an output change", resumesOnly(back.streamRecovery, true));
+            Game returned = leaveAndReturn(back, 5000);
+            try {
+                assertTrue("Home and back", returned.streamRecovery.isResumeOnlyStream());
+                assertTrue(returned.streamRecovery.tryAutomaticRecovery(false));
+                Game later = Robolectric.buildActivity(Game.class).get();
+                startStream(later, awaitRecoveryLaunch(returned, 5));
+                assertTrue("a later drop", later.streamRecovery.isResumeOnlyStream());
+            } finally {
+                cleanupRecovery(returned);
+            }
+        } finally {
+            cleanupRecovery(dropped);
+            cleanupRecovery(early);
+            cleanupRecovery(back);
+        }
+    }
+
+    /** Whether the stream that {@code recovery}'s own reconnect starts may only resume. */
+    private static boolean resumesOnly(GameRecovery recovery, boolean outputChange) {
+        Intent retry = ReflectionHelpers.callInstanceMethod(recovery, "createReconnectIntent",
+                ReflectionHelpers.ClassParameter.from(boolean.class, outputChange));
+        Game next = Robolectric.buildActivity(Game.class).get();
+        next.setIntent(retry);
+        return next.streamRecovery.isResumeOnlyStream();
+    }
+
     @Test
     @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void confirmedHostExitFinishesWithoutAnErrorOrRetryWithRecoveryOnOrOff() {
