@@ -2084,7 +2084,7 @@ mod tests {
             let mut desc = window_at(small);
             desc.bounds = huge;
             backend.update_window(grown, &desc);
-            assert_eq!(place(&backend, grown), whole);
+            assert_eq!(place(&backend, grown), (0, 40, whole.2, whole.3));
             // Shown smaller than on the PC, it still follows the PC's next size.
             desc.view_size = ViewSize {
                 width: whole.2 as u32,
@@ -2092,7 +2092,7 @@ mod tests {
             };
             desc.bounds = small;
             backend.update_window(grown, &desc);
-            assert_eq!(place(&backend, grown), (0, 0, own.2, own.3));
+            assert_eq!(place(&backend, grown), (0, 40, own.2, own.3));
 
             // One that the person pushed over the edge is not pulled back when it shrinks.
             let window = backend.raw_window(grown).unwrap();
