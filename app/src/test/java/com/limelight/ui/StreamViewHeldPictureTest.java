@@ -4,6 +4,7 @@ import android.app.Application;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Region;
 import android.view.View;
 import android.widget.FrameLayout;
 
@@ -80,6 +81,38 @@ public class StreamViewHeldPictureTest {
         fill.holdPicture(null);
         assertFalse(fill.holdsPicture());
         assertEquals("gone: the video's own look again", video, drawn(fill).getPixel(20, 50));
+    }
+
+    /** What Android is told of the window: where nothing is drawn, so that it leaves the window out there. */
+    private static boolean seeThrough(StreamView view) {
+        Region region = new Region();
+        ((View) view.getParent()).gatherTransparentRegion(region);
+        return region.contains(WIDTH / 2, HEIGHT / 2);
+    }
+
+    /** The next stream's screen stayed black: its picture was drawn, and Android did not show it. */
+    @Test public void androidIsToldThatThePictureCoversTheVideo() {
+        StreamView view = inWindow(VideoScaling.FIT, 200, 100);
+        // A video surface that has a picture, which Robolectric's never gets.
+        view.addView(new View(view.getContext()) {
+            @Override public boolean gatherTransparentRegion(Region region) {
+                region.op(0, 0, WIDTH, HEIGHT, Region.Op.UNION);
+                return false;
+            }
+        });
+        layOut(view);
+        assertTrue("the video shows through the window", seeThrough(view));
+        assertFalse(view.isLayoutRequested());
+
+        view.holdPicture(view.heldPicture(picture(200, 100, 0)));
+        assertTrue("Android asks again only at a layout", view.isLayoutRequested());
+        layOut(view);
+        assertFalse(seeThrough(view));
+
+        view.holdPicture(null);
+        assertTrue("and once more for the video", view.isLayoutRequested());
+        layOut(view);
+        assertTrue(seeThrough(view));
     }
 
     /** AV1 from AMD encoders: the copy holds the padding too, which the next stream's view knows nothing of yet. */

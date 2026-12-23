@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.Region;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.util.AttributeSet;
@@ -146,11 +147,28 @@ public class StreamView extends FrameLayout {
     public void holdPicture(HeldPicture picture) {
         if (picture == heldPicture) return;
         heldPicture = picture;
+        // The window's see-through region (gatherTransparentRegion) is worked out at layout only.
+        requestLayout();
         invalidate();
     }
 
     public boolean holdsPicture() {
         return heldPicture != null;
+    }
+
+    /**
+     * A SurfaceView tells Android that the window shows nothing where the video is, and Android then leaves out what
+     * this view draws there: the next stream's screen stayed black under its held picture (Retroid, Android 13).
+     */
+    @Override
+    public boolean gatherTransparentRegion(Region region) {
+        boolean opaque = super.gatherTransparentRegion(region);
+        if (heldPicture != null && region != null) {
+            int[] at = new int[2];
+            getLocationInWindow(at);
+            region.op(at[0], at[1], at[0] + getWidth(), at[1] + getHeight(), Region.Op.DIFFERENCE);
+        }
+        return opaque;
     }
 
     @Override
