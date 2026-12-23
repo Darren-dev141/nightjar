@@ -22,7 +22,7 @@
         <com.google.android.material.button.MaterialButton android:id="@+id/device_results_report_form"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="@string/latency_benchmark_report_form" />
+            android:layout_marginTop="@dimen/space_s" android:text="@string/latency_benchmark_report_form" />
         <com.google.android.material.button.MaterialButton android:id="@+id/device_results_copy"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="match_parent" android:layout_height="wrap_content"
