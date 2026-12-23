@@ -13,6 +13,8 @@ import android.view.Surface;
 
 import androidx.annotation.NonNull;
 
+import com.limelight.LimeLog;
+
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -37,6 +39,8 @@ public class WorkVideoDecoderTest {
         Surface surface;
         boolean configureFails;
         boolean queueResult = true;
+        boolean drainResult = true;
+        RuntimeException failure;
         boolean inputRoom = true;
         boolean deferOutput;
         int queueCalls;
@@ -75,11 +79,17 @@ public class WorkVideoDecoderTest {
 
         @Override
         public boolean drainOutput(@NonNull java.util.function.LongConsumer onRenderedPtsUs) {
+            if (!drainResult) return false;
             if (deferOutput || readyPts.isEmpty()) return true;
             while (!readyPts.isEmpty()) {
                 onRenderedPtsUs.accept(readyPts.removeFirst());
             }
             return true;
+        }
+
+        @Override
+        public RuntimeException failure() {
+            return failure;
         }
 
         @Override
@@ -315,6 +325,38 @@ public class WorkVideoDecoderTest {
         assertNull(decoder.activeCodec());
         assertTrue(decoder.isBlanked());
         assertTrue(requests.size() > requestsBefore);
+    }
+
+    /** The app points to its log when this device can't show Work, so the decoder's reason is in there. */
+    @Test
+    public void theReportSaysOnceWhyTheDecoderShowsNothing() {
+        FakeFactory factory = new FakeFactory();
+        WorkVideoDecoder decoder = new WorkVideoDecoder(factory, null);
+        decoder.setSurface(7, surface());
+        factory.configureFails = true;
+        for (int number = 1; number <= 3; number++) {
+            decoder.decode(frame(7, "hevc", 1282, 722, true, number, "fails"));
+        }
+        assertEquals(1, told("this device's decoder doesn't start (hevc 1282x722): java.io.IOException: configure refused"));
+
+        factory.configureFails = false;
+        decoder.decode(frame(7, "hevc", 1282, 722, true, 4, "shows"));
+        decoder.drainOutput();
+        assertFalse(decoder.isBlanked());
+        factory.last().failure = new IllegalStateException("codec died");
+        factory.last().queueResult = false;
+        decoder.decode(frame(7, "hevc", 1282, 722, false, 5, "fails"));
+        assertEquals(1, told("this device's decoder takes no picture (hevc 1282x722): java.lang.IllegalStateException: codec died"));
+
+        decoder.decode(frame(7, "hevc", 1282, 722, true, 6, "opens"));
+        factory.last().failure = new IllegalStateException("codec died later");
+        factory.last().drainResult = false;
+        decoder.drainOutput();
+        assertEquals(1, told("this device's decoder failed (video/hevc 1282x722): java.lang.IllegalStateException: codec died later"));
+    }
+
+    private static int told(String line) {
+        return LimeLog.getRedactedLog().split(java.util.regex.Pattern.quote("Work: " + line), -1).length - 1;
     }
 
     @Test

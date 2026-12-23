@@ -8,6 +8,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import com.limelight.LimeLog;
 import com.limelight.nativeapi.HostEndpoint;
 import com.limelight.nativeapi.NativeWorkstation;
 import com.limelight.nvstream.jni.Json;
@@ -1249,10 +1250,15 @@ public class JniWorkSessionBridgeTest {
         assertTrue(bridge.isNoWindowOpen());
         assertNull(bridge.noPicture());
 
-        nativeBridge.pollReply = "{\"ok\":{\"event\":\"none\",\"no_picture\":\"refused\"}}";
+        nativeBridge.pollReply = "{\"ok\":{\"event\":\"none\",\"no_picture\":\"refused\",\"log\":["
+                + "{\"warning\":true,\"line\":\"Work: bridge test, refused\"},"
+                + "{\"warning\":false,\"line\":\"Work: bridge test, agreed\"}]}}";
         bridge.pollTransportEvent();
         assertFalse(bridge.isNoWindowOpen());
         assertEquals("refused", bridge.noPicture());
+        String report = LimeLog.getRedactedLog();
+        assertTrue(report, report.contains("WARNING Work: bridge test, refused"));
+        assertTrue(report, report.contains("INFO Work: bridge test, agreed"));
 
         nativeBridge.pollReply = "{\"ok\":{\"event\":\"none\"}}";
         bridge.pollTransportEvent();

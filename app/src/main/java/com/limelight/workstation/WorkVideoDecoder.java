@@ -8,6 +8,8 @@ import android.view.Surface;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.limelight.LimeLog;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -88,6 +90,12 @@ public final class WorkVideoDecoder {
          * Returns {@code false} if the codec reports a fatal dequeue/release error.
          */
         boolean drainOutput(@NonNull LongConsumer onRenderedPtsUs);
+
+        /** Why the last queue or drain failed, or null if the platform gave no reason. */
+        @Nullable
+        default RuntimeException failure() {
+            return null;
+        }
 
         /** Stops and releases the decoder immediately. Must be idempotent. */
         void release();
@@ -200,6 +208,8 @@ public final class WorkVideoDecoder {
     private boolean blanked = true;
     private boolean inputFull;
     private long inputFullSinceNanos;
+    // The last failure in the log. It is tried again and again, and each reason goes there once.
+    @Nullable private String toldFailure;
 
     /** Uses the platform {@code MediaCodec} factory. */
     public WorkVideoDecoder(@NonNull KeyframeRequester keyframeRequester) {
@@ -297,6 +307,7 @@ public final class WorkVideoDecoder {
             if (frame.length() <= 0 || frame.length() > MAX_FRAME_BYTES) return;
             String mime = mimeForCodec(frame.codec);
             if (mime == null) {
+                tellFailureLocked("doesn't know this format", frame, null);
                 requestKeyframeLocked();
                 return;
             }
@@ -358,6 +369,7 @@ public final class WorkVideoDecoder {
                         } catch (RuntimeException ignored) {
                         }
                     }
+                    tellFailureLocked("doesn't start", frame, failure);
                     releaseCodecLocked();
                     awaitingKeyframe = true;
                     setBlankedLocked(true);
@@ -371,13 +383,17 @@ public final class WorkVideoDecoder {
             }
             long submissionToken = nextSubmissionPtsUs++;
             boolean queued;
+            RuntimeException refused;
             try {
                 queued = sink.queueAccessUnit(frame.data, frame.offset, frame.length,
                         submissionToken, frame.idr);
+                refused = sink.failure();
             } catch (RuntimeException failure) {
                 queued = false;
+                refused = failure;
             }
             if (!queued) {
+                tellFailureLocked("takes no picture", frame, refused);
                 long failedWindow = hasActiveWindow ? activeWindowId : frame.window;
                 releaseCodecLocked();
                 awaitingKeyframe = true;
@@ -491,6 +507,7 @@ public final class WorkVideoDecoder {
         if (active == null || !hasActiveWindow || !hasActiveSurface) return;
         final SubmittedFrame[] latestRendered = {null};
         boolean healthy;
+        RuntimeException broken;
         try {
             healthy = active.drainOutput(renderedToken -> {
                 SubmittedFrame matched = pendingSubmissions.get(renderedToken);
@@ -506,10 +523,13 @@ public final class WorkVideoDecoder {
                     }
                 }
             });
+            broken = active.failure();
         } catch (RuntimeException failure) {
             healthy = false;
+            broken = failure;
         }
         if (!healthy) {
+            tellFailureLocked("failed", null, broken);
             long failedWindow = activeWindowId;
             releaseCodecLocked();
             awaitingKeyframe = true;
@@ -526,6 +546,7 @@ public final class WorkVideoDecoder {
                             rendered.incarnation, rendered.revision,
                             rendered.width, rendered.height);
             if (confirmed) {
+                toldFailure = null;
                 setBlankedLocked(false);
             } else {
                 setBlankedLocked(true);
@@ -574,6 +595,18 @@ public final class WorkVideoDecoder {
         }
     }
 
+    /** {@code frame} is null if the decoder was open. */
+    private void tellFailureLocked(@NonNull String what, @Nullable Frame frame, @Nullable Exception failure) {
+        String format = frame == null ? activeMime + " " + activeWidth + "x" + activeHeight
+                : frame.codec + " " + frame.width + "x" + frame.height;
+        String line = "Work: this device's decoder " + what + " (" + format + ")";
+        if (failure != null) line += ": " + failure;
+        if (failure != null && failure.getCause() != null) line += ": " + failure.getCause();
+        if (line.equals(toldFailure)) return;
+        toldFailure = line;
+        LimeLog.warning(line);
+    }
+
     private void requestKeyframeLocked() {
         if (keyframeRequested) return;
         keyframeRequested = true;
@@ -600,6 +633,7 @@ public final class WorkVideoDecoder {
         private final MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
         // An input buffer configure or hasInputRoom got from the codec for the next access unit, or negative.
         private int roomIndex = -1;
+        @Nullable private RuntimeException failure;
 
         @Override
         public void configure(@NonNull String mime, int width, int height,
@@ -651,7 +685,8 @@ public final class WorkVideoDecoder {
             for (int attempt = 0; attempt < 3 && inputIndex < 0; attempt++) {
                 try {
                     inputIndex = active.dequeueInputBuffer(attempt == 0 ? 0 : 2_000);
-                } catch (RuntimeException failure) {
+                } catch (RuntimeException failed) {
+                    failure = failed;
                     return false;
                 }
             }
@@ -664,7 +699,8 @@ public final class WorkVideoDecoder {
                 input.put(data, offset, length);
                 int flags = keyFrame ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
                 active.queueInputBuffer(inputIndex, 0, length, presentationTimeUs, flags);
-            } catch (RuntimeException failure) {
+            } catch (RuntimeException failed) {
+                failure = failed;
                 return false;
             }
             return true;
@@ -696,11 +732,18 @@ public final class WorkVideoDecoder {
                 // picture's own time is only a counter: each would get a refresh of its own, and what a hiccup
                 // left waiting would stay behind for as long as the picture moves.
                 active.releaseOutputBuffer(newestIndex, System.nanoTime());
-            } catch (RuntimeException failure) {
+            } catch (RuntimeException failed) {
+                failure = failed;
                 return false;
             }
             onRenderedPtsUs.accept(newestPtsUs);
             return true;
+        }
+
+        @Nullable
+        @Override
+        public RuntimeException failure() {
+            return failure;
         }
 
         @Override

@@ -1660,6 +1660,13 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         if (poll.optBoolean("window_failing", false)) windowFailing.set(true);
         noWindowOpen = poll.optBoolean("no_window", false);
         noPicture = poll.isNull("no_picture") ? null : poll.optString("no_picture", "");
+        Json.Arr lines = poll.optArray("log");
+        for (int i = 0; lines != null && i < lines.length(); i++) {
+            Json.Obj line = lines.optObject(i);
+            if (line == null) continue;
+            if (line.optBoolean("warning", false)) LimeLog.warning(line.optString("line"));
+            else LimeLog.info(line.optString("line"));
+        }
     }
 
     @Override

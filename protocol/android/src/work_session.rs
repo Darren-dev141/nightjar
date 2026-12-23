@@ -66,7 +66,6 @@ use serde_json::json;
 
 use crate::hosts::base64_encode;
 use crate::native_api;
-use crate::platform::{self, Level};
 use crate::slab::{MutexSlab, lock};
 use crate::workspaces::WorkspaceRegistration;
 
@@ -475,6 +474,8 @@ struct WorkSessionState {
     window_failing: bool,
     /// Says why no picture shows.
     picture: PictureWatch,
+    /// Goes to Java with the next poll.
+    log: Vec<LogLine>,
     file_transfers: BTreeMap<u64, ManagedFile>,
     file_preparations: BTreeMap<u64, FilePreparation>,
     cancelled_file_preparations: VecDeque<u64>,
@@ -782,7 +783,7 @@ impl WorkSessionState {
     fn poll_projection(&mut self, event: &str, service: Option<String>) -> PollProjection {
         // While Work is paused nobody polls.
         if let Some(why) = self.picture.overdue(Instant::now(), true) {
-            log_picture(Level::Warn, why.line());
+            self.log_picture(true, why.line());
         }
         let phase = phase_str(lock(&self.controller).session().phase()).to_owned();
         PollProjection {
@@ -794,9 +795,17 @@ impl WorkSessionState {
             window_failing: std::mem::take(&mut self.window_failing),
             no_window: self.layout_renewal.no_window(),
             no_picture: self.picture.why(),
+            log: std::mem::take(&mut self.log),
             video_workspace: self.video.is_some() && self.video_workspace,
             negotiation_pending: channel_negotiation_pending(self),
         }
+    }
+
+    fn log_picture(&mut self, warning: bool, line: &str) {
+        self.log.push(LogLine {
+            warning,
+            line: format!("Work: {line}"),
+        });
     }
 
     fn dispatch_input_id(&mut self, id: InputId) -> Result<(), String> {
@@ -1031,6 +1040,13 @@ pub struct ReleaseProjection {
     pub held_input_count: usize,
 }
 
+/// A line about Work for the app's own log, the one in the report that a person can share.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogLine {
+    pub warning: bool,
+    pub line: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PollProjection {
     pub event: String,
@@ -1048,6 +1064,9 @@ pub struct PollProjection {
     /// Why no picture shows, unless Work only has no window.
     #[serde(default)]
     pub no_picture: Option<NoPicture>,
+    /// Each line once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub log: Vec<LogLine>,
     #[serde(default)]
     pub video_workspace: bool,
     #[serde(default)]
@@ -1426,6 +1445,7 @@ pub fn open_session_with_binding(
         wanted_workspace: false,
         window_failing: false,
         picture: PictureWatch::default(),
+        log: Vec::new(),
         file_transfers: BTreeMap::new(),
         file_preparations: BTreeMap::new(),
         cancelled_file_preparations: VecDeque::new(),
@@ -2251,7 +2271,7 @@ fn finish_pending_video_reply(
             state.keyframe_requested = false;
             state.window_failing |= state.layout_renewal.accepted(&lock(&state.controller));
             if state.picture.agreed(Instant::now()) {
-                log_picture(Level::Info, "the PC agreed to show it");
+                state.log_picture(false, "the PC agreed to show it");
             }
             if let Some(channels) = state.channels.as_mut() {
                 let mut controller = lock(&state.controller);
@@ -2297,7 +2317,7 @@ fn refuse_video(
             why.line(),
             state.video_revision
         );
-        log_picture(Level::Warn, &line);
+        state.log_picture(true, &line);
     }
     // A standalone snapshot can already have superseded the old binding.
     let shows_windows = state
@@ -2320,10 +2340,6 @@ fn refuse_video(
     state.video = None;
     state.video_workspace = false;
     ("refused", Some("video".to_owned()))
-}
-
-fn log_picture(level: Level, line: &str) {
-    platform::log(level, &format!("Work: {line}"));
 }
 
 fn maybe_send_keyframe_request(state: &mut WorkSessionState) -> bool {
@@ -2809,6 +2825,7 @@ fn pause_for_resume(state: &mut WorkSessionState, deliberate: bool) -> PollProje
         window_failing: false,
         no_window: false,
         no_picture: None,
+        log: std::mem::take(&mut state.log),
         video_workspace: false,
         negotiation_pending: false,
     }
@@ -3319,7 +3336,7 @@ pub fn control_channel(handle: i64, op_json: &str) -> Result<SessionSnapshotDto,
                     if let Some(took) = state.picture.shown(Instant::now()) {
                         let line =
                             format!("first picture {} ms after the PC's yes", took.as_millis());
-                        log_picture(Level::Info, &line);
+                        state.log_picture(false, &line);
                     }
                 }
                 ChannelOp::VideoSurfaceBlanked {
@@ -9119,8 +9136,19 @@ mod tests {
         assert_eq!(refused.no_picture, Some(NoPicture::Refused));
         let json = serde_json::to_value(&refused).unwrap();
         assert_eq!(json["no_picture"], "refused", "the name Java reads");
+        let told = json!([{
+            "warning": true,
+            "line": "Work: the PC refused to show it (request 1, Denied)",
+        }]);
+        assert_eq!(json["log"], told, "for the report a person can share");
 
-        assert_eq!(poll_until(handle, "video_bound").no_picture, None);
+        let agreed = poll_until(handle, "video_bound");
+        assert_eq!(agreed.no_picture, None);
+        let told = LogLine {
+            warning: false,
+            line: "Work: the PC agreed to show it".to_owned(),
+        };
+        assert_eq!(agreed.log, [told], "the refusal was told once");
         let picture_due = || {
             SESSIONS
                 .with(handle, |state| state.picture.is_due())
