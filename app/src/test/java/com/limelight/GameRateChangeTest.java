@@ -387,6 +387,30 @@ public class GameRateChangeTest {
         assertEquals("the frame rate counts", 120, (int) ReflectionHelpers.getField(h.game, "streamFps"));
     }
 
+    /** A reconnect keeps a bitrate the player set, and nothing lowers it then. A frame rate alone sets none. */
+    @Test
+    public void afterAFrameRateAloneAReconnectLetsTheBitrateAdaptAgain() {
+        h.startStream(h.recording());
+        AlertDialog dialog = h.openDialog();
+        Harness.fields(dialog).get(1).setText("120");
+        Harness.send(dialog);
+        h.game.rateChange(new RateChangeResult(h.sent.get(0)[0], 35_000, 120_000, STATUS_UNCHANGED, REASON_NONE,
+                STATUS_APPLIED, REASON_NONE));
+        ShadowLooper.idleMainLooper();
+        Intent retry = new Intent();
+        h.game.streamRecovery.putSessionBitrate(retry, true);
+        assertFalse(retry.hasExtra(GameRecovery.EXTRA_RECOVERY_MANUAL_BITRATE));
+
+        dialog = h.openDialog();
+        Harness.fields(dialog).get(0).setText("30");
+        Harness.send(dialog);
+        h.game.rateChange(new RateChangeResult(h.sent.get(1)[0], 30_000, 120_000, STATUS_APPLIED, REASON_NONE,
+                STATUS_UNCHANGED, REASON_NONE));
+        ShadowLooper.idleMainLooper();
+        h.game.streamRecovery.putSessionBitrate(retry, true);
+        assertEquals(30_000, retry.getIntExtra(GameRecovery.EXTRA_RECOVERY_MANUAL_BITRATE, 0));
+    }
+
     @Test
     public void aChangeTheHostNeverAnswersIsGivenUpOnLoudly() {
         h.startStream(h.recording());

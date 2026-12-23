@@ -232,9 +232,9 @@ final class GameRateChangeControl {
             game.bitrateKept = false;
             LimeLog.warning("Keep my bitrate: the PC refused the bitrate change (" + result + "); it may still lower the bitrate");
         }
-        // The player's own rate, which an automatic reconnect keeps.
+        // The player's own rate, which an automatic reconnect keeps; the answer to a frame rate alone names the stream's.
         if (answer == StreamRateChanges.Answer.MANUAL && outcome.takesBitrate && result.bitrateKbps > 0) {
-            game.sessionManualBitrate = result.bitrateKbps;
+            if (result.bitrateChanged()) game.sessionManualBitrate = result.bitrateKbps;
             game.menuActions.showStartBitrate();
         }
         // The PC stands back for a bitrate the player chose (Session::set_client_bitrate), as for Never's takeover;
