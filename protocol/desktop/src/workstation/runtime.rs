@@ -1565,6 +1565,13 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             .is_some_and(|window| window.visible && !window.minimized)
     }
 
+    /// Whether a window in view waits for a keyframe. A hidden one can wait until it is back.
+    fn misses_a_picture(&self) -> bool {
+        self.lost_pictures
+            .iter()
+            .any(|&surface| self.is_visible(surface))
+    }
+
     /// The host sends keyframes only on request. After a lost picture, ask for one or the
     /// window stays frozen until the next focus or layout change. A request that failed is
     /// repeated the same way.
@@ -1574,12 +1581,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             .retain(|&surface| media_video.needs_idr(surface));
         let failed = self.video_terminal_error.is_some();
         let again = failed || self.layout_renewal.no_window();
-        // The keyframe of a hidden window can wait until it is back.
-        let visible = self
-            .lost_pictures
-            .iter()
-            .any(|&surface| self.is_visible(surface));
-        if !(visible || again)
+        if !(again || self.misses_a_picture())
             || self.soft_suspended
             || (self.desired.video && !failed)
             || self.has_in_flight_rwbn()
@@ -1776,7 +1778,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 .layout_renewal
                 .refused(&self.controller, Instant::now())
         {
-            return !self.lost_pictures.is_empty();
+            return self.misses_a_picture();
         }
         if !self.has_host_video_tracks && self.video_retry_attempts < MAX_VIDEO_NEGOTIATION_RETRIES
         {

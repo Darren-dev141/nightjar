@@ -5376,6 +5376,48 @@ fn an_old_picture_counts_as_going_on_only_for_a_few_seconds() {
     host.join().unwrap();
 }
 
+/// A program that had just opened stayed away: the PC refused once, and nobody asked again.
+#[test]
+fn a_refused_layout_is_asked_for_again_while_only_a_hidden_window_lost_a_picture() {
+    let (server, ticket, record, client_id) = loopback_pc();
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+    let host = std::thread::spawn(move || {
+        let mut transport = accept(server, &token, generation);
+        accept_desktop(&mut transport, &token, generation, 0xD8);
+        let mut layout = [10, 20].map(|window| sample_video_track(window, 1280, 720));
+        layout[0].incarnation = 2;
+        let mut asked = 0;
+        while let Ok(raw) = transport.receive() {
+            if !raw.starts_with(b"RWBN") {
+                continue;
+            }
+            let video = matches!(raw.get(5), Some(5 | 6));
+            asked += u32::from(video);
+            let _ = transport.respond(|srv, req_raw, send| -> Result<(), WireError> {
+                let verified = srv.receive(&token, generation, req_raw)?;
+                if !video || asked == 1 {
+                    return Err(WireError::Denied);
+                }
+                let (_, reply) = verified.video([0xD9; 16], &layout, &[], None)?;
+                send_reply(send, &reply)
+            });
+        }
+    });
+
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
+    let mut sink = NoopVideoSink::default();
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_presented_frame());
+    let minimized = rt.windows.surface_keys()[0];
+    rt.windows.set_local_minimized(minimized, true);
+    rt.note_lost_picture(minimized);
+    rt.request_video_renegotiation();
+    poll_while(&mut rt, &mut sink, |rt| rt.windows.surface_count() < 2);
+    assert_eq!(rt.windows.surface_count(), 2);
+    drop(rt);
+    host.join().unwrap();
+}
+
 /// Nobody told the person: without a window there was nothing to watch.
 #[test]
 fn a_window_that_cannot_open_here_is_named_until_one_does() {
