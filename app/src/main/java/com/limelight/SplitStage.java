@@ -1,6 +1,5 @@
 package com.limelight;
 
-import android.app.Dialog;
 import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
@@ -97,9 +96,14 @@ final class SplitStage {
         leaveIfUnused();
     }
 
+    /** The Control Center or a dialog of the stream's stands on it. How the stream ended is said in the side's half. */
+    private boolean hasDialog() {
+        return game.streamMenu != null && !game.menuActions.isTerminalDialog();
+    }
+
     /** Closes the screen once neither the Control Center, a dialog of the stream's nor the selector stands on it. */
     void leaveIfUnused() {
-        if (screen == null || opening() || game.streamMenu != null || game.splitSelector.showing()) return;
+        if (screen == null || opening() || hasDialog() || game.splitSelector.showing()) return;
         SplitOverlay leaving = screen;
         screen = null;
         leaving.finish();
@@ -109,8 +113,7 @@ final class SplitStage {
         if (screen != gone) return;
         // It went on its own (Home): what stood on it goes too.
         screen = null;
-        Dialog dialog = game.streamMenu;
-        if (dialog != null) dialog.dismiss();
+        if (hasDialog()) game.streamMenu.dismiss();
         game.splitSelector.dismiss();
     }
 

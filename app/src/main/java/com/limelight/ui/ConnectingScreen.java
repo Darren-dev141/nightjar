@@ -144,6 +144,7 @@ public final class ConnectingScreen {
             window.getDecorView().setSystemUiVisibility(activity.getWindow().getDecorView().getSystemUiVisibility());
         }
         host = dialog.findViewById(R.id.conn_host);
+        host.setTag(this);
         ViewCompat.setOnApplyWindowInsetsListener(host, (v, insets) -> {
             var safe = insets.getInsets(WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.systemBars());
             safeLeft = safe.left;
@@ -367,6 +368,12 @@ public final class ConnectingScreen {
 
     public Dialog dialog() {
         return dialog;
+    }
+
+    /** The connecting screen or failure page that {@code dialog} is; null for any other dialog. */
+    public static ConnectingScreen of(Dialog dialog) {
+        View host = dialog.findViewById(R.id.conn_host);
+        return host == null ? null : (ConnectingScreen) host.getTag();
     }
 
     public boolean isRingTurning() {

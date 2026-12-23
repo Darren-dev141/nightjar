@@ -20,6 +20,7 @@ import android.view.MotionEvent;
 import android.view.Window;
 
 import com.limelight.binding.input.ControllerHandler;
+import com.limelight.binding.input.KeyboardTranslator;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -103,6 +104,7 @@ final class SplitSide implements ServiceConnection {
      * it takes the whole screen; otherwise the activity is only made again (a reconnect in place).
      */
     void release(boolean ended) {
+        dialogInput.reset();
         if (ended) send(SplitScreenService.MSG_ENDED, side, null);
         if (bound) {
             game.unbindService(this);
@@ -200,6 +202,7 @@ final class SplitSide implements ServiceConnection {
     /** This side's Control Center, and whatever it opened, closed. */
     void panelClosed() {
         dialogInput.reset();
+        panelMovesHere = false;
         if (panel == side) {
             panel = SplitScreenService.NO_SIDE;
             driver = SplitScreenService.NO_SIDE;
@@ -209,9 +212,7 @@ final class SplitSide implements ServiceConnection {
 
     /** Asked to show the Control Center, this side cannot: it stays on the other side. */
     void panelStaysThere() {
-        if (!panelMovesHere) return;
-        panelMovesHere = false;
-        panelClosed();
+        if (panelMovesHere) panelClosed();
     }
 
     /** Shows the other side in the open Control Center, on {@code module}: this side's closes once it does. */
@@ -375,7 +376,8 @@ final class SplitSide implements ServiceConnection {
 
     /**
      * Which side an event belongs to: a pad's, the side it plays on; a keyboard's or mouse's, the side
-     * they play on; the touch screen's, the side touched (so this one). {@link #ANY} for anything else.
+     * they play on; the touch screen's, the side touched (so this one). {@link #ANY} for anything else, such as the
+     * volume keys.
      */
     int ownerOf(InputEvent event) {
         if (alone) return ANY;
@@ -386,9 +388,16 @@ final class SplitSide implements ServiceConnection {
         if (ControllerHandler.isPlayerPad(device)) return sideOf("pad:" + device.getId());
         if ((source & (InputDevice.SOURCE_KEYBOARD | InputDevice.SOURCE_MOUSE | InputDevice.SOURCE_TOUCHPAD
                 | InputDevice.SOURCE_MOUSE_RELATIVE)) != 0) {
+            if (event instanceof KeyEvent && isForAndroid((KeyEvent) event)) return ANY;
             return sideOf("keyboard_mouse");
         }
         return ANY;
+    }
+
+    /** The volume, the camera button and the like: no PC gets them, and only the window that received them acts on them. */
+    private static boolean isForAndroid(KeyEvent event) {
+        int key = event.getKeyCode();
+        return event.isSystem() && key != KeyEvent.KEYCODE_BACK && KeyboardTranslator.translateKeyCode(key) == 0;
     }
 
     /** The side an input of {@code owner}'s goes to: the one that asks, the Control Center's while it drives that, or its own. */

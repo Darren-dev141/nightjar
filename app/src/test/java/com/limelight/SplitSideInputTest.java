@@ -9,14 +9,19 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
 import android.view.InputDevice;
+import android.view.InputEvent;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.widget.Button;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowInputDevice;
 import org.robolectric.shadows.ShadowLooper;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 import static com.limelight.GameRecoveryTestSupport.cleanupRecovery;
 import static com.limelight.SplitHeldPictureTest.*;
 import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
 
 /**
  * Tests whose a press is on a split screen side ({@link SplitSide}) while its connecting screen or the way to its Control
@@ -66,11 +72,53 @@ public class SplitSideInputTest {
 
     /** A press the other side's window received for this one. */
     private static void handOver(Messenger to, InputDevice pad, int key) throws Exception {
-        for (KeyEvent event : press(pad, key)) {
-            Bundle data = new Bundle();
-            data.putParcelable(SplitScreenService.KEY_EVENT, event);
-            send(to, SplitScreenService.MSG_INPUT, data);
-        }
+        for (KeyEvent event : press(pad, key)) handOver(to, event);
+    }
+
+    private static void handOver(Messenger to, InputEvent event) throws Exception {
+        Bundle data = new Bundle();
+        data.putParcelable(SplitScreenService.KEY_EVENT, (android.os.Parcelable) event);
+        send(to, SplitScreenService.MSG_INPUT, data);
+    }
+
+    /** {@code pad}'s stick pushed down. */
+    private static MotionEvent stickDown(InputDevice pad) {
+        MotionEvent.PointerProperties properties = new MotionEvent.PointerProperties();
+        MotionEvent.PointerCoords coords = new MotionEvent.PointerCoords();
+        coords.setAxisValue(MotionEvent.AXIS_Y, 1);
+        MotionEvent event = MotionEvent.obtain(0, 0, MotionEvent.ACTION_MOVE, 1, new MotionEvent.PointerProperties[] {properties},
+                new MotionEvent.PointerCoords[] {coords}, 0, 0, 1, 1, pad.getId(), 0, InputDevice.SOURCE_JOYSTICK, 0);
+        shadowOf((InputEvent) event).setDevice(pad);
+        return event;
+    }
+
+    /** Opens a dialog as the side's Control Center, on the screen over both sides; each key that steers it is added to {@code steered}. */
+    private static SplitOverlayFirst openMenu(GameSplitFirst side, List<Integer> steered) {
+        Dialog menu = new Dialog(side) {
+            @Override public boolean dispatchKeyEvent(KeyEvent event) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) steered.add(event.getKeyCode());
+                return true;
+            }
+        };
+        Button row = new Button(side);
+        row.setFocusableInTouchMode(true);
+        menu.setContentView(row);
+        side.splitStage.with(() -> side.menuActions.showStreamDialog(menu));
+        SplitOverlayFirst screen = Robolectric.buildActivity(SplitOverlayFirst.class).setup().get();
+        ShadowLooper.idleMainLooper();
+        assertSame(screen.getWindow(), side.dialogWindow());
+        assertTrue(menu.isShowing());
+        assertTrue(row.requestFocus());
+        return screen;
+    }
+
+    /** As the service says it: the Control Center shows this side, and {@code driver}'s player has it. */
+    private static void panelIsHere(Messenger to, GameSplitFirst side, int driver) throws Exception {
+        Bundle state = new Bundle();
+        state.putString(SplitScreenService.KEY_PLACED, side.getIntent().getStringExtra(SplitScreen.EXTRA_PLACED));
+        state.putInt(SplitScreenService.KEY_PANEL, 0);
+        state.putInt(SplitScreenService.KEY_DRIVER, driver);
+        send(to, SplitScreenService.MSG_STATE, state);
     }
 
     private static Dialog connecting(GameSplitFirst side) {
@@ -131,6 +179,144 @@ public class SplitSideInputTest {
         } finally {
             cleanupRecovery(side);
         }
+    }
+
+    /** The stick is let go in the game by then, so no release comes to where it was pushed. */
+    @Test public void aStickHeldAsTheConnectingScreenGoesSteersNoControlCenter() throws Exception {
+        InputDevice own = pad(OWN_PAD);
+        GameSplitFirst side = streamingSide();
+        try {
+            Messenger mine = besideAnother(side);
+            connecting(side);
+            handOver(mine, stickDown(own));
+            side.streamConnection.dismissConnecting();
+            side.connecting = false;
+            side.connected = true;
+            List<Integer> steered = new ArrayList<>();
+            openMenu(side, steered);
+            ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
+            assertEquals(List.of(), steered);
+            handOver(mine, stickDown(own));
+            ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
+            assertTrue("pushed again, it steers and repeats: " + steered.size(), steered.size() > 5);
+        } finally {
+            cleanupRecovery(side);
+        }
+    }
+
+    @Test public void aStickHeldAsASideGoesSteersNothingMore() throws Exception {
+        InputDevice own = pad(OWN_PAD);
+        GameSplitFirst side = streamingSide();
+        try {
+            Messenger mine = besideAnother(side);
+            List<Integer> steered = new ArrayList<>();
+            openMenu(side, steered);
+            handOver(mine, stickDown(own));
+            assertEquals(List.of(KeyEvent.KEYCODE_DPAD_DOWN), steered);
+            side.split.release(false);
+            ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
+            assertEquals(1, steered.size());
+        } finally {
+            cleanupRecovery(side);
+        }
+    }
+
+    /** Whoever is still pressing the game's buttons reads first why the stream ended. */
+    @Test public void pressesMeantForTheLostGameDoNotLeaveTheFailurePage() throws Exception {
+        InputDevice own = pad(OWN_PAD);
+        GameSplitFirst side = streamingSide();
+        try {
+            Messenger mine = besideAnother(side);
+            side.streamRecovery.showReconnectDialog(R.string.conn_terminated_title, "Lost connection");
+            ShadowLooper.idleMainLooper();
+            Dialog page = side.streamMenu;
+            for (int press = 0; press < 6; press++) {
+                handOver(mine, own, KeyEvent.KEYCODE_BUTTON_A);
+                ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS);
+                assertTrue("press " + press, page.isShowing());
+            }
+            ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
+            handOver(mine, own, KeyEvent.KEYCODE_BUTTON_B);
+            assertTrue("after a quiet second its buttons count", side.isFinishing());
+        } finally {
+            cleanupRecovery(side);
+        }
+    }
+
+    /** The stream ends for good with its Control Center open: the other player's game stays in sight. */
+    @Test public void howTheStreamEndedIsSaidInItsHalf() {
+        GameSplitFirst side = streamingSide();
+        try {
+            SplitOverlayFirst screen = openMenu(side, new ArrayList<>());
+            side.streamRecovery.showReconnectDialog(R.string.conn_terminated_title, "Lost connection");
+            assertNull(side.dialogWindow());
+            ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
+            assertTrue(screen.isFinishing());
+            assertTrue(side.streamMenu.isShowing());
+        } finally {
+            cleanupRecovery(side);
+        }
+    }
+
+    /** It ends while the other player has this side's Control Center: that is over, and this side's own player answers. */
+    @Test public void theSidesOwnPlayerAnswersHowItsStreamEnded() throws Exception {
+        InputDevice own = pad(OWN_PAD);
+        GameSplitFirst side = streamingSide();
+        try {
+            Messenger mine = besideAnother(side);
+            panelIsHere(mine, side, 1);
+            side.streamRecovery.showReconnectDialog(R.string.conn_terminated_title, "Lost connection");
+            ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
+            handOver(mine, own, KeyEvent.KEYCODE_BUTTON_B);
+            assertTrue(side.isFinishing());
+        } finally {
+            cleanupRecovery(side);
+        }
+    }
+
+    /** Asked to show the Control Center, a side has another dialog instead: the next one it opens is its own to drive. */
+    @Test public void aDialogInTheControlCentersPlaceEndsTheOtherPlayersTurn() throws Exception {
+        GameSplitFirst side = streamingSide();
+        try {
+            Messenger mine = besideAnother(side);
+            send(mine, SplitScreenService.MSG_PANEL_SHOW, new Bundle());
+            assertTrue(side.splitStage.opening());
+            side.split.panelClosed();
+            side.split.panelOpened();
+            assertEquals(0, ReflectionHelpers.<Integer>getField(side.split, "driver").intValue());
+        } finally {
+            side.splitStage.release();
+            cleanupRecovery(side);
+        }
+    }
+
+    /** The keyboard plays on the other side: its volume keys are the device's all the same. */
+    @Test public void theVolumeKeysBelongToTheWindowThatGotThem() {
+        InputDevice keys = ShadowInputDevice.makeInputDeviceNamed("Keys");
+        ReflectionHelpers.setField(keys, "mId", 3);
+        ReflectionHelpers.setField(keys, "mSources", InputDevice.SOURCE_KEYBOARD);
+        ReflectionHelpers.setField(keys, "mMotionRanges", new ArrayList<InputDevice.MotionRange>());
+        GameSplitFirst side = streamingSide();
+        side.getIntent().putExtra(SplitScreen.EXTRA_PLACED, "[[\"keyboard_mouse\",1]]");
+        SplitSide split = new SplitSide(side);
+        try {
+            for (int key : new int[] {KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
+                    KeyEvent.KEYCODE_CAMERA, KeyEvent.KEYCODE_HEADSETHOOK}) {
+                assertEquals(KeyEvent.keyCodeToString(key), SplitSide.ANY, split.ownerOf(keyOf(keys, key)));
+            }
+            for (int key : new int[] {KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU,
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE}) {
+                assertEquals(KeyEvent.keyCodeToString(key), 1, split.ownerOf(keyOf(keys, key)));
+            }
+        } finally {
+            cleanupRecovery(side);
+        }
+    }
+
+    private static KeyEvent keyOf(InputDevice device, int key) {
+        KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, key, 0, 0, device.getId(), 0, 0, InputDevice.SOURCE_KEYBOARD);
+        shadowOf(event).setDevice(device);
+        return event;
     }
 
     /** The stream ends while the screen over both sides opens for the Control Center it was asked to show. */

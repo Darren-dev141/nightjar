@@ -104,6 +104,8 @@ final class GameMenuActions {
         if (previous != null) {
             previous.dismiss();
         }
+        // The Control Center is over, whoever drove it: this side's own player answers.
+        if (terminal && splitSide() != null) splitSide().split.panelClosed();
         dialog.setOnDismissListener(ignored -> {
             if (onDismiss != null) {
                 onDismiss.run();
@@ -121,11 +123,11 @@ final class GameMenuActions {
             }
             game.suppressPipRefCount--;
             game.videoOutput.updatePipAutoEnter();
+            // The stream has the focus again before it runs what was chosen.
+            if (splitSide() != null) splitSide().splitStage.leaveIfUnused();
             if (!wasCurrent) {
                 return;
             }
-            // The stream has the focus again before it runs what was chosen.
-            if (splitSide() != null) splitSide().splitStage.leaveIfUnused();
             Runnable action = game.streamMenuAction;
             boolean plays = game.foreground && game.connected && !game.isFinishing();
             // What the choice opens is part of the same visit to the menu: its driver stays until that closed too.

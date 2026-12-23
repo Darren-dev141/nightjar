@@ -21,7 +21,9 @@ final class SplitDialogInput {
 
     private final GameSplitSide game;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    /** The direction a stick or hat is held in, and the dialog it steers. */
     private int direction;
+    private Dialog steered;
     private final Runnable repeat = this::repeat;
 
     SplitDialogInput(GameSplitSide game) {
@@ -31,6 +33,7 @@ final class SplitDialogInput {
     /** The dialogs closed: a direction still held steers nothing more. */
     void reset() {
         direction = 0;
+        steered = null;
         handler.removeCallbacks(repeat);
     }
 
@@ -42,8 +45,8 @@ final class SplitDialogInput {
     }
 
     private void key(Dialog dialog, KeyEvent event) {
-        ConnectingScreen connecting = game.spinner;
-        if (connecting != null && dialog == connecting.dialog() && connecting.dropForTheGame(event)) return;
+        ConnectingScreen connecting = ConnectingScreen.of(dialog);
+        if (connecting != null && connecting.dropForTheGame(event)) return;
         int key = event.getKeyCode();
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         switch (key) {
@@ -73,16 +76,21 @@ final class SplitDialogInput {
         if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) || event.getActionMasked() != MotionEvent.ACTION_MOVE) return;
         int next = direction(event.getAxisValue(MotionEvent.AXIS_HAT_X), event.getAxisValue(MotionEvent.AXIS_HAT_Y));
         if (next == 0) next = direction(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y));
-        if (next == direction) return;
+        if (next == direction && (next == 0 || dialog == steered)) return;
         reset();
-        direction = next;
         if (next == 0) return;
+        direction = next;
+        steered = dialog;
         handler.postDelayed(repeat, REPEAT_DELAY_MS);
         game.steerStreamMenu(next);
     }
 
     private void repeat() {
-        if (direction == 0) return;
+        // Once that dialog went, the stick is the game's: its release never comes here.
+        if (direction == 0 || !steered.isShowing() || steered != game.menuActions.openDialog()) {
+            reset();
+            return;
+        }
         handler.postDelayed(repeat, REPEAT_MS);
         game.steerStreamMenu(direction);
     }
