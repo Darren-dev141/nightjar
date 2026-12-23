@@ -230,18 +230,6 @@ fn facts_are_asked_for_only_with_igdb_keys_and_once() {
 /// away, not again for what is known to be missing, and never when nobody has any.
 #[test]
 fn wide_art_is_asked_for_only_where_somebody_has_it() {
-    struct OfferedArt;
-    impl crate::hosts::FactsSource for OfferedArt {
-        fn offers_facts(&self) -> bool {
-            false
-        }
-        fn offers_art(&self) -> bool {
-            true
-        }
-        fn cached(&self, _: &str) -> Option<nightjar_policy::game_info::cache::Facts> {
-            None
-        }
-    }
     let app = 1000u32;
     let page = || {
         let mut f = home_with_games(1);

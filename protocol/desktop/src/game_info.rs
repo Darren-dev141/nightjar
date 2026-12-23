@@ -322,10 +322,16 @@ impl GameInfo {
         Some(decoded)
     }
 
+    /// Whether SteamGridDB's art is for `game`: with its key, and only for a game. What an older version found
+    /// for a PC's "Desktop" is some game with that word in its name.
+    fn art_for(&self, game: &Game) -> bool {
+        self.keys().art() && !game.is_no_game()
+    }
+
     /// SteamGridDB's decoded cover for `game`, for one the PC has none for. None without its key,
     /// or when there is none.
     pub fn cover(&self, game: &Game) -> Option<image::DynamicImage> {
-        if !self.keys().art() {
+        if !self.art_for(game) {
             return None;
         }
         let record = self.record(game, true)?;
@@ -334,7 +340,7 @@ impl GameInfo {
 
     /// SteamGridDB's decoded wide hero banner for `game`. None without its key, or when there is none.
     pub fn hero(&self, game: &Game) -> Option<image::DynamicImage> {
-        if !self.keys().art() {
+        if !self.art_for(game) {
             return None;
         }
         let record = self.record(game, true)?;
@@ -343,7 +349,7 @@ impl GameInfo {
 
     /// SteamGridDB's cover for `game` when its record and image are already on disk; asks nothing.
     pub fn kept_cover(&self, game: &Game) -> Option<Vec<u8>> {
-        if !self.keys().art() {
+        if !self.art_for(game) {
             return None;
         }
         let record = self.kept(&names::key(&game.name, game.steam))?;
@@ -357,7 +363,7 @@ impl GameInfo {
 
     /// SteamGridDB's cached hero banner for `game` when its record and image are already on disk; asks nothing.
     pub fn kept_hero(&self, game: &Game) -> Option<Vec<u8>> {
-        if !self.keys().art() {
+        if !self.art_for(game) {
             return None;
         }
         let record = self.kept(&names::key(&game.name, game.steam))?;

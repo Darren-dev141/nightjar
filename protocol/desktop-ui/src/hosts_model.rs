@@ -347,6 +347,21 @@ impl Host {
         self.art_wanted(app, version).then_some(version)
     }
 
+    /// Whether a cover is here for `app`, which has none of its own: one looked up on SteamGridDB.
+    pub fn found_cover(&self, app: i32) -> bool {
+        matches!(self.art.get(&app), Some(Art::Ready(_) | Art::Dropped))
+            && self.library_cover_version(app) == self.art_versions.get(&app).map(String::as_str)
+    }
+
+    /// The version to take a cover at that was found earlier for `app`, which has none of its own. One look
+    /// at the disk is enough: from then on it is up to the PC's page, which has one looked up.
+    pub fn kept_request(&self, app: i32) -> Option<&str> {
+        let version = self.library_cover_version(app)?;
+        let looked = self.art_versions.get(&app).is_some_and(|v| v == version);
+        let wanted = self.art_wanted(app, version) && (!looked || self.art_dropped(app));
+        wanted.then_some(version)
+    }
+
     pub fn art_wanted(&self, app: i32, version: &str) -> bool {
         !self.has_art(app)
             || self

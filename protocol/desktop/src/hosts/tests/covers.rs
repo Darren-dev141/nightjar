@@ -630,6 +630,104 @@ fn an_offline_placeholder_never_queues_a_cover_download() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Pages that show every game take a cover that was found earlier from its file. For the others nobody is
+/// asked, neither their PC nor a service, and the PC's page may still have one looked up.
+#[test]
+fn a_cover_found_earlier_comes_from_its_file_and_nobody_is_asked() {
+    use nightjar_policy::game_info::cache::{Record, image_file, record_file};
+    use nightjar_policy::game_info::job::{Keys, Request};
+    struct Nobody;
+    impl crate::game_info::Http for Nobody {
+        fn send(&self, request: &Request) -> crate::game_info::Answer {
+            panic!("asked {}", request.url)
+        }
+    }
+
+    let (store, dir) = art_store("found-earlier");
+    let pc = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    pc.set_nonblocking(true).unwrap();
+    let port = pc.local_addr().unwrap().port();
+    let record = HostRecord {
+        address: "127.0.0.1".into(),
+        http_port: port,
+        https_port: port,
+        ..paired_record("uid")
+    };
+    let (waker, woken) = telling_waker();
+    let mut hosts = Hosts::without_discovery(vec![record], waker);
+    hosts.set_identity(test_client_identity());
+    // Dota 2, which was looked up, and another game.
+    let mut games = library();
+    for (app, game) in (7..).zip(&mut games.games) {
+        game.app_id = app;
+        game.artwork.version = "v1".into();
+        game.artwork.cover = None;
+    }
+    games.games[1].title = "Space Haven".into();
+    hosts.list[0].native.library = Some(Arc::new(games.clone()));
+    let found = Record {
+        key: "steam:570".into(),
+        cover: Some("https://cdn2.steamgriddb.com/grid/570.png".into()),
+        ..Record::default()
+    };
+    let kept = dir.join("game-info");
+    std::fs::create_dir_all(kept.join("img")).unwrap();
+    let text = serde_json::to_vec(&found).unwrap();
+    std::fs::write(kept.join(record_file(&found.key)), text).unwrap();
+    let image = kept.join("img").join(image_file(&found.cover.unwrap()));
+    std::fs::write(image, png([9, 120, 200])).unwrap();
+    let keys = Keys {
+        steamgriddb: "fixture".into(),
+        ..Keys::default()
+    };
+    let info = crate::game_info::GameInfo::new(&dir, keys, Box::new(Nobody));
+    hosts.game_info = Some(Arc::new(info));
+    let (worker, jobs) = channel();
+    hosts.cover_worker = Some(worker);
+
+    let ctx = egui::Context::default();
+    let id = hosts.list[0].id;
+    let forget = |hosts: &mut Hosts, reach: Reach| {
+        let host = &mut hosts.list[0];
+        host.reach = reach;
+        Arc::make_mut(&mut host.art).clear();
+        Arc::make_mut(&mut host.art_versions).clear();
+    };
+    let land = |hosts: &mut Hosts| {
+        let landed = woken.recv_timeout(Duration::from_secs(20));
+        landed.expect("the disk was looked at");
+        hosts.drain(&ctx);
+    };
+    for reach in [Reach::Online, Reach::Offline] {
+        forget(&mut hosts, reach);
+        for app in [7, 8] {
+            let view = hosts.list[0].ui_view();
+            hosts.request_kept_art(id, app, view.kept_request(app).expect("one look"));
+            land(&mut hosts);
+            assert_eq!(hosts.list[0].ui_view().kept_request(app), None, "one look");
+        }
+        assert_eq!(cover_pixels(&hosts.list[0], 7), Some([30, 40]));
+        assert!(hosts.list[0].ui_view().found_cover(7));
+        assert!(!hosts.list[0].art.contains_key(&8), "never found");
+    }
+    hosts.list[0].reach = Reach::Online;
+    assert_eq!(hosts.list[0].ui_view().cover_request(8), Some("v1"));
+
+    // The saved list of a PC that is away shows it too, unless the PC has a cover of its own.
+    for own in [None, Some("/appasset?appid=7".to_owned())] {
+        forget(&mut hosts, Reach::Offline);
+        games.games[0].artwork.cover = own.clone();
+        hosts.list[0].native.library = Some(Arc::new(games.clone()));
+        hosts.request_art(id, 7, "v1", &store);
+        land(&mut hosts);
+        let shown = cover_pixels(&hosts.list[0], 7).is_some();
+        assert_eq!(shown, own.is_none(), "{own:?}");
+    }
+    assert!(jobs.try_recv().is_err(), "nothing is looked up");
+    assert!(pc.accept().is_err(), "the PC is not asked");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Its PC may be off by the time a cover scrolls back in. The file it was saved to is all
 /// that is read: this PC's address answers nobody.
 #[test]

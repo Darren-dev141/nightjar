@@ -779,3 +779,35 @@ pub(super) fn request_cover_unseen(
         });
     }
 }
+
+/// As [`request_cover_unseen`], for a page that shows the games of every PC. An app without a cover of its
+/// `own`, its PC's or one chosen here, takes the one found earlier, if there is one, and never has one
+/// looked up.
+pub(super) fn request_listed_cover(
+    ui: &Ui,
+    view: &View<'_>,
+    host: u64,
+    app: u32,
+    own: bool,
+    commands: &mut Vec<Command>,
+) {
+    if own {
+        return request_cover_unseen(ui, view, host, app, commands);
+    }
+    let Some(pc) = view.hosts.get(host) else {
+        return;
+    };
+    let id = app as i32;
+    if let Some(Art::Ready(texture)) = pc.art.get(&id) {
+        crate::hosts::cover_used(ui.ctx(), texture);
+    }
+    if view.hosts.art_offered()
+        && let Some(version) = pc.kept_request(id)
+    {
+        commands.push(Command::RequestKeptArt {
+            host,
+            app: id,
+            version: version.to_owned(),
+        });
+    }
+}

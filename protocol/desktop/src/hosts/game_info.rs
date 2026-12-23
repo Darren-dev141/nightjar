@@ -28,6 +28,21 @@ pub(super) struct CoverFallback {
 }
 
 impl CoverFallback {
+    /// SteamGridDB's cover from disk, as the cover of `app` at `version`. None when it was never found, or
+    /// its file is gone.
+    pub(super) fn kept(&self, id: u64, app: i32, version: &str, scale: f32) -> Option<Event> {
+        let kept = self.info.kept_cover(&self.game)?;
+        let (image, prepared, sized) = super::covers::cover_from(Some(kept), scale);
+        image.is_some().then(|| Event::Art {
+            id,
+            app,
+            version: version.to_owned(),
+            image,
+            prepared,
+            sized,
+        })
+    }
+
     /// Fills the gap for `app` at `version`: SteamGridDB's cover from disk when it is there, as the
     /// cover itself; else the PC's answer (`pc`, no cover) now and the cover from the SteamGridDB
     /// worker after it, in that order, so the PC's empty answer never lands over it.
@@ -39,18 +54,8 @@ impl CoverFallback {
         scale: f32,
         pc: Option<Vec<u8>>,
     ) -> Option<Event> {
-        if let Some(kept) = self.info.kept_cover(&self.game) {
-            let (image, prepared, sized) = super::covers::cover_from(Some(kept), scale);
-            if image.is_some() {
-                return Some(Event::Art {
-                    id,
-                    app,
-                    version,
-                    image,
-                    prepared,
-                    sized,
-                });
-            }
+        if let Some(kept) = self.kept(id, app, &version, scale) {
+            return Some(kept);
         }
         if self.offline {
             return Some(Event::ArtAway { id, app, version });

@@ -162,6 +162,24 @@ fn a_cover_and_facts_are_looked_up_once_and_then_read_from_disk() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Before entries that are no game were left out, "Desktop" was looked up as well, and some game with that
+/// word in its name was kept for it.
+#[test]
+fn an_old_find_for_a_pcs_desktop_is_left_alone() {
+    let root = dir("old-desktop");
+    let info = GameInfo::new(&root, keys(), Box::new(fixture(services)));
+    let mut record = info.record(&HADES(), true).unwrap();
+    assert!(info.cover(&HADES()).is_some() && info.hero(&HADES()).is_some());
+    record.key = "name:desktop".into();
+    info.keep(&record);
+    let desktop = game_of("Desktop", None, None);
+    assert_eq!(info.kept_cover(&desktop), None);
+    assert_eq!(info.kept_hero(&desktop), None);
+    assert_eq!(info.cover(&desktop), None);
+    assert_eq!(info.hero(&desktop), None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_facts_only_lookup_keeps_the_cover_found_before() {
     let root = dir("merge");

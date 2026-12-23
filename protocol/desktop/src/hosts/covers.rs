@@ -69,6 +69,9 @@ impl Hosts {
         let Some(version) = host.begin_art(app, version) else {
             return;
         };
+        let games = host.library().map_or(&[][..], |library| &library.games);
+        let mut lists_cover = games.iter().filter(|g| g.artwork.cover.is_some());
+        let lists_cover = lists_cover.any(|g| g.app_id as i32 == app);
         // A saved library or an evicted texture can ask while the PC is away. Read only from disk.
         let record = (host.reach == Reach::Online).then(|| host.connect_record());
         let cache = store.art_path(&host.record.unique_id, app, &version);
@@ -77,7 +80,13 @@ impl Hosts {
         self.load_art(move || {
             let (bytes, decoded) = match pc_cover(&identity, record.as_ref(), &cache, &files, app) {
                 PcCover::Here(bytes, image) => (bytes, image),
-                PcCover::Away => return Some(Event::ArtAway { id, app, version }),
+                // It may have a cover of its own that is not here. Where it lists none, the one found earlier
+                // stands in at once.
+                PcCover::Away => {
+                    let fallback = fallback.filter(|_| !lists_cover);
+                    let kept = fallback.and_then(|f| f.kept(id, app, &version, scale));
+                    return Some(kept.unwrap_or(Event::ArtAway { id, app, version }));
+                }
                 PcCover::Failed => return Some(Event::ArtFailed { id, app, version }),
             };
             // The PC's own cover wins; SteamGridDB's only stands in for none (a 404 or the
@@ -98,6 +107,23 @@ impl Hosts {
                 prepared,
                 sized,
             })
+        });
+    }
+
+    /// Loads the cover that was found earlier for `app`, whose PC lists none, from its file. Nothing is asked
+    /// for it: without a file the app stays as one whose cover was never asked for.
+    pub fn request_kept_art(&mut self, id: u64, app: i32, version: &str) {
+        let fallback = self.get(id).and_then(|host| self.cover_fallback(host, app));
+        let (Some(fallback), Some(host)) = (fallback, self.get_mut(id)) else {
+            return;
+        };
+        let Some(version) = host.begin_art(app, version) else {
+            return;
+        };
+        let scale = self.art_scale;
+        self.load_art(move || {
+            let kept = fallback.kept(id, app, &version, scale);
+            Some(kept.unwrap_or(Event::ArtAway { id, app, version }))
         });
     }
 

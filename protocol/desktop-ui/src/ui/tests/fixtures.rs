@@ -40,6 +40,21 @@ pub(super) fn home_with_games(count: u32) -> Frames {
     f
 }
 
+/// A device with the player's key for SteamGridDB.
+pub(super) struct OfferedArt;
+
+impl crate::hosts::FactsSource for OfferedArt {
+    fn offers_facts(&self) -> bool {
+        false
+    }
+    fn offers_art(&self) -> bool {
+        true
+    }
+    fn cached(&self, _: &str) -> Option<nightjar_policy::game_info::cache::Facts> {
+        None
+    }
+}
+
 /// A game's page on a PC, with profiles named `names` (ids from 1).
 pub(super) fn game_page_with_profiles(names: &[&str]) -> Frames {
     let mut f = home_with_games(1);

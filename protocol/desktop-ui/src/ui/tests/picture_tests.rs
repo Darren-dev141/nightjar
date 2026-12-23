@@ -321,68 +321,195 @@ fn a_choice_counts_for_the_copies_the_card_stands_for() {
     assert_eq!(copies(false), [here, ("demo-Studio PC".to_owned(), 5)]);
 }
 
+/// The game of these tests: its PC's list names no cover for it.
+const BARE: u32 = 1000;
+
+/// Four games of a PC that lists no covers, the first of them a favourite.
+fn games_without_covers() -> (Frames, crate::config::Favourite) {
+    let mut f = home_with_games(4);
+    f.size = vec2(1280.0, 1600.0);
+    let game = crate::config::Favourite {
+        host: "Desk".into(),
+        install_id: "install-0".into(),
+        app_id: BARE,
+        title: "Game 00".into(),
+    };
+    f.l.favourites = vec![game.clone()];
+    (f, game)
+}
+
+/// Every page that shows a game of a PC, by its name.
+const PAGES: [&str; 5] = [
+    "Home",
+    "Home, a grid",
+    "Home, a list",
+    "All games",
+    "its page",
+];
+
+fn show(f: &mut Frames, page: &str) {
+    use crate::config::HomeLayout;
+    let host = f.hosts.list[0].id;
+    f.l.settings.home_layout = match page {
+        "Home, a grid" => HomeLayout::Grid,
+        "Home, a list" => HomeLayout::List,
+        _ => HomeLayout::Rows,
+    };
+    f.l.go(match page {
+        "All games" => Screen::AllGames,
+        "its page" => Screen::Game { host, app: BARE },
+        _ => Screen::Home,
+    });
+    f.settle();
+}
+
+/// How often `texture` is drawn, once the page's stage has faded to it.
+fn times_drawn(f: &mut Frames, texture: &egui::TextureHandle) -> usize {
+    (0..6).for_each(|_| drop(f.settle()));
+    let meshes = meshes_drawn(f);
+    let same = |(mesh, _): &&(Arc<egui::epaint::Mesh>, Rect)| mesh.texture_id == texture.id();
+    meshes.iter().filter(same).count()
+}
+
+/// The places of [`PAGES`] that show the game: on Home the stage, the favourite and the library's.
+const PLACES: [usize; 5] = [3, 3, 3, 1, 1];
+
 /// A PC's list says that it has no cover for some games, and those are the ones a picture is chosen for. It
 /// counts as the game's cover wherever the game shows: each place asks for it, then draws it.
 #[test]
 fn a_picture_chosen_for_a_game_without_a_cover_shows_everywhere() {
-    use crate::config::{Favourite, HomeLayout};
-    const GAME: u32 = 1000;
     let picture = "3f0c5a52-9a1e-8c4d-a1b2-0123456789ab";
-    let mut f = home_with_games(4);
-    f.size = vec2(1280.0, 1600.0);
-    let game = Favourite {
-        host: "Desk".into(),
-        install_id: "install-0".into(),
-        app_id: GAME,
-        title: "Game 00".into(),
-    };
-    f.l.favourites = vec![game.clone()];
+    let (mut f, game) = games_without_covers();
     f.hosts.list[0].chosen = Arc::new(vec![Chosen {
         app: game.into(),
         picture: Some(picture.into()),
     }]);
-    let host = f.hosts.list[0].id;
     let texture = cover_texture(&f, "chosen");
     let mut seen = Vec::new();
-    for (place, screen, layout) in [
-        ("Home", Screen::Home, HomeLayout::Rows),
-        ("Home, a grid", Screen::Home, HomeLayout::Grid),
-        ("Home, a list", Screen::Home, HomeLayout::List),
-        ("All games", Screen::AllGames, HomeLayout::Rows),
-        (
-            "its page",
-            Screen::Game { host, app: GAME },
-            HomeLayout::Rows,
-        ),
-    ] {
-        f.l.settings.home_layout = layout;
+    for page in PAGES {
         Arc::make_mut(&mut f.hosts.list[0].art).clear();
-        f.l.go(screen);
-        f.settle();
+        show(&mut f, page);
         let asked = f.frame(Vec::new()).into_iter().filter_map(|c| match c {
             Command::RequestArt { app, version, .. } => Some((app as u32, version)),
             _ => None,
         });
         let asked: Vec<_> = asked.collect();
-        let others = asked.iter().any(|a| *a != (GAME, picture.to_owned()));
-        assert!(!others, "{place}: {asked:?}");
+        let others = asked.iter().any(|a| *a != (BARE, picture.to_owned()));
+        assert!(!others, "{page}: {asked:?}");
 
         let pc = &mut f.hosts.list[0];
-        Arc::make_mut(&mut pc.art).insert(GAME as i32, Art::Ready(texture.clone()));
-        Arc::make_mut(&mut pc.art_versions).insert(GAME as i32, picture.to_owned());
-        // The page's stage fades to it.
-        (0..6).for_each(|_| drop(f.settle()));
-        let meshes = meshes_drawn(&f);
-        let drawn = meshes.iter().filter(|(m, _)| m.texture_id == texture.id());
-        seen.push((place, asked.len(), drawn.count()));
+        Arc::make_mut(&mut pc.art).insert(BARE as i32, Art::Ready(texture.clone()));
+        Arc::make_mut(&mut pc.art_versions).insert(BARE as i32, picture.to_owned());
+        seen.push((asked.len(), times_drawn(&mut f, &texture)));
     }
-    let wanted = [
-        // The stage, the favourite and the library's.
-        ("Home", 3, 3),
-        ("Home, a grid", 3, 3),
-        ("Home, a list", 3, 3),
-        ("All games", 1, 1),
-        ("its page", 1, 1),
+    assert_eq!(seen, PLACES.map(|n| (n, n)), "asked for and drawn, by page");
+}
+
+/// A game on two PCs has one card. A picture chosen for a copy counts like a cover of its PC: the card
+/// shows it where the other copy has none, and of two it shows that of the PC that is there.
+#[test]
+fn a_card_for_two_pcs_shows_the_copy_that_has_a_picture() {
+    let (mut f, game) = games_without_covers();
+    let desk = f.hosts.list[0].id;
+    let mut den = Host::new(desk + 1, record("Den", true, true));
+    den.info = f.hosts.list[0].info.clone();
+    den.native.library = f.hosts.list[0].native.library.clone();
+    f.hosts.list.push(den);
+    let den = desk + 1;
+    let pictures = [
+        "3f0c5a52-9a1e-8c4d-a1b2-0123456789ab",
+        "7d2be0c4-51f6-8a3e-9c07-ba9876543210",
     ];
-    assert_eq!(seen, wanted, "each place asks for it and draws it");
+    for (chosen, den_reach, shown) in [
+        ([true, false], Reach::Online, [desk]),
+        ([false, true], Reach::Online, [den]),
+        ([false, true], Reach::Offline, [den]),
+        ([true, true], Reach::Offline, [desk]),
+    ] {
+        f.hosts.list[1].reach = den_reach;
+        for ((pc, chosen), picture) in f.hosts.list.iter_mut().zip(chosen).zip(pictures) {
+            let mut app = PcApp::from(game.clone());
+            app.host = pc.record.unique_id.clone();
+            let picture = Some(picture.to_owned());
+            pc.chosen = Arc::new(
+                chosen
+                    .then_some(Chosen { app, picture })
+                    .into_iter()
+                    .collect(),
+            );
+        }
+        show(&mut f, "All games");
+        let asked = f.frame(Vec::new()).into_iter().filter_map(|c| match c {
+            Command::RequestArt { host, app, version } => Some((host, app as u32, version)),
+            _ => None,
+        });
+        let wanted = shown.map(|pc| (pc, BARE, pictures[usize::from(pc == den)].to_owned()));
+        assert_eq!(
+            asked.collect::<Vec<_>>(),
+            wanted,
+            "{chosen:?}, {den_reach:?}"
+        );
+    }
+}
+
+/// A cover that was looked up for a game its PC has none for shows wherever the game does, once it is on
+/// this device. The pages that show every game take it from there and never have one looked up.
+#[test]
+fn a_cover_found_earlier_shows_everywhere_and_no_page_looks_one_up() {
+    let (mut f, _) = games_without_covers();
+    let list = |f: &mut Frames, version: &str| {
+        let library = f.hosts.list[0].native.library.as_mut().unwrap();
+        for game in &mut Arc::make_mut(library).games {
+            game.artwork.version = version.into();
+        }
+    };
+    let asked = |f: &mut Frames| {
+        let commands = f.frame(Vec::new()).into_iter();
+        let kept = commands.filter_map(|c| match c {
+            Command::RequestArt { app, .. } => panic!("{app} would be looked up"),
+            Command::RequestKeptArt { app, version, .. } => Some((app as u32, version)),
+            _ => None,
+        });
+        kept.filter(|(app, _)| *app == BARE).collect::<Vec<_>>()
+    };
+    list(&mut f, "v1");
+    for page in PAGES {
+        show(&mut f, page);
+        assert_eq!(asked(&mut f), [], "{page}: without a key nothing was found");
+    }
+    f.hosts.set_facts_source(Some(Arc::new(OfferedArt)));
+    let texture = cover_texture(&f, "found");
+    for (page, places) in PAGES.into_iter().zip(PLACES) {
+        list(&mut f, "v1");
+        let pc = &mut f.hosts.list[0];
+        Arc::make_mut(&mut pc.art).clear();
+        Arc::make_mut(&mut pc.art_versions).clear();
+        show(&mut f, page);
+        let look = vec![(BARE, "v1".to_owned()); places];
+        assert_eq!(asked(&mut f), look, "{page}: one look at the disk");
+
+        // Nothing was there.
+        Arc::make_mut(&mut f.hosts.list[0].art_versions).insert(BARE as i32, "v1".into());
+        assert_eq!(asked(&mut f), [], "{page}: one look is enough");
+
+        // It is, or the PC's page had it looked up meanwhile.
+        let put = |f: &mut Frames, art: Art| {
+            Arc::make_mut(&mut f.hosts.list[0].art).insert(BARE as i32, art);
+        };
+        put(&mut f, Art::Ready(texture.clone()));
+        assert_eq!(times_drawn(&mut f, &texture), places, "{page}");
+        assert_eq!(asked(&mut f), [], "{page}: it is here");
+        put(&mut f, Art::Dropped);
+        assert_eq!(
+            asked(&mut f),
+            look,
+            "{page}: given up for room, back from disk"
+        );
+
+        // The PC's list changed: what was found for the old one waits for another look.
+        put(&mut f, Art::Ready(texture.clone()));
+        list(&mut f, "v2");
+        let again = vec![(BARE, "v2".to_owned()); places];
+        assert_eq!(asked(&mut f), again, "{page}: a new list");
+    }
 }
