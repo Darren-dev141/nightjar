@@ -191,18 +191,26 @@ mod tests {
         assert_eq!(windows_text(""), [0, 0]);
     }
 
-    /// In a window station of its own, which has its own clipboard: nobody's copy is touched.
+    /// In a window station without a name, which has its own clipboard: nobody's copy is touched. Windows
+    /// names such a station after the sign-in, so it can exist already, with copies from an earlier run.
     #[cfg(windows)]
     #[test]
     fn windows_leaves_text_from_work_out_of_its_history_and_cloud() {
+        use windows::Win32::Foundation::{WAIT_ABANDONED, WAIT_OBJECT_0};
         use windows::Win32::System::DataExchange::*;
         use windows::Win32::System::StationsAndDesktops::*;
+        use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
         use windows::core::{PCWSTR, w};
         const ALL: u32 = 0x1000_0000;
         let error = std::thread::spawn(|| {
             // SAFETY: the station and its desktop live until this test's process ends. The names are
             // NUL-terminated, and `GetClipboardData`'s memory is read while the clipboard is open.
             unsafe {
+                // Runs at the same time share the station, so one waits for the other. The mutex is free
+                // again when this thread ends, which the next run sees as abandoned.
+                let turn = CreateMutexW(None, false, w!("Local\\nightjar-clipboard-test")).unwrap();
+                let waited = WaitForSingleObject(turn, 30_000);
+                assert!(waited == WAIT_OBJECT_0 || waited == WAIT_ABANDONED);
                 let station = CreateWindowStationW(PCWSTR::null(), 0, ALL, None).unwrap();
                 SetProcessWindowStation(station).unwrap();
                 let desktop = CreateDesktopW(
@@ -214,11 +222,15 @@ mod tests {
                     None,
                 );
                 SetThreadDesktop(desktop.unwrap()).unwrap();
-                // Nobody has copied anything here yet, which Windows counts as zero.
-                assert_eq!(Sdl.change_number(), None);
+                // An earlier run's marks would hide that this copy has none.
+                crate::clipboard_files::WinClipboardOpen::open()
+                    .and_then(|clipboard| clipboard.empty())
+                    .unwrap();
+                let before = Sdl.change_number();
                 set_private_text("from\nWork").unwrap();
                 let ours = Sdl.change_number();
                 assert!(ours.is_some());
+                assert_ne!(ours, before);
                 let clipboard = crate::clipboard_files::WinClipboardOpen::open().unwrap();
                 let read = |format: u32| {
                     use windows::Win32::Foundation::HGLOBAL;
