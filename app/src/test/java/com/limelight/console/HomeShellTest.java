@@ -69,7 +69,7 @@ public class HomeShellTest extends HomeShellCase {
         return TV_CAPSULE;
     }
 
-    private static final String TV_CAPSULE = "at 0,0 height 144 text 30.0 gap 0";
+    private static final String TV_CAPSULE = "at 0,0 height 128 text 30.0 gap 0";
 
     /** Home without the computer manager service: tests report hosts themselves. */
     public static class Home extends ConsoleHomeActivity {

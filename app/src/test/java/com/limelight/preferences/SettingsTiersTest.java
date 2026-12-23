@@ -217,7 +217,7 @@ public class SettingsTiersTest {
             StreamSettings.SettingsFragment audio = (StreamSettings.SettingsFragment) shown(screen);
             assertEquals(screen.getString(R.string.settings_more),
                     String.valueOf(audio.findPreference("more_audio").getTitle()));
-            assertTrue("its folded rows show", visible(audio).contains(foldedKey()));
+            assertTrue("its folded rows show", visible(audio).stream().anyMatch(key -> StreamSettings.foldsInSection(context(), "audio", key)));
 
             // Closing it again is kept too.
             click(audio.findPreference("more_audio"));

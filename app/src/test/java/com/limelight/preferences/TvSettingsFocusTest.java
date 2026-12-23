@@ -650,6 +650,28 @@ public class TvSettingsFocusTest {
         }
     }
 
+    /**
+     * nightjar#445: Settings on a TV showed few rows at once. They are lower there, as no finger has to hit them, and their words
+     * keep the size they have elsewhere. The width's own values outrank the television's, so a value in the wrong folder is lost.
+     */
+    @Test
+    public void aTelevisionsRowsAreLowWithWordsOfTheSameSize() {
+        StreamSettings screen = open();
+        ListView rail = sections(screen);
+        goToRow(screen, "video");
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        settle(screen);
+        ListView pane = (ListView) screen.getFragmentManager().findFragmentById(R.id.stream_settings).getView()
+                .findViewById(android.R.id.list);
+        float density = screen.getResources().getDisplayMetrics().density;
+        View section = rail.getChildAt(rail.getSelectedItemPosition() - rail.getFirstVisiblePosition());
+        View row = pane.getChildAt(StreamSettings.RootFragment.positionOf(pane, "list_fps") - pane.getFirstVisiblePosition());
+        assertEquals("a section", 44, section.getHeight() / density, .5f);
+        assertEquals("a setting", 52, row.getHeight() / density, 1f);
+        assertEquals("a section's name", 15, ((TextView) section.findViewById(android.R.id.title)).getTextSize() / density, .01f);
+        assertEquals("a setting's name", 16, ((TextView) row.findViewById(android.R.id.title)).getTextSize() / density, .01f);
+    }
+
     /** The row is on the screen from its top edge, below the list's top fade, to its bottom edge. */
     private static void assertWhole(String state, ListView list, int position) {
         View row = list.getChildAt(position - list.getFirstVisiblePosition());

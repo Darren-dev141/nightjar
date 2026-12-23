@@ -118,7 +118,7 @@ public class PcViewTvLayoutTest {
             GridView grid = screen.findViewById(R.id.fragmentView);
             preview(screen, "single");
             int original = grid.getHeight();
-            screen.layOutInFrame(0, 144, 0, 96);
+            screen.layOutInFrame(0, screen.getResources().getDimensionPixelSize(R.dimen.shell_top_height), 0, 96);
             preview(screen, "insets");
             assertEquals(original - 96, grid.getHeight());
         }
