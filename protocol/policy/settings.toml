@@ -2542,7 +2542,7 @@ kind = "bool"
 xml_default = "true"
 scope = "global"
 desktop_key = "phase_lock"
-advice = "On by default. Reports display refresh timing to a compatible PC (such as Rubylight) so frames arrive right before scanout, lowering latency and stutter with no extra delay. Leave on unless display refresh timing is unstable. On Android, not used with Variable refresh rate, Render through Vulkan, PyroWave, Frame Warp, Upscaling, or an external display; turning it off also stops Lowest latency Fractional V-Sync holds and moves Balanced pacing back to the vsync queue. On desktop, sits next to V-Sync and Fractional V-Sync (overridable per PC, game, or profile) and is not used while Variable refresh rate is active or V-Sync is off."
+advice = "On by default. Reports display refresh timing to a compatible PC (such as Rubylight) so frames arrive right before scanout, lowering latency and stutter. Leave on unless display refresh timing is unstable. On Android, not used with Variable refresh rate, Render through Vulkan, PyroWave, Frame Warp, Upscaling, or an external display; turning it off also stops Lowest latency Fractional V-Sync holds and moves Balanced pacing back to the vsync queue. On desktop, sits next to V-Sync and Fractional V-Sync (overridable per PC, game, or profile) and is not used while Variable refresh rate is active or V-Sync is off."
 
 [[android_setting]]
 key = "checkbox_reduce_refresh_rate"

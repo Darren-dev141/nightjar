@@ -726,7 +726,7 @@
     <string name="vulkan_front_buffer_unavailable">Stream này không dùng được bộ đệm trước. Đang dùng cách hiển thị Vulkan thông thường.</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">Trình điều khiển GPU vẫn bật nén bộ đệm khung hình. Hãy tắt Bộ đệm trước Vulkan nếu thấy lỗi hình ảnh dọc đường xé hình.</string>
     <string name="title_phase_lock">Khóa pha màn hình</string>
-    <string name="summary_phase_lock">Báo thời điểm quét của màn hình cho PC tương thích để khung hình đến ngay trước lần quét, giảm độ trễ và giật mà không thêm độ trễ nào. Hãy để bật trừ khi nhịp quét của màn hình không ổn định.</string>
+    <string name="summary_phase_lock">Báo thời điểm quét của màn hình cho PC tương thích để khung hình đến ngay trước lần quét, giảm độ trễ và giật. Hãy để bật trừ khi nhịp quét của màn hình không ổn định.</string>
     <string name="title_wifi_keepawake">Giữ Wi-Fi luôn thức</string>
     <string name="summary_wifi_keepawake">Ngăn chế độ tiết kiệm điện Wi-Fi gom khung hình gây giật bằng cách chèn các gói rất nhỏ vào khoảng lặng. Tăng nhẹ mức tiêu thụ pin Wi-Fi; cần PC hỗ trợ.</string>
     <string name="ws_files_shared_folders">Thư mục dùng chung</string>

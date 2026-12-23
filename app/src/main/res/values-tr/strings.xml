@@ -726,7 +726,7 @@
     <string name="vulkan_front_buffer_unavailable">Bu yayın için ön tampon kullanılamıyor. Standart Vulkan sunumu kullanılıyor.</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">GPU sürücüsü kare tamponu sıkıştırmasını etkin bıraktı. Yırtılma çizgisinde bozulmalar görünürse Vulkan ön tamponu ayarını kapatın.</string>
     <string name="title_phase_lock">Ekran faz kilidi</string>
-    <string name="summary_phase_lock">Uyumlu bir bilgisayara ekran yenileme zamanlamasını bildirerek karelerin tarama öncesinde ulaşmasını sağlar, ek gecikme olmadan gecikmeyi ve takılmayı azaltır. Ekran yenileme zamanlaması kararsız değilse açık bırakın.</string>
+    <string name="summary_phase_lock">Uyumlu bir bilgisayara ekran yenileme zamanlamasını bildirerek karelerin tarama öncesinde ulaşmasını sağlar, gecikmeyi ve takılmayı azaltır. Ekran yenileme zamanlaması kararsız değilse açık bırakın.</string>
     <string name="title_wifi_keepawake">Wi-Fi’ı uyanık tut</string>
     <string name="summary_wifi_keepawake">Sessiz boşlukları minik paketlerle doldurarak Wi-Fi güç tasarrufunun video karelerini biriktirip takılma yapmasını önler. Wi-Fi pil kullanımını hafifçe artırır; bilgisayar desteği gerekir.</string>
     <string name="ws_files_shared_folders">Paylaşılan klasörler</string>

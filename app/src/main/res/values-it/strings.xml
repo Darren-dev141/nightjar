@@ -726,7 +726,7 @@
     <string name="vulkan_front_buffer_unavailable">Buffer frontale non disponibile per questo stream. Vulkan usa la presentazione standard.</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">Il driver GPU ha mantenuto attiva la compressione del framebuffer. Disattiva «Buffer frontale Vulkan» se compare tearing.</string>
     <string name="title_phase_lock">Aggancio di fase dello schermo</string>
-    <string name="summary_phase_lock">Invia la temporizzazione di aggiornamento del display a un PC compatibile così i fotogrammi arrivano appena prima della scansione, riducendo latenza e scatti senza ritardo aggiuntivo. Lascia attivo a meno che l’aggiornamento dello schermo non sia instabile.</string>
+    <string name="summary_phase_lock">Invia la temporizzazione di aggiornamento del display a un PC compatibile così i fotogrammi arrivano appena prima della scansione, riducendo latenza e scatti. Lascia attivo a meno che l’aggiornamento dello schermo non sia instabile.</string>
     <string name="title_wifi_keepawake">Mantieni il Wi-Fi attivo</string>
     <string name="summary_wifi_keepawake">Impedisce al risparmio energetico Wi-Fi di raggruppare i fotogrammi causando scatti, riempiendo le pause con pacchetti minuscoli. Aumenta leggermente il consumo della batteria Wi-Fi; richiede supporto del PC.</string>
     <string name="ws_files_shared_folders">Cartelle condivise</string>

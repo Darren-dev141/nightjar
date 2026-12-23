@@ -782,7 +782,7 @@
     <string name="vulkan_front_buffer_unavailable">Front buffer unavailable for this stream. Using standard Vulkan presentation.</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">GPU driver kept framebuffer compression active. Turn off Vulkan front buffer if tear-line artifacts appear.</string>
     <string name="title_phase_lock">Display phase lock</string>
-    <string name="summary_phase_lock">Reports display refresh timing to a compatible PC so frames arrive right before scanout, lowering latency and stutter with no extra delay. Leave on unless display refresh timing is unstable.</string>
+    <string name="summary_phase_lock">Reports display refresh timing to a compatible PC so frames arrive right before scanout, lowering latency and stutter. Leave on unless display refresh timing is unstable.</string>
     <string name="title_wifi_keepawake">Keep Wi-Fi awake</string>
     <string name="summary_wifi_keepawake">Prevents Wi-Fi power saving from batching video frames into stutters by filling quiet gaps with tiny packets. Slightly increases Wi-Fi battery use; requires PC support.</string>
     <string name="ws_files_shared_folders">Shared folders</string>
