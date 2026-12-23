@@ -5392,10 +5392,8 @@ fn a_window_that_cannot_open_here_is_named_until_one_does() {
         while transport.receive().is_ok() {}
     });
 
-    let backend = FakeWindowBackend {
-        refuse: Some("out of windows".to_owned()),
-        ..Default::default()
-    };
+    let mut backend = FakeWindowBackend::default();
+    backend.refuse = Some("out of windows".to_owned());
     let mut rt =
         WorkSessionRuntime::connect_from_ticket(1, ticket, &record, &client_id, backend).unwrap();
     let mut sink = NoopVideoSink::default();
