@@ -127,6 +127,9 @@ public class SplitScreenTest {
         assertTrue(first > 0 && second > 0);
         assertTrue(text.substring(first, text.indexOf("/>", first)).contains("android:process=\":split1\""));
         assertTrue(text.substring(second, text.indexOf("/>", second)).contains("android:process=\":split2\""));
+        for (int side : new int[] {first, second}) {
+            assertTrue("no other app starts a side", text.substring(side, text.indexOf("/>", side)).contains("android:exported=\"false\""));
+        }
         assertTrue(text.contains("android.window.PROPERTY_ACTIVITY_EMBEDDING_SPLITS_ENABLED"));
         assertNotNull(SplitScreenService.class);
     }

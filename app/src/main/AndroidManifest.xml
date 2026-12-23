@@ -453,6 +453,7 @@
         <activity
             android:name=".GameSplitFirst"
             android:process=":split1"
+            android:exported="false"
             android:taskAffinity="com.butterpollo.client.split"
             android:windowSoftInputMode="stateHidden|adjustNothing"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
@@ -466,6 +467,7 @@
         <activity
             android:name=".GameSplitSecond"
             android:process=":split2"
+            android:exported="false"
             android:taskAffinity="com.butterpollo.client.split"
             android:windowSoftInputMode="stateHidden|adjustNothing"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density"
