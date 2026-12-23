@@ -738,6 +738,14 @@ pub(crate) enum AgentBannerPointerRouting {
 }
 
 impl StreamOverlay {
+    /// Another PC's stream is shown, or none: what the PC before said about its displays, its
+    /// curtain and its game's frames is not this one's. Each is asked again as the menu opens.
+    pub(crate) fn forget_pc(&mut self) {
+        self.privacy_curtain.reset();
+        self.monitor_switch.reset();
+        self.frame_generation.reset();
+    }
+
     /// Whether split screen has a panel up that takes the keys, the controllers and the pointer:
     /// the selector, or a starting side's question.
     pub(crate) fn split_panel_shown(&self) -> bool {
@@ -2461,6 +2469,44 @@ fn stream_muted_badge(ctx: &egui::Context, bottom_offset_y: f32) {
                 ]),
             );
         });
+}
+
+#[cfg(test)]
+mod pc_tests {
+    use super::*;
+
+    /// Split screen shows either side's PC in the one Control Center: the switch of the PC shown
+    /// before is gone, and its late answer changes nothing.
+    #[test]
+    fn what_one_pc_said_is_not_shown_for_another() {
+        let answer = |_| {
+            serde_json::from_str(include_str!(
+                "../../../native-api/tests/fixtures/frame_generation.json"
+            ))
+            .map_err(|error| error.to_string())
+        };
+        let mut overlay = StreamOverlay::default();
+        let ask = |overlay: &mut StreamOverlay| {
+            let (told, heard) = std::sync::mpsc::channel();
+            overlay.frame_generation.refresh(
+                Box::new(answer),
+                std::sync::Arc::new(move || {
+                    let _ = told.send(());
+                }),
+            );
+            heard
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the PC answers");
+        };
+        ask(&mut overlay);
+        assert!(overlay.frame_generation.poll().is_some() && overlay.frame_generation.shown());
+        overlay.forget_pc();
+        assert!(!overlay.frame_generation.shown());
+        ask(&mut overlay);
+        overlay.forget_pc();
+        assert!(overlay.frame_generation.poll().is_none());
+        assert!(!overlay.frame_generation.shown());
+    }
 }
 
 #[cfg(test)]

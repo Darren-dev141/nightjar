@@ -1261,8 +1261,7 @@ impl App {
 
     /// What the Control Center keeps about the PC it shows starts over for the side shown now.
     fn split_follow_host(&mut self) {
-        self.overlay.privacy_curtain.reset();
-        self.overlay.monitor_switch.reset();
+        self.overlay.forget_pc();
         let Some((s, _)) = self.streaming.as_ref() else {
             return;
         };

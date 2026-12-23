@@ -226,9 +226,7 @@ impl App {
         let mut streaming = Streaming::new(connecting, session, facts, display);
         streaming.clear_sc26_pending_warps();
         self.overlay.disconnect_quits = self.disconnect_quits(&streaming);
-        self.overlay.privacy_curtain.reset();
-        self.overlay.monitor_switch.reset();
-        self.overlay.frame_generation.reset();
+        self.overlay.forget_pc();
         self.overlay.radial_wheel = nightjar_policy::radial_wheel::RadialWheelState::new();
         self.overlay.screenshot_after_menu = false;
         self.overlay.pending_radial_action = None;
@@ -826,9 +824,7 @@ impl App {
         self.overlay.agent_hud = None;
         self.overlay.agent_banner_rect = None;
         let _ = self.overlay.reset_agent_banner_all();
-        self.overlay.privacy_curtain.reset();
-        self.overlay.monitor_switch.reset();
-        self.overlay.frame_generation.reset();
+        self.overlay.forget_pc();
         if let Some((which, _)) = self.overlay.pending_radial_start_tap.take() {
             let up_ev = Self::synthetic_start_event(which, false);
             streaming.handle(&up_ev, self.window, self.renderer, &mut self.pads);
