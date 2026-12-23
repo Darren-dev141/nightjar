@@ -84,6 +84,20 @@ fn it_opens_on_what_shows_now_and_lists_the_games_covers() {
         assert!(shows(&f, text), "{text}: {:?}", f.drawn);
     }
     assert!(focus_shows(&f, "Automatic"), "the covers take no focus");
+    // More covers lie below: the list's edge fades over the whole row, up to the last one's side.
+    let card = |n: usize| {
+        let id = Id::unique(("cover-to-choose", choice(&f).covers[n].cover.id));
+        f.ctx.read_response(id).expect("it is drawn").rect
+    };
+    let row = card(0).union(card(4));
+    assert_eq!(row.height(), card(0).height(), "five in a row");
+    let faded = fades(&f);
+    assert!(
+        faded
+            .iter()
+            .any(|fade| fade.left() <= row.left() && fade.right() >= row.right()),
+        "{faded:?} {row:?}"
+    );
     // Down through the row to the covers; the picked one's whole picture is asked for.
     f.press(Key::ArrowDown);
     assert!(focus_shows(&f, "Search for another game"));

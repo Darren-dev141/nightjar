@@ -567,6 +567,19 @@ pub(crate) fn column(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// Where the shades of `list` go: over all it shows, up to the scroll bar. A bar without room of its own
+/// lies over the edge of what is shown.
+fn under_fades<R>(ui: &Ui, list: &egui::scroll_area::ScrollAreaOutput<R>) -> Rect {
+    let scroll = ui.spacing().scroll;
+    let bar = if scroll.allocated_width() > 0.0 {
+        0.0
+    } else {
+        scroll.bar_width + scroll.bar_outer_margin
+    };
+    let view = list.inner_rect;
+    view.with_max_x(view.right() - bar)
+}
+
 /// Shades the edge of a scroll area that has more beyond it into `fill` (what it sits on), so a
 /// row cut there reads as "more" and not as broken. Over the rows only, not the scroll bar.
 pub(super) fn scroll_fades<R>(
@@ -574,15 +587,7 @@ pub(super) fn scroll_fades<R>(
     list: &egui::scroll_area::ScrollAreaOutput<R>,
     fill: Color32,
 ) {
-    let scroll = ui.spacing().scroll;
-    let view = list.inner_rect;
-    let view = Rect::from_min_max(
-        view.min,
-        Pos2::new(
-            view.right() - scroll.bar_width - scroll.bar_outer_margin,
-            view.bottom(),
-        ),
-    );
+    let view = under_fades(ui, list);
     let offset = list.state.clamped_offset().y;
     if offset > 0.5 {
         let rect = Rect::from_min_size(view.min, vec2(view.width(), space::XL));
@@ -606,15 +611,7 @@ fn scroll_bottom_fade<R>(
     fill: Color32,
     height: f32,
 ) {
-    let scroll = ui.spacing().scroll;
-    let view = list.inner_rect;
-    let view = Rect::from_min_max(
-        view.min,
-        Pos2::new(
-            view.right() - scroll.bar_width - scroll.bar_outer_margin,
-            view.bottom(),
-        ),
-    );
+    let view = under_fades(ui, list);
     let offset = list.state.clamped_offset().y;
     let hidden = list.content_size.y - list.inner_rect.height();
     if offset < hidden - 0.5 {
