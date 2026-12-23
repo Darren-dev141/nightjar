@@ -14,6 +14,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CString;
+use std::time::{Duration, Instant};
 
 use nightjar_core::video::{COLORSPACE_REC_601, COLORSPACE_REC_2020};
 use nightjar_desktop_media::workstation::video::{DecodedWorkFrame, DecodedWorkPixels};
@@ -30,6 +31,10 @@ use nightjar_policy::workstation::{
 use sdl3_sys::everything::*;
 
 use crate::window_place;
+
+/// So long a window that opens beside others waits for its first picture. The PC needs up to a
+/// second for one.
+const FIRST_PICTURE_WAIT: Duration = Duration::from_secs(2);
 
 /// Opaque handle to a native OS window managed by [`NativeWindowBackend`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -65,6 +70,10 @@ pub trait NativeWindowBackend {
     fn update_window(&mut self, handle: NativeWindowId, desc: &SurfaceWindowDescriptor);
     fn set_parent(&mut self, handle: NativeWindowId, parent: Option<NativeWindowId>);
     fn set_visible(&mut self, handle: NativeWindowId, visible: bool);
+    /// Shows a window that was created hidden for the first time, with the picture it has by now.
+    fn open_window(&mut self, handle: NativeWindowId) {
+        self.set_visible(handle, true);
+    }
     fn focus_window(&mut self, handle: NativeWindowId);
     fn set_title(&mut self, _handle: NativeWindowId, _title: &str) {}
     fn present_window_frame(
@@ -625,6 +634,32 @@ impl NativeWindowBackend for SdlWindowBackend {
         }
     }
 
+    fn open_window(&mut self, handle: NativeWindowId) {
+        // Drawn before, so that it is never black, and after, since Wayland shows a window only
+        // once something is drawn on it.
+        let _ = self.render_overlay_pass(handle, |_, _| {});
+        let Some(managed) = self.windows.get_mut(&handle) else {
+            return;
+        };
+        let win = managed.window;
+        // SAFETY: live main-thread SDL_Window owned by this backend.
+        unsafe {
+            let guessed = SDL_GetWindowPixelDensity(win);
+            let _ = SDL_ShowWindow(win);
+            // Wayland only tells how fine a window's screen is once the window is on it.
+            let density = SDL_GetWindowPixelDensity(win);
+            if density != guessed {
+                let (w, h) = logical_window_size(managed.last_remote_bounds, density);
+                let (mut x, mut y) = (0, 0);
+                SDL_GetWindowPosition(win, &mut x, &mut y);
+                let place = window_place::on_its_screen(win, window_place::Rect { x, y, w, h });
+                let _ = SDL_SetWindowSize(win, place.w, place.h);
+                managed.last_remote_logical = (place.w, place.h);
+            }
+        }
+        let _ = self.render_overlay_pass(handle, |_, _| {});
+    }
+
     fn focus_window(&mut self, handle: NativeWindowId) {
         let Some(win) = self.windows.get(&handle).map(|m| m.window) else {
             return;
@@ -750,6 +785,42 @@ impl Drop for SdlWindowBackend {
 struct ManagedSurface {
     handle: NativeWindowId,
     desc: SurfaceWindowDescriptor,
+    /// It is still hidden and opens with its first picture.
+    opening: Option<Opening>,
+}
+
+#[derive(Default)]
+struct Opening {
+    has_picture: bool,
+    /// At this moment it opens without one. The time starts with the first look.
+    latest: Option<Instant>,
+}
+
+impl Opening {
+    fn waits(&self, now: Instant) -> bool {
+        !self.has_picture && self.latest.is_none_or(|latest| now < latest)
+    }
+}
+
+impl ManagedSurface {
+    fn is_open(&self) -> bool {
+        self.desc.visible && self.opening.is_none()
+    }
+
+    fn drew_picture(&mut self) {
+        if let Some(opening) = &mut self.opening {
+            opening.has_picture = true;
+        }
+    }
+
+    /// It is black again. If it is still hidden, it waits for another picture.
+    fn lost_picture(&mut self) {
+        self.desc.frame_cleared = true;
+        self.desc.presented_revision = None;
+        if let Some(opening) = &mut self.opening {
+            *opening = Opening::default();
+        }
+    }
 }
 
 /// Summary of one [`MultiWindowManager::reconcile_snapshot`] pass.
@@ -876,8 +947,12 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
             title: self.title.clone(),
         };
         self.handle_to_surface.insert(handle, surface.key);
-        self.surfaces
-            .insert(surface.key, ManagedSurface { handle, desc });
+        let managed = ManagedSurface {
+            handle,
+            desc,
+            opening: None,
+        };
+        self.surfaces.insert(surface.key, managed);
         handle
     }
 
@@ -1020,6 +1095,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
                     self.backend.set_parent(existing.handle, parent_handle);
                 }
                 if visibility_changed {
+                    existing.opening = None;
                     self.backend.set_visible(existing.handle, visible);
                 }
                 if geom_changed || parent_changed || visibility_changed {
@@ -1042,11 +1118,22 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
                     frame_cleared: true,
                     title: self.title.clone(),
                 };
-                match self.backend.create_window(&desc, parent_handle) {
+                // Until its first picture it is black. Beside a window in use it stays hidden so
+                // long. The first one of all shows at once, also to say why it has no picture.
+                let waits = visible && self.surfaces.values().any(ManagedSurface::is_open);
+                let shown = SurfaceWindowDescriptor {
+                    visible: visible && !waits,
+                    ..desc.clone()
+                };
+                match self.backend.create_window(&shown, parent_handle) {
                     Ok(handle) => {
                         self.handle_to_surface.insert(handle, surface.key);
-                        self.surfaces
-                            .insert(surface.key, ManagedSurface { handle, desc });
+                        let managed = ManagedSurface {
+                            handle,
+                            desc,
+                            opening: waits.then(Opening::default),
+                        };
+                        self.surfaces.insert(surface.key, managed);
                         report.created.push(surface.key);
                     }
                     Err(error) => {
@@ -1094,6 +1181,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
                 surface_visible_in_mode(&synthetic, mode, has_monitors, total_surfaces);
             if managed.desc.visible != next_visible {
                 managed.desc.visible = next_visible;
+                managed.opening = None;
                 self.backend.set_visible(managed.handle, next_visible);
             }
         }
@@ -1135,7 +1223,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         }
         if let Some(actual) = change.current
             && let Some(managed) = self.surfaces.get(&actual)
-            && managed.desc.visible
+            && managed.is_open()
         {
             self.backend.focus_window(managed.handle);
         }
@@ -1208,12 +1296,44 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
     pub fn focused_visible_surface(&self) -> Option<SurfaceKey> {
         self.surfaces
             .iter()
-            .find_map(|(&key, m)| (m.desc.visible && m.desc.focused).then_some(key))
+            .find_map(|(&key, m)| (m.is_open() && m.desc.focused).then_some(key))
             .or_else(|| {
                 self.surfaces
                     .iter()
-                    .find_map(|(&key, m)| m.desc.visible.then_some(key))
+                    .find_map(|(&key, m)| m.is_open().then_some(key))
             })
+    }
+
+    /// Whether a new window is still hidden and about to open.
+    pub fn waits_for_a_new_window(&self) -> bool {
+        self.surfaces.values().any(|m| m.opening.is_some())
+    }
+
+    /// Opens the hidden windows that have their first picture or waited long enough for it. They
+    /// open in the PC's order, with a program before its dialog: the last one is in front.
+    /// Work goes on with a click into a window. So while it is paused, one opens if none is left.
+    pub fn open_new_windows(&mut self, now: Instant, paused: bool) {
+        let mut one_is_open = self.surfaces.values().any(ManagedSurface::is_open);
+        let mut hidden: Vec<&mut ManagedSurface> = self
+            .surfaces
+            .values_mut()
+            .filter(|managed| managed.opening.is_some())
+            .collect();
+        hidden.sort_by_key(|managed| managed.handle);
+        if !paused {
+            for opening in hidden.iter_mut().filter_map(|m| m.opening.as_mut()) {
+                opening.latest.get_or_insert(now + FIRST_PICTURE_WAIT);
+            }
+        }
+        for managed in hidden {
+            let waits = managed.opening.as_ref().is_some_and(|o| o.waits(now));
+            if (waits || paused) && one_is_open {
+                return;
+            }
+            managed.opening = None;
+            self.backend.open_window(managed.handle);
+            one_is_open = true;
+        }
     }
 
     /// Records a local window move/snap position on `key` (updating cached descriptor bounds).
@@ -1292,6 +1412,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         );
         if uploaded {
             managed.desc.frame_cleared = false;
+            managed.drew_picture();
         }
         uploaded
     }
@@ -1299,6 +1420,10 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
     /// Uploads and presents a decoded frame on `key`'s native window, preserving its
     /// aspect-ratio letterbox layout. Returns `false` if the surface is unknown or hidden.
     pub fn present_decoded_frame(&mut self, key: SurfaceKey, frame: &DecodedWorkFrame) -> bool {
+        if self.surfaces.get(&key).is_some_and(|m| m.opening.is_some()) {
+            // It is drawn when it opens.
+            return self.upload_decoded_frame(key, frame);
+        }
         let Some(managed) = self.surfaces.get_mut(&key) else {
             return false;
         };
@@ -1320,8 +1445,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
     /// Immediately clears presented pixels on one managed surface window.
     pub fn clear_surface_frame(&mut self, key: SurfaceKey) {
         if let Some(managed) = self.surfaces.get_mut(&key) {
-            managed.desc.frame_cleared = true;
-            managed.desc.presented_revision = None;
+            managed.lost_picture();
             self.backend.clear_window_frame(managed.handle);
         }
     }
@@ -1330,8 +1454,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
     /// ReleaseInput, disconnect, handoff, or revocation).
     pub fn clear_all_frames(&mut self) {
         for managed in self.surfaces.values_mut() {
-            managed.desc.frame_cleared = true;
-            managed.desc.presented_revision = None;
+            managed.lost_picture();
             self.backend.clear_window_frame(managed.handle);
         }
     }
@@ -1475,6 +1598,27 @@ pub(crate) mod test_backend {
         pub refuse: Option<String>,
         pub windows: BTreeMap<NativeWindowId, FakeWindow>,
         pub destroyed: Vec<NativeWindowId>,
+        /// The windows that were hidden at first, each with how many pictures it had.
+        pub opened: Vec<(NativeWindowId, usize)>,
+    }
+
+    /// A grey picture of a window, as its decoder gives it.
+    pub fn picture(surface: SurfaceKey) -> DecodedWorkFrame {
+        DecodedWorkFrame {
+            surface,
+            width: 640,
+            height: 400,
+            format: 0,
+            hdr: false,
+            full_range: false,
+            colorspace: 0,
+            frame_number: 7,
+            is_idr: true,
+            pixels: DecodedWorkPixels::Rgba32 {
+                bytes: vec![0x80; 640 * 400 * 4],
+                pitch: 640 * 4,
+            },
+        }
     }
 
     impl NativeWindowBackend for FakeWindowBackend {
@@ -1522,6 +1666,13 @@ pub(crate) mod test_backend {
             }
         }
 
+        fn open_window(&mut self, handle: NativeWindowId) {
+            if let Some(win) = self.windows.get_mut(&handle) {
+                win.visible = true;
+                self.opened.push((handle, win.presented_frames.len()));
+            }
+        }
+
         fn focus_window(&mut self, handle: NativeWindowId) {
             if let Some(win) = self.windows.get_mut(&handle) {
                 win.focus_count += 1;
@@ -1560,7 +1711,7 @@ pub(crate) mod test_backend {
 
 #[cfg(test)]
 mod tests {
-    use super::test_backend::FakeWindowBackend;
+    use super::test_backend::{FakeWindowBackend, picture};
     use super::*;
     use nightjar_policy::workstation::{
         AttachmentResponse, AttachmentResult, FrameStamp, PresentationId, Role, Scope, WorkOffer,
@@ -2001,14 +2152,77 @@ mod tests {
     };
 
     #[test]
+    fn a_new_window_opens_with_its_first_picture_and_a_dialog_after_its_program() {
+        let (mut controller, stamp) = attached_controller();
+        let mut manager = MultiWindowManager::new(FakeWindowBackend::default());
+        manager.set_presentation_mode(PresentationMode::AppWindows);
+        let mut list = |manager: &mut MultiWindowManager<_>, revision, windows: &[(u64, Rect)]| {
+            next_list(manager, &mut controller, stamp, revision, windows);
+        };
+        let shows = |manager: &MultiWindowManager<FakeWindowBackend>, window, revision| {
+            let handle = manager.handle_for(key(window, revision)).unwrap();
+            manager.backend().windows[&handle].visible
+        };
+        let now = Instant::now();
+
+        // The first one opens at once: it also says why there is no picture.
+        list(&mut manager, 1, &[(10, EDITOR)]);
+        assert!(shows(&manager, 10, 1) && !manager.waits_for_a_new_window());
+
+        // A program opens with a dialog. The one in use keeps the focus as long as they are hidden.
+        let three = [(10, EDITOR), (40, BROWSER), (30, DIALOG)];
+        list(&mut manager, 2, &three);
+        manager.open_new_windows(now, false);
+        assert!(!shows(&manager, 40, 2) && !shows(&manager, 30, 2));
+        assert_eq!(manager.focused_visible_surface(), Some(key(10, 2)));
+        assert!(manager.waits_for_a_new_window());
+
+        // The dialog's picture comes first, then a new list, then the program's picture.
+        assert!(manager.present_decoded_frame(key(30, 2), &picture(key(30, 2))));
+        manager.open_new_windows(now, false);
+        assert!(!shows(&manager, 30, 2), "not behind its program");
+        list(&mut manager, 3, &three);
+        assert!(manager.upload_decoded_frame(key(40, 3), &picture(key(40, 3))));
+        manager.open_new_windows(now, false);
+        let [program, dialog] = [40, 30].map(|n| manager.handle_for(key(n, 3)).unwrap());
+        assert_eq!(manager.backend().opened, [(program, 1), (dialog, 1)]);
+        assert!(!manager.waits_for_a_new_window());
+
+        // Those without a picture open after a while all the same, and all together.
+        let two_new = [(10, EDITOR), (50, BROWSER), (55, DIALOG)];
+        list(&mut manager, 4, &two_new);
+        manager.open_new_windows(now, false);
+        assert!(!shows(&manager, 50, 4) && !shows(&manager, 55, 4));
+        manager.open_new_windows(now + FIRST_PICTURE_WAIT, false);
+        assert!(shows(&manager, 50, 4) && shows(&manager, 55, 4));
+
+        // Black again before it opened, it waits for another picture.
+        list(&mut manager, 5, &[(10, EDITOR), (70, BROWSER)]);
+        assert!(manager.upload_decoded_frame(key(70, 5), &picture(key(70, 5))));
+        manager.clear_all_frames();
+        manager.open_new_windows(now, false);
+        assert!(!shows(&manager, 70, 5));
+        assert!(manager.upload_decoded_frame(key(70, 5), &picture(key(70, 5))));
+        manager.open_new_windows(now, false);
+        assert!(shows(&manager, 70, 5));
+
+        // And one opens at once when no other window is left.
+        list(&mut manager, 6, &[(10, EDITOR), (60, BROWSER)]);
+        assert!(!shows(&manager, 60, 6));
+        list(&mut manager, 7, &[(60, BROWSER)]);
+        manager.open_new_windows(now, false);
+        assert!(shows(&manager, 60, 7));
+    }
+
+    #[test]
     fn windows_the_pc_still_has_stay_open_while_others_come_and_go() {
         let (mut controller, stamp) = attached_controller();
         let mut manager = MultiWindowManager::new(FakeWindowBackend::default());
         manager.set_presentation_mode(PresentationMode::AppWindows);
-        let mut list = |manager: &mut MultiWindowManager<_>,
-                        controller: &mut WindowController,
-                        revision,
-                        windows: &[(u64, Rect)]| {
+        let list = |manager: &mut MultiWindowManager<_>,
+                    controller: &mut WindowController,
+                    revision,
+                    windows: &[(u64, Rect)]| {
             next_list(manager, controller, stamp, revision, windows)
         };
 
@@ -2022,21 +2236,6 @@ mod tests {
         manager.set_surface_title(key(10, 1), "Nightjar Work · Notepad".to_owned());
         manager.handle_move(key(10, 1), 700, 50);
         manager.update_local_viewport(key(10, 1), 900, 600);
-        let picture = |surface| DecodedWorkFrame {
-            surface,
-            width: 640,
-            height: 400,
-            format: 0,
-            hdr: false,
-            full_range: false,
-            colorspace: 0,
-            frame_number: 7,
-            is_idr: true,
-            pixels: DecodedWorkPixels::Rgba32 {
-                bytes: Vec::new(),
-                pitch: 0,
-            },
-        };
         for window in [10, 20] {
             let surface = key(window, 1);
             assert!(manager.present_decoded_frame(surface, &picture(surface)));
@@ -2348,6 +2547,32 @@ mod tests {
             assert_eq!(place(manager.backend(), browser), theirs);
             next_list(&mut manager, &mut controller, stamp, 3, &two);
             assert_eq!(place(manager.backend(), editor), mine);
+        });
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    #[test]
+    fn a_new_window_is_hidden_until_it_has_a_picture_and_opens_where_the_pc_has_it() {
+        on_a_dummy_screen(|_| {
+            let (mut controller, stamp) = attached_controller();
+            let mut manager = MultiWindowManager::new(SdlWindowBackend::new());
+            manager.set_presentation_mode(PresentationMode::AppWindows);
+            let two = [(10, EDITOR), (30, DIALOG)];
+            next_list(&mut manager, &mut controller, stamp, 1, &two);
+            let [editor, dialog] = [10, 30].map(|n| manager.handle_for(key(n, 1)).unwrap());
+            let hidden = |manager: &MultiWindowManager<SdlWindowBackend>, handle| {
+                let window = manager.backend().raw_window(handle).unwrap();
+                // SAFETY: a live window of this test, on its thread.
+                unsafe { SDL_GetWindowFlags(window) & SDL_WINDOW_HIDDEN != 0 }
+            };
+            let now = Instant::now();
+            manager.open_new_windows(now, false);
+            assert!(!hidden(&manager, editor) && hidden(&manager, dialog));
+            assert!(manager.present_decoded_frame(key(30, 1), &picture(key(30, 1))));
+            manager.open_new_windows(now, false);
+            assert!(!hidden(&manager, dialog));
+            let own = (120, 90, DIALOG.width as i32, DIALOG.height as i32);
+            assert_eq!(place(manager.backend(), dialog), own);
         });
     }
 

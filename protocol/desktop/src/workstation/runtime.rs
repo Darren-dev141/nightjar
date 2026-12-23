@@ -525,7 +525,8 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     pending_input_surface: Option<SurfaceKey>,
     /// Surface whose input bind was refused or whose host input route was
     /// stopped. Reconcile must not automatically retry it on every presented
-    /// frame; an explicit focus or pointer gesture clears this fence.
+    /// frame; an explicit focus or pointer gesture clears this fence. In a new
+    /// layout [`Self::hand_input_over`] decides.
     input_blocked_surface: Option<SurfaceKey>,
     pending_video: Option<PendingVideoNegotiation>,
     video: Option<Video>,
@@ -1534,6 +1535,10 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     /// window is gone then. If one comes back and stops again, tell the player.
     fn note_ended_window(&mut self, surface: SurfaceKey, now: Instant) {
         self.note_lost_picture(surface);
+        if self.desired.input == Some(surface) {
+            // The PC stops its keyboard right after. The request for a new layout can overtake that.
+            self.input_blocked_surface = Some(surface);
+        }
         if self
             .layout_renewal
             .window_ended(surface, &self.controller, now)
@@ -1665,6 +1670,34 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         }
     }
 
+    /// Which window asks for the PC's keyboard in a new layout.
+    fn hand_input_over(&mut self, live: &[SurfaceKey]) {
+        let blocked = self
+            .input_blocked_surface
+            .take()
+            .and_then(|old| live.iter().copied().find(|key| key.window == old.window));
+        if blocked.is_some() && self.desired.input.is_none() {
+            // The PC refused it, which may have ended the pictures too. Asking in every layout
+            // would end them again and again, so the window waits for a click.
+            self.input_blocked_surface = blocked;
+        } else if blocked.is_some() {
+            // It stopped together with the window's picture and goes on with it. If a new window
+            // opens, that one is mostly a dialog, and the PC refuses until it is closed.
+            self.desired.input = blocked;
+            if self.windows.waits_for_a_new_window() {
+                self.input_blocked_surface = blocked;
+            } else {
+                self.media_input.engage();
+            }
+        }
+        if self.endpoint.role == Role::Control
+            && self.desired.input.is_none_or(|key| !live.contains(&key))
+        {
+            let focused = self.controller.focused();
+            self.desired.input = focused.filter(|_| focused != self.input_blocked_surface);
+        }
+    }
+
     /// Consumes a host `RWBN` kind 5/6 video reply, installs the authenticated
     /// tracks into `WindowController`, reconciles native windows (releasing overlay GUI
     /// textures BEFORE any renderer destruction, H1, and clearing all surfaces if empty),
@@ -1731,27 +1764,13 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                     self.mark_all_surfaces_idr_needed(None);
                     self.video_keyframe_needed_on_resume = true;
                 } else if let Some(applied) = self.controller.snapshot() {
-                    if applied.surfaces.is_empty() {
+                    let live: Vec<SurfaceKey> = applied.surfaces.iter().map(|s| s.key).collect();
+                    if live.is_empty() {
                         self.media_video.clear_all(sink);
                     } else {
-                        let live: Vec<SurfaceKey> =
-                            applied.surfaces.iter().map(|s| s.key).collect();
                         self.media_video.retain_surfaces(&live, sink);
                     }
-                    if self
-                        .input_blocked_surface
-                        .is_some_and(|blocked| !applied.surfaces.iter().any(|s| s.key == blocked))
-                    {
-                        self.input_blocked_surface = None;
-                    }
-                    if self.endpoint.role == Role::Control
-                        && self
-                            .desired
-                            .input
-                            .is_none_or(|key| !applied.surfaces.iter().any(|s| s.key == key))
-                    {
-                        self.desired.input = self.controller.focused();
-                    }
+                    self.hand_input_over(&live);
                 } else {
                     self.media_video.clear_all(sink);
                 }
@@ -2692,6 +2711,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 let now = Instant::now();
                 self.request_lost_keyframes(now);
                 self.note_overdue_picture(now);
+                self.windows.open_new_windows(now, self.soft_suspended);
                 self.reconcile_channels();
                 self.pump_file_transfers();
                 if self.transport_failed {
