@@ -57,6 +57,12 @@ and the stream menu lists its Quality and Host sections. Nothing is read from a 
 settings screen alone sees the PC at the documentation address `192.0.2.10` (RFC 5737), so its
 rows read as for an online PC; its remote setup, export and web UI actions stay in the fixture.
 
+`--es state detail --ei app 1` opens Desktop's page (any other id its own game). Its **Choose picture**
+finds nothing without `--es covers`, as without a key. `--es covers list` answers with the demo's own
+covers under made-up names; `none`, `offline` and `refused` show what the sheet says when nothing is
+found, SteamGridDB can't be reached or refuses the key. `chosen` and `own` start with a picture chosen
+for Desktop, a cover or Nightjar's tile. Nothing is asked over the network.
+
 Tap Living-room PC to enter its library; tap any title to play the sample with the compact overlay.
 Long-press the performance overlay to cycle Compact, Statistics and Debug. Tap the
 stream, its background or Back for the real stream menu; Disconnect leaves. Add

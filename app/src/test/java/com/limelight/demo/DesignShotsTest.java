@@ -54,8 +54,9 @@ import java.util.concurrent.TimeUnit;
 /**
  * Draws the demo's screens to PNGs on the JVM, at any window, look, font size and language. Set NIGHTJAR_PREVIEW_OUTPUT to a
  * directory with a scenes.txt, one picture per line: {@code name device key=value ...}. The keys are the demo launcher's extras
- * and look, font, lang, keys (D-pad presses), click (a view's id), press (words on the screen, _ for a space), scroll (id:px)
- * and wait (ms). open=preferences.RadialWheelActivity draws a page the launcher doesn't know.
+ * and look, font, lang, keys (D-pad presses), click (a view's id), press (words on the screen, _ for a space), scroll (id:px),
+ * wait (ms) and settle (ms after the last press, for a sheet that loads). open=preferences.RadialWheelActivity draws a page the
+ * launcher doesn't know.
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -158,12 +159,13 @@ public class DesignShotsTest {
                     settle(screen, w, h, 400);
                 }
             }
+            if (keys.containsKey("settle")) settle(screen, w, h, Integer.parseInt(keys.get("settle")));
             View focus = screen.getWindow().getDecorView().findFocus();
             log.println("SHOT " + name + " focus=" + (focus == null ? "none" : focus.toString()));
-            Dialog over = ShadowDialog.getLatestDialog();
-            faces(over != null && over.isShowing() ? over.getWindow().getDecorView() : screen.getWindow().getDecorView(), name, log);
-            capture(screen, over != null && over.isShowing() ? over : null, w, h, new File(directory, name + ".png"));
-            if (over != null && over.isShowing()) over.dismiss();
+            Dialog over = shown();
+            faces(over != null ? over.getWindow().getDecorView() : screen.getWindow().getDecorView(), name, log);
+            capture(screen, over, w, h, new File(directory, name + ".png"));
+            if (over != null) over.dismiss();
         }
         ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
     }
@@ -230,10 +232,10 @@ public class DesignShotsTest {
         return null;
     }
 
-    /** The shown view that has these words on it or is described by them. */
+    /** The shown view that has these words on it, a row on its first line, or is described by them. */
     private static View called(View view, String words) {
         if (!view.isShown()) return null;
-        if (view instanceof TextView && words.contentEquals(((TextView) view).getText())
+        if (view instanceof TextView && words.equals(((TextView) view).getText().toString().split("\n", 2)[0])
                 || view.getContentDescription() != null && words.contentEquals(view.getContentDescription())) return view;
         if (view instanceof ViewGroup) {
             for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) {
@@ -274,8 +276,15 @@ public class DesignShotsTest {
         shadowOf(app).setComponentNameAndServiceForBindServiceForIntent(settings, name, service.onBind(settings));
     }
 
+    private static Dialog shown() {
+        Dialog latest = ShadowDialog.getLatestDialog();
+        return latest != null && latest.isShowing() ? latest : null;
+    }
+
     private static void settle(Activity screen, int w, int h, int ms) throws InterruptedException {
         for (int spent = 0; spent < ms; spent += 50) {
+            // A sheet loads what comes into sight, so it needs its size meanwhile.
+            if (shown() != null) layOut(shown(), w, h);
             ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
             Thread.sleep(20);
         }
@@ -317,6 +326,14 @@ public class DesignShotsTest {
         root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
     }
 
+    /** Lays a dialog out as its window asks to. */
+    private static void layOut(Dialog over, int w, int h) {
+        WindowManager.LayoutParams at = over.getWindow().getAttributes();
+        layOut(over.getWindow().getDecorView(), at.width > 0 ? Math.min(at.width, w) : w, h,
+                at.width != ViewGroup.LayoutParams.WRAP_CONTENT ? View.MeasureSpec.EXACTLY : View.MeasureSpec.AT_MOST,
+                at.height == ViewGroup.LayoutParams.MATCH_PARENT ? View.MeasureSpec.EXACTLY : View.MeasureSpec.AT_MOST);
+    }
+
     private void capture(Activity screen, Dialog over, int w, int h, File destination) throws Exception {
         Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
@@ -324,12 +341,8 @@ public class DesignShotsTest {
         if (over != null) {
             View top = over.getWindow().getDecorView();
             WindowManager.LayoutParams at = over.getWindow().getAttributes();
-            boolean fills = at.height == ViewGroup.LayoutParams.MATCH_PARENT;
-            boolean wide = at.width != ViewGroup.LayoutParams.WRAP_CONTENT;
-            int width = at.width > 0 ? Math.min(at.width, w) : w;
             for (int i = 0; i < 3; i++) {
-                layOut(top, width, h, wide ? View.MeasureSpec.EXACTLY : View.MeasureSpec.AT_MOST,
-                        fills ? View.MeasureSpec.EXACTLY : View.MeasureSpec.AT_MOST);
+                layOut(over, w, h);
                 ShadowLooper.idleMainLooper(60, TimeUnit.MILLISECONDS);
             }
             if (at.dimAmount > 0f && (at.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0) {

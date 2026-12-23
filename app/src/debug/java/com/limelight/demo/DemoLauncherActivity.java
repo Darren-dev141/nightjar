@@ -104,6 +104,9 @@ public final class DemoLauncherActivity extends Activity {
         try {
             DemoFixtures.prepare(this);
             DemoAsleep.prepare(this, asleep);
+            // "--es covers list" (none, offline, refused): what "Choose picture" finds; "chosen" and "own": what Desktop shows.
+            com.limelight.console.DemoCovers.use(this, getIntent().getStringExtra("covers"), DemoFixtures.PC_UUID,
+                    new com.limelight.nvstream.http.NvApp(DemoConsole.titleOf(1), 1, true));
         } catch (IOException e) {
             throw new IllegalStateException("Demo assets missing; run scripts/demo/generate-assets.ps1", e);
         }
