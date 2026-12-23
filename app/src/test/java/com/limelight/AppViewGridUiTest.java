@@ -416,6 +416,8 @@ public class AppViewGridUiTest {
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     public void anotherSizeOrLayoutKeepsThePlaceInALongLibrary() throws Exception {
         for (boolean remote : new boolean[] {true, false}) {
+            // Leaving touch mode for the remote holds for every window after it: the finger would meet a selected game, which it never has.
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
             android.preference.PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit().clear().commit();
             ActivityController<Library> controller = runningLibrary();
             try {
@@ -431,6 +433,7 @@ public class AppViewGridUiTest {
                 grid.setSelection(52);
                 settle(screen);
                 assertTrue("far down", grid.getFirstVisiblePosition() > 20);
+                assertEquals("only a remote selects a game", remote ? 52 : android.widget.AdapterView.INVALID_POSITION, grid.getSelectedItemPosition());
                 int start = firstWhole(grid);
 
                 android.app.Dialog sheet = openOptions(screen);
@@ -442,7 +445,8 @@ public class AppViewGridUiTest {
                     settle(screen);
                     if (remote) assertEquals(state, before, grid.getSelectedItemPosition());
                     View card = grid.getChildAt(before - grid.getFirstVisiblePosition());
-                    assertNotNull(state + ": the game is on the screen, not " + grid.getFirstVisiblePosition() + " and on", card);
+                    assertNotNull(state + ": game " + before + " is on the screen, not only " + grid.getFirstVisiblePosition() + " to "
+                            + grid.getLastVisiblePosition(), card);
                     if (remote) assertTrue(state + ": whole, " + card.getTop() + " to " + card.getBottom() + " of " + grid.getHeight(),
                             card.getTop() >= 0 && card.getBottom() <= grid.getHeight());
                 }
@@ -452,6 +456,7 @@ public class AppViewGridUiTest {
                 sheet.dismiss();
             } finally {
                 controller.pause().stop().destroy();
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
             }
         }
     }
