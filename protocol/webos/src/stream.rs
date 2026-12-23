@@ -930,11 +930,12 @@ fn connect(
             );
         }
     };
-    // A legacy TV (NDL v1, webOS 4 and earlier) decodes H.264 through 1080p60 stereo only;
+    // A legacy TV (NDL v1, webOS 4 and earlier) decodes H.264 in stereo up to its own limit;
     // cap the negotiation itself so explicit settings above that still stream.
     let mut options = request.options.clone();
-    if crate::ndl::media_path() == crate::ndl::MediaPath::Legacy {
-        options.limit_to_legacy();
+    if let Some(legacy) = crate::ndl::legacy() {
+        let limit = crate::decoder_limit::older_path(legacy.reports_pictures());
+        options.limit_to_legacy(limit);
         logf!(
             "legacy NDL v1 path: negotiating {}x{}@{} H.264 stereo at {} kbps",
             options.width,

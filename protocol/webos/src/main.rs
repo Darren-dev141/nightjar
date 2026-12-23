@@ -7,6 +7,8 @@
 #[cfg(target_os = "linux")]
 mod app;
 #[cfg(target_os = "linux")]
+mod decoder_limit;
+#[cfg(target_os = "linux")]
 mod doctor;
 #[cfg(target_os = "linux")]
 mod extras;
@@ -107,8 +109,7 @@ fn platform_hooks() -> nightjar_desktop_ui::platform_hooks::PlatformHooks {
         local_day,
         copy_text: |_| false,
         font_loader: Some((gfx::webos_system_fonts, gfx::is_usable_outline_face)),
-        // Homebrew Channel updates the app, from the repository added for this TV's webOS: a
-        // release has two packages under one app ID, and Nightjar offers neither.
+        // Homebrew Channel updates the app, from the repository added on the TV.
         self_update_checks: || false,
         conn_test_start: net_test::start,
         ..nightjar_desktop_ui::platform_hooks::PlatformHooks::default()
@@ -182,7 +183,7 @@ fn run() -> i32 {
         },
         // Legacy TVs start NDL v1 per stream, in the decoder; stereo only.
         ndl::MediaPath::Legacy => {
-            logf!("legacy NDL v1 TV: H.264 through 1080p60, stereo audio");
+            logf!("legacy NDL v1 TV: H.264 up to the decoder's limit, stereo audio");
             false
         }
         ndl::MediaPath::Unavailable => {
@@ -192,6 +193,7 @@ fn run() -> i32 {
             false
         }
     };
+    decoder_limit::ask_the_tv();
     let mut gfx = match gfx::Gfx::new(&sdl) {
         Ok(gfx) => gfx,
         Err(e) => {

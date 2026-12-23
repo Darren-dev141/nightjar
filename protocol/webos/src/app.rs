@@ -482,8 +482,12 @@ impl<'a> App<'a> {
     pub fn new(sdl: &'a Sdl, multichannel: bool, egui: egui::Context) -> Result<Self, String> {
         let (tx, rx) = mpsc::channel();
         // The panel's size and rate arrive from a thread (`Event::Panel`); 4K60 until then,
-        // or 1080p60 on a TV older than webOS 5.
-        let webos_major = crate::settings::webos_major();
+        // or 1080p60 on a TV older than webOS 5, which its NDL tells where the version can't be
+        // read.
+        let webos_major = match crate::ndl::media_path() {
+            crate::ndl::MediaPath::Legacy => Some(4),
+            _ => crate::settings::webos_major(),
+        };
         let probe = sdl.panel_probe();
         let panel_tx = tx.clone();
         let _ = std::thread::Builder::new().name("panel".into()).spawn(move || {

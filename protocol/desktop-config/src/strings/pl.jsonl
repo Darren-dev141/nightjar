@@ -2943,7 +2943,6 @@
 ["This isn’t available on a TV.", "To nie jest dostępne na telewizorze."]
 ["Closing the game on the PC…", "Zamykanie gry na komputerze…"]
 ["Open on another device", "Otwórz na innym urządzeniu"]
-["This TV plays H.264 up to 1080p at 60 fps with stereo sound, so this stream uses that.", "Ten telewizor odtwarza H.264 do 1080p przy 60 fps z dźwiękiem stereo, więc ten strumień używa tych ustawień."]
 ["On older webOS TVs, a stream uses up to 1080p at 60 fps unless you choose a resolution and a frame rate in Settings.", "Na starszych telewizorach webOS strumień używa najwyżej 1080p przy 60 fps, chyba że wybierzesz rozdzielczość i liczbę klatek na sekundę w Ustawieniach."]
 ["PyroWave isn’t available on a TV: this stream uses Automatic.", "PyroWave nie jest dostępny na telewizorze: ten strumień używa ustawienia Automatycznie."]
 ["Looking for a PC at {}…", "Szukanie komputera pod adresem {}…"]
@@ -3235,3 +3234,5 @@
 ["Nightjar can’t use the PC’s answer, so Work shows no picture. It keeps trying. If none comes, update Nightjar and the PC’s streaming app.", "Nightjar nie może użyć odpowiedzi komputera, dlatego stacja robocza nie pokazuje obrazu. Próbuje dalej. Jeśli obraz się nie pojawi, zaktualizuj Nightjar i aplikację do strumieniowania na komputerze."]
 ["The PC sends the picture of Work, but this device can’t show it. Update Nightjar or install it again. Its log says why.", "Komputer wysyła obraz stacji roboczej, ale to urządzenie nie może go pokazać. Zaktualizuj Nightjar lub zainstaluj go ponownie. Przyczynę podają jego logi."]
 ["Work is connected, but no picture has come from the PC yet. Nightjar keeps waiting. If none comes, disconnect and connect again.", "Stacja robocza jest połączona, ale z komputera nie dotarł jeszcze obraz. Nightjar czeka dalej. Jeśli obraz się nie pojawi, rozłącz się i połącz ponownie."]
+["This TV plays H.264 with stereo sound. This stream runs at {}×{} and {} fps.", "Ten telewizor odtwarza H.264 z dźwiękiem stereo. Ten strumień działa w {0}×{1} przy {2} fps."]
+["This TV showed no picture at {}×{} and {} fps. Start the stream again: it will use a smaller picture.", "Ten telewizor nie pokazał obrazu w {0}×{1} przy {2} fps. Uruchom strumień ponownie: użyje mniejszego obrazu."]

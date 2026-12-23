@@ -2943,7 +2943,6 @@
 ["This isn’t available on a TV.", "Это недоступно на телевизоре."]
 ["Closing the game on the PC…", "Закрытие игры на ПК…"]
 ["Open on another device", "Откройте на другом устройстве"]
-["This TV plays H.264 up to 1080p at 60 fps with stereo sound, so this stream uses that.", "Этот телевизор воспроизводит H.264 до 1080p при 60 fps со стереозвуком, поэтому трансляция использует эти настройки."]
 ["On older webOS TVs, a stream uses up to 1080p at 60 fps unless you choose a resolution and a frame rate in Settings.", "На старых телевизорах webOS трансляция идёт не выше 1080p при 60 fps, пока вы не выберете разрешение и частоту кадров в настройках."]
 ["PyroWave isn’t available on a TV: this stream uses Automatic.", "PyroWave недоступен на телевизоре: эта трансляция использует «Автоматически»."]
 ["Looking for a PC at {}…", "Поиск ПК по адресу {}…"]
@@ -3235,3 +3234,5 @@
 ["Nightjar can’t use the PC’s answer, so Work shows no picture. It keeps trying. If none comes, update Nightjar and the PC’s streaming app.", "Nightjar не может использовать ответ ПК, поэтому рабочая станция не показывает изображение. Попытки продолжаются. Если оно не появится, обновите Nightjar и приложение для трансляции на ПК."]
 ["The PC sends the picture of Work, but this device can’t show it. Update Nightjar or install it again. Its log says why.", "ПК отправляет изображение рабочей станции, но это устройство не может его показать. Обновите Nightjar или установите его заново. Причина указана в его журнале."]
 ["Work is connected, but no picture has come from the PC yet. Nightjar keeps waiting. If none comes, disconnect and connect again.", "Рабочая станция подключена, но изображение с ПК ещё не пришло. Nightjar продолжает ждать. Если оно не появится, отключитесь и подключитесь снова."]
+["This TV plays H.264 with stereo sound. This stream runs at {}×{} and {} fps.", "Этот телевизор воспроизводит H.264 со стереозвуком. Трансляция идёт в {0}×{1} при {2} fps."]
+["This TV showed no picture at {}×{} and {} fps. Start the stream again: it will use a smaller picture.", "Этот телевизор не показал изображение в {0}×{1} при {2} fps. Запустите трансляцию снова: она будет использовать меньшее изображение."]

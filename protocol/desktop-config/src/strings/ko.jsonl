@@ -2943,7 +2943,6 @@
 ["This isn’t available on a TV.", "TV에서는 사용할 수 없습니다."]
 ["Closing the game on the PC…", "PC에서 게임을 종료하는 중…"]
 ["Open on another device", "다른 기기에서 열기"]
-["This TV plays H.264 up to 1080p at 60 fps with stereo sound, so this stream uses that.", "이 TV는 최대 1080p 60fps의 H.264와 스테레오 사운드를 재생하므로 이 스트림은 이 설정을 사용합니다."]
 ["On older webOS TVs, a stream uses up to 1080p at 60 fps unless you choose a resolution and a frame rate in Settings.", "이전 webOS TV에서는 설정에서 해상도와 프레임 속도를 선택하지 않으면 스트림이 최대 1080p 60fps를 사용합니다."]
 ["PyroWave isn’t available on a TV: this stream uses Automatic.", "PyroWave는 TV에서 사용할 수 없으므로 이 스트림은 자동을 사용합니다."]
 ["Looking for a PC at {}…", "{}에서 PC를 찾는 중…"]
@@ -3235,3 +3234,5 @@
 ["Nightjar can’t use the PC’s answer, so Work shows no picture. It keeps trying. If none comes, update Nightjar and the PC’s streaming app.", "Nightjar가 PC의 응답을 사용할 수 없어 워크스테이션 화면이 나오지 않습니다. 계속 시도합니다. 화면이 나오지 않으면 Nightjar와 PC 스트리밍 앱을 업데이트하세요."]
 ["The PC sends the picture of Work, but this device can’t show it. Update Nightjar or install it again. Its log says why.", "PC가 워크스테이션 화면을 보내고 있지만 이 기기에서 표시할 수 없습니다. Nightjar를 업데이트하거나 다시 설치하세요. 이유는 Nightjar 로그에 있습니다."]
 ["Work is connected, but no picture has come from the PC yet. Nightjar keeps waiting. If none comes, disconnect and connect again.", "워크스테이션에 연결되었지만 PC에서 아직 화면이 오지 않았습니다. Nightjar가 계속 기다립니다. 화면이 오지 않으면 연결을 끊고 다시 연결하세요."]
+["This TV plays H.264 with stereo sound. This stream runs at {}×{} and {} fps.", "이 TV는 H.264와 스테레오 사운드를 재생합니다. 이 스트림은 {0}×{1}, {2}fps로 실행됩니다."]
+["This TV showed no picture at {}×{} and {} fps. Start the stream again: it will use a smaller picture.", "이 TV는 {0}×{1}, {2}fps에서 영상을 표시하지 못했습니다. 스트림을 다시 시작하면 더 작은 영상을 사용합니다."]

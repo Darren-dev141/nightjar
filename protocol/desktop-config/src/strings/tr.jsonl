@@ -2943,7 +2943,6 @@
 ["This isn’t available on a TV.", "Bu, televizyonda kullanılamaz."]
 ["Closing the game on the PC…", "Bilgisayardaki oyun kapatılıyor…"]
 ["Open on another device", "Başka bir cihazda açın"]
-["This TV plays H.264 up to 1080p at 60 fps with stereo sound, so this stream uses that.", "Bu TV, 60 fps’de en fazla 1080p H.264 ve stereo ses oynatır; bu yayın da bunu kullanıyor."]
 ["On older webOS TVs, a stream uses up to 1080p at 60 fps unless you choose a resolution and a frame rate in Settings.", "Eski webOS TV’lerde, Ayarlar’da çözünürlük ve kare hızı seçmediğiniz sürece yayın en fazla 60 fps’de 1080p kullanır."]
 ["PyroWave isn’t available on a TV: this stream uses Automatic.", "PyroWave televizyonda kullanılamaz: bu yayın Otomatik ayarını kullanıyor."]
 ["Looking for a PC at {}…", "{} adresinde bilgisayar aranıyor…"]
@@ -3235,3 +3234,5 @@
 ["Nightjar can’t use the PC’s answer, so Work shows no picture. It keeps trying. If none comes, update Nightjar and the PC’s streaming app.", "Nightjar bilgisayarın yanıtını kullanamıyor, bu yüzden iş istasyonu görüntü göstermiyor. Denemeye devam ediyor. Görüntü gelmezse Nightjar’ı ve bilgisayarın yayın uygulamasını güncelleyin."]
 ["The PC sends the picture of Work, but this device can’t show it. Update Nightjar or install it again. Its log says why.", "Bilgisayar iş istasyonunun görüntüsünü gönderiyor ama bu cihaz onu gösteremiyor. Nightjar’ı güncelleyin veya yeniden yükleyin. Nedeni günlüğünde yazıyor."]
 ["Work is connected, but no picture has come from the PC yet. Nightjar keeps waiting. If none comes, disconnect and connect again.", "İş istasyonu bağlı ama bilgisayardan henüz görüntü gelmedi. Nightjar beklemeye devam ediyor. Görüntü gelmezse bağlantıyı kesip yeniden bağlanın."]
+["This TV plays H.264 with stereo sound. This stream runs at {}×{} and {} fps.", "Bu TV, H.264 ve stereo ses oynatır. Bu yayın {0}×{1} ve {2} fps ile çalışıyor."]
+["This TV showed no picture at {}×{} and {} fps. Start the stream again: it will use a smaller picture.", "Bu TV {0}×{1} ve {2} fps ile görüntü göstermedi. Yayını yeniden başlatın: daha küçük bir görüntü kullanacak."]

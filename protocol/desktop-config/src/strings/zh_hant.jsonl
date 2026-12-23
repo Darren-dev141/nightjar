@@ -2943,7 +2943,6 @@
 ["This isn’t available on a TV.", "此功能在電視上無法使用。"]
 ["Closing the game on the PC…", "正在結束電腦上的遊戲…"]
 ["Open on another device", "在其他裝置上開啟"]
-["This TV plays H.264 up to 1080p at 60 fps with stereo sound, so this stream uses that.", "此電視最高支援 1080p、60 fps 的 H.264 和立體聲，因此此串流使用該設定。"]
 ["On older webOS TVs, a stream uses up to 1080p at 60 fps unless you choose a resolution and a frame rate in Settings.", "在較舊的 webOS 電視上，除非你在設定中選擇解析度和影格率，否則串流最高使用 1080p、60 FPS。"]
 ["PyroWave isn’t available on a TV: this stream uses Automatic.", "PyroWave 在電視上無法使用：此串流使用「自動」。"]
 ["Looking for a PC at {}…", "正在 {} 尋找電腦…"]
@@ -3235,3 +3234,5 @@
 ["Nightjar can’t use the PC’s answer, so Work shows no picture. It keeps trying. If none comes, update Nightjar and the PC’s streaming app.", "Nightjar 無法使用電腦的回應，因此工作站沒有畫面。它會繼續嘗試。如果一直沒有畫面，請更新 Nightjar 和電腦的串流應用程式。"]
 ["The PC sends the picture of Work, but this device can’t show it. Update Nightjar or install it again. Its log says why.", "電腦正在傳送工作站的畫面，但此裝置無法顯示。請更新或重新安裝 Nightjar。原因記錄在它的記錄檔中。"]
 ["Work is connected, but no picture has come from the PC yet. Nightjar keeps waiting. If none comes, disconnect and connect again.", "工作站已連線，但電腦還沒有傳來畫面。Nightjar 會繼續等待。如果一直沒有畫面，請中斷連線後重新連線。"]
+["This TV plays H.264 with stereo sound. This stream runs at {}×{} and {} fps.", "此電視支援 H.264 和立體聲。此串流以 {0}×{1}、{2} fps 執行。"]
+["This TV showed no picture at {}×{} and {} fps. Start the stream again: it will use a smaller picture.", "此電視在 {0}×{1}、{2} fps 下沒有顯示畫面。請重新開始串流，之後會使用較小的畫面。"]

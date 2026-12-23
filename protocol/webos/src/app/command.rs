@@ -965,8 +965,10 @@ impl<'a> App<'a> {
         if input_only {
             options.for_input_only();
         }
-        let is_legacy_ndl = crate::ndl::media_path() == crate::ndl::MediaPath::Legacy;
-        let legacy_adjusted = is_legacy_ndl && options.limit_to_legacy_for(&settings);
+        let older_limit = crate::ndl::legacy()
+            .map(|ndl| crate::decoder_limit::older_path(ndl.reports_pictures()));
+        let legacy_adjusted =
+            older_limit.is_some_and(|limit| options.limit_to_legacy_for(&settings, limit));
         let saved_kbps = options.bitrate_kbps;
         if let Some(recovery) = &recovery {
             options.bitrate_kbps = recovery.bitrate_kbps;
@@ -1064,7 +1066,13 @@ impl<'a> App<'a> {
         }
         // One toast shows at a time, so what the start has to say goes in one.
         let mut notices = Vec::new();
-        if legacy_adjusted {
+        let adjusted = legacy_adjusted.then(|| {
+            trf(
+                "This TV plays H.264 with stereo sound. This stream runs at {}×{} and {} fps.",
+                &[&width, &height, &fps],
+            )
+        });
+        if let Some(adjusted) = adjusted.as_deref() {
             logf!(
                 "legacy NDL v1 path: adjusted stream to {}x{}@{} H.264 stereo at {} kbps",
                 width,
@@ -1072,8 +1080,8 @@ impl<'a> App<'a> {
                 fps,
                 bitrate_kbps
             );
-            notices.push(tr("This TV plays H.264 up to 1080p at 60 fps with stereo sound, so this stream uses that."));
-        } else if !is_legacy_ndl
+            notices.push(adjusted);
+        } else if older_limit.is_none()
             && self.legacy_panel_limits
             && (settings.width == 0 || settings.height == 0 || settings.fps == 0)
         {

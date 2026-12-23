@@ -1,7 +1,7 @@
 //! The stream's decoder and audio output on the TV. On NDL v2 (webOS 5 and later) video frames
 //! go to NDL as they are, Opus is decoded to PCM and fed to the same NDL load, so both play on
 //! one clock. On a legacy TV (NDL v1, webOS 4 and earlier) video goes to the v1 plane, H.264
-//! through 1080p, and Opus is decoded in software and played stereo through SDL, as the webOS
+//! only, and Opus is decoded in software and played stereo through SDL, as the webOS
 //! 4.4 fork streams; the two clocks are independent there.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
@@ -18,6 +18,7 @@ use nightjar_core::video::{Frame, FrameType};
 use nightjar_desktop_config::strings::{en, tr, trf};
 use nightjar_policy::audio_reserve::{Reserve, Splice, Step};
 
+use crate::decoder_limit::{self, Limit, Mode, PictureWatch};
 use crate::load_watch::{LoadWatch, Seen};
 use crate::logf;
 use crate::ndl::{self, HdrInfo};
@@ -861,16 +862,18 @@ impl AudioRenderer for NdlAudio {
     }
 }
 
-/// The legacy video decoder: NDL v1's plane, H.264 through 1920x1080. The negotiation is
+/// The legacy video decoder: NDL v1's plane, H.264 within the TV's [`Limit`]. The negotiation is
 /// already capped (`StreamOptions::limit_to_legacy`), so setup only refuses what somehow
 /// arrives outside that, with a message that says what the TV takes.
 struct LegacyVideo {
     shared: Arc<MediaShared>,
     owner: Option<u64>,
+    /// A stream above 1080p60, watched until its first picture.
+    watched: Option<(Mode, PictureWatch)>,
 }
 
 /// Whether the legacy path takes this setup, and if not, why not in words for the user.
-fn legacy_video_refusal(setup: &VideoSetup) -> Option<String> {
+fn legacy_video_refusal(setup: &VideoSetup, limit: Limit) -> Option<String> {
     if setup.format & VIDEO_FORMAT_MASK_H264 == 0
         || setup.format & (VIDEO_FORMAT_MASK_H265 | VIDEO_FORMAT_MASK_AV1) != 0
     {
@@ -879,9 +882,9 @@ fn legacy_video_refusal(setup: &VideoSetup) -> Option<String> {
             setup.format
         ));
     }
-    if setup.width <= 0 || setup.height <= 0 || setup.width > 1920 || setup.height > 1080 {
+    if !Mode::of(setup).is_some_and(|picture| limit.holds(picture)) {
         return Some(format!(
-            "this TV decodes through 1920x1080 (the PC sent {}x{}); pick 1080p or lower in Settings",
+            "this TV's decoder doesn't take {}x{}; pick 1080p or lower in Settings",
             setup.width, setup.height
         ));
     }
@@ -895,23 +898,44 @@ fn fit_area(width: i32, height: i32) -> (i32, i32, i32, i32) {
     ((1920 - w) / 2, (1080 - h) / 2, w, h)
 }
 
+impl LegacyVideo {
+    /// The TV takes the pictures and shows none: ends the stream with the reason, and the next
+    /// one asks for less.
+    fn give_up(&mut self, legacy: &ndl::LegacyNdl, owner: u64, mode: Mode) {
+        logf!("video: the TV reported no picture in {mode}; the next stream asks for less");
+        decoder_limit::refuse(mode);
+        (self.owner, self.watched) = (None, None);
+        legacy.close_video_if_owner(owner);
+        self.shared.fail(trf(
+            "This TV showed no picture at {}×{} and {} fps. Start the stream again: it will use a smaller picture.",
+            &[&mode.width, &mode.height, &mode.fps],
+        ));
+        crate::sdl::wake();
+    }
+}
+
 impl VideoDecoder for LegacyVideo {
     fn setup(&mut self, setup: &VideoSetup) -> Result<(), i32> {
-        if let Some(message) = legacy_video_refusal(setup) {
-            self.shared.fail_video(message);
-            return Err(-1);
-        }
-        *self.shared.codec.lock().unwrap_or_else(|p| p.into_inner()) = "H.264";
         let Some(legacy) = ndl::legacy() else {
             self.shared.fail_video("the legacy NDL v1 is not available");
             return Err(-1);
         };
+        let limit = decoder_limit::older_path(legacy.reports_pictures());
+        if let Some(message) = legacy_video_refusal(setup, limit) {
+            self.shared.fail_video(message);
+            return Err(-1);
+        }
+        *self.shared.codec.lock().unwrap_or_else(|p| p.into_inner()) = "H.264";
+        self.watched = Mode::of(setup)
+            .filter(|mode| mode.above_safe())
+            .map(|mode| (mode, PictureWatch::default()));
         let owner = legacy
             .open_video(
                 crate::APP_ID,
                 setup.width,
                 setup.height,
                 fit_area(setup.width, setup.height),
+                self.watched.is_some(),
             )
             .map_err(|e| {
                 self.shared.fail_video(e);
@@ -953,6 +977,12 @@ impl VideoDecoder for LegacyVideo {
                 let end = nightjar_core::session::now_us();
                 self.shared
                     .record_frame(frame, start, end, data.len() as u64);
+                if let Some((mode, watch)) = &mut self.watched
+                    && watch.stays_black(legacy.shows_pictures(owner), end)
+                {
+                    let mode = *mode;
+                    self.give_up(legacy, owner, mode);
+                }
                 DecodeStatus::Ok
             }
             Err(e) => {
@@ -1369,6 +1399,7 @@ pub fn video_decoder(shared: Arc<MediaShared>) -> Box<dyn VideoDecoder> {
         Box::new(LegacyVideo {
             shared,
             owner: None,
+            watched: None,
         })
     } else {
         Box::new(NdlVideo { shared })
@@ -1737,7 +1768,8 @@ mod tests {
     }
 
     #[test]
-    fn legacy_video_takes_h264_through_1080p_only() {
+    fn legacy_video_takes_h264_within_the_tvs_limit_only() {
+        let safe = Limit::from_answer(None);
         let ok = VideoSetup {
             width: 1920,
             height: 1080,
@@ -1749,14 +1781,21 @@ mod tests {
             color_space: 0,
             color_range: 0,
         };
-        assert_eq!(legacy_video_refusal(&ok), None);
+        assert_eq!(legacy_video_refusal(&ok, safe), None);
         let small = VideoSetup {
             width: 1280,
             height: 720,
             fps: 30,
             ..ok
         };
-        assert_eq!(legacy_video_refusal(&small), None);
+        assert_eq!(legacy_video_refusal(&small, safe), None);
+        let large = VideoSetup {
+            width: 3840,
+            height: 2160,
+            ..ok
+        };
+        let uhd = Limit::from_answer(Mode::of(&large));
+        assert_eq!(legacy_video_refusal(&large, uhd), None);
         for refused in [
             VideoSetup {
                 format: VIDEO_FORMAT_MASK_H265,
@@ -1766,11 +1805,7 @@ mod tests {
                 format: VIDEO_FORMAT_MASK_AV1,
                 ..ok
             },
-            VideoSetup {
-                width: 3840,
-                height: 2160,
-                ..ok
-            },
+            large,
             VideoSetup {
                 width: 2560,
                 height: 1080,
@@ -1778,7 +1813,7 @@ mod tests {
             },
             VideoSetup { width: 0, ..ok },
         ] {
-            let message = legacy_video_refusal(&refused).expect("refused");
+            let message = legacy_video_refusal(&refused, safe).expect("refused");
             assert!(message.contains("this TV"), "{message}");
         }
     }

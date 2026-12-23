@@ -2943,7 +2943,6 @@
 ["This isn’t available on a TV.", "Das ist auf einem Fernseher nicht verfügbar."]
 ["Closing the game on the PC…", "Das Spiel auf dem PC wird beendet…"]
 ["Open on another device", "Auf einem anderen Gerät öffnen"]
-["This TV plays H.264 up to 1080p at 60 fps with stereo sound, so this stream uses that.", "Dieser Fernseher spielt H.264 bis 1080p mit 60 FPS und Stereoton ab, deshalb nutzt dieser Stream diese Werte."]
 ["On older webOS TVs, a stream uses up to 1080p at 60 fps unless you choose a resolution and a frame rate in Settings.", "Auf älteren webOS-Fernsehern nutzt ein Stream höchstens 1080p mit 60 FPS, solange du in den Einstellungen keine Auflösung und Bildrate wählst."]
 ["PyroWave isn’t available on a TV: this stream uses Automatic.", "PyroWave ist auf einem Fernseher nicht verfügbar: Dieser Stream nutzt „Automatisch“."]
 ["Looking for a PC at {}…", "Suche nach einem PC unter {}…"]
@@ -3235,3 +3234,5 @@
 ["Nightjar can’t use the PC’s answer, so Work shows no picture. It keeps trying. If none comes, update Nightjar and the PC’s streaming app.", "Nightjar kann die Antwort des PCs nicht nutzen, deshalb zeigt die Arbeitsstation kein Bild. Nightjar versucht es weiter. Kommt keins, aktualisiere Nightjar und die Streaming-App des PCs."]
 ["The PC sends the picture of Work, but this device can’t show it. Update Nightjar or install it again. Its log says why.", "Der PC sendet das Bild der Arbeitsstation, aber dieses Gerät kann es nicht zeigen. Aktualisiere Nightjar oder installiere es neu. Den Grund nennt sein Protokoll."]
 ["Work is connected, but no picture has come from the PC yet. Nightjar keeps waiting. If none comes, disconnect and connect again.", "Die Arbeitsstation ist verbunden, aber vom PC kam noch kein Bild. Nightjar wartet weiter. Kommt keins, trenne die Verbindung und verbinde dich neu."]
+["This TV plays H.264 with stereo sound. This stream runs at {}×{} and {} fps.", "Dieser Fernseher spielt H.264 mit Stereoton ab. Dieser Stream läuft mit {0}×{1} und {2} FPS."]
+["This TV showed no picture at {}×{} and {} fps. Start the stream again: it will use a smaller picture.", "Dieser Fernseher hat bei {0}×{1} und {2} FPS kein Bild gezeigt. Starte den Stream noch einmal: Er nutzt dann ein kleineres Bild."]

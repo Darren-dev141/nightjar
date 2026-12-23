@@ -2943,7 +2943,6 @@
 ["This isn’t available on a TV.", "Це недоступно на телевізорі."]
 ["Closing the game on the PC…", "Закриття гри на ПК…"]
 ["Open on another device", "Відкрийте на іншому пристрої"]
-["This TV plays H.264 up to 1080p at 60 fps with stereo sound, so this stream uses that.", "Цей телевізор відтворює H.264 до 1080p при 60 fps зі стереозвуком, тому трансляція використовує ці налаштування."]
 ["On older webOS TVs, a stream uses up to 1080p at 60 fps unless you choose a resolution and a frame rate in Settings.", "На старіших телевізорах webOS трансляція йде не вище 1080p при 60 fps, доки ви не виберете роздільність і частоту кадрів у налаштуваннях."]
 ["PyroWave isn’t available on a TV: this stream uses Automatic.", "PyroWave недоступний на телевізорі: ця трансляція використовує «Автоматично»."]
 ["Looking for a PC at {}…", "Пошук ПК за адресою {}…"]
@@ -3235,3 +3234,5 @@
 ["Nightjar can’t use the PC’s answer, so Work shows no picture. It keeps trying. If none comes, update Nightjar and the PC’s streaming app.", "Nightjar не може використати відповідь ПК, тому робоча станція не показує зображення. Спроби тривають. Якщо воно не з’явиться, оновіть Nightjar і застосунок для трансляції на ПК."]
 ["The PC sends the picture of Work, but this device can’t show it. Update Nightjar or install it again. Its log says why.", "ПК надсилає зображення робочої станції, але цей пристрій не може його показати. Оновіть Nightjar або встановіть його знову. Причину вказано в його журналі."]
 ["Work is connected, but no picture has come from the PC yet. Nightjar keeps waiting. If none comes, disconnect and connect again.", "Робочу станцію підключено, але зображення з ПК ще не надійшло. Nightjar продовжує чекати. Якщо воно не з’явиться, відключіться й підключіться знову."]
+["This TV plays H.264 with stereo sound. This stream runs at {}×{} and {} fps.", "Цей телевізор відтворює H.264 зі стереозвуком. Трансляція йде у {0}×{1} при {2} fps."]
+["This TV showed no picture at {}×{} and {} fps. Start the stream again: it will use a smaller picture.", "Цей телевізор не показав зображення у {0}×{1} при {2} fps. Запустіть трансляцію знову: вона використає менше зображення."]
