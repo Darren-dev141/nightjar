@@ -191,6 +191,15 @@ impl Work {
     }
 
     fn key(&mut self, key: u16, down: bool) {
+        self.sends(key, down, false);
+    }
+
+    /// A key that stays down comes again and again.
+    fn repeats(&mut self, key: u16) {
+        self.sends(key, true, true);
+    }
+
+    fn sends(&mut self, key: u16, down: bool, repeat: bool) {
         if key == SHIFT {
             self.shift = down;
         }
@@ -202,7 +211,7 @@ impl Work {
         let key = SDL_Scancode(key.into());
         let _ = self
             .rt
-            .handle_sdl_key(key, shift, down, false, &mut self.sink);
+            .handle_sdl_key(key, shift, down, repeat, &mut self.sink);
     }
 
     fn types(&mut self, keys: &[u16]) {
@@ -264,10 +273,14 @@ fn what_is_typed_and_clicked_while_a_new_list_comes_arrives_in_order() {
         work.mouse(20, 300, action);
     }
     work.key(C, true);
+    // Held down, it goes on once the window has its input again. Nothing piles up until then.
+    work.repeats(C);
     work.has_input(20);
+    work.repeats(C);
     work.key(C, false);
     let click = [Mouse::Down, Mouse::Up].map(|action| Got::Mouse(20, 300, action));
-    let (before, behind) = (typed(20, &[B]), typed(20, &[C]));
+    let behind = [true, true, false].map(|down| Got::Key(20, C, down));
+    let before = typed(20, &[B]);
     work.got(&[&[Got::Asked(20)], &before[..], &click, &behind].concat());
     assert_eq!(work.hears(), None);
     work.end();
@@ -326,6 +339,59 @@ fn an_input_that_the_pc_ended_comes_back_with_the_next_key_but_not_again_and_aga
     work.end();
 }
 
+/// A dialog over the window in use ends its input and its picture. Nothing was lost, and the window
+/// needs no click afterwards, also when that happens twice in a row.
+#[test]
+fn a_dialog_over_the_window_in_use_is_neither_a_loss_nor_a_fault() {
+    const LISTS: [&[u64]; 3] = [&[10, 20]; 3];
+    let mut work = Work::with(&LISTS);
+    for _ in 0..2 {
+        work.types(&[A]);
+        work.got(&typed(20, &[A]));
+        work.tell.send(Tell::EndInput).unwrap();
+        work.until(|rt| !rt.has_input_route());
+        work.rt.note_ended_window(work.window(20), Instant::now());
+        let later = Instant::now() + Duration::from_secs(1);
+        assert_eq!(work.rt.lost_input(later), None);
+        work.next_list();
+        work.has_input(20);
+        work.got(&[Got::Asked(20)]);
+    }
+    work.end();
+}
+
+/// A click that waited too long is lost, and letters after it could go into the field before. Only
+/// the next click brings the input back, also if the PC's answer was on its way.
+#[test]
+fn after_a_lost_click_only_the_next_one_brings_the_input_back() {
+    const LISTS: [&[u64]; 3] = [&[10, 20]; 3];
+    let mut work = Work::with(&LISTS);
+    for (list, asked) in [(2, false), (3, true)] {
+        work.next_list();
+        work.mouse(20, 300, Mouse::Down);
+        if asked {
+            work.until(|rt| rt.pending_input_surface.is_some());
+        }
+        let late = Instant::now() + Duration::from_secs(3);
+        assert!(!work.rt.gap.settle(&work.rt.controller, late));
+        let window = window_key(20, list);
+        work.until(|rt| had_a_picture(rt, window) && rt.pending_input_surface.is_none());
+        work.polls();
+        assert!(!work.rt.has_input_route());
+        work.types(&[A]);
+        assert_eq!(work.hears(), Some(LostInput::UntilClick));
+        work.got(if asked { &[Got::Asked(20)] } else { &[] });
+
+        for action in [Mouse::Down, Mouse::Up] {
+            work.mouse(20, 300, action);
+        }
+        work.has_input(20);
+        let click = [Mouse::Down, Mouse::Up].map(|action| Got::Mouse(20, 300, action));
+        work.got(&[&[Got::Asked(20)], &click[..]].concat());
+    }
+    work.end();
+}
+
 #[test]
 fn letters_for_the_window_before_never_reach_a_new_one_and_the_person_hears_of_it() {
     let mut work = Work::with(&[&[10, 20], &[10, 20, 30]]);
@@ -370,6 +436,9 @@ fn whoever_types_on_beside_a_new_window_does_not_wait_for_it() {
     work.end();
 }
 
+/// What the person does, and what comes of it on the PC.
+type Way<'a> = (&'a dyn Fn(&mut Work), &'a [Got]);
+
 #[test]
 fn a_shift_that_stays_down_through_a_gap_goes_down_again_with_what_follows() {
     const LISTS: [&[u64]; 5] = [&[10, 20]; 5];
@@ -395,7 +464,7 @@ fn a_shift_that_stays_down_through_a_gap_goes_down_again_with_what_follows() {
             .handle_sdl_wheel(window, 300.0, 10.0, 0.0, 1.0, false);
         assert_eq!(turned, 1);
     };
-    let ways: [(&dyn Fn(&mut Work), &[Got]); 3] = [
+    let ways: [Way<'_>; 3] = [
         (&|work| work.types(&[C]), &typed(20, &[C])),
         (&click, &[Got::Mouse(20, 300, Mouse::Down)]),
         (&wheel, &[Got::Wheel(20)]),
@@ -419,8 +488,10 @@ fn nothing_is_kept_after_release_input_or_for_a_viewer() {
     let mut work = Work::with(&[&[10, 20], &[10, 20], &[10, 20]]);
     let _ = work.rt.handle_release_input(&mut work.sink);
     work.types(&[A]);
-    work.goes_to(20);
+    // The window is black by now. The click that wakes it up can't be aimed at anything.
+    work.mouse(20, 300, Mouse::Down);
     work.has_input(20);
+    work.mouse(20, 300, Mouse::Up);
     work.got(&[Got::Asked(20)]);
 
     work.rt.endpoint.role = Role::Viewer;

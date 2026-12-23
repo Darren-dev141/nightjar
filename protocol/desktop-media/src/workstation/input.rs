@@ -2029,6 +2029,10 @@ mod tests {
         translator.let_go(&mut controller);
         assert!(!translator.is_released_locally());
         let mut pc = Keys::default();
+        // Somebody still holds the A. It writes nothing until it is pressed again.
+        translator
+            .queue_sdl_key(&mut pc, SDL_SCANCODE_A, SDL_KMOD_NONE, true, true)
+            .unwrap();
         // Neither the A nor the Alt is down there any more.
         for scancode in [SDL_SCANCODE_A, SDL_SCANCODE_LALT] {
             key(&mut translator, &mut pc, scancode, false);

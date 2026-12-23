@@ -479,10 +479,13 @@ mod tests {
         assert_eq!(gap.lost(Some(WINDOW), after(now, 2900)), None);
     }
 
+    /// What happens to the letters that wait, and after how many milliseconds.
+    type Way<'a> = (&'a dyn Fn(&mut InputGap), u64);
+
     #[test]
     fn letters_never_reach_another_window_or_a_late_one_and_the_person_hears_of_it() {
         let now = Instant::now();
-        let ways: [(&dyn Fn(&mut InputGap), u64); 4] = [
+        let ways: [Way<'_>; 4] = [
             // Another window is in use with the next list, or the person goes to one.
             (&|gap| assert!(gap.settle(&work(8, 1920), now)), 0),
             (&|gap| gap.chosen(WindowId::new(8), now), 0),
@@ -539,6 +542,7 @@ mod tests {
                 "for as long as it lasts"
             );
             gap.chosen(WINDOW, after(at, 60_000));
+            assert!(gap.settle(&work, after(at, 60_000)), "as after Alt+Tab");
             gap.keep(&work, CLICK, after(at, 60_000));
             gap.keep(&work, A, after(at, 60_000));
             assert_eq!(hears(&gap, after(at, 60_000)), None);
