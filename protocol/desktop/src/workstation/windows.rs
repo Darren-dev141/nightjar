@@ -2815,7 +2815,7 @@ mod tests {
             let DecodedWorkPixels::Rgba32 { bytes, .. } = &mut frame.pixels else {
                 unreachable!()
             };
-            for (at, pixel) in bytes.chunks_exact_mut(4).enumerate() {
+            for (at, pixel) in bytes.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let x = at % 1280;
                 let light = (490..790).contains(&x) && x % 2 == 0;
                 pixel[..3].fill(if light { 255 } else { 0 });
