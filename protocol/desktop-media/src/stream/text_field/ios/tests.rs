@@ -103,6 +103,29 @@ fn a_field_tapped_after_a_drag_opens_once_its_new_place_comes() {
     }
 }
 
+/// An editor taller than the room above the keyboard, dragged a little: the tap already hits the
+/// place known before, and the new place the PC tells for it must not lose the tapped line.
+#[test]
+fn a_tap_in_a_tall_editor_that_moved_keeps_its_line() {
+    let caret = |top, kind, late| {
+        let mut f = TextField::default();
+        f.notice_ios(&field(1, 6000, 60000), true, true, false);
+        tap(&mut f, (0.5, 0.8));
+        f.started = f.focused;
+        if late {
+            f.ios.caret.as_mut().unwrap().1 -= ASKED;
+        }
+        let mut moved = field(2, top, 62000);
+        moved.kind = kind;
+        f.notice_ios(&moved, true, true, false);
+        f.pan_target(200.0).unwrap().caret
+    };
+    assert_eq!(caret(8000, NoticeKind::Update, false), Some(0.8));
+    assert_eq!(caret(56000, NoticeKind::Update, false), None, "below it");
+    assert_eq!(caret(8000, NoticeKind::Raise, false), None, "another field");
+    assert_eq!(caret(8000, NoticeKind::Update, true), None, "moved later");
+}
+
 /// The search of the PC's console: a tap on its button moves the focus into a new field, which
 /// has to be under the finger to count as tapped.
 #[test]

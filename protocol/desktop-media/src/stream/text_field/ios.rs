@@ -22,8 +22,9 @@ pub(super) struct IosFocus {
     pub(super) host: Option<Props>,
     search: bool,
     rect: Option<FieldRect>,
-    /// A tap inside the current editor, retained while typing even after ASKED expires.
-    caret: Option<f32>,
+    /// A tap inside the current editor and when it asked for the keyboard, retained while typing
+    /// even after ASKED expires.
+    caret: Option<((f32, f32), Instant)>,
     finger: Option<Target>,
     press: Option<Press>,
     tap: Option<(Instant, Target)>,
@@ -96,7 +97,12 @@ impl TextField {
 
         let rect = notice.rect.filter(|r| rects && r.is_valid());
         if self.ios.rect != rect || notice.kind == NoticeKind::Raise {
-            self.ios.caret = None;
+            // The PC tells where a tapped field is by now: the tap is still in its line there.
+            self.ios.caret = self.ios.caret.filter(|&((x, y), at)| {
+                notice.kind == NoticeKind::Update
+                    && at.elapsed() < ASKED
+                    && rect.is_some_and(|rect| Target::Picture(x, y).hits(rect))
+            });
         }
         self.ios.host = Some(props(notice));
         self.ios.search = notice.input_type == InputType::Search;
@@ -132,7 +138,7 @@ impl TextField {
             self.focused = Some(host);
             self.away = false;
             self.ios.caret = match target {
-                Target::Picture(_, y) => Some(y),
+                Target::Picture(x, y) => Some(((x, y), Instant::now())),
                 _ => None,
             };
         }
@@ -317,7 +323,7 @@ impl TextField {
             .then_some(KeyboardPan {
                 height,
                 rect: self.ios.rect,
-                caret: self.ios.caret,
+                caret: self.ios.caret.map(|((_, y), _)| y),
             })
     }
 }
