@@ -320,3 +320,69 @@ fn a_choice_counts_for_the_copies_the_card_stands_for() {
     assert_eq!(copies(true), std::slice::from_ref(&here));
     assert_eq!(copies(false), [here, ("demo-Studio PC".to_owned(), 5)]);
 }
+
+/// A PC's list says that it has no cover for some games, and those are the ones a picture is chosen for. It
+/// counts as the game's cover wherever the game shows: each place asks for it, then draws it.
+#[test]
+fn a_picture_chosen_for_a_game_without_a_cover_shows_everywhere() {
+    use crate::config::{Favourite, HomeLayout};
+    const GAME: u32 = 1000;
+    let picture = "3f0c5a52-9a1e-8c4d-a1b2-0123456789ab";
+    let mut f = home_with_games(4);
+    f.size = vec2(1280.0, 1600.0);
+    let game = Favourite {
+        host: "Desk".into(),
+        install_id: "install-0".into(),
+        app_id: GAME,
+        title: "Game 00".into(),
+    };
+    f.l.favourites = vec![game.clone()];
+    f.hosts.list[0].chosen = Arc::new(vec![Chosen {
+        app: game.into(),
+        picture: Some(picture.into()),
+    }]);
+    let host = f.hosts.list[0].id;
+    let texture = cover_texture(&f, "chosen");
+    let mut seen = Vec::new();
+    for (place, screen, layout) in [
+        ("Home", Screen::Home, HomeLayout::Rows),
+        ("Home, a grid", Screen::Home, HomeLayout::Grid),
+        ("Home, a list", Screen::Home, HomeLayout::List),
+        ("All games", Screen::AllGames, HomeLayout::Rows),
+        (
+            "its page",
+            Screen::Game { host, app: GAME },
+            HomeLayout::Rows,
+        ),
+    ] {
+        f.l.settings.home_layout = layout;
+        Arc::make_mut(&mut f.hosts.list[0].art).clear();
+        f.l.go(screen);
+        f.settle();
+        let asked = f.frame(Vec::new()).into_iter().filter_map(|c| match c {
+            Command::RequestArt { app, version, .. } => Some((app as u32, version)),
+            _ => None,
+        });
+        let asked: Vec<_> = asked.collect();
+        let others = asked.iter().any(|a| *a != (GAME, picture.to_owned()));
+        assert!(!others, "{place}: {asked:?}");
+
+        let pc = &mut f.hosts.list[0];
+        Arc::make_mut(&mut pc.art).insert(GAME as i32, Art::Ready(texture.clone()));
+        Arc::make_mut(&mut pc.art_versions).insert(GAME as i32, picture.to_owned());
+        // The page's stage fades to it.
+        (0..6).for_each(|_| drop(f.settle()));
+        let meshes = meshes_drawn(&f);
+        let drawn = meshes.iter().filter(|(m, _)| m.texture_id == texture.id());
+        seen.push((place, asked.len(), drawn.count()));
+    }
+    let wanted = [
+        // The stage, the favourite and the library's.
+        ("Home", 3, 3),
+        ("Home, a grid", 3, 3),
+        ("Home, a list", 3, 3),
+        ("All games", 1, 1),
+        ("its page", 1, 1),
+    ];
+    assert_eq!(seen, wanted, "each place asks for it and draws it");
+}

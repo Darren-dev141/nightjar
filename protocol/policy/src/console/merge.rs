@@ -254,10 +254,17 @@ impl Entry {
         out
     }
 
+    /// The copy whose cover stands for the game.
     pub fn cover(&self) -> Option<&Copy> {
+        self.cover_among(|copy| copy.has_cover)
+    }
+
+    /// [`Self::cover`] of the copies that have one by `has`: a device can have a picture of its own for
+    /// a copy whose PC has none.
+    pub fn cover_among(&self, has: impl Fn(&Copy) -> bool) -> Option<&Copy> {
         self.copies
             .iter()
-            .filter(|c| c.has_cover)
+            .filter(|copy| has(copy))
             .max_by_key(|c| (c.online, c.installed, c.running))
     }
 

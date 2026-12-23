@@ -180,7 +180,9 @@ impl Launcher {
         commands: &mut Vec<Command>,
     ) -> Picture {
         let ctx = ui.ctx();
-        let has_cover = game.is_some_and(|g| g.artwork.cover.is_some());
+        // Its PC's, or a picture chosen on this device.
+        let has_cover = host.chosen_art(app as i32).is_some()
+            || game.is_some_and(|g| g.artwork.cover.is_some());
         let cover = shown_cover_art(view, host.id, app, has_cover);
         if has_cover {
             request_cover_unseen(ui, view, host.id, app, commands);

@@ -329,7 +329,8 @@ impl Launcher {
                     host,
                     app,
                     title,
-                    cover: entry.and_then(|e| cover_of(e, host, app)),
+                    entry,
+                    this_copy: true,
                     badge: match playing {
                         Some(console::Playing::Running) => Badge::Running,
                         Some(console::Playing::Suspended) => Badge::Suspended,
@@ -353,7 +354,8 @@ impl Launcher {
                     host: item.host,
                     app: item.app_id,
                     title: &item.title,
-                    cover: entry.and_then(|e| cover_of(e, item.host, item.app_id)),
+                    entry,
+                    this_copy: true,
                     badge: entry.map_or(Badge::None, badge_of),
                     game: entry.map_or_else(|| key.clone(), |e| e.key.clone()),
                     key,
@@ -598,13 +600,12 @@ impl Launcher {
         first: bool,
         commands: &mut Vec<Command>,
     ) -> bool {
-        let art = item
-            .cover
-            .and_then(|(host, app)| shown_cover_art(view, host, app, true));
-        let (host, app) = item.cover.unwrap_or((item.host, item.app));
+        let cover = item.cover(view.hosts);
+        let art = cover.and_then(|(host, app)| shown_cover_art(view, host, app, true));
+        let (host, app) = cover.unwrap_or((item.host, item.app));
         let id = Id::unique(("cover-in", host, app));
         let response = poster(ui, id, item.title, art, item.badge, caption, width);
-        if item.cover.is_some() {
+        if cover.is_some() {
             request_cover(ui, view, host, app, &response, commands);
         }
         self.focus_card(&response, &item.key, &item.game, first);
@@ -640,13 +641,16 @@ impl Launcher {
     }
 }
 
-/// The copy whose cover stands for a game on `host`: its own where it has one, else the best there is.
-fn cover_of(entry: &console::Entry, host: u64, app: u32) -> Option<(u64, u32)> {
-    let own = entry
-        .copies
-        .iter()
-        .find(|c| c.host == host && c.app_id == app && c.has_cover);
-    own.or_else(|| entry.cover()).map(|c| (c.host, c.app_id))
+/// Whether a copy of a game has a cover to show: its PC's, or a picture chosen on this device.
+fn has_cover(hosts: &Hosts, copy: &console::Copy) -> bool {
+    let chosen = |pc: &Host| pc.chosen_art(copy.app_id as i32).is_some();
+    copy.has_cover || hosts.get(copy.host).is_some_and(chosen)
+}
+
+/// The PC and app whose cover stands for a game, if a copy of it has one.
+pub(super) fn cover_of(hosts: &Hosts, entry: &console::Entry) -> Option<(u64, u32)> {
+    let copy = entry.cover_among(|copy| has_cover(hosts, copy));
+    copy.map(|c| (c.host, c.app_id))
 }
 
 /// What the store of a game's copy on `host` has to finish first.
@@ -662,8 +666,10 @@ pub(super) struct CoverItem<'a> {
     pub host: u64,
     pub app: u32,
     pub title: &'a str,
-    /// The PC and app its art is from, if one has any.
-    pub cover: Option<(u64, u32)>,
+    /// The game in the library, whose cover it shows, if it is still there.
+    pub entry: Option<&'a console::Entry>,
+    /// Whether it stands for the very copy it opens, whose cover then comes first.
+    pub this_copy: bool,
     pub badge: Badge,
     /// Its focus key on this page.
     pub key: String,
@@ -680,12 +686,25 @@ impl<'a> CoverItem<'a> {
             host: best.host,
             app: best.app_id,
             title: &entry.title,
-            cover: entry.cover().map(|c| (c.host, c.app_id)),
+            entry: Some(entry),
+            this_copy: false,
             badge: badge_of(entry),
             key,
             game: entry.key.clone(),
             star: None,
         }
+    }
+
+    /// The PC and app its art is from, if one has any. Worked out for a card that is drawn: a shelf can
+    /// hold thousands of games.
+    fn cover(&self, hosts: &Hosts) -> Option<(u64, u32)> {
+        let entry = self.entry?;
+        let own = (self.host, self.app);
+        let is_own = |c: &console::Copy| (c.host, c.app_id) == own && has_cover(hosts, c);
+        if self.this_copy && entry.copies.iter().any(is_own) {
+            return Some(own);
+        }
+        cover_of(hosts, entry)
     }
 }
 

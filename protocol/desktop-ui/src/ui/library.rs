@@ -291,16 +291,16 @@ impl Launcher {
         first: bool,
         commands: &mut Vec<Command>,
     ) {
-        let cover = entry.cover();
-        let art = cover.and_then(|c| shown_art(view, c.host, c.app_id));
+        let cover = home::cover_of(view.hosts, entry);
+        let art = cover.and_then(|(host, app)| shown_art(view, host, app));
         let badge = home::badge_of(entry);
         let cover_id = cover.map_or_else(
             || Id::unique(("cover-in", &entry.key)),
-            |c| Id::unique(("cover-in", c.host, c.app_id)),
+            |(host, app)| Id::unique(("cover-in", host, app)),
         );
         let response = list_row(ui, cover_id, &entry.title, line, art, badge);
-        if let Some(c) = cover {
-            request_cover(ui, view, c.host, c.app_id, &response, commands);
+        if let Some((host, app)) = cover {
+            request_cover(ui, view, host, app, &response, commands);
         }
         let key = format!("{row}:game:{}", entry.key);
         self.focus_card(&response, &key, &entry.key, first);
