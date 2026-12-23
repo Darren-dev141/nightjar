@@ -15,6 +15,40 @@ use super::session::{leaving_quits, server_command_payload, stream_controls_hint
 use super::{Event, LaunchSpec, host_record_from_entry};
 use crate::stream::LaunchIntent;
 
+/// A reconnect applies an older TV's limit again: a bitrate set in the stream with the settings on
+/// Automatic is the player's and stays, Automatic's own stays under LG's figure.
+#[test]
+fn a_reconnect_keeps_who_chose_the_bitrate() {
+    use super::command::Recovery;
+    use crate::decoder_limit::{Limit, Mode};
+    use crate::settings::{StreamOptions, tv_display};
+
+    let settings = Settings {
+        width: 3840,
+        height: 2160,
+        fps: 60,
+        ..Settings::default()
+    };
+    let limit = Limit::from_answer(Some(Mode {
+        width: 3840,
+        height: 2160,
+        fps: 60,
+    }));
+    for (automatic, expected) in [(false, 70_000), (true, 50_000)] {
+        let display = tv_display(Some((3840, 2160)), Some(60), Some(4));
+        let mut options = StreamOptions::from_settings(&settings, display, false);
+        options.limit_to_legacy_for(&settings, limit);
+        let recovery = Recovery {
+            backoff: Default::default(),
+            bitrate_kbps: 70_000,
+            bitrate_automatic: automatic,
+        };
+        recovery.keep_bitrate(&mut options);
+        options.limit_to_legacy(limit);
+        assert_eq!(options.bitrate_kbps, expected, "automatic: {automatic}");
+    }
+}
+
 #[test]
 fn wake_command_applies_the_active_profile_and_the_selected_pcs_override() {
     use super::command::wake_allowed;

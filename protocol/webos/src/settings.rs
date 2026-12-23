@@ -92,6 +92,8 @@ pub struct StreamOptions {
     /// The panel's rate x 100 where the TV reported it, else 0.
     pub screen_rate_x100: u32,
     pub bitrate_kbps: u32,
+    /// The bitrate is Automatic's, not one the player chose.
+    pub bitrate_automatic: bool,
     pub codec: Codec,
     pub hdr: bool,
     /// 10-bit color without HDR (10-bit SDR color); HDR wins where both are on.
@@ -114,7 +116,9 @@ impl StreamOptions {
     /// where the TV's output takes six channels, else stereo.
     pub fn from_settings(settings: &Settings, display: Display, multichannel: bool) -> Self {
         let (width, height, fps, _) = stream_mode(settings, display);
-        let bitrate_kbps = if settings.bitrate_kbps == 0 {
+        // The settings store Automatic as 0.
+        let bitrate_automatic = settings.bitrate_kbps == 0;
+        let bitrate_kbps = if bitrate_automatic {
             nightjar_policy::bitrate::default_kbps(width, height, fps)
         } else {
             settings.bitrate_kbps
@@ -134,6 +138,7 @@ impl StreamOptions {
             fps,
             screen_rate_x100: display.told_refresh_x100(),
             bitrate_kbps,
+            bitrate_automatic,
             codec,
             hdr: settings.hdr,
             sdr_10bit: settings.sdr_10bit,
@@ -188,14 +193,17 @@ impl StreamOptions {
         self.hdr = false;
         self.sdr_10bit = false;
         self.surround = false;
-        if scaled {
+        // Above 1080p60 a bitrate the player chose stays as chosen: `PictureWatch` looks after the
+        // picture there. Only Automatic keeps to LG's figure.
+        let chosen_stays = mode.above_safe() && !self.bitrate_automatic;
+        if scaled && !chosen_stays {
             // A bitrate chosen for the bigger picture would swamp the old decoder and the
             // network; the default for the capped size is the ceiling. A bitrate chosen for
             // a picture already inside the cap is the user's and stays.
             let ceiling = nightjar_policy::bitrate::default_kbps(self.width, self.height, self.fps);
             self.bitrate_kbps = self.bitrate_kbps.min(ceiling);
         }
-        if mode.above_safe() {
+        if mode.above_safe() && !chosen_stays {
             self.bitrate_kbps = self.bitrate_kbps.min(LARGE_PICTURE_KBPS);
         }
         self.width != before.0
@@ -539,6 +547,61 @@ mod tests {
             stream(&chosen(0), Limit::from_answer(None)),
             ((1920, 1080, 60), 20_000, true)
         );
+    }
+
+    /// Above 1080p60 LG's figure holds Automatic only. Which of the two it is comes from the
+    /// setting: 80 Mbps chosen by hand is also what Automatic would take for 4K at 60 fps.
+    #[test]
+    fn an_older_tv_keeps_a_bitrate_chosen_by_hand_above_1080p() {
+        let uhd = |fps| {
+            Limit::from_answer(Some(Mode {
+                width: 3840,
+                height: 2160,
+                fps,
+            }))
+        };
+        let no_answer = Limit::from_answer(None);
+        let stream = |(width, height), bitrate_kbps, limit| {
+            let settings = Settings {
+                width,
+                height,
+                fps: 60,
+                bitrate_kbps,
+                ..Settings::default()
+            };
+            let display = tv_display(Some((3840, 2160)), Some(60), Some(4));
+            let mut options = StreamOptions::from_settings(&settings, display, false);
+            let told = options.limit_to_legacy_for(&settings, limit);
+            let once = (options.width, options.height, options.bitrate_kbps);
+            // Connecting applies the limit a second time.
+            assert!(!options.limit_to_legacy(limit), "{once:?}");
+            assert_eq!((options.width, options.height, options.bitrate_kbps), once);
+            (once, told)
+        };
+        let (uhd_picture, qhd, full_hd) = ((3840, 2160), (2560, 1440), (1920, 1080));
+        for (picture, kbps, limit, expected) in [
+            // Automatic above 1080p.
+            (uhd_picture, 0, uhd(60), ((3840, 2160, 50_000), true)),
+            (uhd_picture, 0, uhd(30), ((2560, 1440, 35_556), true)),
+            (qhd, 0, uhd(60), ((2560, 1440, 35_556), false)),
+            // Chosen above 1080p, also where the TV gets a smaller picture than was chosen.
+            (uhd_picture, 80_000, uhd(60), ((3840, 2160, 80_000), false)),
+            (uhd_picture, 60_000, uhd(30), ((2560, 1440, 60_000), true)),
+            (qhd, 60_000, uhd(60), ((2560, 1440, 60_000), false)),
+            // 1080p.
+            (full_hd, 0, uhd(60), ((1920, 1080, 20_000), false)),
+            (full_hd, 80_500, uhd(60), ((1920, 1080, 80_500), false)),
+            // A TV without an answer plays 1080p: a bitrate for a larger picture does not fit it.
+            (uhd_picture, 0, no_answer, ((1920, 1080, 20_000), true)),
+            (uhd_picture, 60_000, no_answer, ((1920, 1080, 20_000), true)),
+            (full_hd, 80_500, no_answer, ((1920, 1080, 80_500), false)),
+        ] {
+            assert_eq!(
+                stream(picture, kbps, limit),
+                expected,
+                "{picture:?} at {kbps} kbps, {limit:?}"
+            );
+        }
     }
 
     #[test]

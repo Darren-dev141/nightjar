@@ -884,6 +884,7 @@ impl<'a> App<'a> {
                 self.overlay.bitrate_kbps = kbps;
                 if let Some(running) = self.running.as_mut().filter(|_| !trial) {
                     running.bitrate_kbps = kbps;
+                    running.bitrate_automatic &= !self.overlay.bitrate_by_hand;
                 }
                 self.overlay.next_start_kbps = self
                     .overlay

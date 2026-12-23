@@ -971,7 +971,7 @@ impl<'a> App<'a> {
             older_limit.is_some_and(|limit| options.limit_to_legacy_for(&settings, limit));
         let saved_kbps = options.bitrate_kbps;
         if let Some(recovery) = &recovery {
-            options.bitrate_kbps = recovery.bitrate_kbps;
+            recovery.keep_bitrate(&mut options);
         }
         self.tip_due.temporary_bitrate = options.bitrate_kbps != saved_kbps;
         let recovering = recovery.is_some();
@@ -1115,6 +1115,16 @@ pub(super) struct Recovery {
     pub(super) backoff: Backoff,
     /// The bitrate the stream had, which the player may have changed in it.
     pub(super) bitrate_kbps: u32,
+    pub(super) bitrate_automatic: bool,
+}
+
+impl Recovery {
+    /// The stream comes back with the bitrate it had, and with who chose it: the limit of an older
+    /// TV ([`StreamOptions::limit_to_legacy`]) looks at both once more when it connects.
+    pub(super) fn keep_bitrate(&self, options: &mut StreamOptions) {
+        options.bitrate_kbps = self.bitrate_kbps;
+        options.bitrate_automatic = self.bitrate_automatic;
+    }
 }
 
 /// What the run's first failed save tells the player (title, text); `told` keeps later ones quiet.

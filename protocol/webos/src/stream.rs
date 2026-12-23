@@ -205,6 +205,8 @@ pub struct Running {
     /// The PC changes the bitrate during a stream (`Feature::RuntimeBitrate`).
     pub runtime_bitrate: bool,
     pub bitrate_kbps: u32,
+    /// The bitrate is Automatic's: neither the settings nor the player in the stream chose it.
+    pub bitrate_automatic: bool,
     /// The commands the PC offers to run (`Feature::ServerCommands`), and whether it takes their
     /// index as one byte (Rubylight) or four.
     pub server_commands: Vec<String>,
@@ -1249,6 +1251,7 @@ fn connect(
         client,
         runtime_bitrate,
         bitrate_kbps: settings.bitrate_kbps,
+        bitrate_automatic: settings.bitrate_automatic,
         server_commands,
         one_byte_commands,
         recovery: None,

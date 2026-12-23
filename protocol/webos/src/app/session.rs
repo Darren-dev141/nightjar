@@ -465,6 +465,7 @@ impl<'a> App<'a> {
             .map(|backoff| Recovery {
                 backoff,
                 bitrate_kbps: running.bitrate_kbps,
+                bitrate_automatic: running.bitrate_automatic,
             })
         });
         let (Some(recovery), Some(spec)) = (recovery, self.running_launch.map(LaunchSpec::again))
