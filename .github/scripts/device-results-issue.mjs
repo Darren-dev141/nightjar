@@ -1,7 +1,7 @@
 // Turns an open "Device results" issue into a row in the device table: validates the pasted
-// results, updates site/data/device-results.json and docs/devices.md on a data branch, copies the
-// data to gh-pages, then comments on the issue and closes it. Failures are explained in one
-// comment that is edited in place; editing the issue runs the workflow again.
+// results, updates site/data/device-results.json and docs/devices.md on a data branch, then
+// comments on the issue and closes it. Failures are explained in one comment that is edited in
+// place; editing the issue runs the workflow again.
 // Runs from .github/workflows/device-results.yml with GITHUB_EVENT_PATH, GITHUB_REPOSITORY and
 // GITHUB_TOKEN. The issue body is only ever read as data from the event file, never from a shell.
 //
@@ -12,7 +12,7 @@
 // --dry-run (or DRY_RUN=1) computes everything and prints what would be written, committed,
 // commented and closed, without touching the files, git or the API.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,8 +22,7 @@ import { applyToDocs } from '../../scripts/device-docs.mjs';
 export const MARKER = '<!-- device-results-bot -->';
 export const LABEL = 'device-results';
 export const DATA_BRANCH = 'device-results';
-export const SITE_URL = 'https://ramazankara.github.io/nightjar/devices.html';
-export const DOCS_URL = 'https://github.com/RamazanKara/nightjar/blob/' + DATA_BRANCH + '/docs/devices.md#devices';
+export const TABLE_URL = 'https://github.com/RamazanKara/nightjar/blob/' + DATA_BRANCH + '/docs/devices.md#devices';
 const BOT = 'github-actions[bot]';
 const BOT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com';
 const MAX_PROBLEMS = 12;
@@ -96,7 +95,7 @@ export function successComment({ action, hold, dropped }) {
   const lines = [MARKER];
   lines.push(
     (action === 'updated' ? 'Thanks, I updated your results in the table.' : 'Thanks, your results are in the table.') +
-      ' You can see them in the [device results](' + SITE_URL + ') (the site refreshes within a couple of minutes) and in the [summary table](' + DOCS_URL + ').'
+      ' You can see them in the [device results](' + TABLE_URL + ').'
   );
   if (dropped.length) lines.push('', 'These fields are not part of the results format and were left out: ' + dropped.slice(0, 6).map(field => '`' + safe(field) + '`').join(', ') + '.');
   lines.push('');
@@ -182,35 +181,6 @@ function pushWithRetry(prepare, push) {
   }
 }
 
-/** Copies the data file to data/ on gh-pages and pushes when it differs. */
-function publishToPages(dataFile) {
-  const root = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'gh-pages-'));
-  const dir = join(root, 'site');
-  git(['fetch', '--depth=1', 'origin', 'gh-pages']);
-  git(['worktree', 'add', '--detach', dir, 'FETCH_HEAD']);
-  let changed = false;
-  try {
-    pushWithRetry(
-      () => {
-        git(['fetch', '--depth=1', 'origin', 'gh-pages'], dir);
-        git(['reset', '--hard', 'FETCH_HEAD'], dir);
-        mkdirSync(join(dir, 'data'), { recursive: true });
-        copyFileSync(dataFile, join(dir, 'data', 'device-results.json'));
-        changed = Boolean(git(['status', '--porcelain', '--', 'data/device-results.json'], dir).trim());
-        if (!changed) return;
-        git(['add', 'data/device-results.json'], dir);
-        git(['commit', '-m', 'docs(site): publish device results\n\nSigned-off-by: ' + BOT + ' <' + BOT_EMAIL + '>'], dir);
-      },
-      () => {
-        if (changed) git(['push', 'origin', 'HEAD:gh-pages'], dir);
-      }
-    );
-  } finally {
-    try { git(['worktree', 'remove', '--force', dir]); } catch {}
-    rmSync(root, { recursive: true, force: true });
-  }
-}
-
 export async function main(args) {
   const opts = options(args);
   const env = process.env;
@@ -287,8 +257,6 @@ export async function main(args) {
       return;
     }
     console.log('#' + n + ': ' + result.action + (result.hold ? ', kept open for the stream notes' : ''));
-    if (opts.dryRun) console.log('Would copy ' + opts.data + ' to gh-pages:data/device-results.json');
-    else publishToPages(dataFile);
     await comment(successComment(result));
     if (result.hold) return;
     if (opts.dryRun) return console.log('Would close #' + n + ' as completed');

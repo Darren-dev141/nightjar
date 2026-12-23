@@ -61,7 +61,6 @@ class OutputTest(unittest.TestCase):
             self.assertIn(f'name="nj_{name}"', gen.android(self.tokens))
             expected_rust = 0 if key.startswith(gen.RUST_SKIP_PREFIXES) else 1
             self.assertEqual(rust.count(f"pub const {name.upper()}:"), expected_rust, name)
-            self.assertIn(f"--nj-{name.replace('_', '-')}:", gen.css(self.tokens))
 
     def test_no_rust_file_passes_the_size_limit(self):
         for text in (gen.rust(self.tokens), gen.rust_looks(self.tokens)):

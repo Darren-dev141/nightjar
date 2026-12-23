@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generates the design tokens for every client from design/tokens.json, the one source of the numbers.
 
-Writes Android resources, Rust constants for the desktop client and CSS custom properties for the site. The output
-is committed. CI runs --check, so a token changed in one place can't drift from the others.
+Writes Android resources and Rust constants for the desktop client. The output is committed. CI runs --check, so a
+token changed in one place can't drift from the others.
 
   python scripts/gen_design_tokens.py [--check]
 """
@@ -17,7 +17,6 @@ TOKENS = ROOT / "design/tokens.json"
 ANDROID = ROOT / "app/src/main/res/values/design_tokens.xml"
 RUST = ROOT / "protocol/desktop-ui/src/ui/design_tokens.rs"
 RUST_LOOKS = ROOT / "protocol/desktop-ui/src/ui/design_tokens/looks.rs"
-CSS = ROOT / "site/assets/design-tokens.css"
 MARK = ROOT / "site/assets/nightjar.svg"
 ANDROID_MARK = ROOT / "app/src/main/res/drawable/ic_home_nightjar.xml"
 
@@ -81,7 +80,7 @@ def snake(key):
 
 
 def number(value):
-    """A number without a float's trailing .0, as resources and CSS write it."""
+    """A number without a float's trailing .0, as resources write it."""
     return str(int(value)) if float(value).is_integer() else repr(float(value))
 
 
@@ -127,7 +126,7 @@ def rust_constants(tokens, looks, indent):
 
 
 def mark_faces():
-    """Keep the original faceted bird identical on the site and both native launchers."""
+    """Keep the original faceted bird identical in both native apps."""
     root = ET.parse(MARK).getroot()
     if root.get("viewBox") != "0 0 64 64" or not len(root):
         raise ValueError("Nightjar needs a 64-unit square mark")
@@ -201,29 +200,8 @@ def rust_looks(tokens):
     return "\n".join(lines) + "\n"
 
 
-def css(tokens):
-    lines = [f"/* {NOTE} */", ":root {"]
-    for key, value in tokens.items():
-        name = "--nj-" + snake(key).replace("_", "-")
-        token_kind = kind(key, value)
-        if token_kind == "color":
-            text = value.upper()
-        elif token_kind == "string":
-            text = f'"{value}"'
-        elif token_kind in ("dp", "sp"):
-            text = f"{number(value)}px"
-        elif key.split(".")[-1] == "ms":
-            text = f"{int(value)}ms"
-        else:
-            text = number(value)
-        lines.append(f"  {name}: {text};")
-    lines.append("}")
-    return "\n".join(lines) + "\n"
-
-
 def outputs(tokens):
-    return {ANDROID: android(tokens), RUST: rust(tokens), RUST_LOOKS: rust_looks(tokens), CSS: css(tokens),
-            ANDROID_MARK: android_mark()}
+    return {ANDROID: android(tokens), RUST: rust(tokens), RUST_LOOKS: rust_looks(tokens), ANDROID_MARK: android_mark()}
 
 
 def load():

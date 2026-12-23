@@ -170,7 +170,7 @@ The Rust engine became the default on 2026-10-23 and the only engine when the cl
 
 A dated record, made while both engines existed: the Rust engine against the then current C engine (moonlight-common-c), on the same phone, host, codec and picture. By measurement the Rust engine is no worse than the C engine on picture age, decode time, loss recovery and a 30-minute soak. The two follow-ups this measurement found (the empty clock columns and the high overlay RTT) are fixed, and the default is flipped (see "Caveats" and "After the fixes").
 
-**Fixture.** Retroid Pocket 6 (Snapdragon, adb `e24bb88e`), Nightjar `dev-retroid` debug build with the B8 gap fixes (Nightjar main `6456da5d` and later), Wi-Fi at -41 to -43 dBm, link 1080 to 1200 Mbps. Host: isolated profile on 192.168.4.69:48123 (RX 7900 XT, AMF, WGC, `virtual_display_layout = extended`, audio off, `video_slice_delivery = off`) running the package from the B2 phone work. Picture: `motion_probe` with 1024 noise on the captured display. Compact overlay on. The engine was confirmed on every run from the logcat line `Streaming engine: C (moonlight-common-c)` or `Rust (nightjar-core)` and the overlay. Runs took the GPU-LOCK one group at a time and the main host was idle before each.
+**Fixture.** Retroid Pocket 6 (Snapdragon, adb device), Nightjar `dev-retroid` debug build with the B8 gap fixes (Nightjar main `6456da5d` and later), Wi-Fi at -41 to -43 dBm, link 1080 to 1200 Mbps. Host: isolated profile on 192.168.1.20:48123 (RX 7900 XT, AMF, WGC, `virtual_display_layout = extended`, audio off, `video_slice_delivery = off`) running the package from the B2 phone work. Picture: `motion_probe` with 1024 noise on the captured display. Compact overlay on. The engine was confirmed on every run from the logcat line `Streaming engine: C (moonlight-common-c)` or `Rust (nightjar-core)` and the overlay. Runs took the GPU-LOCK one group at a time and the main host was idle before each.
 
 **Method.** The client latency CSV joined to the host timing record (`BUTTERPOLLO_TIMING_RECORD`) with `timing_report.py`, first 2 s of every run dropped. The C engine writes `clock_offset_us` and `clock_rtt_us`, so its join is `clock_sync` (bound about 1 ms). The Rust engine writes neither, which would drop its join to a `min_owd` lower bound that cannot be compared with the C one. So the phone-to-PC clock (phone clock minus PC QPC, which drifts at a steady 34.9 us/s, checked over 14 runs) was fitted on the C runs and written into copies of the Rust CSVs. Leave-one-out error of that fit: median -115 to +64 us, p5 to p95 about +-0.5 ms. Differences under about 0.5 ms in `end_to_end` therefore need the clock-free rows to confirm them: `assemble`, `client_total` and `decode` are measured on the phone only.
 
@@ -179,7 +179,7 @@ A dated record, made while both engines existed: the Rust engine against the the
 | ms, median / p95 / p99 | C | Rust | Rust minus C (median) |
 | --- | --- | --- | ---: |
 | end_to_end (joined, picture age) | 7.04 / 10.42 / 15.98 | 6.92 / 10.23 / 15.61 | -0.12 |
-| network_last (host first packet to client last packet) | 1.72 / 2.91 / 4.33 | 1.50 / 2.69 / 4.10 | -0.22 |
+| network_last (host last packet to picture complete on the client) | 1.72 / 2.91 / 4.33 | 1.50 / 2.69 / 4.10 | -0.22 |
 | decode (`input_to_output`) | 0.92 / 1.26 / 1.47 | 0.92 / 1.27 / 1.46 | 0.00 |
 | host_total | 3.49 / 6.87 / 12.49 | 3.56 / 6.87 / 12.41 | +0.07 |
 | assemble (client, clock-free) | 0.33 / 1.08 / 2.00 | 0.12 / 0.82 / 1.76 | -0.21 |

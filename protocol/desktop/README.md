@@ -185,7 +185,7 @@ alongside their inputs and run the hardware check.
 
 ## Installing
 
-Every release carries these files. The installer and the packages contain the same build as the archives. The Windows and Linux release packages are unsigned; the macOS app has an ad-hoc signature and is not notarized, so macOS asks once before the first start ([Install](#install)).
+Every release carries these files. The installer and the packages contain the same build as the archives. The Windows setup files and `nightjar.exe` are signed by Open Source Developer Ramazan Kara. The Linux packages are unsigned; the macOS app has an ad-hoc signature and is not notarized, so macOS asks once before the first start ([Install](#install)).
 
 | File | Install | Uninstall |
 | --- | --- | --- |

@@ -3,10 +3,12 @@
 [Nightjar docs](index.md) › [Reference](index.md#reference)
 
 This policy covers Nightjar for Android, Android TV and Fire TV, and
-Nightjar for Windows, Linux and macOS. The sections up to
-[Backups and deletion](#backups-and-deletion) describe the Android app;
-[Nightjar for Windows and Linux](#nightjar-for-windows-and-linux) covers the
-desktop client.
+Nightjar for Windows, Linux, macOS, iPhone, iPad, Apple TV and LG TVs. The
+sections up to [Backups and deletion](#backups-and-deletion) describe the
+Android app; [Nightjar for Windows and Linux](#nightjar-for-windows-and-linux)
+covers the desktop client. On iPhone, iPad, Apple TV and LG TVs the app works
+as on a computer; what is different there is on the
+[website's privacy page](https://rubylight.de/privacy/#nightjar).
 
 Nightjar streams your PC's desktop, apps, video and audio directly to your
 device. Your controls and any clipboard text you choose to send go to your PC.
@@ -237,7 +239,8 @@ measurements and settings for one hour each time you allow it, and the log, with
 the names, addresses and paths Nightjar recognizes removed, only if you turn that
 on for this access; it usually passes those to its provider too. Apart from your PCs, the desktop client contacts:
 
-- `api.github.com` on Windows, on a Mac and in the AppImage, once per launch, to check
+- `api.github.com` on Windows, a Mac, an iPhone, an iPad, an Apple TV and in the AppImage,
+  when Nightjar starts and at most every twelve hours, to check
   for a newer Nightjar release when **Check for updates automatically** is on,
   and once each time you choose **Check now** under **Check for updates now**.
   Nothing is downloaded until you choose **Update now**, which fetches the release from

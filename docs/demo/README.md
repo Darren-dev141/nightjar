@@ -307,7 +307,6 @@ python scripts\demo\trailer.py --clips C:\src\nj-trailer\clips --out frames --fr
 
 `--cut 16x9|9x16|teaser` renders one cut. **Outputs** in `--out`: `trailer-16x9.mp4` (1920x1080/60, H.264 High,
 about 54 s), `trailer-9x16.mp4` (1080x1920), `teaser.webp` (a 14.8 s loop at 960 px and 25 fps) and `poster.webp`
-(the TV library beat). Publish the films as `site/assets/trailer-16x9.mp4` and `site/assets/trailer-9x16.mp4`, and
-their posters as `site/assets/poster-16x9.webp` (`poster.webp` at 1280x720) and `poster-9x16.webp` (a 720x1280 frame of the 9:16
-cut's TV beat). Stream-overlay numbers in demo footage are scripted and
-captioned as such; the only figures stated as results are our own measurements from `rust/PERFORMANCE.md`.
+(the TV library beat). No page shows the trailer at the moment, so its files aren't in the repository. Stream-overlay
+numbers in demo footage are scripted and captioned as such; the only figures stated as results are our own
+measurements from `rust/PERFORMANCE.md`.

@@ -1,7 +1,7 @@
 name: Device results
 
 # Adds the results of a "Device results" issue to the device table on the device-results data
-# branch, publishes the data to gh-pages, comments and closes the issue.
+# branch, comments and closes the issue.
 # See .github/scripts/device-results-issue.mjs.
 on:
   issues:
