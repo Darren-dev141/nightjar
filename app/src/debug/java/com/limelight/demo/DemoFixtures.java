@@ -99,13 +99,14 @@ public final class DemoFixtures {
 
     /** "--ez noapps true": PCs that list nothing. */
     public static boolean noApps;
-    /** "--ei apps 5": PCs that list only the first so many games, as most do before anybody adds one. */
+    /** "--ei apps 5": PCs that list only the first so many games, as most do before anybody adds one; "--ei apps 90": a long library. */
     public static int apps = TITLES.length;
 
     public static String appList() {
         StringBuilder xml = new StringBuilder("<root status_code=\"200\">");
-        for (int i = 0; i < Math.min(apps, TITLES.length); i++) {
-            xml.append("<App><AppTitle>").append(TITLES[i]).append("</AppTitle><ID>")
+        for (int i = 0; i < apps; i++) {
+            xml.append("<App><AppTitle>").append(TITLES[i % TITLES.length])
+                    .append(i < TITLES.length ? "" : " " + (i / TITLES.length + 1)).append("</AppTitle><ID>")
                     .append(i + 1).append("</ID><IsHdrSupported>1</IsHdrSupported></App>");
         }
         if (roleTiles) {
