@@ -119,6 +119,8 @@ pub(super) struct Overlay {
     pub(super) suspend: crate::extras::QuickSuspend,
     pub(super) replay: crate::extras::InstantReplay,
     pub(super) host_audio: crate::extras::HostAudio,
+    /// Generated frames of the running game.
+    pub(super) frame_generation: nightjar_desktop_ui::ui::frame_generation::Control,
     /// Controller settings was chosen once: the page says the stream ends before it leaves for them.
     pub(super) settings_asked: bool,
     pub(super) guests: crate::guests::Guests,
@@ -163,6 +165,7 @@ impl Default for Overlay {
             suspend: crate::extras::QuickSuspend::default(),
             replay: crate::extras::InstantReplay::default(),
             host_audio: crate::extras::HostAudio::default(),
+            frame_generation: Default::default(),
             settings_asked: false,
             guests: crate::guests::Guests::default(),
             doctor: crate::doctor::Doctor::default(),
@@ -284,6 +287,7 @@ impl<'a> App<'a> {
             controller_audio: false,
             usb: false,
             controller_settings: true,
+            frame_generation: self.overlay.frame_generation.shown(),
             guests: self.overlay.guests.shown(),
             suspend: self.overlay.suspend.tile(),
             dvr: self.overlay.replay.offer(),
@@ -430,6 +434,8 @@ impl<'a> App<'a> {
         };
         // The desktop's key combinations do nothing here, so no row names one.
         menu_style::set_keys_named(ctx, false);
+        let mut generated = None;
+        let frame_generation = &self.overlay.frame_generation;
         let menu_focus = &mut self.overlay.menu_focus;
         let shown = center::show(
             ctx,
@@ -482,6 +488,10 @@ impl<'a> App<'a> {
                                             && !kept;
                                 });
                             }
+                        }
+                        if tab == Module::Picture && frame_generation.shown() {
+                            ui.add_space(cards::GAP);
+                            generated = frame_generation.show(ui);
                         }
                         // The page's rows, as the desktop draws them (app/control_center/pages.rs), for
                         // what a TV does: exporting statistics and Help are the desktop's.
@@ -731,6 +741,7 @@ impl<'a> App<'a> {
             || kbps != self.overlay.bitrate_kbps
             || doctor_action.is_some()
             || audio_set.is_some()
+            || generated.is_some()
             || !guest_actions.is_empty()
             || row_chosen.is_some()
             || shown.scrim_clicked
@@ -774,6 +785,9 @@ impl<'a> App<'a> {
         }
         if let Some((id, on)) = audio_set {
             self.set_host_audio(id, on);
+        }
+        if let Some(request) = generated {
+            self.ask_frame_generation(Some(request));
         }
         for action in guest_actions {
             use nightjar_desktop_ui::stream_overlay_widgets::GuestUiAction;

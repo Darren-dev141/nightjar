@@ -490,6 +490,15 @@ public class GameWindowRefreshModeTest {
     }
 
     @Test
+    public void thePcIsToldTheScreensRateAndNeverMoreThanTheScreenHas() {
+        assertEquals(12000, GameStreamUiSetup.screenRateX100(120f, 120f));
+        assertEquals(5994, GameStreamUiSetup.screenRateX100(59.94f, 120f));
+        // VRR asks for the rate chosen in Settings when that is above the screen's.
+        assertEquals(9000, GameStreamUiSetup.screenRateX100(144f, 90f));
+        assertEquals(6000, GameStreamUiSetup.screenRateX100(60f, 0f));
+    }
+
+    @Test
     @Config(sdk = 36, shadows = {GameFrameRateTest.FrameRateSurface.class, RefreshSwitchMonitorTest.FakePanel.class})
     public void passiveHudOverlaysOptOutOfFrameRateVotingAcrossPinnedAndArrModes() {
         Display.Mode m60 = RefreshSwitchMonitorTest.mode(1, 60f, 120f);

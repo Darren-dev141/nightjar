@@ -82,6 +82,7 @@
     "wifi_keep_awake": "unsupported",
     "privacy_curtain": "unsupported",
     "monitor_switch": "unsupported",
+    "frame_generation": "unsupported",
     "dvr_download": "unsupported",
     "workstation_agent": "unsupported",
     "game_updates": "unsupported",

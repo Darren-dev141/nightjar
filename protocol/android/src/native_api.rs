@@ -738,6 +738,7 @@ pub fn request(endpoint: &Endpoint, op: &str, argument: &str) -> String {
             .or_else(|| stream_doctor::execute(client.client(), op, argument))
             .or_else(|| party_audio::execute(client.client(), op, argument))
             .or_else(|| privacy_curtain::execute(client.client(), op, argument))
+            .or_else(|| frame_generation::execute(client.client(), op, argument))
             .or_else(|| displays::execute(client.client(), op, argument))
             .or_else(|| dvr::execute(client.client(), op, argument))
             .or_else(|| workstation_agent::execute(client.client(), op, argument))
@@ -834,6 +835,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_nativeApiRequ
 
 mod displays;
 mod dvr;
+mod frame_generation;
 mod party_audio;
 mod privacy_curtain;
 mod quick_suspend;

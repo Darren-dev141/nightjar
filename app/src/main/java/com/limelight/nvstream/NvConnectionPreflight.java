@@ -719,6 +719,7 @@ final class NvConnectionPreflight {
                             conn.hostDetails.caps.has(HostCapabilities.Feature.MOTION_COVER));
                     boolean wifiRoute = linkHints != null && linkHints.wifi;
                     MoonBridge.requestGyroButton(hintPrefs.gyroButton);
+                    MoonBridge.tellScreenRate(context.streamConfig.getScreenRateX100());
                     MoonBridge.requestWifiKeepAwake(hintPrefs.wifiKeepAwake && wifiRoute
                             && context.streamConfig.getApp().getRole() != NvApp.Role.INPUT_ONLY);
                     // Before the handshake, whose DESCRIBE says whether the host keeps the curtain.

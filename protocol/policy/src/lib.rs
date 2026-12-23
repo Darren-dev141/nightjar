@@ -27,6 +27,7 @@ pub mod display_profile;
 pub mod doctor_v2;
 pub mod external_hold;
 pub mod finger_taps;
+pub mod frame_generation;
 pub mod full_chroma;
 pub mod game_info;
 pub mod gamepad_constants;

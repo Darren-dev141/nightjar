@@ -82,6 +82,7 @@
     "wifi_keep_awake": "unsupported",
     "privacy_curtain": "unsupported:update_host",
     "monitor_switch": "unsupported:update_host",
+    "frame_generation": "unsupported:update_host",
     "dvr_download": "unsupported:update_host",
     "workstation_agent": "unsupported:update_host",
     "game_updates": "unsupported:update_host",

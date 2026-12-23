@@ -22,6 +22,11 @@ impl Display {
         (self.refresh_reported && self.refresh_hz.is_finite() && self.refresh_hz > 0.0).then_some(self.refresh_hz)
     }
 
+    /// The reported rate x 100 as the PC is told it (`StreamConfig::screen_rate_x100`), 0 without.
+    pub fn told_refresh_x100(&self) -> u32 {
+        self.reported_refresh_hz().map_or(0, |hz| (hz * 100.0).round() as u32)
+    }
+
     /// The shortest interval between presents, for a display that reported its refresh rate.
     /// Without one there is no floor: guessing 60 Hz would cap every stream at 60 frames a second
     /// on a panel that runs faster, while a real 60 Hz display already spaces frames by its own

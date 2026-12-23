@@ -67,6 +67,8 @@ final class StreamMenuModulePage {
     private TileGrid.Tile streamMuteCard, privacyCurtainCard;
     // What Clips shows of Instant Replay's state; null on another page.
     private String dvrShown;
+    // What Picture says about generated frames; null without them.
+    private String frameGenerationShown;
     // Whether Controller has the row that switches the touch preset (#302).
     private boolean padPresetRowShown;
     private String padPresetNameShown;
@@ -96,7 +98,7 @@ final class StreamMenuModulePage {
         startBitrate = null;
         startBitrateText = null;
         streamMuteCard = privacyCurtainCard = null;
-        dvrShown = null;
+        dvrShown = frameGenerationShown = null;
         padPresetRowShown = false;
         padPresetNameShown = null;
         spatialSoundNote = null;
@@ -173,6 +175,7 @@ final class StreamMenuModulePage {
         boolean curtain = ControlCenterModel.PC.equals(module) && o.privacyCurtainOffered;
         boolean monitorSwitch = ControlCenterModel.PICTURE.equals(module)
                 && o.monitorDisplays != null && o.monitorDisplays.canSwitch();
+        String generated = frameGeneration(module, o);
         boolean screenshot = quick && o.screenshotAvailable;
         boolean keepPlaying = quick && o.keepPlayingOffered;
         boolean call = quick && o.callPaused && !o.keepPlayingOffered;
@@ -181,6 +184,7 @@ final class StreamMenuModulePage {
                 && (wrong != null && o.problemsReconnect) == problemsReconnectShown
                 && coloursMatch(quick ? o.colours : java.util.Collections.emptyList())
                 && java.util.Objects.equals(dvr, dvrShown)
+                && java.util.Objects.equals(generated, frameGenerationShown)
                 && java.util.Objects.equals(update, hostUpdateShown)
                 && padPreset == padPresetRowShown
                 && java.util.Objects.equals(padPresetName, padPresetNameShown)
@@ -191,6 +195,11 @@ final class StreamMenuModulePage {
                 && monitorSwitch == monitorSwitchShown
                 && screenshot == screenshotShown
                 && keepPlaying == (keepPlayingTile != null) && call == (callNote != null);
+    }
+
+    private static String frameGeneration(String module, Options o) {
+        return ControlCenterModel.PICTURE.equals(module) && o.role == com.limelight.nvstream.http.NvApp.Role.STREAM
+                && o.frameGeneration != null ? o.frameGeneration.rowsKey() : null;
     }
 
     // The same number of lines with a button under the same ones: showColours changes them in place.
@@ -397,6 +406,8 @@ final class StreamMenuModulePage {
             update.setOnClickListener(pressed -> host.choose(updateEntry));
         }
         addStatus(page, o, offered, status, labels);
+        frameGenerationShown = frameGeneration(page.module, o);
+        if (frameGenerationShown != null) o.frameGeneration.addRows(view, host);
         if (ControlCenterModel.PICTURE.equals(page.module) && o.encoderLoad != null) {
             encoderLoad = view.addNotice(R.drawable.ic_speed, activity.getString(R.string.hardware_gpu_encoder, o.encoderLoad));
         }

@@ -58,6 +58,7 @@ public class MoonBridge implements MoonBridgeConstants {
     static volatile boolean frameWarpHostTooOld;
     static volatile boolean motionCoverRequested;
     static volatile boolean wifiKeepAwakeRequested;
+    static volatile int screenRateX100;
     static volatile String gyroButtonRequested = "always";
 
     static {
@@ -565,7 +566,7 @@ public class MoonBridge implements MoonBridgeConstants {
                 remoteMonitor, unbatchedInput, networkPriority, roamingRequested, roamingMeteredRequested,
                 audioPassthroughRequested, hdrFormatRequested, videoFecRequested, pyrowaveEarlyRequested,
                 codecDirectRequested, receiveDecodePriorityRequested, frameWarpRequested,
-                receiveCoalescingRequested, decodeQueueBound, wifiKeepAwakeRequested);
+                receiveCoalescingRequested, decodeQueueBound, wifiKeepAwakeRequested, screenRateX100);
     }
 
     /** Call before startConnection(); 0 keeps the native 10 second control timeout. */
@@ -793,6 +794,14 @@ public class MoonBridge implements MoonBridgeConstants {
      */
     public static void requestWifiKeepAwake(boolean requested) {
         wifiKeepAwakeRequested = requested;
+    }
+
+    /**
+     * Call before startConnection(): the rate x 100 the screen shows the next stream at, 0 when it
+     * shows none. The PC generates no more frames than that with Lossless Scaling.
+     */
+    public static void tellScreenRate(int rateX100) {
+        screenRateX100 = Math.max(0, rateX100);
     }
 
     /** Call before startConnection(): the button that lets controllers' gyros through ({@code list_gyro_button}). */

@@ -509,6 +509,29 @@ public final class NativeApiClient {
         }
     }
 
+    /** Reads the generated frames of the game this device streams ({@code session.frame_generation}). */
+    public NativeFrameGeneration frameGeneration() throws NativeApiException {
+        return frameGeneration("session.frame_generation", "");
+    }
+
+    /**
+     * Turns them on or off for that game and holds it at {@code baseFps}, or at half of what is generated up to for
+     * {@link NativeFrameGeneration#HALF}. The PC keeps both for the game; it is told nothing else.
+     */
+    public NativeFrameGeneration setFrameGeneration(boolean on, int baseFps) throws NativeApiException {
+        Json.Obj request = Json.obj().put("enabled", on);
+        if (baseFps != NativeFrameGeneration.HALF) request.put("base_fps", baseFps);
+        return frameGeneration("session.frame_generation.set", request.toString());
+    }
+
+    private NativeFrameGeneration frameGeneration(String op, String argument) throws NativeApiException {
+        try {
+            return NativeFrameGeneration.parse(call(op, argument));
+        } catch (Json.SyntaxException e) {
+            throw malformed("frame generation", e);
+        }
+    }
+
     /** Lists active host displays for live mid-stream monitor switching ({@code session.displays}). */
     public NativeDisplays.Response sessionDisplays() throws NativeApiException {
         try {

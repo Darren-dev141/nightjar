@@ -7,6 +7,9 @@ use super::native_api::PREFIX;
 use super::native_api::audio::{Audio, AudioWrite};
 use super::native_api::capabilities::Capabilities;
 use super::native_api::error::ErrorBody;
+use super::native_api::frame_generation::{
+    BASE_FPS, FrameGenerationRequest, FrameGenerationStatus,
+};
 use super::native_api::library::{UpdateReply, UpdateRequest};
 use super::native_api::monitor_switch::{StreamDisplaysResponse, SwitchDisplayRequest};
 use super::native_api::privacy_curtain::{
@@ -297,6 +300,42 @@ impl HostClient {
             .map_err(|e| Error::InvalidArgument(format!("privacy curtain: {e}")))?;
         self.native(
             "session/privacy-curtain",
+            Some(&body),
+            MAX_JSON_BYTES,
+            ACTION_READ_TIMEOUT,
+        )
+    }
+
+    /// Reads the generated frames of the game this device streams
+    /// (`GET /session/frame-generation`). Only when the capabilities list
+    /// `session.frame_generation`.
+    pub fn frame_generation(&self) -> Result<FrameGenerationStatus, Error> {
+        self.native(
+            "session/frame-generation",
+            None,
+            MAX_JSON_BYTES,
+            READ_TIMEOUT,
+        )
+    }
+
+    /// Turns the game's generated frames on or off and sets the frame rate the PC holds the game
+    /// at, none for half (`POST /session/frame-generation`). Only when the capabilities list
+    /// `session.frame_generation`; requires Launch applications and Host control.
+    pub fn set_frame_generation(
+        &self,
+        request: &FrameGenerationRequest,
+    ) -> Result<FrameGenerationStatus, Error> {
+        if request.base_fps.is_some_and(|fps| !BASE_FPS.contains(&fps)) {
+            return Err(Error::InvalidArgument(format!(
+                "the game's frame rate must be {} to {}",
+                BASE_FPS.start(),
+                BASE_FPS.end()
+            )));
+        }
+        let body = serde_json::to_vec(request)
+            .map_err(|e| Error::InvalidArgument(format!("frame generation: {e}")))?;
+        self.native(
+            "session/frame-generation",
             Some(&body),
             MAX_JSON_BYTES,
             ACTION_READ_TIMEOUT,

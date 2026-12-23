@@ -76,6 +76,60 @@ fn privacy_curtain_reads_toggles_and_validates_mode() {
 }
 
 #[test]
+fn frame_generation_reads_switches_and_keeps_the_base_rate_in_its_limits() {
+    use nightjar_core::http::native_api::frame_generation::{
+        FrameGenerationRequest, FrameGenerationState,
+    };
+
+    let host = serve(|method, path, body| match (method, path) {
+        ("GET", "/api/native/v1/session/frame-generation") => (200, fixture("frame_generation")),
+        ("POST", "/api/native/v1/session/frame-generation") => {
+            let req: FrameGenerationRequest = serde_json::from_slice(body).unwrap();
+            if req.enabled {
+                (200, fixture("frame_generation"))
+            } else {
+                (
+                    403,
+                    error_body(ErrorCode::PermissionDenied, "Host control is off."),
+                )
+            }
+        }
+        other => (404, error_body(ErrorCode::NotFound, &format!("{other:?}"))),
+    });
+    let client = paired_client(&host);
+    let ask = |enabled, base_fps| {
+        client.set_frame_generation(&FrameGenerationRequest { enabled, base_fps })
+    };
+
+    // A rate no PC takes is refused before anything is sent.
+    for base in [0, 9, 481] {
+        assert!(matches!(
+            ask(true, Some(base)),
+            Err(Error::InvalidArgument(_))
+        ));
+    }
+    assert!(host.seen.lock().unwrap().is_empty());
+
+    let read = client.frame_generation().unwrap();
+    assert_eq!(read.state, FrameGenerationState::On);
+    assert_eq!((read.base_fps, read.target_fps), (Some(60), 165));
+    assert_eq!(ask(true, Some(60)).unwrap(), read);
+    match ask(false, None) {
+        Err(Error::Api { status: 403, error }) => {
+            assert_eq!(error.code, ErrorCode::PermissionDenied);
+        }
+        other => panic!("{other:?}"),
+    }
+
+    let seen = host.seen.lock().unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&seen[1].body).unwrap(),
+        json!({ "enabled": true, "base_fps": 60 })
+    );
+    assert_eq!(seen[1].content_type.as_deref(), Some("application/json"));
+}
+
+#[test]
 fn monitor_switch_lists_switches_and_validates_display_name() {
     use nightjar_core::http::native_api::monitor_switch::{
         StreamDisplaysResponse, SwitchDisplayRequest,

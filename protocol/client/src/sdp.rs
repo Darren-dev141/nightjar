@@ -174,6 +174,10 @@ pub struct StreamConfig {
     pub client_wireless: bool,
     /// Granted OS UDP video receive buffer in KiB (`x-rl-video[0].recvBufKiB`); 0 when unknown.
     pub recv_buf_kib: u32,
+    /// The rate x 100 the screen shows this stream at (`x-rl-video[0].screenRateX100`), only
+    /// where the platform told it; 0 when unknown. Lossless Scaling on the PC generates no more
+    /// frames than that. `client_refresh_rate_x100` can hold the stream's own rate instead.
+    pub screen_rate_x100: u32,
     /// CAPABILITY_* of the video decoder, with slices per frame in the top byte.
     pub video_capabilities: u32,
     /// CAPABILITY_* of the audio decoder.
@@ -251,6 +255,7 @@ impl Default for StreamConfig {
             pyrowave_pace_mbps: 0,
             client_wireless: false,
             recv_buf_kib: 0,
+            screen_rate_x100: 0,
             video_capabilities: 0,
             audio_capabilities: 0,
             audio_passthrough: 0,
@@ -660,6 +665,10 @@ pub fn generate(p: &SdpParams<'_>) -> Sdp {
     // Older and third-party hosts ignore unknown attributes; legacy GFE hosts never see x-rl-* lines.
     if sunshine && c.recv_buf_kib > 0 {
         a.add(rubylight_protocol::video_packet::RECV_BUF_KIB_ATTRIBUTE, c.recv_buf_kib);
+    }
+    // The screen's own rate, never a guess: without it a host goes by the stream's rate.
+    if sunshine && c.screen_rate_x100 > 0 {
+        a.add(rubylight_protocol::video_packet::SCREEN_RATE_X100_ATTRIBUTE, c.screen_rate_x100);
     }
     // The 3.0 extensions, only when asked for and offered: a host without them never sees
     // the keys.

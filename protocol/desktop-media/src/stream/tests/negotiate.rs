@@ -31,6 +31,30 @@ fn metered_limit_caps_fixed_auto_and_pyrowave_bitrates() {
 }
 
 #[test]
+fn the_pc_is_told_only_a_screen_rate_the_stream_runs_at() {
+    let told = |window_mode, display, kms| {
+        let settings = Settings {
+            window_mode,
+            ..Default::default()
+        };
+        screen_rate_x100(&settings, display, kms)
+    };
+    use config::WindowMode::{Borderless, Fullscreen, Windowed};
+    assert_eq!(told(Borderless, display(), false), 14390);
+    assert_eq!(told(Windowed, display(), false), 14390);
+    // Both switch the display to a mode picked later.
+    assert_eq!(told(Fullscreen, display(), false), 0);
+    assert_eq!(told(Borderless, display(), true), 0);
+    // The 60 Hz pacing assumes for a silent display is nobody's screen.
+    let silent = Display {
+        refresh_hz: 60.0,
+        refresh_reported: false,
+        ..display()
+    };
+    assert_eq!(told(Borderless, silent, false), 0);
+}
+
+#[test]
 fn native_mode_follows_the_display() {
     let (w, h, fps, kbps) = stream_mode(&Settings::default(), display());
     assert_eq!((w, h, fps), (2560, 1440, 144));

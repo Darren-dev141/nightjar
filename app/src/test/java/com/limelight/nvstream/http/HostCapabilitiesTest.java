@@ -900,30 +900,30 @@ public class HostCapabilitiesTest {
     @Test
     public void privacyCurtainMonitorSwitchAndDvrDownloadAreCapabilityGated() throws Exception {
         HostCapabilities base = TestHosts.fixture("rubylight-native-serverinfo.xml");
-        for (Feature f : new Feature[] {PRIVACY_CURTAIN, MONITOR_SWITCH, DVR_DOWNLOAD}) {
+        for (Feature f : new Feature[] {PRIVACY_CURTAIN, MONITOR_SWITCH, FRAME_GENERATION, DVR_DOWNLOAD}) {
             assertUnknown(base, f);
             assertFalse(base.has(f));
         }
 
         String offeredJson = "{\"api_version\":1,\"host\":{\"name\":\"RL\",\"version\":\"8.0.0\",\"unique_id\":\"rl\"},"
-                + "\"features\":[\"session.privacy_curtain\",\"session.monitor_switch\",\"stream.dvr.download\"],"
+                + "\"features\":[\"session.privacy_curtain\",\"session.monitor_switch\",\"session.frame_generation\",\"stream.dvr.download\"],"
                 + "\"permissions\":{\"list\":true,\"view\":true,\"launch\":false,\"host_control\":false}}";
         HostCapabilities offered = base.withNativeCapabilities(offeredJson);
         HostCapabilities restored = HostCapabilities.fromJson(offered.toJson());
-        for (Feature f : new Feature[] {PRIVACY_CURTAIN, MONITOR_SWITCH, DVR_DOWNLOAD}) {
+        for (Feature f : new Feature[] {PRIVACY_CURTAIN, MONITOR_SWITCH, FRAME_GENERATION, DVR_DOWNLOAD}) {
             assertTrue(offered.has(f));
             assertTrue(restored.has(f));
         }
 
         String listOnlyJson = offeredJson.replace("\"view\":true", "\"view\":false");
         HostCapabilities listOnly = base.withNativeCapabilities(listOnlyJson);
-        for (Feature f : new Feature[] {PRIVACY_CURTAIN, MONITOR_SWITCH, DVR_DOWNLOAD}) {
+        for (Feature f : new Feature[] {PRIVACY_CURTAIN, MONITOR_SWITCH, FRAME_GENERATION, DVR_DOWNLOAD}) {
             assertNever(listOnly, f);
         }
 
         for (String fixture : new String[] {"sunshine-serverinfo.xml", "apollo-serverinfo.xml", "gamestream-serverinfo.xml"}) {
             HostCapabilities other = TestHosts.fixture(fixture);
-            for (Feature f : new Feature[] {PRIVACY_CURTAIN, MONITOR_SWITCH, DVR_DOWNLOAD, WORKSTATION_AGENT}) {
+            for (Feature f : new Feature[] {PRIVACY_CURTAIN, MONITOR_SWITCH, FRAME_GENERATION, DVR_DOWNLOAD, WORKSTATION_AGENT}) {
                 assertNever(other, f);
             }
         }

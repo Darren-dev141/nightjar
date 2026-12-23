@@ -165,6 +165,7 @@ final class StreamMenuCatalog {
                 entries.add(entry(Section.QUALITY, Item.AUTOMATIC_BITRATE, R.string.title_auto_bitrate,
                         R.drawable.ic_network, o.automaticBitrateOn));
             }
+            StreamMenuFrameGeneration.addTo(entries, o);
         }
 
         // A native API host adds its own page: the session actions, the connection and the Radeon settings.

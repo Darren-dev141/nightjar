@@ -48,6 +48,8 @@ pub(super) struct Host<'a> {
     pub(super) privacy_curtain: &'a mut overlay::PrivacyCurtainControl,
     /// Async in-stream Monitor Switcher control (`Feature::MonitorSwitch`).
     pub(super) monitor_switch: &'a mut overlay::MonitorSwitchControl,
+    /// Generated frames of the running game (`Feature::FrameGeneration`).
+    pub(super) frame_generation: &'a mut nightjar_desktop_ui::ui::frame_generation::Control,
     /// Armed when Screenshot tile is clicked so capture runs on the next clean video frame.
     pub(super) screenshot_after_menu: &'a mut bool,
     /// The page to show from the next frame on.
@@ -457,6 +459,15 @@ impl Host<'_> {
                 if has_slider_tile {
                     self.quality(ui);
                 }
+                if let Some(request) = self.frame_generation.show(ui)
+                    && let Some(client) = self.s.host_client()
+                {
+                    self.frame_generation.change(
+                        request,
+                        super::ask_frame_generation(client),
+                        self.s.shared.waker(),
+                    );
+                }
                 self.monitors(ui);
                 if let Some(load) = self.s.encoder_load() {
                     cards::status_row(ui, tr("Video encoder"), &load);
@@ -502,11 +513,13 @@ impl Host<'_> {
             _ => {}
         }
         let rows: Vec<&'static str> = dock.page(module).map_or(Vec::new(), |p| {
-            // The volume and the monitors stand above, the curtain and what is done at once among
-            // the tiles.
+            // The volume, the generated frames and the monitors stand above, the curtain and what is
+            // done at once among the tiles.
             let drawn = |id: &str| {
-                matches!(id, "stream_volume" | "monitor_switch" | PRIVACY_CURTAIN)
-                    || stream_menu::row_tile(id).is_some()
+                matches!(
+                    id,
+                    "stream_volume" | "frame_generation" | "monitor_switch" | PRIVACY_CURTAIN
+                ) || stream_menu::row_tile(id).is_some()
             };
             p.rows.iter().copied().filter(|id| !drawn(id)).collect()
         });

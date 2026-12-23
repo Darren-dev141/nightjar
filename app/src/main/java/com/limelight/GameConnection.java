@@ -447,7 +447,7 @@ final class GameConnection {
         game.displayCapsReporter = null;
         game.touchInput.stopHostCursorShapes();
         final java.util.concurrent.CountDownLatch pendingSleepSuspend = game.takePendingSleepSuspend();
-        game.menuActions.resetQuickSuspend();
+        game.menuActions.forgetPcStates();
         if (game.clipboardSync != null) { game.clipboardSync.stop(); game.clipboardSync = null; }
         if (game.streamGuests != null) { game.streamGuests.stop(); game.streamGuests = null; }
         if (game.audioHapticsEngine != null) { game.audioHapticsEngine.stop(); game.audioHapticsEngine = null; }

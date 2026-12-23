@@ -1,0 +1,271 @@
+package com.limelight.ui;
+
+import static com.limelight.ui.ControlCenterTest.open;
+import static com.limelight.ui.StreamMenu.Item.FRAME_GENERATION;
+import static com.limelight.ui.StreamMenu.Item.GAME_FRAME_RATE;
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import android.app.Activity;
+import android.app.Application;
+import android.content.Context;
+
+import com.limelight.R;
+import com.limelight.nativeapi.HostEndpoint;
+import com.limelight.nativeapi.KnownCapabilities;
+import com.limelight.nativeapi.NativeApiClient;
+import com.limelight.nativeapi.NativeApiFixtures;
+import com.limelight.nativeapi.NativeFrameGeneration;
+import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.NvApp;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.function.IntConsumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Generated frames on the Picture page: the switch, the game's own frame rate, and what the stream says about them. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 29, application = Application.class)
+public class StreamMenuFrameGenerationTest {
+    private static final String BASES = "[0,30,60,90]";
+    private static final String OFF = status(false, true, "off", 0, "[]", "");
+    private static final String ON = status(true, true, "on", 60, BASES, "");
+    private static final String STARTING = status(true, true, "starting", 60, BASES, "");
+    private static final String NEXT_START = status(true, true, "next_start", 0, BASES, "");
+    private static final String FAILED = status(false, true, "failed", 60, "[]", ",\"message\":\"It closed again.\"");
+
+    /** As {@code nightjar_protocol::native_api::frame_generation} answers. */
+    private static String status(boolean on, boolean may, String note, int base, String bases, String more) {
+        return NativeApiFixtures.ok("{\"shown\":true,\"on\":" + on + ",\"can_change\":" + may + ",\"note\":\"" + note
+                + "\",\"target_fps\":120,\"half\":\"60\",\"base_fps\":" + base + ",\"bases\":" + bases + more + "}");
+    }
+
+    private final Context context = RuntimeEnvironment.getApplication();
+    private final NativeApiFixtures.FakeTransport transport = new NativeApiFixtures.FakeTransport();
+
+    /** Runs what is due at once on the test's thread, keeps what waits, and what the stream would show. */
+    private final class FakeHost implements StreamMenuFrameGeneration.Host {
+        boolean offered = true;
+        final List<String> said = new ArrayList<>();
+        final ArrayDeque<Runnable> later = new ArrayDeque<>();
+        CharSequence[] names;
+        int current;
+        IntConsumer picked;
+        int refreshed;
+
+        @Override public boolean offered() { return offered; }
+
+        @Override public NativeApiClient client() {
+            ComputerDetails host = NativeApiFixtures.nativeHost("pc", "PC", true);
+            return new NativeApiClient(transport, HostEndpoint.of(host, "unique", NativeApiFixtures.crypto()));
+        }
+
+        @Override public boolean background(Runnable task, long delayMs) {
+            if (delayMs == 0) task.run();
+            else later.add(task);
+            return true;
+        }
+
+        @Override public void ui(Runnable task) { task.run(); }
+
+        @Override public void say(CharSequence text) { said.add(text.toString()); }
+
+        @Override public void refreshMenu() { refreshed++; }
+
+        @Override public void pick(CharSequence title, CharSequence[] names, int current, IntConsumer picked) {
+            this.names = names;
+            this.current = current;
+            this.picked = picked;
+        }
+    }
+
+    private final FakeHost host = new FakeHost();
+    private final StreamMenuFrameGeneration section = new StreamMenuFrameGeneration(context, host);
+
+    @Before
+    public void setUp() {
+        ControlCenterTest.quietDevice();
+        KnownCapabilities.clear();
+    }
+
+    @After
+    public void tearDown() {
+        KnownCapabilities.clear();
+        ControlCenterTest.forgetDevice();
+    }
+
+    private void read(String answer) {
+        transport.reply("pc", "session.frame_generation", answer);
+        section.refresh();
+    }
+
+    private Boolean switchState(NvApp.Role role) {
+        StreamMenu.Options options = StreamMenuTestSupport.options(StreamMenuTestSupport.nativeApiHost(), role);
+        options.frameGeneration = section;
+        List<StreamMenu.Entry> entries = new ArrayList<>();
+        StreamMenuFrameGeneration.addTo(entries, options);
+        return entries.isEmpty() ? null : entries.get(0).checked;
+    }
+
+    @Test
+    public void theSwitchShowsWhatThePcSaysAndSendsOnlyTheSwitchAndTheRate() {
+        assertNull("nothing before the PC answers", switchState(NvApp.Role.STREAM));
+        read(status(false, true, "off", 0, "[]", "").replace("\"shown\":true", "\"shown\":false"));
+        assertNull("no game to generate frames for", switchState(NvApp.Role.STREAM));
+
+        read(OFF);
+        assertEquals(false, switchState(NvApp.Role.STREAM));
+        assertNull("only the device playing its own game", switchState(NvApp.Role.REMOTE_MONITOR));
+
+        transport.reply("pc", "session.frame_generation.set", ON);
+        section.toggle();
+        assertEquals(true, switchState(NvApp.Role.STREAM));
+
+        section.chooseBase();
+        assertArrayEquals(new String[] {"Half (60 fps)", "30 fps", "60 fps", "90 fps"},
+                Arrays.stream(host.names).map(CharSequence::toString).toArray());
+        assertEquals(2, host.current);
+        int asked = transport.arguments.size();
+        host.picked.accept(2);
+        assertEquals("the rate it has already", asked, transport.arguments.size());
+        host.picked.accept(3);
+        host.picked.accept(0);
+        transport.reply("pc", "session.frame_generation.set", OFF);
+        section.toggle();
+        assertEquals(false, switchState(NvApp.Role.STREAM));
+
+        List<String> sent = new ArrayList<>(transport.arguments);
+        sent.removeIf(String::isEmpty);
+        assertEquals(Arrays.asList("{\"enabled\":true}", "{\"enabled\":true,\"base_fps\":90}", "{\"enabled\":true}",
+                "{\"enabled\":false,\"base_fps\":60}"), sent);
+        assertTrue(host.said.isEmpty());
+    }
+
+    @Test
+    public void aStartIsFollowedAndOneThatFailedIsSaidOnceAndStandsAtOff() {
+        read(FAILED);
+        assertTrue("failed long ago: the menu shows it, nothing pops up", host.said.isEmpty());
+
+        transport.reply("pc", "session.frame_generation.set", STARTING);
+        section.toggle();
+        assertEquals(true, switchState(NvApp.Role.STREAM));
+        transport.reply("pc", "session.frame_generation", STARTING);
+        host.later.remove().run();
+        assertEquals("asked again while it starts", 1, host.later.size());
+        transport.reply("pc", "session.frame_generation", FAILED);
+        host.later.remove().run();
+        assertEquals(false, switchState(NvApp.Role.STREAM));
+        assertEquals(Collections.singletonList(context.getString(R.string.frame_generation_failed)), host.said);
+        assertTrue("and not after it ended", host.later.isEmpty());
+        assertTrue(section.rowsKey(), section.rowsKey().contains("It closed again."));
+
+        // The stream ends while the PC is asked: what comes then is another stream's business.
+        transport.reply("pc", "session.frame_generation.set", STARTING);
+        section.toggle();
+        section.reset();
+        transport.reply("pc", "session.frame_generation", ON);
+        host.later.remove().run();
+        assertNull(switchState(NvApp.Role.STREAM));
+    }
+
+    @Test
+    public void withoutPermissionItSaysWhatToAllowAndSendsNothing() {
+        read(status(true, false, "on", 60, BASES, ""));
+        section.toggle();
+        section.chooseBase();
+        host.picked.accept(0);
+        String allow = context.getString(R.string.frame_generation_not_allowed);
+        assertEquals(Arrays.asList(allow, allow), host.said);
+        assertEquals(Collections.singletonList("pc|session.frame_generation"), transport.calls);
+        assertTrue(section.rowsKey(), section.rowsKey().contains(allow));
+
+        // A refusal of the PC's is said too, and the switch stays as it was.
+        read(OFF);
+        transport.reply("pc", "session.frame_generation.set", NativeApiFixtures.error("network", "connection refused"));
+        section.toggle();
+        assertTrue(host.said.get(2), host.said.get(2).contains("connection refused"));
+        assertEquals(false, switchState(NvApp.Role.STREAM));
+    }
+
+    @Test
+    public void onlyAPcWithLosslessScalingIsAsked() throws Exception {
+        host.offered = false;
+        section.refresh();
+        assertTrue(transport.calls.isEmpty());
+
+        ComputerDetails pc = NativeApiFixtures.nativeHost("pc", "PC", true);
+        assertFalse(NativeFrameGeneration.hostOffers(NativeApiFixtures.classicHost("sunshine", "Sunshine")));
+        assertFalse(NativeFrameGeneration.hostOffers(pc));
+        transport.reply("pc", "capabilities", NativeApiFixtures.ok("{\"api_version\":1,\"host\":{\"version\":\"8.1.0\","
+                + "\"name\":\"PC\",\"unique_id\":\"U\"},\"features\":[\"session.frame_generation\"],"
+                + "\"permissions\":{\"list\":true,\"view\":true,\"launch\":true,\"host_control\":true}}"));
+        new NativeApiClient(transport, HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto())).capabilities();
+        assertTrue(NativeFrameGeneration.hostOffers(pc));
+    }
+
+    @Test
+    public void picturePageHasTheSwitchTheRateAndHowItStands() throws Exception {
+        try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
+            Activity activity = controller.get();
+            StreamMenu.Options state = StreamMenuTestSupport.options(StreamMenuTestSupport.nativeApiHost(), NvApp.Role.STREAM);
+            state.frameGeneration = section;
+            List<StreamMenu.Item> chosen = new ArrayList<>();
+            StreamMenu menu = open(activity, state, chosen, null);
+            assertNull(menu.reveal(FRAME_GENERATION));
+
+            read(NEXT_START);
+            menu.refresh();
+            assertNotNull(menu.reveal(FRAME_GENERATION));
+            assertEquals(ControlCenterModel.PICTURE, menu.module());
+            assertNotNull(menu.reveal(GAME_FRAME_RATE));
+            menu.reveal(GAME_FRAME_RATE).performClick();
+            menu.reveal(FRAME_GENERATION).performClick();
+            assertEquals(Arrays.asList(GAME_FRAME_RATE, FRAME_GENERATION), chosen);
+
+            read(OFF);
+            menu.refresh();
+            assertNotNull(menu.reveal(FRAME_GENERATION));
+            assertNull("no rate to choose while it is off", menu.reveal(GAME_FRAME_RATE));
+            menu.sheet().dismiss();
+        }
+    }
+
+    /** The desktop and the TV say the same: their words come from the policy itself. */
+    @Test
+    public void androidSaysWhatThePolicySays() throws Exception {
+        File policy = new File("../protocol/policy/src/frame_generation.rs");
+        String source = new String(Files.readAllBytes(policy.toPath()), StandardCharsets.UTF_8);
+        Matcher words = Pattern.compile("= w\\(\\s*\"(\\w+)\",\\s*\"([^\"]+)\",?\\s*\\)").matcher(source);
+        int seen = 0;
+        while (words.find()) {
+            seen++;
+            // Off stands on the switch itself.
+            if (words.group(1).equals("off")) continue;
+            int id = context.getResources().getIdentifier("frame_generation_" + words.group(1), "string", context.getPackageName());
+            assertTrue("no string for " + words.group(1), id != 0);
+            assertEquals(words.group(2), context.getResources().getText(id).toString().replaceAll("%1\\$[sd]", "{}"));
+        }
+        assertEquals(10, seen);
+    }
+}

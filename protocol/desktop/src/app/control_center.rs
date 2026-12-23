@@ -232,6 +232,7 @@ fn available_now(
         controller_audio: s.controller_audio_available(),
         usb: s.usb.is_some() || s.usb_refused.is_some(),
         controller_settings: !s.closes_app,
+        frame_generation: overlay.frame_generation.shown(),
         guests: s.guests.shown(),
         suspend: s.quick_suspend.tile(),
         dvr: s
@@ -241,6 +242,21 @@ fn available_now(
         color_lut: s.color_lut_toggle_available().map(|(_, enabled)| enabled),
         exits: page_hosts::game_exits(s, overlay.hints),
     }
+}
+
+/// Asks the stream's PC about generated frames, for [`frame_generation::Control`]'s worker.
+///
+/// [`frame_generation::Control`]: nightjar_desktop_ui::ui::frame_generation::Control
+fn ask_frame_generation(
+    client: std::sync::Arc<nightjar_core::http::HostClient>,
+) -> nightjar_desktop_ui::ui::frame_generation::Ask {
+    Box::new(move |request| {
+        match request {
+            Some(request) => client.set_frame_generation(&request),
+            None => client.frame_generation(),
+        }
+        .map_err(|error| error.to_string())
+    })
 }
 
 /// The modules and cards the stream offers now, with `saved` shortcuts of the user's own.
@@ -395,7 +411,18 @@ pub(crate) fn show(
                 .capabilities
                 .has(nightjar_core::http::Feature::MonitorSwitch)
             {
-                overlay.monitor_switch.refresh(client, waker);
+                overlay
+                    .monitor_switch
+                    .refresh(client.clone(), waker.clone());
+            }
+            if s.plan
+                .info
+                .capabilities
+                .has(nightjar_core::http::Feature::FrameGeneration)
+            {
+                overlay
+                    .frame_generation
+                    .refresh(ask_frame_generation(client), waker);
             }
         }
     }
@@ -403,6 +430,9 @@ pub(crate) fn show(
         s.show_toast(toast);
     }
     if let Some(toast) = overlay.monitor_switch.poll() {
+        s.show_toast(toast);
+    }
+    if let Some(Some(toast)) = overlay.frame_generation.poll() {
         s.show_toast(toast);
     }
     let dock = dock_now(s, overlay, pads, shortcuts.data.len());
@@ -445,6 +475,7 @@ pub(crate) fn show(
         open_soft_keyboard: &mut overlay.open_soft_keyboard,
         privacy_curtain: &mut overlay.privacy_curtain,
         monitor_switch: &mut overlay.monitor_switch,
+        frame_generation: &mut overlay.frame_generation,
         screenshot_after_menu: &mut overlay.screenshot_after_menu,
         next: None,
         select: None,

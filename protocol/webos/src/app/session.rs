@@ -65,6 +65,54 @@ impl<'a> App<'a> {
         self.sync_stream_input_mode();
         self.dirty = true;
         self.refresh_host_audio();
+        self.ask_frame_generation(None);
+    }
+
+    /// Reads the generated frames of the running game as the stream controls open, or changes
+    /// them; `poll_frame_generation` hears the answer.
+    pub(super) fn ask_frame_generation(
+        &mut self,
+        request: Option<nightjar_core::http::native_api::frame_generation::FrameGenerationRequest>,
+    ) {
+        let Some(running) = self
+            .running
+            .as_ref()
+            .filter(|running| running.role == AppRole::Stream)
+        else {
+            return;
+        };
+        let offered = self
+            .id_of(&running.uuid)
+            .and_then(|id| self.model.get(id)?.info.as_ref())
+            .is_some_and(|info| info.capabilities.has(Feature::FrameGeneration));
+        if !offered {
+            return;
+        }
+        let client = running.client.detached();
+        let ask = Box::new(move |request: Option<_>| {
+            match request {
+                Some(request) => client.set_frame_generation(&request),
+                None => client.frame_generation(),
+            }
+            .map_err(|e| crate::power::native_error(&e))
+        });
+        let wake = std::sync::Arc::new(crate::sdl::wake);
+        match request {
+            Some(request) => self.overlay.frame_generation.change(request, ask, wake),
+            None => self.overlay.frame_generation.refresh(ask, wake),
+        }
+    }
+
+    pub(super) fn poll_frame_generation(&mut self) {
+        let Some(toast) = self.overlay.frame_generation.poll() else {
+            return;
+        };
+        if let Some(text) = toast {
+            self.toast(text);
+        }
+        if self.overlay.open {
+            self.dirty = true;
+        }
     }
 
     /// Whether this stream's PC answers the native API (night mode, headphone surround).

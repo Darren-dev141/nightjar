@@ -284,6 +284,7 @@ final class GameMenuActions {
         hostActions.refreshPrivacyCurtain();
         hostActions.refreshSessionDisplays();
         hostActions.quickSuspend.refresh();
+        hostActions.frameGeneration.refresh();
         doctor.watchProblems();
     }
 
@@ -302,8 +303,10 @@ final class GameMenuActions {
         hostActions.quickSuspend.onControlState(requestId, state, reason, suspendedCount, suspendedSinceUnixMs);
     }
 
-    void resetQuickSuspend() {
+    /** The stream's connection ended: what the PC said counts for that one only. */
+    void forgetPcStates() {
         hostActions.quickSuspend.reset();
+        hostActions.frameGeneration.reset();
     }
 
     boolean isQuickSuspendOfferedForAutoSuspend() {
@@ -448,6 +451,7 @@ final class GameMenuActions {
             options.streamVolumeChange = this::setLocalStreamVolume;
             options.streamMuteAvailable = true;
         }
+        options.frameGeneration = hostActions.frameGeneration;
         if (hostActions.offersMonitorSwitch()) {
             options.monitorDisplays = hostActions.sessionDisplays();
         }
@@ -487,6 +491,7 @@ final class GameMenuActions {
             case HEADPHONE_SURROUND: hostActions.toggleHostAudio(com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND); return true;
             case PRIVACY_CURTAIN: hostActions.cyclePrivacyCurtain(); return true;
             case STREAM_MUTE: toggleLocalStreamMute(); return true;
+            case FRAME_GENERATION: hostActions.frameGeneration.toggle(); return true;
             default: return false;
         }
     }
@@ -528,6 +533,7 @@ final class GameMenuActions {
             case VIDEO_OUTPUT: action = game.videoOutput::showVideoOutputDialog; break;
             case BITRATE: action = game.adaptation::showBitrateDialog; break;
             case RATE_CHANGE: action = game.adaptation::showRateChangeDialog; break;
+            case GAME_FRAME_RATE: action = hostActions.frameGeneration::chooseBase; break;
             case AUTOMATIC_QUALITY: action = game.adaptation::showAdaptiveQualityDialog; break;
             case AUTOMATIC_BITRATE: action = game.adaptation::toggleAdaptiveBitrateFromMenu; break;
             case SERVER_COMMANDS: action = () -> showServerCommands(details); break;

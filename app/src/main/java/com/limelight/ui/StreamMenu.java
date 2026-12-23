@@ -36,7 +36,7 @@ public final class StreamMenu {
         AUDIO_HAPTICS, MIC_INPUT_DEVICE, WAVEFORM_HAPTICS,
         TOUCH_MODE, MOUSE_CURSOR, CONTROLLER_MOUSE, ONSCREEN_CONTROLS, CONTROLS_LAYOUT, MIC_BUTTON, MENU_BUTTON, GAME_CONTROLS, KEYBOARD_KEYS,
         VIDEO_SCALING, COLOR_LUT, PICTURE_POSITION, FLIP_SCREEN, ZOOM, ZOOM_RESET, MAGNIFIER, OVERLAY_PAGE, PICTURE_IN_PICTURE, VIDEO_OUTPUT,
-        BITRATE, RATE_CHANGE, AUTOMATIC_QUALITY, AUTOMATIC_BITRATE,
+        BITRATE, RATE_CHANGE, AUTOMATIC_QUALITY, AUTOMATIC_BITRATE, FRAME_GENERATION, GAME_FRAME_RATE,
         HOST_MENU, SERVER_COMMANDS, CLIPBOARD_SEND, CLIPBOARD_RECEIVE, IMAGE_CLIPBOARD_SEND, IMAGE_CLIPBOARD_RECEIVE,
         USB_DEVICES, CONTROLLER_SETTINGS, GUESTS, FILES, HOST_WEB_UI, HOST_STATUS, UPDATE_HOST,
         PRIVACY_CURTAIN, STREAM_MUTE, SWITCH_DISPLAY, SCREENSHOT, KEEP_PLAYING,
@@ -206,6 +206,8 @@ public final class StreamMenu {
         public com.limelight.nativeapi.NativePrivacyCurtain.Status privacyCurtainStatus;
         public boolean privacyCurtainUnread;
         public boolean privacyCurtainBusy;
+        /** Lossless Scaling on the PC ({@code HostCapabilities.Feature.FRAME_GENERATION}); null leaves it out. */
+        public StreamMenuFrameGeneration frameGeneration;
         /** Client-side local stream audio volume (0..100) and mute (works on every host). */
         public int streamVolumePct = 100;
         public boolean streamAudioMuted;
@@ -255,7 +257,7 @@ public final class StreamMenu {
         public boolean keepsMenuOpen() {
             return item == Item.OVERLAY || item == Item.MICROPHONE || item == Item.NIGHT_MODE
                     || item == Item.HEADPHONE_SURROUND || item == Item.COLOR_LUT
-                    || item == Item.PRIVACY_CURTAIN || item == Item.STREAM_MUTE;
+                    || item == Item.PRIVACY_CURTAIN || item == Item.STREAM_MUTE || item == Item.FRAME_GENERATION;
         }
 
         public boolean opensPage() {

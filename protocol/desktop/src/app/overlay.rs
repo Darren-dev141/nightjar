@@ -607,6 +607,8 @@ pub(crate) struct StreamOverlay {
     pub(crate) privacy_curtain: PrivacyCurtainControl,
     /// Async in-stream live Monitor Switcher state (`Feature::MonitorSwitch`).
     pub(crate) monitor_switch: MonitorSwitchControl,
+    /// Generated frames of the running game (`Feature::FrameGeneration`).
+    pub(crate) frame_generation: nightjar_desktop_ui::ui::frame_generation::Control,
     /// Armed when Screenshot is requested from Control Center or Radial Quick Wheel so capture
     /// runs on the next clean video frame after the overlay closes.
     pub(crate) screenshot_after_menu: bool,

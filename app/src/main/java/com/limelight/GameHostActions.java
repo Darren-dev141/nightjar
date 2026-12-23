@@ -52,6 +52,8 @@ final class GameHostActions {
     private boolean latencyTestRunning;
     // Suspend game and Resume game in the stream menu, on a host that offers Quick Suspend.
     final com.limelight.ui.StreamMenuSuspendSection quickSuspend;
+    // Generated frames on Picture, on a PC with Lossless Scaling.
+    final com.limelight.ui.StreamMenuFrameGeneration frameGeneration;
     // Open Couch Party Audio sheet while shown over the stream; UI thread.
     private com.limelight.ui.PartyAudioSheet partyAudioSheet;
     private com.limelight.nativeapi.NativePartyAudio.State lastPartyAudioState;
@@ -67,6 +69,54 @@ final class GameHostActions {
         this.game = game;
         this.menu = menu;
         this.quickSuspend = new com.limelight.ui.StreamMenuSuspendSection(game, new QuickSuspendHost());
+        this.frameGeneration = new com.limelight.ui.StreamMenuFrameGeneration(game, new FrameGenerationHost());
+    }
+
+    private final class FrameGenerationHost implements com.limelight.ui.StreamMenuFrameGeneration.Host {
+        @Override public boolean offered() {
+            return game.conn != null && game.app.getRole() == NvApp.Role.STREAM
+                    && com.limelight.nativeapi.NativeFrameGeneration.hostOffers(game.conn.getHostDetails());
+        }
+
+        @Override public com.limelight.nativeapi.NativeApiClient client() {
+            return game.conn == null ? null : game.conn.nativeApiClient();
+        }
+
+        @Override public boolean background(Runnable task, long delayMs) {
+            try {
+                nativeMenuThread().schedule(task, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+                return true;
+            } catch (java.util.concurrent.RejectedExecutionException e) {
+                // The stream is over.
+                return false;
+            }
+        }
+
+        @Override public void ui(Runnable task) {
+            game.runOnUiThread(() -> {
+                if (!game.isFinishing()) task.run();
+            });
+        }
+
+        @Override public void say(CharSequence text) {
+            if (game.foreground && game.connected && !game.isFinishing()) game.messages.alert(text, Toast.LENGTH_LONG);
+        }
+
+        @Override public void refreshMenu() {
+            menu.refreshStreamMenu();
+        }
+
+        @Override public void pick(CharSequence title, CharSequence[] names, int current, java.util.function.IntConsumer picked) {
+            if (!game.connected) return;
+            menu.showStreamDialog(new NavigationDialogBuilder(game)
+                    .setTitle(title)
+                    .setSingleChoiceItems(names, current, (dialog, which) -> {
+                        dialog.dismiss();
+                        picked.accept(which);
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .create());
+        }
     }
 
     // Quick Suspend's reads and requests share the native menu thread with the audio switches and the Radeon panel.

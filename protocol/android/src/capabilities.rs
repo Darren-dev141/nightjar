@@ -110,6 +110,7 @@ fn feature_key(feature: Feature) -> &'static str {
         Feature::WifiKeepAwake => "wifi_keep_awake",
         Feature::PrivacyCurtain => "privacy_curtain",
         Feature::MonitorSwitch => "monitor_switch",
+        Feature::FrameGeneration => "frame_generation",
         Feature::DvrDownload => "dvr_download",
         Feature::WorkstationAgent => "workstation_agent",
         Feature::GameUpdates => "game_updates",
@@ -281,6 +282,7 @@ mod tests {
                 "pairing.approve",
                 "session.privacy_curtain",
                 "session.monitor_switch",
+                "session.frame_generation",
                 "stream.dvr.download",
                 "workstation_agent"
             ],
@@ -308,6 +310,7 @@ mod tests {
         assert_eq!(ok["features"]["wifi_keep_awake"]["state"], "supported");
         assert_eq!(ok["features"]["privacy_curtain"]["state"], "supported");
         assert_eq!(ok["features"]["monitor_switch"]["state"], "supported");
+        assert_eq!(ok["features"]["frame_generation"]["state"], "supported");
         assert_eq!(ok["features"]["dvr_download"]["state"], "supported");
         assert_eq!(ok["features"]["workstation_agent"]["state"], "supported");
 

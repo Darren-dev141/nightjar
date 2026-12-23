@@ -255,6 +255,27 @@ fn granted_receive_buffer_kib_is_sent_for_sunshine_hosts_only_when_known() {
 }
 
 #[test]
+fn the_screens_rate_is_told_only_when_known_and_apart_from_the_streams() {
+    const SCREEN: &str = rubylight_protocol::video_packet::SCREEN_RATE_X100_ATTRIBUTE;
+    const GFE: [i32; 4] = [7, 1, 431, 0];
+    let text = |config: &StreamConfig, host| {
+        generate(&params(config, host, "10.0.0.7", VIDEO_FORMAT_H265)).text
+    };
+    // Android's exact stream rate in the refresh attribute says nothing about the screen.
+    let unknown = StreamConfig { client_refresh_rate_x100: 11988, ..Default::default() };
+    assert_eq!(attribute(&text(&unknown, SUNSHINE), SCREEN), None);
+
+    let told = StreamConfig { screen_rate_x100: 9000, ..unknown.clone() };
+    let sdp = text(&told, SUNSHINE);
+    assert_eq!(attribute(&sdp, SCREEN), Some("a=x-rl-video[0].screenRateX100:9000"));
+    assert!(sdp.contains("clientRefreshRateX100:11988"), "{sdp}");
+    // The rest of the description stays what it was.
+    let plain = text(&unknown, SUNSHINE);
+    assert!(sdp.lines().filter(|line| !line.contains("screenRateX100")).eq(plain.lines()));
+    assert_eq!(attribute(&text(&told, GFE), SCREEN), None);
+}
+
+#[test]
 fn hdr_format_and_audio_codec_are_sent_only_when_asked_for_and_offered() {
     use rubylight_protocol::audio_ext::{CODECS_ALL, CODEC_AC3, CODEC_PCM};
     use rubylight_protocol::hdr::{ALL, DV_101, DV_81, DV_84, HLG, PQ, PYROWAVE_HLG};

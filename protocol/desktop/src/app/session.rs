@@ -226,6 +226,7 @@ impl App {
         self.overlay.disconnect_quits = self.disconnect_quits(&streaming);
         self.overlay.privacy_curtain.reset();
         self.overlay.monitor_switch.reset();
+        self.overlay.frame_generation.reset();
         self.overlay.radial_wheel = nightjar_policy::radial_wheel::RadialWheelState::new();
         self.overlay.screenshot_after_menu = false;
         self.overlay.pending_radial_action = None;
@@ -819,6 +820,7 @@ impl App {
         let _ = self.overlay.reset_agent_banner_all();
         self.overlay.privacy_curtain.reset();
         self.overlay.monitor_switch.reset();
+        self.overlay.frame_generation.reset();
         if let Some((which, _)) = self.overlay.pending_radial_start_tap.take() {
             let up_ev = Self::synthetic_start_event(which, false);
             streaming.handle(&up_ev, self.window, self.renderer, &mut self.pads);
@@ -1224,6 +1226,9 @@ impl App {
             streaming.show_toast(toast);
         }
         if let Some(toast) = self.overlay.monitor_switch.poll() {
+            streaming.show_toast(toast);
+        }
+        if let Some(Some(toast)) = self.overlay.frame_generation.poll() {
             streaming.show_toast(toast);
         }
         self.flush_due_radial_start_tap(Instant::now());

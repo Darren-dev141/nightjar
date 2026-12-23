@@ -121,6 +121,8 @@ pub struct Available {
     /// Settings' Controller section can open once the stream is left: false where Nightjar closes
     /// when the stream ends (a command-line start that quits on exit, an autostream run).
     pub controller_settings: bool,
+    /// The PC can generate frames for the game this device plays (`session.frame_generation`).
+    pub frame_generation: bool,
     /// This device manages the guests of its game (`session.guests`).
     pub guests: bool,
     /// Quick Suspend, as the host offers it: Some(false) offers Suspend game, Some(true) Resume
@@ -207,6 +209,9 @@ pub fn offers(a: &Available) -> Vec<Offer> {
     offers.push(Offer::action("picture"));
     if let Some(on) = a.color_lut {
         offers.push(Offer::switch("color_lut", on));
+    }
+    if a.frame_generation {
+        offers.push(Offer::action("frame_generation"));
     }
     if a.host_audio {
         // The PC's night mode and headphone surround draw as one group.

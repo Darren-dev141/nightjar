@@ -153,4 +153,13 @@
     <string name="stream_menu_hint_connecting">Oyunda: %1$s</string>
     <string name="stream_no_controller">Bağlı kumanda yok. Oyunların çoğu kumanda ister: kabloyla bağlayın veya TV’nin Bluetooth ayarlarından eşleştirin.</string>
     <string name="stream_controller_lost">Kumandanın bağlantısı kesildi. Pilini kontrol edip yeniden açın veya başka bir kumanda bağlayın.</string>
+    <string name="frame_generation_title">Kare oluştur</string>
+    <string name="frame_generation_base">Oyunun kare hızı</string>
+    <string name="frame_generation_half">Yarısı (%1$s fps)</string>
+    <string name="frame_generation_base_hint">Bilgisayar oyunu bu kare hızında tutar. Gerisini Lossless Scaling tamamlar.</string>
+    <string name="frame_generation_not_allowed">Bunu değiştirmek için Rubylight konsolunda bu cihaza “Ana bilgisayar denetimi” iznini verin.</string>
+    <string name="frame_generation_starting">Lossless Scaling bilgisayarda başlatılıyor…</string>
+    <string name="frame_generation_on">Lossless Scaling ile %1$d fps’ye kadar</string>
+    <string name="frame_generation_next_start">Oyun bir sonraki başlatılışında uygulanır</string>
+    <string name="frame_generation_failed">Lossless Scaling bilgisayarda çalışmıyor, bu yüzden kare oluşturma kapalı.</string>
 </resources>

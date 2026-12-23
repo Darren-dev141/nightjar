@@ -40,6 +40,17 @@ pub fn stream_mode(settings: &Settings, display: Display) -> (u32, u32, u32, u32
     nightjar_desktop_config::stream_types::stream_mode(settings, display)
 }
 
+/// The screen's rate the PC is told, x 100, or 0 where the stream may not run at the one the
+/// desktop reported: exclusive Fullscreen and a stream straight to the display (`kms_planes`)
+/// pick a mode of their own.
+pub(super) fn screen_rate_x100(settings: &Settings, display: Display, kms_planes: bool) -> u32 {
+    if kms_planes || settings.window_mode == config::WindowMode::Fullscreen {
+        0
+    } else {
+        display.told_refresh_x100()
+    }
+}
+
 /// The bitrate a stream starts at: the chosen one, or the default for its size and frame rate. A
 /// PyroWave stream (intra-only, it breaks up at the conventional default) starts at PyroWave's own
 /// default instead, within `link_mbps` (the wired link toward the PC, 0 when unknown as in the

@@ -82,6 +82,7 @@
     "wifi_keep_awake": "unsupported",
     "privacy_curtain": "unknown",
     "monitor_switch": "unknown",
+    "frame_generation": "unknown",
     "dvr_download": "unknown",
     "workstation_agent": "unknown",
     "game_updates": "unknown",

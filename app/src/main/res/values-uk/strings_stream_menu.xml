@@ -153,4 +153,13 @@
     <string name="stream_menu_hint_connecting">У грі: %1$s</string>
     <string name="stream_no_controller">Контролер не під’єднано. Для більшості ігор він потрібен: під’єднайте його кабелем або створіть пару в налаштуваннях Bluetooth телевізора.</string>
     <string name="stream_controller_lost">Контролер від’єднався. Перевірте заряд і ввімкніть його знову або під’єднайте інший.</string>
+    <string name="frame_generation_title">Генерувати кадри</string>
+    <string name="frame_generation_base">Частота кадрів гри</string>
+    <string name="frame_generation_half">Половина (%1$s fps)</string>
+    <string name="frame_generation_base_hint">ПК утримує гру на цій частоті кадрів. Решту додає Lossless Scaling.</string>
+    <string name="frame_generation_not_allowed">Щоб змінити це, дозвольте цьому пристрою керування хостом у консолі Rubylight.</string>
+    <string name="frame_generation_starting">Lossless Scaling запускається на ПК…</string>
+    <string name="frame_generation_on">До %1$d fps з Lossless Scaling</string>
+    <string name="frame_generation_next_start">Застосується під час наступного запуску гри</string>
+    <string name="frame_generation_failed">Lossless Scaling не працює на ПК, тому кадри не генеруються.</string>
 </resources>

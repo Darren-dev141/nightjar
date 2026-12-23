@@ -262,6 +262,10 @@ impl Evidence {
             Value::from(self.monitor_switch_offered),
         );
         map.insert(
+            "frameGenerationOffered".into(),
+            Value::from(self.frame_generation_offered),
+        );
+        map.insert(
             "dvrDownloadOffered".into(),
             Value::from(self.dvr_download_offered),
         );
@@ -444,6 +448,7 @@ impl Evidence {
             screen_change_version: opt_i32("screenChangeVersion", -1)?,
             privacy_curtain_offered: opt_bool("privacyCurtainOffered")?,
             monitor_switch_offered: opt_bool("monitorSwitchOffered")?,
+            frame_generation_offered: opt_bool("frameGenerationOffered")?,
             dvr_download_offered: opt_bool("dvrDownloadOffered")?,
             workstation_agent_offered: opt_bool("workstationAgentOffered")?,
             game_updates_offered: opt_bool("gameUpdatesOffered")?,

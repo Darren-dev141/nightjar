@@ -1123,6 +1123,7 @@ fn connect(
         audio,
         supported_video_formats: formats,
         client_refresh_rate_x100: (fps * 100) as i32,
+        screen_rate_x100: settings.screen_rate_x100,
         color_space: if hdr {
             COLORSPACE_REC_2020
         } else {

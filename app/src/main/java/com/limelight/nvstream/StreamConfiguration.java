@@ -34,6 +34,7 @@ public class StreamConfiguration {
     private int launchRefreshRate;
     private int launchRefreshRateX100;
     private int clientRefreshRateX100;
+    private int screenRateX100;
     private boolean virtualDisplay;
     private int virtualDisplayScale = 100;
     // The virtual display's Windows scale (rlDisplayScale); 0 keeps the PC's own.
@@ -280,6 +281,12 @@ public class StreamConfiguration {
 
         public StreamConfiguration.Builder setClientRefreshRateX100(int refreshRateX100) {
             config.clientRefreshRateX100 = refreshRateX100;
+            return this;
+        }
+
+        /** The rate x 100 the screen shows the stream at, apart from the stream's own; 0 when it shows none. */
+        public StreamConfiguration.Builder setScreenRateX100(int screenRateX100) {
+            config.screenRateX100 = screenRateX100;
             return this;
         }
 
@@ -561,6 +568,10 @@ public class StreamConfiguration {
 
     public int getClientRefreshRateX100() {
         return clientRefreshRateX100;
+    }
+
+    public int getScreenRateX100() {
+        return screenRateX100;
     }
 
     public boolean getVirtualDisplay() {

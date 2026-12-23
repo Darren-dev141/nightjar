@@ -1300,6 +1300,7 @@ fn privacy_curtain_monitor_switch_and_dvr_download_are_capability_gated_with_vie
     for (feature, wire_name) in [
         (Feature::PrivacyCurtain, r#""session.privacy_curtain""#),
         (Feature::MonitorSwitch, r#""session.monitor_switch""#),
+        (Feature::FrameGeneration, r#""session.frame_generation""#),
         (Feature::DvrDownload, r#""stream.dvr.download""#),
     ] {
         // Before GET /capabilities answers, native features stay Unknown (never Supported).
@@ -1345,6 +1346,7 @@ fn privacy_curtain_monitor_switch_and_dvr_download_are_capability_gated_with_vie
         for feature in [
             Feature::PrivacyCurtain,
             Feature::MonitorSwitch,
+            Feature::FrameGeneration,
             Feature::DvrDownload,
             Feature::WorkstationAgent,
         ] {

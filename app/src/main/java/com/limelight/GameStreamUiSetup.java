@@ -101,6 +101,14 @@ final class GameStreamUiSetup {
         return Math.round(desiredRefreshRate * 100);
     }
 
+    /**
+     * The rate x 100 the screen can show this stream at: what the app asks it for, which with VRR can
+     * be a rate chosen in Settings, and never more than the screen has.
+     */
+    static int screenRateX100(float askedHz, float panelMaxHz) {
+        return Math.round(100 * (panelMaxHz > 0 ? Math.min(askedHz, panelMaxHz) : askedHz));
+    }
+
     static boolean onCreate(Game game, GameConnection conn, Bundle savedInstanceState) {
         game.grabbedInput = false;
         if (savedInstanceState != null) {
@@ -468,6 +476,8 @@ final class GameStreamUiSetup {
                 .setPlayStationGamepadMask(playStationGamepadMask)
                 .setEmulatedController(game.prefConfig.emulatedController)
                 .setClientRefreshRateX100(clientRefreshRateX100(launchRefreshRateX100, streamRefreshRate, game.desiredRefreshRate))
+                .setScreenRateX100(mediaStream && !smallStream
+                        ? screenRateX100(game.desiredRefreshRate, game.panelMaxRefreshRate) : 0)
                 .setVirtualDisplay(!smallStream && game.prefConfig.virtualDisplay, game.prefConfig.virtualDisplayScale)
                 .setVirtualDisplayDpi(game.prefConfig.virtualDisplayDpi)
                 .setImageEnhancements(game.prefConfig.rtxHdr, game.prefConfig.rtxVideo)

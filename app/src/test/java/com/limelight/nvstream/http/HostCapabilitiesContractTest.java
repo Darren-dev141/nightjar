@@ -115,6 +115,7 @@ public class HostCapabilitiesContractTest {
             case WIFI_KEEP_AWAKE: return "wifi_keep_awake";
             case PRIVACY_CURTAIN: return "privacy_curtain";
             case MONITOR_SWITCH: return "monitor_switch";
+            case FRAME_GENERATION: return "frame_generation";
             case DVR_DOWNLOAD: return "dvr_download";
             case WORKSTATION_AGENT: return "workstation_agent";
             case GAME_UPDATES: return "game_updates";

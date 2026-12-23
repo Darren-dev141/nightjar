@@ -1,0 +1,221 @@
+package com.limelight.ui;
+
+import android.content.Context;
+import android.widget.LinearLayout;
+
+import com.limelight.LimeLog;
+import com.limelight.R;
+import com.limelight.nativeapi.NativeApiClient;
+import com.limelight.nativeapi.NativeApiException;
+import com.limelight.nativeapi.NativeFrameGeneration;
+import com.limelight.nvstream.http.NvApp;
+import com.limelight.ui.StreamMenu.Entry;
+import com.limelight.ui.StreamMenu.Item;
+import com.limelight.ui.StreamMenu.Options;
+import com.limelight.ui.StreamMenu.Section;
+
+import java.util.List;
+import java.util.function.IntConsumer;
+
+/**
+ * Generated frames on the Control Center's Picture page, as on the desktop and the TV: a switch for Lossless Scaling on the
+ * PC, how it stands, and the frame rate the PC holds the game at. The PC decides and keeps the choice for the game
+ * ({@link NativeFrameGeneration}). Reads and requests run on the stream's native menu thread; while Lossless Scaling starts
+ * the PC is asked again, so the menu shows how that ended.
+ */
+public final class StreamMenuFrameGeneration {
+    /** Lossless Scaling waits for the game's window, which can take a while to come: looked at this often, for this long. */
+    static final long LOOK_MS = 1000;
+    static final int LOOKS = 120;
+
+    /** What the section needs from the stream. */
+    public interface Host {
+        /** The PC has Lossless Scaling and this device streams a game of its own. */
+        boolean offered();
+
+        /** The stream's native API client; null when there is none. */
+        NativeApiClient client();
+
+        /** Runs {@code task} on the native menu thread after {@code delayMs}; false once the stream is over. */
+        boolean background(Runnable task, long delayMs);
+
+        /** Runs {@code task} on the UI thread unless the stream's screen is closing. */
+        void ui(Runnable task);
+
+        /** Shows a line over the stream. */
+        void say(CharSequence text);
+
+        /** An open stream menu shows the new state. */
+        void refreshMenu();
+
+        /** Lets the player pick one of {@code names}, {@code current} chosen now. */
+        void pick(CharSequence title, CharSequence[] names, int current, IntConsumer picked);
+    }
+
+    private final Context context;
+    private final Host host;
+    // What the PC last said, null until it answered. UI thread, like all below.
+    private NativeFrameGeneration state;
+    // The switch as asked for, until the PC answers.
+    private Boolean asked;
+    // The newest question: an older one's answer, or another stream's, is not heard any more.
+    private long newest;
+
+    public StreamMenuFrameGeneration(Context context, Host host) {
+        this.context = context;
+        this.host = host;
+    }
+
+    /** Another stream, or none. */
+    public void reset() {
+        newest++;
+        state = null;
+        asked = null;
+    }
+
+    /** The menu has the switch. */
+    public boolean shown() {
+        return state != null && state.shown;
+    }
+
+    private boolean on() {
+        return asked != null ? asked : state != null && state.on;
+    }
+
+    /** Adds the switch, once the PC said there is something to switch. */
+    static void addTo(List<Entry> entries, Options o) {
+        if (o.role != NvApp.Role.STREAM || o.frameGeneration == null || !o.frameGeneration.shown()) return;
+        entries.add(StreamMenuCatalog.entry(Section.QUALITY, Item.FRAME_GENERATION, R.string.frame_generation_title,
+                R.drawable.ic_speed, o.frameGeneration.on()));
+    }
+
+    /** What stands under the page's other rows; a page showing something else is drawn again. */
+    String rowsKey() {
+        return shown() ? note() + '|' + base() : null;
+    }
+
+    private String note() {
+        if (state.failed()) {
+            String failed = context.getString(R.string.frame_generation_failed);
+            return state.message == null ? failed : failed + "\n" + state.message;
+        }
+        String how = state.on ? how() : "";
+        if (state.canChange) return how;
+        String may = context.getString(R.string.frame_generation_not_allowed);
+        return how.isEmpty() ? may : how + "\n" + may;
+    }
+
+    private String how() {
+        switch (state.note) {
+            case "starting": return context.getString(R.string.frame_generation_starting);
+            case "on": return context.getString(R.string.frame_generation_on, state.targetFps);
+            case "next_start": return context.getString(R.string.frame_generation_next_start);
+            default: return "";
+        }
+    }
+
+    private String base() {
+        return state.bases().length == 0 ? "" : name(state.baseFps);
+    }
+
+    private String name(int base) {
+        return base == NativeFrameGeneration.HALF ? context.getString(R.string.frame_generation_half, state.half)
+                : context.getString(R.string.stream_tip_fps, String.valueOf(base));
+    }
+
+    /** Draws how it stands and the game's own frame rate; {@code host} runs the row. */
+    void addRows(ControlCenterPage view, StreamMenuModulePage.Host page) {
+        String note = note();
+        String base = base();
+        if (note.isEmpty() && base.isEmpty()) return;
+        LinearLayout group = view.addRowGroup();
+        if (!base.isEmpty()) {
+            Entry entry = StreamMenuCatalog.action(Section.QUALITY, Item.GAME_FRAME_RATE, R.string.frame_generation_base,
+                    R.drawable.ic_speed);
+            MenuRow row = view.addStatusRow(group, context.getString(R.string.frame_generation_base), base, null);
+            page.put(entry, row);
+            row.setOnClickListener(pressed -> page.choose(entry));
+            view.addNote(group, context.getString(R.string.frame_generation_base_hint), false);
+        }
+        if (!note.isEmpty()) view.addNote(group, note, state.failed());
+    }
+
+    /** Reads how it stands, as the menu opens. Not while a change is on its way: its answer comes. */
+    public void refresh() {
+        if (host.offered() && asked == null) ask(null, 0, LOOKS);
+    }
+
+    /** The switch, pressed. */
+    public void toggle() {
+        if (!shown() || asked != null) return;
+        change(!on(), state.baseFps);
+    }
+
+    /** The game's own frame rate, pressed. */
+    public void chooseBase() {
+        if (!shown() || asked != null) return;
+        int[] bases = state.bases();
+        if (bases.length == 0) return;
+        CharSequence[] names = new CharSequence[bases.length];
+        int current = -1;
+        for (int i = 0; i < bases.length; i++) {
+            names[i] = name(bases[i]);
+            if (bases[i] == state.baseFps) current = i;
+        }
+        int chosen = current;
+        host.pick(context.getString(R.string.frame_generation_base), names, current, picked -> {
+            if (picked != chosen && asked == null && shown()) change(true, bases[picked]);
+        });
+    }
+
+    private void change(boolean on, int baseFps) {
+        if (!state.canChange) {
+            host.say(context.getString(R.string.frame_generation_not_allowed));
+            return;
+        }
+        asked = on;
+        if (!ask(client -> client.setFrameGeneration(on, baseFps), 0, LOOKS)) asked = null;
+        host.refreshMenu();
+    }
+
+    private interface Change {
+        NativeFrameGeneration send(NativeApiClient client) throws NativeApiException;
+    }
+
+    // Without a change it only reads.
+    private boolean ask(Change change, long delayMs, int looks) {
+        NativeApiClient client = host.client();
+        if (client == null) return false;
+        long question = ++newest;
+        return host.background(() -> {
+            NativeFrameGeneration answer = null;
+            String failure = null;
+            try {
+                answer = change != null ? change.send(client) : client.frameGeneration();
+            } catch (NativeApiException | RuntimeException e) {
+                failure = e.getMessage() != null ? e.getMessage() : e.toString();
+            }
+            NativeFrameGeneration heard = answer;
+            String failed = failure;
+            host.ui(() -> {
+                if (question == newest) answered(heard, failed, looks);
+            });
+        }, delayMs);
+    }
+
+    private void answered(NativeFrameGeneration answer, String failure, int looks) {
+        boolean changed = asked != null;
+        asked = null;
+        if (answer == null) {
+            LimeLog.warning("Generated frames: " + failure);
+            // The menu stays as it was last known.
+            if (changed) host.say(context.getString(R.string.stream_host_action_failed, failure));
+        } else {
+            boolean waited = changed || state != null && state.starting();
+            state = answer;
+            if (waited && answer.failed()) host.say(context.getString(R.string.frame_generation_failed));
+            if (answer.starting() && looks > 0) ask(null, LOOK_MS, looks - 1);
+        }
+        host.refreshMenu();
+    }
+}

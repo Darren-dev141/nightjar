@@ -27,6 +27,10 @@ pub const ANNOUNCE_ATTRIBUTE: &str = "x-nv-video[0].packetSize";
 /// uses small values (e.g. 256 KiB on constrained Android TV kernels) to cap keyframe bursts
 /// and packet pacing without adding latency to healthy large-buffer clients.
 pub const RECV_BUF_KIB_ATTRIBUTE: &str = "x-rl-video[0].recvBufKiB";
+/// ANNOUNCE attribute: the refresh rate of the screen that shows the stream, times 100. Sent only
+/// by a client that knows it. Not `x-nv-video[0].clientRefreshRateX100`, which clients also use
+/// for the stream's own exact rate. A Rubylight host generates frames no faster than this.
+pub const SCREEN_RATE_X100_ATTRIBUTE: &str = "x-rl-video[0].screenRateX100";
 
 /// The largest video packet a path whose interface MTU is `mtu` bytes offers, or 0 unless that is
 /// above 1500 bytes. A 1500-byte path (Wi-Fi, a tunnel, a failed lookup's fallback) offers nothing:

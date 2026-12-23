@@ -86,6 +86,7 @@ impl<'a> App<'a> {
         if self.running.is_some() && self.overlay.curtain.is_none() {
             self.poll_guests();
             self.poll_doctor();
+            self.poll_frame_generation();
         }
         if self.streaming_input()
             && self.pads.mouse_active()

@@ -117,6 +117,8 @@ public final class HostCapabilities {
         WIFI_KEEP_AWAKE(0),
         PRIVACY_CURTAIN(0),
         MONITOR_SWITCH(0),
+        /** Native session.frame_generation: the PC has Lossless Scaling and takes the running game's choice. */
+        FRAME_GENERATION(0),
         DVR_DOWNLOAD(0),
         WORKSTATION_AGENT(0),
         GAME_UPDATES(0),

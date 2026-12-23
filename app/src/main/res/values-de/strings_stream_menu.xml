@@ -156,4 +156,13 @@
     <string name="stream_menu_hint_connecting">Im Spiel: %1$s</string>
     <string name="stream_no_controller">Kein Controller verbunden. Die meisten Spiele brauchen einen: Schließe ihn an oder kopple ihn in den Bluetooth-Einstellungen des Fernsehers.</string>
     <string name="stream_controller_lost">Der Controller wurde getrennt. Prüfe seinen Akku und schalte ihn wieder ein oder verbinde einen anderen.</string>
+    <string name="frame_generation_title">Bilder erzeugen</string>
+    <string name="frame_generation_base">Bildrate des Spiels</string>
+    <string name="frame_generation_half">Hälfte (%1$s FPS)</string>
+    <string name="frame_generation_base_hint">Der PC hält das Spiel auf dieser Bildrate. Lossless Scaling ergänzt den Rest.</string>
+    <string name="frame_generation_not_allowed">Um das zu ändern, erlaube diesem Gerät in der Rubylight-Konsole die „Host-Steuerung“.</string>
+    <string name="frame_generation_starting">Lossless Scaling startet auf dem PC …</string>
+    <string name="frame_generation_on">Bis zu %1$d FPS mit Lossless Scaling</string>
+    <string name="frame_generation_next_start">Gilt ab dem nächsten Start des Spiels</string>
+    <string name="frame_generation_failed">Lossless Scaling läuft auf dem PC nicht. Es werden keine Bilder erzeugt.</string>
 </resources>

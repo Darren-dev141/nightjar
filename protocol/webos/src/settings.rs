@@ -89,6 +89,8 @@ pub struct StreamOptions {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
+    /// The panel's rate x 100 where the TV reported it, else 0.
+    pub screen_rate_x100: u32,
     pub bitrate_kbps: u32,
     pub codec: Codec,
     pub hdr: bool,
@@ -130,6 +132,7 @@ impl StreamOptions {
             width,
             height,
             fps,
+            screen_rate_x100: display.told_refresh_x100(),
             bitrate_kbps,
             codec,
             hdr: settings.hdr,
@@ -327,6 +330,16 @@ mod tests {
         };
         let options = StreamOptions::from_settings(&off, tv_display(None, None, None), false);
         assert!(options.emulated_controller.is_empty());
+    }
+
+    #[test]
+    fn the_pc_is_told_the_panels_rate_only_when_the_tv_reported_one() {
+        let told = |hz| {
+            let display = tv_display(Some((3840, 2160)), hz, Some(8));
+            StreamOptions::from_settings(&Settings::default(), display, false).screen_rate_x100
+        };
+        assert_eq!(told(Some(120)), 12000);
+        assert_eq!(told(None), 0);
     }
 
     #[test]

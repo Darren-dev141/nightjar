@@ -154,6 +154,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_startConnecti
     receive_coalescing: jboolean,
     decode_queue_bound: jint,
     wifi_keep_awake_requested: jboolean,
+    screen_rate_x100: jint,
 ) -> jint {
     let Some(bridge) = bridge::get() else {
         platform::error("RustBridge.startConnection before init");
@@ -202,6 +203,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_startConnecti
     stream.pyrowave_pace_mbps = pyrowave_pace_mbps.max(0);
     stream.client_wireless = client_wireless == JNI_TRUE;
     stream.wifi_keepawake = wifi_keep_awake_requested == JNI_TRUE;
+    stream.screen_rate_x100 = screen_rate_x100.max(0) as u32;
     stream.audio_passthrough = extras::audio_passthrough(audio_passthrough);
     stream.hdr_format = hdr_format as u8 & rubylight_protocol::hdr::ALL;
     // Java adds the flag when its Dolby Vision decoder takes the stream full range.
