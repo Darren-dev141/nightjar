@@ -1,2 +1,2 @@
 ## en
-- When the PC switches Windows sessions mid-stream (signing in from "I forgot my PIN", switching user), Nightjar reconnects on its own and starts the game again, if the PC's Rubylight host says it restarted for that reason.
+- A stream now comes back and starts its game again when signing in moves Windows to another session, for example after "I forgot my PIN". Thanks to **sparky3387** (@sparky3387, #350).
