@@ -22,8 +22,12 @@ final class SplitStage {
     private final GameSplitSide game;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ArrayDeque<Runnable> waiting = new ArrayDeque<>();
-    private final Runnable giveUp = () -> inHalf(this::runWaiting);
     private SplitOverlay screen;
+    /** The wait is over. If the screen came at that very moment, dialogs stand on it all the same: under it nobody could touch them. */
+    private final Runnable giveUp = () -> {
+        if (screen != null) runWaiting();
+        else inHalf(this::runWaiting);
+    };
     /** What opens now opens in the side's half: {@link #inHalf(Runnable)}. */
     private boolean inHalf;
 

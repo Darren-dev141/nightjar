@@ -19,11 +19,15 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowInputDevice;
 import org.robolectric.shadows.ShadowLooper;
+import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.lang.reflect.Proxy;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -400,6 +404,31 @@ public class SplitSideInputTest {
             SplitOverlayFirst late = Robolectric.buildActivity(SplitOverlayFirst.class).get();
             stage.opened(late);
             assertTrue("it would lie over both games", late.isFinishing());
+        } finally {
+            cleanupRecovery(side);
+        }
+    }
+
+    /** If that screen comes just as the wait for it ends, the dialog stands on it and not under it. */
+    @Test public void aDialogStandsOnTheScreenThatComesAsTheWaitEnds() {
+        GameSplitFirst side = streamingSide();
+        try {
+            Dialog menu = new Dialog(side);
+            side.splitStage.with(() -> side.menuActions.showStreamDialog(menu));
+            ActivityController<SplitOverlayFirst> opening = Robolectric.buildActivity(SplitOverlayFirst.class).create();
+            SplitOverlayFirst screen = opening.get();
+            // The wait runs out while Android attaches the screen: its end is due before the step the screen posts for the dialog.
+            Window.Callback own = screen.getWindow().getCallback();
+            screen.getWindow().setCallback((Window.Callback) Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[] {Window.Callback.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("onAttachedToWindow")) ShadowSystemClock.advanceBy(Duration.ofSeconds(4));
+                        return method.invoke(own, args);
+                    }));
+            opening.start().postCreate(null).resume().visible();
+            ShadowLooper.idleMainLooper();
+            assertTrue(menu.isShowing());
+            assertFalse(screen.isFinishing());
+            assertSame(standsOn(screen.getWindow()), standsOn(menu.getWindow()));
         } finally {
             cleanupRecovery(side);
         }
