@@ -634,7 +634,8 @@ fn quick_suspend_goes_both_ways_only_once_announced() {
         bare.send(ClientMessage::QuickSuspend(request)),
         Err(SendError::Unsupported)
     );
-    bare.handle_datagram(t0, &from_host(1, 0x554B, &refused.encode()))
+    let (frame, len) = refused.encode();
+    bare.handle_datagram(t0, &from_host(1, 0x554B, &frame[..len]))
         .unwrap();
     assert_eq!(bare.take_events(), []);
 }
