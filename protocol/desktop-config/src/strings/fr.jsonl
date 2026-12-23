@@ -344,7 +344,7 @@
 ["Waiting for video", "En attente de la vidéo"]
 ["Quick resume", "Reprise rapide"]
 ["Input-only on any PC", "Saisie uniquement sur tout PC"]
-["Input-only", "Input-only"]
+["Input-only", "Saisie uniquement"]
 ["Video still streams at the smallest size, about {} Mbit/s ({} MB an hour), but isn’t shown", "La vidéo est toujours diffusée à la plus petite taille, environ {0} Mbit/s ({1} Mo par heure), mais n’est pas affichée"]
 ["Pair with this PC first", "Associez d’abord ce PC"]
 ["Allow viewing streams for this device on the PC", "Autorisez la visualisation des streams pour cet appareil sur le PC"]

@@ -519,7 +519,6 @@ const SAME_IN_ENGLISH: &[&str] = &[
     "Headset",
     "Overlay",
     "Frame pacing",
-    "Input-only",
     "Mouse",
     "Display ({} Hz)",
     "X / West",
