@@ -1241,16 +1241,22 @@ public class JniWorkSessionBridgeTest {
         nativeBridge.controlReply = "{\"ok\":" + SNAPSHOT_WITH_SURFACES + "}";
         assertTrue(bridge.beginVideo(false));
         nativeBridge.pollReply = "{\"ok\":{\"event\":\"video_waiting\",\"service\":\"video\","
-                + "\"no_window\":true}}";
+                + "\"no_window\":true,\"no_picture\":null}}";
         bridge.pollTransportEvent();
         assertFalse(bridge.isNegotiationInFlight());
         assertTrue(bridge.isConnected());
         assertTrue(bridge.isVideoLive());
         assertTrue(bridge.isNoWindowOpen());
+        assertNull(bridge.noPicture());
+
+        nativeBridge.pollReply = "{\"ok\":{\"event\":\"none\",\"no_picture\":\"refused\"}}";
+        bridge.pollTransportEvent();
+        assertFalse(bridge.isNoWindowOpen());
+        assertEquals("refused", bridge.noPicture());
 
         nativeBridge.pollReply = "{\"ok\":{\"event\":\"none\"}}";
         bridge.pollTransportEvent();
-        assertFalse(bridge.isNoWindowOpen());
+        assertNull(bridge.noPicture());
     }
 
     @Test public void wheelPenCapabilitiesClipboardImageMicrophoneAndFilesForwardStrictly()

@@ -52,4 +52,8 @@
     <string name="ws_toolbar_agent_killed">KI-AGENT GESTOPPT – Not-Aus aktiv</string>
     <string name="ws_window_failing">Der PC kann eines deiner Fenster gerade nicht zeigen. Nightjar versucht es weiter.</string>
     <string name="ws_no_window">In der Arbeitsstation ist kein Fenster offen</string>
+    <string name="ws_no_picture_refused">Der PC kann die Arbeitsstation gerade nicht zeigen. Nightjar versucht es weiter. Kommt kein Bild, starte die Arbeitsstation neu.</string>
+    <string name="ws_no_picture_answer">Nightjar kann die Antwort des PCs nicht nutzen, deshalb zeigt die Arbeitsstation kein Bild. Nightjar versucht es weiter. Kommt keins, aktualisiere Nightjar und die Streaming-App des PCs.</string>
+    <string name="ws_no_picture_not_shown">Der PC sendet das Bild der Arbeitsstation, aber dieses Gerät kann es nicht zeigen. Aktualisiere Nightjar oder installiere es neu. Den Grund nennt sein Protokoll.</string>
+    <string name="ws_no_picture_none_came">Die Arbeitsstation ist verbunden, aber vom PC kam noch kein Bild. Nightjar wartet weiter. Kommt keins, trenne die Verbindung und verbinde dich neu.</string>
 </resources>

@@ -383,6 +383,15 @@ public interface WorkSessionBridge {
         return false;
     }
 
+    /**
+     * Why Work shows no picture: {@code refused}, {@code useless_answer}, {@code not_shown} or
+     * {@code none_came}. Null while one shows or is still on its way, or no window is open.
+     */
+    @Nullable
+    default String noPicture() {
+        return null;
+    }
+
     /** True when a negotiated {@code RWBN} kind 5/6 video receiver is active. */
     default boolean isVideoLive() {
         return false;

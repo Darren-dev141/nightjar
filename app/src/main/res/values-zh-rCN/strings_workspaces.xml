@@ -52,4 +52,8 @@
     <string name="ws_toolbar_agent_killed">AI 代理已停止 — 紧急停止已启用</string>
     <string name="ws_window_failing">电脑目前无法显示你的其中一个窗口。Nightjar 会继续尝试。</string>
     <string name="ws_no_window">工作站中没有打开的窗口</string>
+    <string name="ws_no_picture_refused">电脑目前无法显示工作站。Nightjar 会继续尝试。如果一直没有画面，请重启工作站。</string>
+    <string name="ws_no_picture_answer">Nightjar 无法使用电脑的回应，因此工作站没有画面。它会继续尝试。如果一直没有画面，请更新 Nightjar 和电脑的串流应用。</string>
+    <string name="ws_no_picture_not_shown">电脑正在发送工作站的画面，但此设备无法显示。请更新或重新安装 Nightjar。原因记录在它的日志中。</string>
+    <string name="ws_no_picture_none_came">工作站已连接，但电脑还没有发来画面。Nightjar 会继续等待。如果一直没有画面，请断开连接后重新连接。</string>
 </resources>

@@ -52,4 +52,8 @@
     <string name="ws_toolbar_agent_killed">AGENT AI ZATRZYMANY — Wyłącznik awaryjny aktywny</string>
     <string name="ws_window_failing">Komputer nie może teraz pokazać jednego z okien. Nightjar próbuje dalej.</string>
     <string name="ws_no_window">Brak otwartego okna na stacji roboczej</string>
+    <string name="ws_no_picture_refused">Komputer nie może teraz pokazać stacji roboczej. Nightjar próbuje dalej. Jeśli obraz się nie pojawi, uruchom stację ponownie.</string>
+    <string name="ws_no_picture_answer">Nightjar nie może użyć odpowiedzi komputera, dlatego stacja robocza nie pokazuje obrazu. Próbuje dalej. Jeśli obraz się nie pojawi, zaktualizuj Nightjar i aplikację do strumieniowania na komputerze.</string>
+    <string name="ws_no_picture_not_shown">Komputer wysyła obraz stacji roboczej, ale to urządzenie nie może go pokazać. Zaktualizuj Nightjar lub zainstaluj go ponownie. Przyczynę podają jego logi.</string>
+    <string name="ws_no_picture_none_came">Stacja robocza jest połączona, ale z komputera nie dotarł jeszcze obraz. Nightjar czeka dalej. Jeśli obraz się nie pojawi, rozłącz się i połącz ponownie.</string>
 </resources>

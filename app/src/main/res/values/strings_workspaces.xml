@@ -52,4 +52,8 @@
     <string name="ws_toolbar_agent_killed">AI AGENT STOPPED — Kill switch active</string>
     <string name="ws_window_failing">The PC can’t show one of your windows right now. Nightjar keeps trying.</string>
     <string name="ws_no_window">No window open in Work</string>
+    <string name="ws_no_picture_refused">The PC can’t show Work right now. Nightjar keeps trying. If no picture comes, restart the workstation.</string>
+    <string name="ws_no_picture_answer">Nightjar can’t use the PC’s answer, so Work shows no picture. It keeps trying. If none comes, update Nightjar and the PC’s streaming app.</string>
+    <string name="ws_no_picture_not_shown">The PC sends the picture of Work, but this device can’t show it. Update Nightjar or install it again. Its log says why.</string>
+    <string name="ws_no_picture_none_came">Work is connected, but no picture has come from the PC yet. Nightjar keeps waiting. If none comes, disconnect and connect again.</string>
 </resources>

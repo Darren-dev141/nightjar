@@ -52,4 +52,8 @@
     <string name="ws_toolbar_agent_killed">AIエージェント停止 — 緊急停止が有効</string>
     <string name="ws_window_failing">PC は現在、ウィンドウの 1 つを表示できません。Nightjar が再試行を続けます。</string>
     <string name="ws_no_window">ワークステーションで開いているウィンドウはありません</string>
+    <string name="ws_no_picture_refused">PC は現在、ワークステーションを表示できません。Nightjar が再試行を続けます。映像が届かない場合は、ワークステーションを再起動してください。</string>
+    <string name="ws_no_picture_answer">Nightjar が PC の応答を利用できないため、ワークステーションの映像が表示されません。再試行は続きます。映像が届かない場合は、Nightjar と PC のストリーミングアプリを更新してください。</string>
+    <string name="ws_no_picture_not_shown">PC はワークステーションの映像を送信していますが、このデバイスでは表示できません。Nightjar を更新するか、インストールし直してください。理由は Nightjar のログに記録されています。</string>
+    <string name="ws_no_picture_none_came">ワークステーションに接続しましたが、PC からまだ映像が届いていません。Nightjar は待機を続けます。映像が届かない場合は、切断してから接続し直してください。</string>
 </resources>

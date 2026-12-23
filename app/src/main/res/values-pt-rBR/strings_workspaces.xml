@@ -52,4 +52,8 @@
     <string name="ws_toolbar_agent_killed">AGENTE DE IA PARADO — Parada de emergência ativa</string>
     <string name="ws_window_failing">O PC não consegue mostrar uma das suas janelas no momento. O Nightjar continua tentando.</string>
     <string name="ws_no_window">Nenhuma janela aberta na estação de trabalho</string>
+    <string name="ws_no_picture_refused">O PC não consegue mostrar a estação de trabalho no momento. O Nightjar continua tentando. Se nenhuma imagem chegar, reinicie a estação.</string>
+    <string name="ws_no_picture_answer">O Nightjar não consegue usar a resposta do PC, por isso a estação de trabalho não mostra imagem. Ele continua tentando. Se nenhuma chegar, atualize o Nightjar e o app de transmissão do PC.</string>
+    <string name="ws_no_picture_not_shown">O PC envia a imagem da estação de trabalho, mas este dispositivo não consegue mostrá-la. Atualize o Nightjar ou instale-o de novo. O log dele diz o motivo.</string>
+    <string name="ws_no_picture_none_came">A estação de trabalho está conectada, mas ainda não chegou nenhuma imagem do PC. O Nightjar continua esperando. Se nenhuma chegar, desconecte e conecte de novo.</string>
 </resources>

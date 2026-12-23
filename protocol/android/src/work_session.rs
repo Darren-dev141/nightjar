@@ -44,8 +44,10 @@ use nightjar_core::work_files::{
 use nightjar_core::work_input::{
     PEN_BUTTON_MASK, PEN_FLAG_MASK, PEN_MAX_PRESSURE, PEN_MAX_TILT, PenSample,
 };
+use nightjar_core::work_picture::{NoPicture, PictureWatch};
 use nightjar_core::work_video::{
-    LayoutRenewal, Negotiation as VideoNegotiation, Pending as VideoPending, Video as WorkVideo,
+    Error as VideoError, LayoutRenewal, Negotiation as VideoNegotiation, Pending as VideoPending,
+    Video as WorkVideo,
 };
 use nightjar_core::work_webauthn::{
     CancelReason as WebAuthnCancelReason, MAX_WEBAUTHN_PAYLOAD, Record as WebAuthnRecord,
@@ -64,6 +66,7 @@ use serde_json::json;
 
 use crate::hosts::base64_encode;
 use crate::native_api;
+use crate::platform::{self, Level};
 use crate::slab::{MutexSlab, lock};
 use crate::workspaces::WorkspaceRegistration;
 
@@ -470,6 +473,8 @@ struct WorkSessionState {
     wanted_workspace: bool,
     /// A window keeps failing and the player doesn't know yet.
     window_failing: bool,
+    /// Says why no picture shows.
+    picture: PictureWatch,
     file_transfers: BTreeMap<u64, ManagedFile>,
     file_preparations: BTreeMap<u64, FilePreparation>,
     cancelled_file_preparations: VecDeque<u64>,
@@ -502,6 +507,7 @@ impl WorkSessionState {
         self.keyframe_requested = false;
         self.layout_wanted = false;
         self.layout_renewal = LayoutRenewal::default();
+        self.picture = PictureWatch::default();
     }
 
     fn clear_video_queue(&mut self) {
@@ -714,6 +720,7 @@ impl WorkSessionState {
         let mut request_keyframe = received.request_keyframe;
         let mut queued = false;
         if let Some(picture) = received.picture {
+            self.picture.arrived(Instant::now());
             let revision = picture.revision();
             let surface_key = picture.surface();
             let surface = SurfaceKeyDto::from(surface_key);
@@ -773,6 +780,10 @@ impl WorkSessionState {
     }
 
     fn poll_projection(&mut self, event: &str, service: Option<String>) -> PollProjection {
+        // While Work is paused nobody polls.
+        if let Some(why) = self.picture.overdue(Instant::now(), true) {
+            log_picture(Level::Warn, why.line());
+        }
         let phase = phase_str(lock(&self.controller).session().phase()).to_owned();
         PollProjection {
             event: event.to_owned(),
@@ -782,6 +793,7 @@ impl WorkSessionState {
             request_keyframe: std::mem::take(&mut self.keyframe_requested),
             window_failing: std::mem::take(&mut self.window_failing),
             no_window: self.layout_renewal.no_window(),
+            no_picture: self.picture.why(),
             video_workspace: self.video.is_some() && self.video_workspace,
             negotiation_pending: channel_negotiation_pending(self),
         }
@@ -1033,6 +1045,9 @@ pub struct PollProjection {
     /// Work goes on without a window. The next one that opens shows by itself.
     #[serde(default)]
     pub no_window: bool,
+    /// Why no picture shows, unless Work only has no window.
+    #[serde(default)]
+    pub no_picture: Option<NoPicture>,
     #[serde(default)]
     pub video_workspace: bool,
     #[serde(default)]
@@ -1410,6 +1425,7 @@ pub fn open_session_with_binding(
         layout_renewal: LayoutRenewal::default(),
         wanted_workspace: false,
         window_failing: false,
+        picture: PictureWatch::default(),
         file_transfers: BTreeMap::new(),
         file_preparations: BTreeMap::new(),
         cancelled_file_preparations: VecDeque::new(),
@@ -2215,10 +2231,10 @@ fn finish_pending_video_reply(
     };
     let accepted = {
         let Some(channels) = state.channels.as_mut() else {
-            return refuse_video(state, pending.wanted_workspace);
+            return refuse_video(state, pending.wanted_workspace, VideoError::Unavailable);
         };
         let Ok(tls) = channels.transport().binding() else {
-            return refuse_video(state, pending.wanted_workspace);
+            return refuse_video(state, pending.wanted_workspace, VideoError::Unavailable);
         };
         let mut controller = lock(&state.controller);
         pending.negotiation.accept(&mut controller, tls, reply)
@@ -2234,6 +2250,9 @@ fn finish_pending_video_reply(
             // It starts with a keyframe: what the old one still asked for would only restart it.
             state.keyframe_requested = false;
             state.window_failing |= state.layout_renewal.accepted(&lock(&state.controller));
+            if state.picture.agreed(Instant::now()) {
+                log_picture(Level::Info, "the PC agreed to show it");
+            }
             if let Some(channels) = state.channels.as_mut() {
                 let mut controller = lock(&state.controller);
                 let _ = channels.sync(&mut controller);
@@ -2241,28 +2260,45 @@ fn finish_pending_video_reply(
             sync_local_routes_with_channels(state);
             ("video_bound", Some("video".to_owned()))
         }
-        Err(_) => {
+        Err(error) => {
             if pending.fallback_to_standard && begin_video_locked(state, false).is_ok() {
                 if let Some(standard) = state.pending_video_reply.as_mut() {
                     standard.wanted_workspace = pending.wanted_workspace;
                 }
                 return ("video_retrying", Some("video".to_owned()));
             }
-            refuse_video(state, pending.wanted_workspace)
+            refuse_video(state, pending.wanted_workspace, error)
         }
     }
 }
 
-/// The host refused a layout. The connection stays, with its sound, clipboard and files.
-/// A host before 8.1 closes it itself, which the next read shows.
+/// The host refused a layout, or its answer is no use here. The connection stays, with its sound,
+/// clipboard and files. A host before 8.1 closes it itself, which the next read shows.
 fn refuse_video(
     state: &mut WorkSessionState,
     wanted_workspace: bool,
+    error: VideoError,
 ) -> (&'static str, Option<String>) {
     let no_window = {
         let controller = lock(&state.controller);
         state.layout_renewal.refused(&controller, Instant::now())
     };
+    let why = if error == VideoError::Denied {
+        NoPicture::Refused
+    } else {
+        NoPicture::UselessAnswer
+    };
+    // The PC always has a desktop. Only app windows can all be closed.
+    if why == NoPicture::Refused && no_window && state.scope_raw != "desktop" {
+        state.picture.no_window();
+    } else if state.picture.failed(why) {
+        let line = format!(
+            "{} (request {}, {error:?})",
+            why.line(),
+            state.video_revision
+        );
+        log_picture(Level::Warn, &line);
+    }
     // A standalone snapshot can already have superseded the old binding.
     let shows_windows = state
         .video
@@ -2279,9 +2315,15 @@ fn refuse_video(
         state.wanted_workspace = wanted_workspace;
         return ("video_waiting", Some("video".to_owned()));
     }
+    // Nobody asks again.
+    state.picture.no_window();
     state.video = None;
     state.video_workspace = false;
     ("refused", Some("video".to_owned()))
+}
+
+fn log_picture(level: Level, line: &str) {
+    platform::log(level, &format!("Work: {line}"));
 }
 
 fn maybe_send_keyframe_request(state: &mut WorkSessionState) -> bool {
@@ -2766,6 +2808,7 @@ fn pause_for_resume(state: &mut WorkSessionState, deliberate: bool) -> PollProje
         request_keyframe: false,
         window_failing: false,
         no_window: false,
+        no_picture: None,
         video_workspace: false,
         negotiation_pending: false,
     }
@@ -3273,6 +3316,11 @@ pub fn control_channel(handle: i64, op_json: &str) -> Result<SessionSnapshotDto,
                         return Err("presented surface is not in the current snapshot".to_owned());
                     }
                     state.presented_surfaces.insert(key, revision);
+                    if let Some(took) = state.picture.shown(Instant::now()) {
+                        let line =
+                            format!("first picture {} ms after the PC's yes", took.as_millis());
+                        log_picture(Level::Info, &line);
+                    }
                 }
                 ChannelOp::VideoSurfaceBlanked {
                     window,
@@ -9014,6 +9062,7 @@ mod tests {
                 assert_eq!(poll.service.as_deref(), Some("video"));
             }
             assert_eq!(poll.no_window, refusals > 0 && layouts < 2);
+            assert_eq!(poll.no_picture, None, "no window is no fault");
             assert!(!poll.window_failing, "it was closed");
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -9021,6 +9070,75 @@ mod tests {
         assert!(surface_snapshot(opened.handle).unwrap().video_live);
 
         close_session(opened.handle, CloseReason::Disconnect).unwrap();
+        fixture.stop();
+    }
+
+    /// The PC always has its desktop, so a refusal isn't about windows.
+    #[test]
+    fn a_pc_that_refuses_its_desktop_is_named_until_it_agrees() {
+        let token = "android_work_desktop_refused";
+        let generation = 56u64;
+        let track = default_test_track((1u64 << 63) + 16, (1u64 << 63) + 8);
+        let tok = token.to_owned();
+        let fixture = LoopbackFixture::spawn_scripted(token, generation, move |mut transport| {
+            transport.receive().expect("first request");
+            let refused = transport.respond(|srv, raw, _| -> Result<(), WorkChannelError> {
+                srv.receive(&tok, generation, raw)?;
+                Err(WorkChannelError::Denied)
+            });
+            assert!(refused.is_err());
+            transport.receive().expect("second request");
+            let streams = transport
+                .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                    let verified = srv.receive(&tok, generation, raw)?;
+                    let (streams, reply) = verified.video([0x91; 16], &[track], &[], None)?;
+                    if !send(&reply) {
+                        return Err(WorkChannelError::Unavailable);
+                    }
+                    Ok(streams)
+                })
+                .expect("video bind");
+            transport
+                .send(&build_encrypted_rwvd_idr(
+                    generation,
+                    track.window,
+                    track.incarnation,
+                    &streams[0].key,
+                    1,
+                    1,
+                ))
+                .unwrap();
+            while transport.receive().is_ok() {}
+        });
+
+        let mut params = fixture.open_params(token, generation, Role::Control, false);
+        params.scope = "desktop".to_owned();
+        let handle = open_session(params).unwrap().handle;
+        begin_video(handle, false).expect("begin video");
+        let refused = poll_until(handle, "video_waiting");
+        assert_eq!(refused.no_picture, Some(NoPicture::Refused));
+        let json = serde_json::to_value(&refused).unwrap();
+        assert_eq!(json["no_picture"], "refused", "the name Java reads");
+
+        assert_eq!(poll_until(handle, "video_bound").no_picture, None);
+        let picture_due = || {
+            SESSIONS
+                .with(handle, |state| state.picture.is_due())
+                .unwrap()
+        };
+        poll_until(handle, "video");
+        assert!(picture_due(), "it arrived, but nothing shows it yet");
+        let revision = peek_video_frame(handle).unwrap().unwrap().revision;
+        let confirm = json!({
+            "op": "confirm_video_presented",
+            "window": track.window,
+            "incarnation": track.incarnation,
+            "revision": revision,
+        });
+        control_channel(handle, &confirm.to_string()).unwrap();
+        assert!(!picture_due());
+
+        close_session(handle, CloseReason::Disconnect).unwrap();
         fixture.stop();
     }
 

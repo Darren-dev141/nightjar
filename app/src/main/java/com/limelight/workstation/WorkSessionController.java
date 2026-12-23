@@ -3170,14 +3170,32 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
     }
 
+    /** Names the side Work's picture fails on and what helps. */
+    @Nullable
+    private String whyBlank(@Nullable String noPicture, boolean noWindow) {
+        if ("refused".equals(noPicture)) {
+            return str("ws_no_picture_refused", "The PC can’t show Work right now.");
+        }
+        if ("useless_answer".equals(noPicture)) {
+            return str("ws_no_picture_answer", "Nightjar can’t use the PC’s answer.");
+        }
+        if ("not_shown".equals(noPicture)) {
+            return str("ws_no_picture_not_shown", "This device can’t show the picture of Work.");
+        }
+        if ("none_came".equals(noPicture)) {
+            return str("ws_no_picture_none_came", "No picture has come from the PC yet.");
+        }
+        return noWindow ? str("ws_no_window", "No window open in Work") : null;
+    }
+
     private void syncLiveMediaGrants() {
         if (released || paused) return;
         boolean attached = bridge.isConnected() && state.hasAttachment()
                 && !state.isDetached() && !state.isBlocked() && !state.isEnded();
         boolean noWindow = attached && bridge.isNoWindowOpen();
         if (boundPrimarySurface != null) {
-            boundPrimarySurface.setBlankMessage(
-                    noWindow ? str("ws_no_window", "No window open in Work") : null);
+            boundPrimarySurface.setBlankMessage(attached ? whyBlank(bridge.noPicture(), noWindow)
+                    : null);
         }
         boolean inputReleased = state.isInputReleased();
         if (!attached) {

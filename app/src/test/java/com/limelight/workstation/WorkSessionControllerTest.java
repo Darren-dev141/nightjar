@@ -685,6 +685,37 @@ public class WorkSessionControllerTest {
     }
 
     @Test
+    public void aMissingPictureNamesTheSideAtFault() {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        host.primarySurfaceHost = new WorkSurfaceHost(app);
+        WorkSessionController controller = new WorkSessionController(
+                client(), bridge, certDer, host, Runnable::run, Runnable::run);
+        attachSession(controller);
+        android.widget.TextView message = host.primarySurfaceHost.blankMessage();
+        // A PC that refuses its desktop is no Work without a window.
+        bridge.noWindowOpen = true;
+        String[] reasons = {"refused", "useless_answer", "not_shown", "none_came"};
+        int[] texts = {
+                com.limelight.R.string.ws_no_picture_refused,
+                com.limelight.R.string.ws_no_picture_answer,
+                com.limelight.R.string.ws_no_picture_not_shown,
+                com.limelight.R.string.ws_no_picture_none_came,
+        };
+        for (int i = 0; i < reasons.length; i++) {
+            bridge.noPicture = reasons[i];
+            controller.pollTickOffMainForTest();
+            assertEquals(app.getString(texts[i]), message.getText().toString());
+            assertEquals(android.view.View.VISIBLE, message.getVisibility());
+        }
+
+        bridge.noPicture = null;
+        bridge.noWindowOpen = false;
+        controller.pollTickOffMainForTest();
+        assertEquals(android.view.View.GONE, message.getVisibility());
+    }
+
+    @Test
     public void reconnectableTransportLossKeepsTheHandleForResume() {
         bridge.reconnectSupported = true;
         WorkSessionController controller = controller();

@@ -52,4 +52,8 @@
     <string name="ws_toolbar_agent_killed">AI 에이전트 중지됨 — 긴급 중지 활성</string>
     <string name="ws_window_failing">지금 PC에서 창 하나를 표시할 수 없습니다. Nightjar가 계속 시도합니다.</string>
     <string name="ws_no_window">워크스테이션에 열린 창이 없습니다</string>
+    <string name="ws_no_picture_refused">지금 PC에서 워크스테이션을 표시할 수 없습니다. Nightjar가 계속 시도합니다. 화면이 나오지 않으면 워크스테이션을 다시 시작하세요.</string>
+    <string name="ws_no_picture_answer">Nightjar가 PC의 응답을 사용할 수 없어 워크스테이션 화면이 나오지 않습니다. 계속 시도합니다. 화면이 나오지 않으면 Nightjar와 PC 스트리밍 앱을 업데이트하세요.</string>
+    <string name="ws_no_picture_not_shown">PC가 워크스테이션 화면을 보내고 있지만 이 기기에서 표시할 수 없습니다. Nightjar를 업데이트하거나 다시 설치하세요. 이유는 Nightjar 로그에 있습니다.</string>
+    <string name="ws_no_picture_none_came">워크스테이션에 연결되었지만 PC에서 아직 화면이 오지 않았습니다. Nightjar가 계속 기다립니다. 화면이 오지 않으면 연결을 끊고 다시 연결하세요.</string>
 </resources>

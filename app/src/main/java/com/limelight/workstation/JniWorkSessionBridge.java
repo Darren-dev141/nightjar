@@ -542,6 +542,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     private volatile boolean lastKeyframeRequested;
     private final AtomicBoolean windowFailing = new AtomicBoolean();
     private volatile boolean noWindowOpen;
+    @Nullable private volatile String noPicture;
     private volatile boolean videoLive;
     private volatile boolean videoWorkspace;
     private volatile boolean inputLive;
@@ -792,8 +793,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                 lastEvent = pollEvent;
                 lastService = pollService;
                 lastKeyframeRequested = poll.optBoolean("request_keyframe", false);
-                if (poll.optBoolean("window_failing", false)) windowFailing.set(true);
-                noWindowOpen = poll.optBoolean("no_window", false);
+                readPictureState(poll);
                 Boolean negotiationPending = poll.has("negotiation_pending")
                         && !poll.isNull("negotiation_pending")
                         ? Boolean.valueOf(poll.optBoolean("negotiation_pending", false))
@@ -1588,8 +1588,7 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
                 lastEvent = event;
                 lastService = pollService;
                 lastKeyframeRequested = poll.optBoolean("request_keyframe", false);
-                if (poll.optBoolean("window_failing", false)) windowFailing.set(true);
-                noWindowOpen = poll.optBoolean("no_window", false);
+                readPictureState(poll);
                 Boolean negotiationPending = poll.has("negotiation_pending")
                         ? Boolean.valueOf(poll.optBoolean("negotiation_pending", false)) : null;
                 updateNegotiationStateFromEvent(current, event, pollService,
@@ -1649,6 +1648,18 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     @Override
     public boolean isNoWindowOpen() {
         return connected && noWindowOpen;
+    }
+
+    @Override
+    @Nullable
+    public String noPicture() {
+        return connected ? noPicture : null;
+    }
+
+    private void readPictureState(@NonNull Json.Obj poll) {
+        if (poll.optBoolean("window_failing", false)) windowFailing.set(true);
+        noWindowOpen = poll.optBoolean("no_window", false);
+        noPicture = poll.isNull("no_picture") ? null : poll.optString("no_picture", "");
     }
 
     @Override

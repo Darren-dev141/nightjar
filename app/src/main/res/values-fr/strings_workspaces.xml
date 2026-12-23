@@ -52,4 +52,8 @@
     <string name="ws_toolbar_agent_killed">AGENT IA ARRÊTÉ — Arrêt d\'urgence actif</string>
     <string name="ws_window_failing">Le PC ne peut pas afficher l’une de vos fenêtres pour le moment. Nightjar continue d’essayer.</string>
     <string name="ws_no_window">Aucune fenêtre ouverte dans le poste de travail</string>
+    <string name="ws_no_picture_refused">Le PC ne peut pas afficher le poste de travail pour le moment. Nightjar continue d’essayer. Si aucune image n’arrive, redémarrez le poste de travail.</string>
+    <string name="ws_no_picture_answer">Nightjar ne peut pas utiliser la réponse du PC, le poste de travail n’affiche donc aucune image. Il continue d’essayer. Si aucune n’arrive, mettez à jour Nightjar et l’application de streaming du PC.</string>
+    <string name="ws_no_picture_not_shown">Le PC envoie l’image du poste de travail, mais cet appareil ne peut pas l’afficher. Mettez Nightjar à jour ou réinstallez-le. Son journal indique pourquoi.</string>
+    <string name="ws_no_picture_none_came">Le poste de travail est connecté, mais aucune image n’est encore arrivée du PC. Nightjar continue d’attendre. Si aucune n’arrive, déconnectez-vous puis reconnectez-vous.</string>
 </resources>

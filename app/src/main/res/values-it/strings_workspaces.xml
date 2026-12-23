@@ -52,4 +52,8 @@
     <string name="ws_toolbar_agent_killed">AGENTE IA FERMATO — Arresto di emergenza attivo</string>
     <string name="ws_window_failing">Il PC non riesce a mostrare una delle tue finestre in questo momento. Nightjar continua a provare.</string>
     <string name="ws_no_window">Nessuna finestra aperta nella postazione</string>
+    <string name="ws_no_picture_refused">Il PC non riesce a mostrare la postazione in questo momento. Nightjar continua a provare. Se non arriva nessuna immagine, riavvia la postazione.</string>
+    <string name="ws_no_picture_answer">Nightjar non può usare la risposta del PC, quindi la postazione non mostra immagini. Continua a provare. Se non ne arriva nessuna, aggiorna Nightjar e l’app di streaming del PC.</string>
+    <string name="ws_no_picture_not_shown">Il PC invia l’immagine della postazione, ma questo dispositivo non può mostrarla. Aggiorna Nightjar o reinstallalo. Il suo log indica il motivo.</string>
+    <string name="ws_no_picture_none_came">La postazione è connessa, ma dal PC non è ancora arrivata nessuna immagine. Nightjar continua ad aspettare. Se non ne arriva nessuna, disconnetti e riconnetti.</string>
 </resources>

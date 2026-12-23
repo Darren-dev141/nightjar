@@ -52,4 +52,8 @@
     <string name="ws_toolbar_agent_killed">TÁC NHÂN AI ĐÃ DỪNG — Đã kích hoạt ngắt khẩn cấp</string>
     <string name="ws_window_failing">PC hiện không thể hiển thị một trong các cửa sổ của bạn. Nightjar vẫn tiếp tục thử.</string>
     <string name="ws_no_window">Không có cửa sổ nào đang mở trên máy trạm</string>
+    <string name="ws_no_picture_refused">PC hiện không thể hiển thị máy trạm. Nightjar vẫn tiếp tục thử. Nếu không có hình, hãy khởi động lại máy trạm.</string>
+    <string name="ws_no_picture_answer">Nightjar không dùng được phản hồi của PC nên máy trạm không hiện hình. Nightjar vẫn tiếp tục thử. Nếu vẫn không có hình, hãy cập nhật Nightjar và ứng dụng stream của PC.</string>
+    <string name="ws_no_picture_not_shown">PC đang gửi hình của máy trạm nhưng thiết bị này không hiển thị được. Hãy cập nhật Nightjar hoặc cài đặt lại. Nhật ký của Nightjar cho biết lý do.</string>
+    <string name="ws_no_picture_none_came">Máy trạm đã kết nối nhưng chưa có hình nào từ PC. Nightjar vẫn đang chờ. Nếu không có hình, hãy ngắt kết nối rồi kết nối lại.</string>
 </resources>

@@ -52,4 +52,8 @@
     <string name="ws_toolbar_agent_killed">YZ ARACISI DURDURULDU — Acil durdurma etkin</string>
     <string name="ws_window_failing">PC şu anda pencerelerinizden birini gösteremiyor. Nightjar denemeye devam ediyor.</string>
     <string name="ws_no_window">İş istasyonunda açık pencere yok</string>
+    <string name="ws_no_picture_refused">Bilgisayar şu anda iş istasyonunu gösteremiyor. Nightjar denemeye devam ediyor. Görüntü gelmezse iş istasyonunu yeniden başlatın.</string>
+    <string name="ws_no_picture_answer">Nightjar bilgisayarın yanıtını kullanamıyor, bu yüzden iş istasyonu görüntü göstermiyor. Denemeye devam ediyor. Görüntü gelmezse Nightjar’ı ve bilgisayarın yayın uygulamasını güncelleyin.</string>
+    <string name="ws_no_picture_not_shown">Bilgisayar iş istasyonunun görüntüsünü gönderiyor ama bu cihaz onu gösteremiyor. Nightjar’ı güncelleyin veya yeniden yükleyin. Nedeni günlüğünde yazıyor.</string>
+    <string name="ws_no_picture_none_came">İş istasyonu bağlı ama bilgisayardan henüz görüntü gelmedi. Nightjar beklemeye devam ediyor. Görüntü gelmezse bağlantıyı kesip yeniden bağlanın.</string>
 </resources>
