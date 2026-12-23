@@ -53,7 +53,7 @@ public class StreamMenuFrameGenerationTest {
     private static final String ON = status(true, true, "on", 60, BASES, "");
     private static final String STARTING = status(true, true, "starting", 60, BASES, "");
     private static final String NEXT_START = status(true, true, "next_start", 0, BASES, "");
-    private static final String FAILED = status(false, true, "failed", 60, "[]", ",\"message\":\"It closed again.\"");
+    private static final String FAILED = status(false, true, "failed", 60, "[]", ",\"why\":\"closed\"");
 
     /** As {@code nightjar_protocol::native_api::frame_generation} answers. */
     private static String status(boolean on, boolean may, String note, int base, String bases, String more) {
@@ -113,6 +113,13 @@ public class StreamMenuFrameGenerationTest {
     public void tearDown() {
         KnownCapabilities.clear();
         ControlCenterTest.forgetDevice();
+    }
+
+    /** Generated frames that run, with a base rate to pick, for the tests of the whole menu. */
+    static StreamMenuFrameGeneration running() {
+        StreamMenuFrameGenerationTest pc = new StreamMenuFrameGenerationTest();
+        pc.read(ON);
+        return pc.section;
     }
 
     private void read(String answer) {
@@ -178,7 +185,7 @@ public class StreamMenuFrameGenerationTest {
         assertEquals(false, switchState(NvApp.Role.STREAM));
         assertEquals(Collections.singletonList(context.getString(R.string.frame_generation_failed)), host.said);
         assertTrue("and not after it ended", host.later.isEmpty());
-        assertTrue(section.rowsKey(), section.rowsKey().contains("It closed again."));
+        assertTrue(section.rowsKey(), section.rowsKey().contains(context.getString(R.string.frame_generation_closed)));
 
         // The stream ends while the PC is asked: what comes then is another stream's business.
         transport.reply("pc", "session.frame_generation.set", STARTING);
@@ -199,8 +206,14 @@ public class StreamMenuFrameGenerationTest {
         transport.reply("pc", "session.frame_generation.set", ON);
         section.toggle();
         assertFalse(section.rowsKey(), section.rowsKey().contains(replaces));
-        read(status(false, true, "failed", 60, "[]", ",\"message\":\"It closed again.\",\"replaces\":true"));
-        assertTrue(section.rowsKey(), section.rowsKey().contains("It closed again.\n" + replaces));
+        read(status(false, true, "failed", 60, "[]", ",\"why\":\"closed\",\"replaces\":true"));
+        String closed = context.getString(R.string.frame_generation_closed);
+        assertTrue(section.rowsKey(), section.rowsKey().contains(closed + "\n" + replaces));
+        for (String why : new String[] {"never_opened", "no_hotkey", "not_in_front"}) {
+            read(FAILED.replace("closed", why));
+            int id = context.getResources().getIdentifier("frame_generation_" + why, "string", context.getPackageName());
+            assertTrue(why, section.rowsKey().contains(context.getString(id)));
+        }
     }
 
     @Test
@@ -280,6 +293,6 @@ public class StreamMenuFrameGenerationTest {
             assertTrue("no string for " + words.group(1), id != 0);
             assertEquals(words.group(2), context.getResources().getText(id).toString().replaceAll("%1\\$[sd]", "{}"));
         }
-        assertEquals(11, seen);
+        assertEquals(15, seen);
     }
 }

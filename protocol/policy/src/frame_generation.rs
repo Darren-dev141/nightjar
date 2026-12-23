@@ -5,7 +5,8 @@
 //! English desktop Nightjar translates with `tr`.
 use crate::quick_suspend::Words;
 use rubylight_native_api::frame_generation::{
-    BASE_FPS, FrameGenerationState as State, FrameGenerationStatus as Status,
+    BASE_FPS, FrameGenerationReason as Reason, FrameGenerationState as State,
+    FrameGenerationStatus as Status,
 };
 
 const fn w(key: &'static str, en: &'static str) -> Words {
@@ -37,6 +38,16 @@ const FAILED: Words = w(
     "failed",
     "Lossless Scaling isn’t running on the PC, so generated frames are off.",
 );
+const NEVER_OPENED: Words = w(
+    "never_opened",
+    "Open Lossless Scaling once on the PC, then try again.",
+);
+const NO_HOTKEY: Words = w(
+    "no_hotkey",
+    "Set a hotkey in Lossless Scaling on the PC first.",
+);
+const CLOSED: Words = w("closed", "It was closed on the PC.");
+const NOT_IN_FRONT: Words = w("not_in_front", "The game has to be in front on the PC.");
 
 /// Beside the switch before it is turned on, where [`replaces`] says so.
 pub const REPLACES: Words = w(
@@ -45,7 +56,7 @@ pub const REPLACES: Words = w(
 );
 
 /// Every text, for the clients' tests.
-pub const WORDS: [Words; 11] = [
+pub const WORDS: [Words; 15] = [
     TITLE,
     BASE,
     HALF,
@@ -56,6 +67,10 @@ pub const WORDS: [Words; 11] = [
     ON,
     NEXT_START,
     FAILED,
+    NEVER_OPENED,
+    NO_HOTKEY,
+    CLOSED,
+    NOT_IN_FRONT,
     REPLACES,
 ];
 
@@ -81,6 +96,19 @@ pub fn note(status: &Status) -> Words {
         State::NextStart => NEXT_START,
         State::Failed => FAILED,
         State::Off | State::Unavailable | State::Unknown => OFF,
+    }
+}
+
+/// The line after [`note`] that says why Lossless Scaling does not run, and with that what to do.
+/// None where the PC has nothing to say that would help.
+pub fn why(status: &Status) -> Option<Words> {
+    let reason = status.reason.filter(|_| status.state == State::Failed)?;
+    match reason {
+        Reason::NeverOpened => Some(NEVER_OPENED),
+        Reason::NoHotkey => Some(NO_HOTKEY),
+        Reason::Closed => Some(CLOSED),
+        Reason::NotInFront => Some(NOT_IN_FRONT),
+        Reason::NotStarted => None,
     }
 }
 
@@ -137,7 +165,7 @@ mod tests {
             holds_base: true,
             replaces_game_frames: false,
             can_change: true,
-            message: None,
+            reason: None,
             app: "Game".into(),
         }
     }
@@ -161,6 +189,24 @@ mod tests {
             note(&status(State::NextStart, 120, None)).en,
             "Applies the next time the game starts"
         );
+    }
+
+    #[test]
+    fn a_failure_says_what_to_do_where_something_helps() {
+        for (reason, words) in [
+            (Reason::NeverOpened, Some("never_opened")),
+            (Reason::NoHotkey, Some("no_hotkey")),
+            (Reason::Closed, Some("closed")),
+            (Reason::NotInFront, Some("not_in_front")),
+            (Reason::NotStarted, None),
+        ] {
+            let mut failed = status(State::Failed, 120, None);
+            failed.reason = Some(reason);
+            assert_eq!(why(&failed).map(|words| words.key), words, "{reason:?}");
+            failed.state = State::On;
+            assert_eq!(why(&failed), None, "{reason:?}");
+        }
+        assert_eq!(why(&status(State::Failed, 120, None)), None);
     }
 
     #[test]

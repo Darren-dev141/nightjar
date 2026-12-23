@@ -162,5 +162,9 @@
     <string name="frame_generation_on">До %1$d fps з Lossless Scaling</string>
     <string name="frame_generation_next_start">Застосується під час наступного запуску гри</string>
     <string name="frame_generation_failed">Lossless Scaling не працює на ПК, тому кадри не генеруються.</string>
+    <string name="frame_generation_never_opened">Відкрийте Lossless Scaling на ПК один раз і спробуйте ще раз.</string>
+    <string name="frame_generation_no_hotkey">Спочатку задайте сполучення клавіш у Lossless Scaling на ПК.</string>
+    <string name="frame_generation_closed">Програму було закрито на ПК.</string>
+    <string name="frame_generation_not_in_front">Гра має бути на передньому плані на ПК.</string>
     <string name="frame_generation_replaces">У налаштуваннях указано, що гра сама генерує кадри. Якщо ввімкнути цей параметр, він замінить це налаштування до його вимкнення.</string>
 </resources>

@@ -162,5 +162,9 @@
     <string name="frame_generation_on">Lossless Scaling ile %1$d fps’ye kadar</string>
     <string name="frame_generation_next_start">Oyun bir sonraki başlatılışında uygulanır</string>
     <string name="frame_generation_failed">Lossless Scaling bilgisayarda çalışmıyor, bu yüzden kare oluşturma kapalı.</string>
+    <string name="frame_generation_never_opened">Lossless Scaling’i bilgisayarda bir kez açıp yeniden deneyin.</string>
+    <string name="frame_generation_no_hotkey">Önce bilgisayardaki Lossless Scaling’de bir kısayol tuşu belirleyin.</string>
+    <string name="frame_generation_closed">Bilgisayarda kapatıldı.</string>
+    <string name="frame_generation_not_in_front">Oyun bilgisayarda ön planda olmalıdır.</string>
     <string name="frame_generation_replaces">Oyun, kendi karelerini oluşturacak şekilde ayarlı. Bu seçenek açılırsa kapatılana kadar o ayarın yerini alır.</string>
 </resources>

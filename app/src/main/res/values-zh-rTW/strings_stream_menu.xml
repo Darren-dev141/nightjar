@@ -162,5 +162,9 @@
     <string name="frame_generation_on">透過 Lossless Scaling 最高 %1$d fps</string>
     <string name="frame_generation_next_start">下次啟動遊戲時生效</string>
     <string name="frame_generation_failed">電腦上的 Lossless Scaling 未執行，因此不會生成影格。</string>
+    <string name="frame_generation_never_opened">請先在電腦上開啟一次 Lossless Scaling，然後再試一次。</string>
+    <string name="frame_generation_no_hotkey">請先在電腦上的 Lossless Scaling 中設定快速鍵。</string>
+    <string name="frame_generation_closed">它已在電腦上關閉。</string>
+    <string name="frame_generation_not_in_front">遊戲必須在電腦上位於最前面。</string>
     <string name="frame_generation_replaces">此遊戲已設定為自行生成影格。開啟此項會取代該設定，直到再次關閉。</string>
 </resources>

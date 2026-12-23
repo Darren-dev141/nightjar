@@ -162,5 +162,9 @@
     <string name="frame_generation_on">Tối đa %1$d fps với Lossless Scaling</string>
     <string name="frame_generation_next_start">Áp dụng vào lần khởi động trò chơi tiếp theo</string>
     <string name="frame_generation_failed">Lossless Scaling không chạy trên PC nên không có khung hình nào được tạo thêm.</string>
+    <string name="frame_generation_never_opened">Hãy mở Lossless Scaling một lần trên PC rồi thử lại.</string>
+    <string name="frame_generation_no_hotkey">Trước tiên, hãy đặt phím tắt trong Lossless Scaling trên PC.</string>
+    <string name="frame_generation_closed">Ứng dụng đã bị đóng trên PC.</string>
+    <string name="frame_generation_not_in_front">Trò chơi phải ở phía trước trên PC.</string>
     <string name="frame_generation_replaces">Trò chơi đang được đặt để tự tạo khung hình. Bật tùy chọn này sẽ thay thế cài đặt đó cho đến khi tắt lại.</string>
 </resources>

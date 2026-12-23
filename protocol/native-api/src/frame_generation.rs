@@ -20,10 +20,28 @@ pub enum FrameGenerationState {
     On,
     /// Chosen, and running once the game starts again.
     NextStart,
-    /// Lossless Scaling does not run for the game: `message` says why. The switch is off.
+    /// Lossless Scaling does not run for the game: `reason` says why. The switch is off.
     Failed,
     #[serde(other)]
     Unknown,
+}
+
+/// Why Lossless Scaling does not run for the game. The PC's own error stays in its log: it can
+/// name the PC's user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FrameGenerationReason {
+    /// It was never opened on the PC, so it has no settings to run with.
+    NeverOpened,
+    /// It has no hotkey, or none the PC can press for it.
+    NoHotkey,
+    /// Somebody closed it, or it closed itself.
+    Closed,
+    /// Another window stayed in front of the game.
+    NotInFront,
+    /// Anything else.
+    #[serde(other)]
+    NotStarted,
 }
 
 /// The answer to both.
@@ -49,9 +67,9 @@ pub struct FrameGenerationStatus {
     /// Whether the caller may change it.
     #[serde(default)]
     pub can_change: bool,
-    /// What the PC says about a failed start, in English.
+    /// With [`FrameGenerationState::Failed`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
+    pub reason: Option<FrameGenerationReason>,
     /// The game's name.
     #[serde(default)]
     pub app: String,
@@ -78,11 +96,34 @@ mod tests {
         assert_eq!(status.state, FrameGenerationState::On);
         assert!(status.enabled && status.holds_base && status.can_change);
         assert_eq!((status.base_fps, status.target_fps), (Some(60), 165));
-        assert_eq!(status.message, None);
+        assert_eq!(status.reason, None);
         assert!(!status.replaces_game_frames);
         let own = r#"{"state":"off","enabled":false,"replaces_game_frames":true}"#;
         let own: FrameGenerationStatus = serde_json::from_str(own).unwrap();
         assert!(own.replaces_game_frames);
+
+        let failed = |reason: &str| {
+            let failed = format!(r#"{{"state":"failed","enabled":false,"reason":"{reason}"}}"#);
+            serde_json::from_str::<FrameGenerationStatus>(&failed)
+                .unwrap()
+                .reason
+        };
+        let known = [
+            ("never_opened", FrameGenerationReason::NeverOpened),
+            ("no_hotkey", FrameGenerationReason::NoHotkey),
+            ("closed", FrameGenerationReason::Closed),
+            ("not_in_front", FrameGenerationReason::NotInFront),
+            ("not_started", FrameGenerationReason::NotStarted),
+        ];
+        for (name, reason) in known {
+            assert_eq!(failed(name), Some(reason));
+            assert_eq!(serde_json::to_value(reason).unwrap(), name);
+        }
+        // A cause of a later host's reads as a start that failed.
+        assert_eq!(
+            failed("no_licence"),
+            Some(FrameGenerationReason::NotStarted)
+        );
 
         let later: FrameGenerationStatus =
             serde_json::from_str(r#"{"state":"paused","enabled":true,"provider":"other"}"#)

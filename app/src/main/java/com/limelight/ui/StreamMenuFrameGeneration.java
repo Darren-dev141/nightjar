@@ -99,7 +99,7 @@ public final class StreamMenuFrameGeneration {
         List<String> lines = new ArrayList<>();
         if (state.failed()) {
             lines.add(context.getString(R.string.frame_generation_failed));
-            if (state.message != null) lines.add(state.message);
+            if (state.why != null) lines.add(why());
         } else {
             if (state.on) lines.add(how());
             if (!state.canChange) lines.add(context.getString(R.string.frame_generation_not_allowed));
@@ -118,6 +118,16 @@ public final class StreamMenuFrameGeneration {
         }
     }
 
+    private String why() {
+        switch (state.why) {
+            case "never_opened": return context.getString(R.string.frame_generation_never_opened);
+            case "no_hotkey": return context.getString(R.string.frame_generation_no_hotkey);
+            case "closed": return context.getString(R.string.frame_generation_closed);
+            case "not_in_front": return context.getString(R.string.frame_generation_not_in_front);
+            default: return "";
+        }
+    }
+
     private String base() {
         return state.bases().length == 0 ? "" : name(state.baseFps);
     }
@@ -127,16 +137,20 @@ public final class StreamMenuFrameGeneration {
                 : context.getString(R.string.stream_tip_fps, String.valueOf(base));
     }
 
+    /** The row that lets the player pick the game's own frame rate; null while there is none to pick. */
+    Entry baseRow() {
+        return !shown() || base().isEmpty() ? null : StreamMenuCatalog.action(Section.QUALITY, Item.GAME_FRAME_RATE,
+                R.string.frame_generation_base, R.drawable.ic_speed);
+    }
+
     /** Draws how it stands and the game's own frame rate; {@code host} runs the row. */
     void addRows(ControlCenterPage view, StreamMenuModulePage.Host page) {
         String note = note();
-        String base = base();
-        if (note.isEmpty() && base.isEmpty()) return;
+        Entry entry = baseRow();
+        if (note.isEmpty() && entry == null) return;
         LinearLayout group = view.addRowGroup();
-        if (!base.isEmpty()) {
-            Entry entry = StreamMenuCatalog.action(Section.QUALITY, Item.GAME_FRAME_RATE, R.string.frame_generation_base,
-                    R.drawable.ic_speed);
-            MenuRow row = view.addStatusRow(group, context.getString(R.string.frame_generation_base), base, null);
+        if (entry != null) {
+            MenuRow row = view.addStatusRow(group, context.getString(R.string.frame_generation_base), base(), null);
             page.put(entry, row);
             row.setOnClickListener(pressed -> page.choose(entry));
             view.addNote(group, context.getString(R.string.frame_generation_base_hint), false);

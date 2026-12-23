@@ -523,6 +523,9 @@ public class StreamMenuTest {
             withControl.quickSuspendOffered = true;
             withControl.partyAudioOffered = true;
             withControl.dvr = new StreamMenuDvrSection(null, (id, op, secs) -> true, text -> { }, () -> 0);
+            withControl.frameGeneration = StreamMenuFrameGenerationTest.running();
+            // The Picture page draws the game's own frame rate as a row under its tiles.
+            reachable.add(withControl.frameGeneration.baseRow().item);
             reachable.addAll(items(StreamMenu.mainPage(withControl)));
             reachable.addAll(items(StreamMenu.nativePage(withControl)));
             // Resume game replaces Suspend game while the game is paused.

@@ -163,8 +163,8 @@ impl Control {
             let note = say(rules::note(status), status);
             if status.state == State::Failed {
                 menu_style::problem(ui, &note);
-                if let Some(message) = &status.message {
-                    menu_style::note(ui, message);
+                if let Some(why) = rules::why(status) {
+                    menu_style::note(ui, &say(why, status));
                 }
             } else {
                 menu_style::note(ui, &note);
@@ -257,6 +257,10 @@ fn say(words: Words, status: &Status) -> String {
         "starting" => tr("Lossless Scaling starts on the PC…").to_owned(),
         "on" => trf("Up to {} fps with Lossless Scaling", &[&status.target_fps]),
         "next_start" => tr("Applies the next time the game starts").to_owned(),
+        "never_opened" => tr("Open Lossless Scaling once on the PC, then try again.").to_owned(),
+        "no_hotkey" => tr("Set a hotkey in Lossless Scaling on the PC first.").to_owned(),
+        "closed" => tr("It was closed on the PC.").to_owned(),
+        "not_in_front" => tr("The game has to be in front on the PC.").to_owned(),
         "replaces" => tr(
             "The game is set to generate its own frames. Turning this on replaces that until you turn it off again.",
         )
@@ -271,6 +275,7 @@ fn say(words: Words, status: &Status) -> String {
 mod tests {
     use super::*;
     use crate::strings::{Lang, with_lang};
+    use rubylight_native_api::frame_generation::FrameGenerationReason as Reason;
     use std::sync::Mutex;
 
     fn status(state: State) -> Status {
@@ -282,7 +287,7 @@ mod tests {
             holds_base: true,
             replaces_game_frames: false,
             can_change: true,
-            message: (state == State::Failed).then(|| "It closed again.".into()),
+            reason: (state == State::Failed).then_some(Reason::Closed),
             app: "Game".into(),
         }
     }

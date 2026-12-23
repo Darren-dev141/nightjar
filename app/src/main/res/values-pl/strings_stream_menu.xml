@@ -162,5 +162,9 @@
     <string name="frame_generation_on">Do %1$d fps z Lossless Scaling</string>
     <string name="frame_generation_next_start">Zadziała przy następnym uruchomieniu gry</string>
     <string name="frame_generation_failed">Lossless Scaling nie działa na komputerze, więc klatki nie są generowane.</string>
+    <string name="frame_generation_never_opened">Otwórz raz Lossless Scaling na komputerze i spróbuj ponownie.</string>
+    <string name="frame_generation_no_hotkey">Najpierw ustaw skrót klawiszowy w Lossless Scaling na komputerze.</string>
+    <string name="frame_generation_closed">Program został zamknięty na komputerze.</string>
+    <string name="frame_generation_not_in_front">Gra musi być na pierwszym planie na komputerze.</string>
     <string name="frame_generation_replaces">Gra jest ustawiona tak, aby sama generowała klatki. Włączenie tej opcji zastępuje to ustawienie do czasu jej wyłączenia.</string>
 </resources>

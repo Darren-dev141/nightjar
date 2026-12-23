@@ -34,8 +34,8 @@ impl FrameGenerationHost for HostClient {
 }
 
 /// What the menu shows. `note` names the `frame_generation_<note>` string, which takes
-/// `target_fps`; a base rate of 0 is `half` of that. `message` is the PC's own word on a start
-/// that failed. With `replaces`, `frame_generation_replaces` stands beside the switch.
+/// `target_fps`; a base rate of 0 is `half` of that. `why` names the string that says why
+/// it does not run. With `replaces`, `frame_generation_replaces` stands beside the switch.
 #[derive(Serialize)]
 struct Shown {
     shown: bool,
@@ -49,7 +49,7 @@ struct Shown {
     base_fps: u32,
     bases: Vec<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    message: Option<String>,
+    why: Option<&'static str>,
 }
 
 fn shown(status: FrameGenerationStatus) -> Shown {
@@ -66,7 +66,7 @@ fn shown(status: FrameGenerationStatus) -> Shown {
             .into_iter()
             .map(|base| base.unwrap_or(0))
             .collect(),
-        message: status.message,
+        why: menu::why(&status).map(|words| words.key),
     }
 }
 
@@ -135,6 +135,9 @@ mod tests {
         own.state = FrameGenerationState::Off;
         own.replaces_game_frames = true;
         assert_eq!(serde_json::to_value(shown(own)).unwrap()["replaces"], true);
+        let failed = r#"{"state":"failed","enabled":false,"reason":"never_opened"}"#;
+        let failed = shown(serde_json::from_str(failed).unwrap());
+        assert_eq!((failed.note, failed.why), ("failed", Some("never_opened")));
         let set = |argument: &str| parse(execute(&fake, "session.frame_generation.set", argument));
         assert_eq!(set(r#"{"enabled":true}"#)["ok"]["base_fps"], 0);
         assert_eq!(

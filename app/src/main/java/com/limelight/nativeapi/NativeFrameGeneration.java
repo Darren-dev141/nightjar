@@ -32,8 +32,8 @@ public final class NativeFrameGeneration {
     /** The frame rate the game is held at, or {@link #HALF}. */
     public final int baseFps;
     private final int[] bases;
-    /** What the PC says about a start that failed; null for nothing. */
-    public final String message;
+    /** The key of the line that says why it does not run, as {@link #note}; null for none. */
+    public final String why;
 
     private NativeFrameGeneration(Json.Obj json) {
         shown = json.optBoolean("shown");
@@ -47,7 +47,7 @@ public final class NativeFrameGeneration {
         Json.Arr offered = json.optArray("bases");
         bases = new int[offered == null ? 0 : offered.length()];
         for (int i = 0; i < bases.length; i++) bases[i] = offered.getInt(i);
-        message = json.isNull("message") ? null : json.optString("message");
+        why = json.isNull("why") ? null : json.optString("why");
     }
 
     static NativeFrameGeneration parse(Json.Obj json) {
