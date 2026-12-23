@@ -97,7 +97,7 @@ On Windows and Linux, **Connection test** (**Test speed**) under **Settings → 
 
 1. Reproduce the problem and note the app version, the device and its Android version, the host's version and the time.
 2. Open **Settings → App → Report a problem**, select **Share** and choose an app in Android's share sheet. On a TV, or anywhere the share sheet has no app for files, select **Send to PC** instead: the report goes into the file transfer folder of the PC you pick (the host needs file transfer on and Upload files for this device).
-3. Where relevant, add **Control Center → Picture → Diagnostics → Copy stats** and **Settings → Debug → Export latency CSV**. Copy stats includes every Debug value.
+3. Where relevant, add **Control Center → Picture → Diagnostics → Copy stats** and **Settings → Debug → Export latency CSV**. Copy stats includes every Debug value. The CSV holds the last 4,096 pictures of the last stream (34 seconds at 120 fps). For a longer part of it, set **Performance overlay** to **Debug** before you reproduce the problem.
 4. For pairing and host problems, long-press the PC, open **PC settings… → View details → Copy debug info**, and add the host's log.
 5. Describe what you did, what you expected and what happened in a [Nightjar issue](https://github.com/RamazanKara/nightjar/issues).
 

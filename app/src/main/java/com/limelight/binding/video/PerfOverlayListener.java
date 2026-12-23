@@ -11,4 +11,9 @@ public interface PerfOverlayListener {
     /** Delivers structured telemetry for 4-style and per-metric filtered HUD rendering. */
     default void onPerfSnapshot(PerformanceHudConfig.Snapshot snapshot) {
     }
+
+    /** Whether the overlay is set to Debug: only who looks into a stream needs all its timings in the file. */
+    default boolean isDebugOverlay() {
+        return false;
+    }
 }

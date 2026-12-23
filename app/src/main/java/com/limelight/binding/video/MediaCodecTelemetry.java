@@ -116,12 +116,12 @@ final class MediaCodecTelemetry {
     }
 
     /**
-     * Live 1 Hz flash CSV capture runs only when the user enabled the performance overlay or
-     * explicitly turned on {@code debug.nightjar.latency_csv}; ordinary streams keep recent frames
-     * in {@link FrameLatencyStats}'s bounded in-memory ring and write once at stream end.
+     * The CSV goes to flash every second only while somebody asks for it, with the overlay on Debug or with
+     * {@code debug.nightjar.latency_csv}. Every other stream keeps its last frames in {@link FrameLatencyStats}'s
+     * bounded in-memory ring and writes once at its end.
      */
     boolean liveLatencyCsvEnabled() {
-        if (r.prefs.enablePerfOverlay) {
+        if (r.prefs.enablePerfOverlay && r.perfListener != null && r.perfListener.isDebugOverlay()) {
             return true;
         }
         Boolean cached = latencyCsvDebugSwitch;
@@ -217,7 +217,7 @@ final class MediaCodecTelemetry {
             recentLatencySummary = r.frameLatencyStats.summarizeForStatistics(System.nanoTime());
             StringBuilder text = new StringBuilder(formatLatencyOverlay(r.context, latencySummary, shownDecodeTimeMs,
                     (r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0));
-            if (r.latencyCsv == null) {
+            if (liveCsv && r.latencyCsv == null) {
                 text.append('\n').append(r.context.getString(R.string.latency_csv_failed));
             } else if (r.frameLatencyStats.getCsvRowsLost() != 0) {
                 text.append('\n').append(r.context.getString(R.string.latency_csv_lost, r.frameLatencyStats.getCsvRowsLost()));

@@ -224,8 +224,10 @@ public class MediaCodecDiagnosticsTest {
             ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
             PreferenceConfiguration prefs = new PreferenceConfiguration();
             prefs.enablePerfOverlay = false;
+            Overlay overlay = new Overlay();
+            overlay.debug = true;
             MediaCodecDecoderRenderer renderer = new MediaCodecDecoderRenderer(activity.get(), prefs,
-                    null, 0, false, false, "", null);
+                    null, 0, false, false, "", overlay);
             renderer.telemetry.thermalMonitor = new ThermalMonitor(activity.get());
             renderer.latencyHandler = new android.os.Handler(android.os.Looper.getMainLooper());
             try {
@@ -276,6 +278,49 @@ public class MediaCodecDiagnosticsTest {
     }
 
     @Test
+    public void onlyTheDebugOverlayWritesTheTimingsDuringTheStream() {
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
+            PreferenceConfiguration prefs = new PreferenceConfiguration();
+            prefs.enablePerfOverlay = true;
+            Overlay overlay = new Overlay();
+            MediaCodecDecoderRenderer renderer = new MediaCodecDecoderRenderer(activity.get(), prefs,
+                    null, 0, false, false, "", overlay);
+            renderer.telemetry.thermalMonitor = new ThermalMonitor(activity.get());
+            renderer.latencyHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+            File capture = new File(activity.get().getFilesDir(), MediaCodecDecoderRenderer.LATENCY_CSV_NAME + ".tmp");
+            try {
+                renderer.telemetry.updateLatencyCsvAndOverlay();
+                assertNull("an overlay to glance at writes no file", renderer.latencyCsv);
+                assertFalse(capture.exists());
+                assertFalse("and that is no failure: " + renderer.telemetry.latencyOverlay,
+                        renderer.telemetry.latencyOverlay.contains(activity.get().getString(
+                                com.limelight.R.string.latency_csv_failed)));
+
+                overlay.debug = true;
+                renderer.telemetry.updateLatencyCsvAndOverlay();
+                assertNotNull(renderer.latencyCsv);
+                assertTrue(capture.exists());
+            } finally {
+                renderer.latencyHandler.removeCallbacksAndMessages(null);
+                renderer.telemetry.closeLatencyCsv();
+            }
+        }
+    }
+
+    /** The overlay on the stream's screen. */
+    private static final class Overlay implements PerfOverlayListener {
+        boolean debug;
+
+        @Override public void onPerfUpdate(String video, String network, String decode, CharSequence statisticsText,
+                                           CharSequence compactText, CharSequence microText) {}
+
+        @Override public boolean isDebugOverlay() {
+            return debug;
+        }
+    }
+
+    @Test
     public void audioDiagnosticsLineFormatsOpusPcmAndBitstreams() {
         assertEquals("Audio: Opus · 128 kbps · stereo · 48 kHz · 16-bit",
                 MediaCodecOverlayReport.formatAudioDiagnosticsLine(
@@ -295,8 +340,10 @@ public class MediaCodecDiagnosticsTest {
             ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
             PreferenceConfiguration prefs = new PreferenceConfiguration();
             prefs.enablePerfOverlay = false;
+            Overlay overlay = new Overlay();
+            overlay.debug = true;
             MediaCodecDecoderRenderer renderer = new MediaCodecDecoderRenderer(activity.get(), prefs,
-                    null, 0, false, false, "", null);
+                    null, 0, false, false, "", overlay);
             try {
                 org.robolectric.shadows.ShadowSystemProperties.override("debug.nightjar.latency_csv", "0");
                 assertFalse(renderer.telemetry.liveLatencyCsvEnabled());
