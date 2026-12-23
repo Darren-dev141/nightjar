@@ -33,8 +33,8 @@ Ordinary vibration needs none, as long as **Settings → Controller → Vibratio
 If something is missing:
 
 - **Waiting for controller slot:** press a button on the Kishi.
-- **The test pulse works, but the game stays silent:** check that **Vibration** isn't **Off** and that **Emulated controller** is **PlayStation**. Then start a new stream, and the game after it.
-- **You feel nothing, or Nightjar doesn't detect the connected Kishi:** these haptics don't work with your Kishi and device. The same goes for **Unsupported USB layout or Android version** and **Could not open USB haptics interface**. If **Controller test** shows that the Kishi vibrates, use the settings for other controllers from the table instead.
+- **The test pulse works, but the game stays silent:** check that **Vibration** isn't **Off**, that **Emulated controller** is **PlayStation**, and that the PC has **Steam Deck and DualSense USB audio and haptics** installed. Then start a new stream, and the game after it.
+- **You feel nothing, or Nightjar doesn't detect the connected Kishi:** these haptics don't work with your Kishi and device. The same goes for **Unsupported USB layout or Android version** and **Could not open USB haptics interface**. If **Controller test** shows that the Kishi vibrates, use the settings for other controllers from the table instead. If you granted USB access, unplug the Kishi first, connect it again and don't grant access this time.
 
 ### Games that send no vibration
 
