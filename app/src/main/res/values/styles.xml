@@ -293,7 +293,7 @@
         <!-- Black behind the stream so switching apps shows no transparent window. -->
         <item name="android:windowBackground">@android:color/black</item>
         <!-- No black screen of Android's own before the first frame: it came between a held last picture and the same
-             picture in the next stream's screen. -->
+             picture in the next stream's screen. StreamTheme in values-v28 and values-v30 replaces this one whole. -->
         <item name="android:windowDisablePreview">true</item>
     </style>
 

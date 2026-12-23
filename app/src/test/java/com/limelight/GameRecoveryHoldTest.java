@@ -9,6 +9,7 @@ import android.media.MediaCodecInfo.CodecCapabilities;
 import android.media.MediaCodecInfo.CodecProfileLevel;
 import android.media.MediaFormat;
 import android.os.SystemClock;
+import android.view.ContextThemeWrapper;
 import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -532,6 +533,14 @@ public class GameRecoveryHoldTest {
         return file;
     }
 
+    /** One Android for each of StreamTheme's three definitions, of which the newest that fits counts alone. */
+    @Test
+    @Config(sdk = {25, 29, 34})
+    public void noBlackScreenOfAndroidsOwnComesBeforeTheNextStreamScreen() {
+        assertTrue(new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.StreamTheme).getTheme()
+                .obtainStyledAttributes(new int[] {android.R.attr.windowDisablePreview}).getBoolean(0, false));
+    }
+
     /** The real start of the next stream screen: under the picture, and without it for any other stream. */
     @Test
     @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
@@ -570,8 +579,6 @@ public class GameRecoveryHoldTest {
             assertFalse("it starts", next.get().displayedFailureDialog);
             assertHolds("the next screen", next.get());
             assertEquals("for this one start only", 0, next.get().getIntent().getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION);
-            assertTrue("no black screen of Android's own before it", next.get().getTheme()
-                    .obtainStyledAttributes(new int[] {android.R.attr.windowDisablePreview}).getBoolean(0, false));
             assertEquals(app.getString(R.string.stream_recovery_hold),
                     next.get().notificationOverlayView.getText().toString());
             for (int i = 0; i < 300 && next.get().streamConnection.menuCover == null; i++) {

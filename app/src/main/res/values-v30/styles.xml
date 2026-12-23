@@ -4,6 +4,7 @@
          in landscape. -->
     <style name="StreamTheme" parent="Theme.Nightjar.Stream">
         <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowDisablePreview">true</item>
         <item name="android:windowLayoutInDisplayCutoutMode">always</item>
     </style>
 
