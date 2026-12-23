@@ -609,6 +609,57 @@ public class TvSettingsFocusTest {
     }
 
     /**
+     * nightjar#445, reported from a Shield TV: a section's opened More row put the focus past its first entry and scrolled
+     * that one away. A changed setting stands under the closed row already and was skipped. The focus takes the row right
+     * under More settings, both stay whole on the screen, and closing it leaves the focus on More settings.
+     */
+    @Test
+    public void openingASectionsMoreRowSelectsTheRowRightUnderIt() {
+        for (boolean changed : new boolean[] {false, true}) {
+            String state = changed ? "first entry changed" : "nothing changed";
+            // On unless the user turns it off.
+            PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit()
+                    .putBoolean("checkbox_fractional_vsync", !changed).commit();
+            StreamSettings screen = open();
+            goToRow(screen, "display");
+            ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+            settle(screen);
+            press(screen, KeyEvent.KEYCODE_DPAD_RIGHT);
+            ListView pane = (ListView) screen.getFragmentManager().findFragmentById(R.id.stream_settings).getView()
+                    .findViewById(android.R.id.list);
+            assertTrue(pane.hasFocus());
+            int more = StreamSettings.RootFragment.positionOf(pane, "more_display");
+            for (int i = 0; i < pane.getCount() && pane.getSelectedItemPosition() < more; i++) press(screen, KeyEvent.KEYCODE_DPAD_DOWN);
+            assertEquals(state, "more_display", keyAt(pane, pane.getSelectedItemPosition()));
+            assertEquals(state, changed, StreamSettings.RootFragment.positionOf(pane, "checkbox_fractional_vsync") >= 0);
+
+            press(screen, KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue(state, screen.moreOpen.contains("display"));
+            assertEquals(state, "checkbox_fractional_vsync", keyAt(pane, pane.getSelectedItemPosition()));
+            assertWhole(state, pane, pane.getSelectedItemPosition());
+            assertWhole(state, pane, StreamSettings.RootFragment.positionOf(pane, "more_display"));
+
+            press(screen, KeyEvent.KEYCODE_DPAD_UP);
+            assertEquals(state, "more_display", keyAt(pane, pane.getSelectedItemPosition()));
+            press(screen, KeyEvent.KEYCODE_DPAD_CENTER);
+            assertFalse(state, screen.moreOpen.contains("display"));
+            assertEquals(state, "more_display", keyAt(pane, pane.getSelectedItemPosition()));
+            assertWhole(state, pane, pane.getSelectedItemPosition());
+            controller.pause().stop().destroy();
+            controller = null;
+        }
+    }
+
+    /** The row is on the screen from its top edge, below the list's top fade, to its bottom edge. */
+    private static void assertWhole(String state, ListView list, int position) {
+        View row = list.getChildAt(position - list.getFirstVisiblePosition());
+        assertNotNull(state + ": " + keyAt(list, position) + " is on the screen", row);
+        int top = list.getFirstVisiblePosition() == 0 ? 0 : list.getVerticalFadingEdgeLength();
+        assertTrue(state + ": " + keyAt(list, position) + " at " + row.getTop() + " to " + row.getBottom() + " of " + list.getHeight(),
+                row.getTop() >= top && row.getBottom() <= list.getHeight());
+    }
+
+    /**
      * TV run on a TCL C6K: the preset list marked its D-pad row with a grey block. The row takes the ring the
      * Settings lists use, and nothing fills it.
      */

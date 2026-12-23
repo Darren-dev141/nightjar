@@ -217,7 +217,7 @@ public class SettingsTiersTest {
             StreamSettings.SettingsFragment audio = (StreamSettings.SettingsFragment) shown(screen);
             assertEquals(screen.getString(R.string.settings_more),
                     String.valueOf(audio.findPreference("more_audio").getTitle()));
-            assertTrue("its folded rows show", visible(audio).contains(audio.firstUnfolded("audio")));
+            assertTrue("its folded rows show", visible(audio).contains(foldedKey()));
 
             // Closing it again is kept too.
             click(audio.findPreference("more_audio"));
@@ -415,8 +415,6 @@ public class SettingsTiersTest {
             StreamSettings.SettingsFragment fragment = openFolded(screen, "audio");
             assertFalse("Audio fold remains closed", screen.moreOpen.contains("audio"));
             assertTrue("customized folded row stays visible", visible(fragment).contains(key));
-            assertNotEquals("firstUnfolded skips an already-surfaced customized row",
-                    key, fragment.firstUnfolded("audio"));
 
             // Resetting it back to default keeps it for this visit so focus is not yanked away.
             prefs.edit().putBoolean(key, false).commit();
