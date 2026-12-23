@@ -639,7 +639,9 @@ android {
             // running into CI's 60-minute job limit.
             timeout = java.time.Duration.ofMinutes(20)
             systemProperty 'java.library.path', effectiveLibraryPath
-            it.dependsOn('buildHostNightjarCore')
+            // The engine's content, not only its path above: otherwise a change in Rust alone gets the old test
+            // results back as up to date or from the build cache.
+            it.inputs.files(tasks.named('buildHostNightjarCore')).withPathSensitivity(PathSensitivity.NONE)
             watchForHungTests(it)
 
             if (unitTestRubylightList != null) {
@@ -842,7 +844,7 @@ if (unitTestSplitActive) {
                 if (dep instanceof org.gradle.api.tasks.TaskProvider && dep.name in ['testDebugPureUnitTest', 'testDebugRobolectricLiteUnitTest', 'testDebugUnitTest']) return
                 tierTask.dependsOn(dep)
             }
-            tierTask.dependsOn('buildHostNightjarCore')
+            tierTask.inputs.files(tasks.named('buildHostNightjarCore')).withPathSensitivity(PathSensitivity.NONE)
             watchForHungTests(tierTask)
         }
     }

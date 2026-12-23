@@ -573,6 +573,11 @@ class GradleScriptContractTests(unittest.TestCase):
         self.assertIn("    void buildSingleAbi(", cargo_section)
         self.assertNotRegex(cargo_section, r"(?m)^\s*private\s+")
 
+    def test_a_changed_engine_runs_the_tests_again(self):
+        # As a mere dependency its content is not in the tests' cache key: old results come back.
+        self.assertNotIn("dependsOn('buildHostNightjarCore')", self.text)
+        self.assertEqual(2, self.text.count(".inputs.files(tasks.named('buildHostNightjarCore'))"))
+
     def test_abi_partitioning_behavior(self):
         all_abis = ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]
         self.assertEqual(partition_abis(["arm64-v8a"], 2), [["arm64-v8a"]])
