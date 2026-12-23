@@ -178,21 +178,33 @@ pub fn apply(window: *mut SDL_Window, saved: Option<&Placement>) {
     }
 }
 
-/// Where this window can be so that all of it is on the display `wanted` lies on ([`whole`]); `wanted`
+/// Where a new window can be so that all of it is on the display `wanted` lies on ([`whole`]); `wanted`
 /// itself when SDL can't tell.
 pub fn on_screen(window: *mut SDL_Window, wanted: Rect) -> Rect {
-    let mut usable = SDL_Rect::default();
-    let (mut top, mut left, mut bottom, mut right) = (0, 0, 0, 0);
     let place = SDL_Rect {
         x: wanted.x,
         y: wanted.y,
         w: wanted.w,
         h: wanted.h,
     };
+    // SAFETY: a display query on the main thread; the rectangle is plain data.
+    within(window, wanted, unsafe { SDL_GetDisplayForRect(&place) })
+}
+
+/// [`on_screen`] for an open window that gets another size. It stays on its display, although the middle
+/// of the new size may lie on the next one.
+pub fn on_its_screen(window: *mut SDL_Window, wanted: Rect) -> Rect {
+    // SAFETY: a live window on the main thread.
+    within(window, wanted, unsafe { SDL_GetDisplayForWindow(window) })
+}
+
+fn within(window: *mut SDL_Window, wanted: Rect, display: SDL_DisplayID) -> Rect {
+    let mut usable = SDL_Rect::default();
+    let (mut top, mut left, mut bottom, mut right) = (0, 0, 0, 0);
     // SAFETY: a live window on the main thread; on failure the borders stay 0.
     let known = unsafe {
         SDL_GetWindowBordersSize(window, &mut top, &mut left, &mut bottom, &mut right);
-        SDL_GetDisplayUsableBounds(SDL_GetDisplayForRect(&place), &mut usable)
+        SDL_GetDisplayUsableBounds(display, &mut usable)
     };
     if !known {
         return wanted;

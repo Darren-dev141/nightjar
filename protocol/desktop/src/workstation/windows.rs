@@ -574,7 +574,7 @@ impl NativeWindowBackend for SdlWindowBackend {
                     let (w, h) = logical_window_size(desc.bounds, density);
                     let (mut x, mut y) = (0, 0);
                     SDL_GetWindowPosition(win, &mut x, &mut y);
-                    let place = window_place::on_screen(win, window_place::Rect { x, y, w, h });
+                    let place = window_place::on_its_screen(win, window_place::Rect { x, y, w, h });
                     // One that grows makes room first. One that shrinks stays where the person has it.
                     if (place.w > cur_w || place.h > cur_h) && (place.x, place.y) != (x, y) {
                         let _ = SDL_SetWindowPosition(win, place.x, place.y);
@@ -2022,24 +2022,12 @@ mod tests {
         }
     }
 
-    /// The PC's screens may be larger than this device's, or beside where it has one. SDL's dummy driver
-    /// needs no display.
+    /// A screen that needs no display. SDL's video and everything made with it belong to `test`.
     #[cfg(not(target_vendor = "apple"))] // There SDL starts its video on the process's main thread only.
-    #[test]
-    fn a_window_the_screen_has_no_room_for_opens_and_grows_whole_on_it() {
+    fn on_a_dummy_screen(test: impl FnOnce(SDL_Rect)) {
         use nightjar_desktop_media::sdl;
         let _guard = sdl::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let place = |backend: &SdlWindowBackend, handle| {
-            let window = backend.raw_window(handle).unwrap();
-            let (mut x, mut y, mut w, mut h) = (0, 0, 0, 0);
-            // SAFETY: a live window of this test, on its thread.
-            unsafe {
-                SDL_GetWindowPosition(window, &mut x, &mut y);
-                SDL_GetWindowSize(window, &mut w, &mut h);
-            }
-            (x, y, w, h)
-        };
-        // SAFETY: this test owns SDL's video and everything it makes, on one thread.
+        // SAFETY: SDL's video starts and ends here, on one thread.
         unsafe {
             assert!(SDL_SetHintWithPriority(
                 SDL_HINT_VIDEO_DRIVER,
@@ -2052,6 +2040,39 @@ mod tests {
                 SDL_GetPrimaryDisplay(),
                 &mut screen
             ));
+            test(screen);
+            SDL_QuitSubSystem(SDL_INIT_VIDEO);
+            SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+        }
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    fn place(backend: &SdlWindowBackend, handle: NativeWindowId) -> (i32, i32, i32, i32) {
+        let window = backend.raw_window(handle).unwrap();
+        let (mut x, mut y, mut w, mut h) = (0, 0, 0, 0);
+        // SAFETY: a live window of this test, on its thread.
+        unsafe {
+            SDL_GetWindowPosition(window, &mut x, &mut y);
+            SDL_GetWindowSize(window, &mut w, &mut h);
+        }
+        (x, y, w, h)
+    }
+
+    /// Moves and resizes a window as a person does.
+    #[cfg(not(target_vendor = "apple"))]
+    fn put(backend: &SdlWindowBackend, handle: NativeWindowId, (x, y, w, h): (i32, i32, i32, i32)) {
+        let window = backend.raw_window(handle).unwrap();
+        // SAFETY: a live window of this test, on its thread.
+        unsafe {
+            assert!(SDL_SetWindowPosition(window, x, y) && SDL_SetWindowSize(window, w, h));
+        }
+    }
+
+    /// The PC's screens may be larger than this device's, or beside where it has one.
+    #[cfg(not(target_vendor = "apple"))]
+    #[test]
+    fn a_window_the_screen_has_no_room_for_opens_and_grows_whole_on_it() {
+        on_a_dummy_screen(|screen| {
             let (w, h) = (screen.w as u32, screen.h as u32);
             let mut backend = SdlWindowBackend::new();
 
@@ -2095,8 +2116,7 @@ mod tests {
             assert_eq!(place(&backend, grown), (0, 40, own.2, own.3));
 
             // One that the person pushed over the edge is not pulled back when it shrinks.
-            let window = backend.raw_window(grown).unwrap();
-            assert!(SDL_SetWindowPosition(window, screen.w - 50, 40));
+            put(&backend, grown, (screen.w - 50, 40, own.2, own.3));
             desc.view_size = ViewSize {
                 width: own.2 as u32,
                 height: own.3 as u32,
@@ -2107,11 +2127,42 @@ mod tests {
                 place(&backend, grown),
                 (screen.w - 50, 40, screen.w / 4, own.3)
             );
+        });
+    }
 
-            drop(backend);
-            SDL_QuitSubSystem(SDL_INIT_VIDEO);
-            SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+    /// SDL puts another display to the right of the last one. Only on Linux is SDL part of the program,
+    /// so that a test reaches this function of its own.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_window_that_grows_stays_on_its_own_screen() {
+        unsafe extern "C" {
+            fn SDL_AddBasicVideoDisplay(mode: *const SDL_DisplayMode) -> SDL_DisplayID;
         }
+        on_a_dummy_screen(|screen| {
+            // SAFETY: SDL's video runs, and SDL copies the mode of the display it has.
+            let second = unsafe {
+                let mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+                assert!(!mode.is_null());
+                SDL_AddBasicVideoDisplay(mode)
+            };
+            assert_ne!(second.0, 0);
+            let mut backend = SdlWindowBackend::new();
+            // Once grown, the middle of the first one would lie on the second screen.
+            for (at, grown) in [(screen.w / 2 + 20, 0), (screen.w + 100, screen.w)] {
+                let small = Rect {
+                    x: at,
+                    y: 40,
+                    width: 480,
+                    height: 300,
+                };
+                let window = backend.create_window(&window_at(small), None).unwrap();
+                assert_eq!(place(&backend, window), (at, 40, 480, 300));
+                let mut desc = window_at(small);
+                desc.bounds.width = screen.w as u32;
+                backend.update_window(window, &desc);
+                assert_eq!(place(&backend, window), (grown, 40, screen.w, 300));
+            }
+        });
     }
 
     #[test]
