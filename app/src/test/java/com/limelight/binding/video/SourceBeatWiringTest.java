@@ -210,7 +210,8 @@ public class SourceBeatWiringTest {
 
     /**
      * Where the rule can't be used the pictures keep the mode's own rule. The PC has slower games from the start then, but
-     * only on the device's own screen at a fixed refresh rate up to about 60 Hz, and not with Lowest latency.
+     * only on the device's own screen at a fixed refresh rate up to about 60 Hz that the stream doesn't exceed, and not
+     * with Lowest latency.
      */
     @Test public void onlyOnItsOwnSlowScreenAreSlowerGamesLeftToThePc() {
         MediaCodecDecoderRenderer vrr = renderer(FRAME_PACING_BALANCED, REFRESH);
@@ -226,12 +227,12 @@ public class SourceBeatWiringTest {
         aboveTheScreen.setStreamFrameRateMilliHz(120_000);
         MediaCodecDecoderRenderer offOnAFastScreen = renderer(FRAME_PACING_BALANCED, 1_000_000_000L / 120);
         offOnAFastScreen.sourceBeatEnabled = false;
-        MediaCodecDecoderRenderer[] renderers = {hostTimes, off, aboveTheScreen, vrr, lowestLatency, externalScreen,
+        MediaCodecDecoderRenderer[] renderers = {off, hostTimes, aboveTheScreen, vrr, lowestLatency, externalScreen,
                 offOnAFastScreen, renderer(FRAME_PACING_BALANCED, 1_000_000_000L / 90),
                 renderer(FRAME_PACING_BALANCED, 1_000_000_000L / 120),
                 renderer(FRAME_PACING_BALANCED, 0)};
         for (int i = 0; i < renderers.length; i++) {
-            assertEquals("renderer " + i, i < 3, renderers[i].leavesSlowerGamesToPc());
+            assertEquals("renderer " + i, i == 0, renderers[i].leavesSlowerGamesToPc());
             long periodNs = renderers[i].vsyncIntervalNs == 1_000_000_000L / 90 ? 3_000_000_000L / 90 : 2 * REFRESH;
             if (renderers[i].vsyncIntervalNs == 0) continue;
             for (long refresh : refreshes(renderers[i], periodNs)) assertEquals("renderer " + i, 0, refresh);
@@ -239,17 +240,17 @@ public class SourceBeatWiringTest {
     }
 
     /** These can also begin in the middle of a stream. */
-    @Test public void anUpscalerVulkanOrABluetoothDelayLeavesSlowerGamesToThePcAtOnce() throws Exception {
+    @Test public void anUpscalerOrABluetoothDelayLeavesSlowerGamesToThePcAtOnceButNotVulkan() throws Exception {
         MediaCodecDecoderRenderer renderer = renderer(FRAME_PACING_BALANCED, REFRESH);
         assertFalse(renderer.leavesSlowerGamesToPc());
         renderer.upscaler = unconstructed(GlesUpscaler.class);
         assertTrue("upscaler", renderer.leavesSlowerGamesToPc());
+        renderer.vsyncIntervalNs = 1_000_000_000L / 120;
+        assertFalse("upscaler on a faster screen", renderer.leavesSlowerGamesToPc());
+        renderer.vsyncIntervalNs = REFRESH;
         renderer.upscaler = null;
         renderer.vulkanRenderer = new VulkanRendererBridge(0);
-        assertTrue("Vulkan", renderer.leavesSlowerGamesToPc());
-        renderer.vsyncIntervalNs = 1_000_000_000L / 120;
-        assertFalse("Vulkan on a faster screen", renderer.leavesSlowerGamesToPc());
-        renderer.vsyncIntervalNs = REFRESH;
+        assertFalse("Vulkan", renderer.leavesSlowerGamesToPc());
         renderer.vulkanRenderer = null;
         assertFalse(renderer.leavesSlowerGamesToPc());
         try {
