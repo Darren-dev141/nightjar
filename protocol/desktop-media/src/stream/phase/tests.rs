@@ -1209,28 +1209,6 @@ fn the_answers_are_read_before_the_pacing_the_hold_and_the_present() {
     assert!(before("self.held_clock.presented(") > before("self.kms_flip("));
 }
 
-/// The compositor's answers say whether tearing loses pictures, and the present mode follows: chosen
-/// without tearing from there on, by whatever makes the renderer pick it again.
-#[test]
-fn a_stream_that_loses_pictures_to_tearing_picks_its_present_mode_without_it() {
-    let render = include_str!("../render.rs");
-    let present = function(render, "pub fn present(");
-    let before = |call| present.find(call).unwrap();
-    assert!(before("self.take_glass_answers(") < before("self.leave_tearing("));
-    assert!(before("self.leave_tearing(") < before("self.pacer.take_due_for_kms("));
-    let sync = function(render, "fn sync_vrr(");
-    let picks = compact_ws(sync);
-    assert!(
-        picks.contains("!self.glass.left_tearing() && present::prefers_immediate("),
-        "{picks}"
-    );
-    let leaves = include_str!("../render/pacing.rs");
-    let leaves = &leaves[leaves.find("fn leave_tearing(").unwrap()..];
-    let step = |call| leaves.find(call).unwrap();
-    assert!(step("self.glass.leave_tearing();") < step("self.sync_vrr(renderer, true);"));
-    assert!(step("set_vrr_tearing(false)") < step("self.sync_vrr(renderer, true);"));
-}
-
 fn compact_ws(source: &str) -> String {
     let mut out = String::with_capacity(source.len());
     let mut prev_space = false;

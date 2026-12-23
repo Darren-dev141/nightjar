@@ -156,12 +156,11 @@ impl Streaming {
             let wayland = crate::sdl::video_driver() == "wayland";
             crate::sdl::prefer_immediate(
                 renderer,
-                !self.glass.left_tearing()
-                    && present::prefers_immediate(
-                        self.vrr.display_vrr(),
-                        wayland,
-                        crate::handheld::gamescope(),
-                    ),
+                present::prefers_immediate(
+                    self.vrr.display_vrr(),
+                    wayland,
+                    crate::handheld::gamescope(),
+                ),
             );
         }
         #[cfg(target_os = "linux")]

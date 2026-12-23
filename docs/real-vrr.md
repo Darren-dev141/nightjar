@@ -96,10 +96,11 @@ with tearing. How the wait is done depends on the system:
   tearing: on one 120 Hz HDR screen a third of them never reached it. Nightjar reads what the
   compositor reports for each frame. Once it has thrown frames away ten times within 200, with nothing
   newer to take their place, the stream goes on without tearing until it ends: still each frame as
-  soon as it is ready, but whole. At 60 fps that takes about half a second when a third is lost, and
-  about three seconds when one in twenty is. The log then
-  says `the compositor never showed … pictures presented with tearing`. Where the window goes
-  straight to the screen, tearing stays.
+  soon as it is ready, but whole. In split screen that holds for both streams, as they share the
+  window. At 60 fps it takes about half a second when a third is lost, about three seconds when one in
+  twenty is, and minutes when it is two or three in a hundred. The log then says `the compositor never
+  showed … pictures presented with tearing`. Where the window goes straight to the screen, tearing
+  stays.
 - **Linux under gamescope or X11:** frames are presented at once with both choices. gamescope
   shows them whole unless Steam's **Allow tearing** is on.
 - **Android and macOS:** the system shows whole frames with both choices.

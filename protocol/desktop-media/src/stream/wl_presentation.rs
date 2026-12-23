@@ -212,6 +212,8 @@ pub struct Glass {
     /// Whether the compositor throws pictures away that ask for tearing.
     tearing: super::present::TearingWatch,
     tearing_loss: Option<super::present::TearingLoss>,
+    /// The log said that the renderer went on tearing all the same (`Streaming::leave_tearing`).
+    pub(super) still_tears_said: bool,
 }
 
 #[cfg(target_os = "linux")]
@@ -236,15 +238,6 @@ impl Glass {
     /// Whether the compositor threw a clear share of the pictures away since the last call.
     pub fn take_tearing_loss(&mut self) -> Option<super::present::TearingLoss> {
         self.tearing_loss.take()
-    }
-
-    /// The stream presents without tearing to its end (`present::TearingWatch::leave`).
-    pub fn leave_tearing(&mut self) {
-        self.tearing.leave();
-    }
-
-    pub fn left_tearing(&self) -> bool {
-        self.tearing.left()
     }
 
     /// The coming present shows frame `frame`, which the PC stamped `rtp`, decoded at `ready_us`.
@@ -1391,6 +1384,14 @@ pub(crate) mod wayland {
             unsafe { (*self.slot_ptr(0)).answer = Some(Answer::Discarded) };
             self
         }
+
+        /// The same picture, which the PC stamped `rtp`.
+        #[cfg(test)]
+        pub(super) fn test_stamped(self, rtp: u32) -> Self {
+            // SAFETY: as above.
+            unsafe { (*self.slot_ptr(0)).rtp = rtp };
+            self
+        }
     }
 
     impl Drop for Feedback {
@@ -1677,6 +1678,59 @@ mod tests {
                 "a second after the oldest request without an answer"
             );
         }
+    }
+
+    /// 60 pictures 17 ms apart on a 120 Hz screen, every third thrown away before the next one comes.
+    /// Both readers of them get each present and each answer.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_watch_and_the_evenness_read_every_present_and_every_answer() {
+        let stream = |drawn_again: bool| {
+            let mut glass = Glass {
+                // Past the first picture, which looks at the window's swapchain.
+                pictures: 1,
+                ..Default::default()
+            };
+            glass.set_refresh_us(Some(8_333));
+            for frame in 1..=60_u32 {
+                let at_us = u64::from(frame) * 17_000;
+                let rtp = frame * 1_530;
+                // No window to ask for an answer: it is put there after the present.
+                glass.feedback = Some(Err("a test".to_owned()));
+                glass.next_picture(frame, rtp, at_us);
+                glass.request(std::ptr::null_mut(), at_us);
+                if drawn_again {
+                    glass.request(std::ptr::null_mut(), at_us + 2_000);
+                }
+                let at_ns = at_us * 1_000;
+                let told = Feedback::test_ready_with_presented(
+                    frame,
+                    at_us,
+                    at_us,
+                    at_ns,
+                    Some(at_ns + 4_000_000),
+                    0,
+                    VSYNC,
+                )
+                .test_stamped(rtp);
+                glass.feedback = Some(Ok(if frame % 3 == 1 {
+                    told.test_discarded()
+                } else {
+                    told
+                }));
+                assert_eq!(glass.poll(at_us + 10_000).len(), 1);
+            }
+            glass
+        };
+        let mut glass = stream(false);
+        let loss = glass.take_tearing_loss().expect("ten of thirty are lost");
+        assert_eq!(loss.lost, 10);
+        assert_eq!(glass.take_tearing_loss(), None, "told once");
+        let line = glass.evenness_line(None).unwrap();
+        assert!(line.contains(", 0.0% of 39 by more than"), "{line}");
+        assert!(line.contains(" ms over 59"), "{line}");
+        // The overlay drawn over a picture takes its place: it is a present too.
+        assert_eq!(stream(true).take_tearing_loss(), None);
     }
 
     #[cfg(target_os = "linux")]

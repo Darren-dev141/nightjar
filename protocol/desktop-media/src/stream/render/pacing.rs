@@ -168,26 +168,32 @@ impl Streaming {
         );
     }
 
-    /// Presents without tearing from here to the stream's end once the compositor threw a clear share
-    /// of the tearing pictures away (`present::TearingWatch`). Never back to tearing: the stream would
-    /// lose pictures again to find out. Says so in the log.
+    /// Takes the window out of tearing once the compositor threw a clear share of the tearing pictures
+    /// away (`present::TearingWatch`), for as long as a stream lives in it (`sdl::leave_tearing`):
+    /// going back to find out would lose pictures again. The log says what came of it.
     #[cfg(target_os = "linux")]
     pub(super) fn leave_tearing(&mut self, renderer: *mut SDL_Renderer) {
         let Some(loss) = self.glass.take_tearing_loss() else {
             return;
         };
         // Only a tearing present is refused like that, and gamescope has its own rules.
-        let tearing = Some(i64::from(SDL_GPU_PRESENTMODE_IMMEDIATE.0));
-        if crate::sdl::present_mode(renderer) != tearing || crate::handheld::gamescope() {
+        if !crate::sdl::tears(renderer) || crate::handheld::gamescope() {
             return;
         }
-        self.glass.leave_tearing();
-        crate::sdl::set_vrr_tearing(false);
-        self.sync_vrr(renderer, true);
+        let left = crate::sdl::leave_tearing(renderer, || self.sync_vrr(renderer, true));
+        // The watch goes on, so the next finding tries again; one line says that it had to.
+        if !left && std::mem::replace(&mut self.glass.still_tears_said, true) {
+            return;
+        }
         eprintln!(
-            "nightjar: presentation: the compositor never showed {} of {} pictures presented with tearing, so the stream goes on without tearing (present mode {})",
+            "nightjar: presentation: the compositor never showed {} of {} pictures presented with tearing, {} (present mode {})",
             loss.lost,
             loss.pictures,
+            if left {
+                "so the stream goes on without tearing"
+            } else {
+                "and the renderer could not leave tearing"
+            },
             crate::sdl::present_mode_name(crate::sdl::present_mode(renderer))
         );
     }

@@ -726,6 +726,10 @@ pub struct Streaming {
     /// What reached the glass: wp_presentation feedback of each picture (Wayland).
     #[cfg(target_os = "linux")]
     glass: wl_presentation::Glass,
+    /// The window stays without tearing while a stream that lives in it found that it must
+    /// (`sdl::leave_tearing`).
+    #[cfg(target_os = "linux")]
+    _in_window: crate::sdl::InWindow,
     /// The last picture that did, for the timing CSV's next row.
     #[cfg(target_os = "linux")]
     glass_row: crate::timing_csv::Glass,

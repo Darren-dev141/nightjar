@@ -11,16 +11,17 @@ const PREFER_IMMEDIATE_PROPERTY: &CStr = c"SDL.renderer.gpu.prefer_immediate";
 const PRESENT_MODE_PROPERTY: &CStr = c"SDL.renderer.gpu.present_mode";
 
 /// Asks the GPU renderer to try IMMEDIATE before MAILBOX the next time V-Sync turns off. Other
-/// renderers ignore it. A stream that accepts tearing under VRR ([`set_vrr_tearing`]) always asks.
+/// renderers ignore it. A stream that accepts tearing under VRR ([`stream_begins`]) always asks, and
+/// in a window that left tearing ([`leave_tearing`]) none does.
 #[cfg(target_os = "linux")]
 pub fn prefer_immediate(renderer: *mut SDL_Renderer, prefer: bool) {
-    let prefer = prefer || VRR_TEARING.load(std::sync::atomic::Ordering::Relaxed);
+    let prefer = (prefer || VRR_TEARING.load(std::sync::atomic::Ordering::Relaxed)) && !left_tearing(renderer);
     // SAFETY: a live renderer and a property name constant.
     unsafe { SDL_SetBooleanProperty(SDL_GetRendererProperties(renderer), PREFER_IMMEDIATE_PROPERTY.as_ptr(), prefer) };
 }
 
 /// Asks the GPU renderer for MAILBOX before IMMEDIATE the next time V-Sync turns off, whatever
-/// [`set_vrr_tearing`] says: a V-Sync stream under gamescope that presents MAILBOX instead of
+/// [`stream_begins`] says: a V-Sync stream under gamescope that presents MAILBOX instead of
 /// gamescope's FIFO once that held it back (`stream::present::FifoWatch`) must not tear.
 #[cfg(target_os = "linux")]
 pub fn prefer_mailbox(renderer: *mut SDL_Renderer) {
@@ -46,10 +47,143 @@ pub fn shows_newest(renderer: *mut SDL_Renderer) -> bool {
 #[cfg(target_os = "linux")]
 static VRR_TEARING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Set before the stream's first [`prefer_immediate`].
+/// On a window whose streams present without tearing ([`leave_tearing`]). The present mode belongs to
+/// the window, so what was found out about it does too: split screen's two streams share both.
 #[cfg(target_os = "linux")]
-pub fn set_vrr_tearing(on: bool) {
-    VRR_TEARING.store(on, std::sync::atomic::Ordering::Relaxed);
+const LEFT_TEARING_PROPERTY: &CStr = c"nightjar.window.left_tearing";
+
+/// The streams that live in the window ([`InWindow`]).
+#[cfg(target_os = "linux")]
+static STREAMS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// A stream's place in the window, for as long as the stream lives.
+#[cfg(target_os = "linux")]
+pub(crate) struct InWindow(());
+
+#[cfg(target_os = "linux")]
+impl InWindow {
+    pub(crate) fn enter() -> Self {
+        STREAMS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Self(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for InWindow {
+    fn drop(&mut self) {
+        STREAMS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// A stream is about to begin in the renderer's window, before its first [`prefer_immediate`];
+/// `vrr_tearing` when it presents IMMEDIATE under VRR too. It finds the window as the streams in it
+/// left it, and one that is alone there may tear again: another picture, maybe another screen.
+#[cfg(target_os = "linux")]
+pub fn stream_begins(renderer: *mut SDL_Renderer, vrr_tearing: bool) {
+    VRR_TEARING.store(vrr_tearing, std::sync::atomic::Ordering::Relaxed);
+    if STREAMS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        // SAFETY: a live renderer's window and a property name constant.
+        unsafe { SDL_ClearProperty(window_properties(renderer), LEFT_TEARING_PROPERTY.as_ptr()) };
+    }
+}
+
+/// Keeps every stream in the renderer's window from tearing for as long as one lives there, and has
+/// `pick` give the renderer its sync interval again, which is when SDL chooses the present mode.
+/// Returns whether the window is out of tearing: a device on its way out picks nothing, and a display
+/// may have no other mode.
+#[cfg(target_os = "linux")]
+pub(crate) fn leave_tearing(renderer: *mut SDL_Renderer, pick: impl FnOnce()) -> bool {
+    // SAFETY: a live renderer's window and a property name constant.
+    unsafe { SDL_SetBooleanProperty(window_properties(renderer), LEFT_TEARING_PROPERTY.as_ptr(), true) };
+    pick();
+    !tears(renderer)
+}
+
+#[cfg(target_os = "linux")]
+fn left_tearing(renderer: *mut SDL_Renderer) -> bool {
+    // SAFETY: a live renderer's window and a property name constant.
+    unsafe { SDL_GetBooleanProperty(window_properties(renderer), LEFT_TEARING_PROPERTY.as_ptr(), false) }
+}
+
+#[cfg(target_os = "linux")]
+fn window_properties(renderer: *mut SDL_Renderer) -> SDL_PropertiesID {
+    // SAFETY: a live renderer and its window.
+    unsafe { SDL_GetWindowProperties(SDL_GetRenderWindow(renderer)) }
+}
+
+/// Whether the GPU renderer presents IMMEDIATE.
+#[cfg(target_os = "linux")]
+pub(crate) fn tears(renderer: *mut SDL_Renderer) -> bool {
+    present_mode(renderer) == Some(i64::from(SDL_GPU_PRESENTMODE_IMMEDIATE.0))
+}
+
+/// Two streams in one window have one present mode: what the first found out about tearing holds when
+/// the second begins or comes back with Fastest, and whichever of them presents next.
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn a_window_that_left_tearing_stays_out_of_it_while_a_stream_lives_in_it() {
+    // SDL's choice with V-Sync off on a display that takes every mode (`ChoosePresentMode` in
+    // tearing-present.patch): the software renderer makes none of its own.
+    fn choose(renderer: *mut SDL_Renderer) {
+        // SAFETY: a live renderer and property name constants.
+        unsafe {
+            let props = SDL_GetRendererProperties(renderer);
+            let mode = if SDL_GetBooleanProperty(props, PREFER_IMMEDIATE_PROPERTY.as_ptr(), false) {
+                SDL_GPU_PRESENTMODE_IMMEDIATE
+            } else {
+                SDL_GPU_PRESENTMODE_MAILBOX
+            };
+            SDL_SetNumberProperty(props, PRESENT_MODE_PROPERTY.as_ptr(), i64::from(mode.0));
+        }
+    }
+    // `Streaming::sync_vrr` of a VRR stream on a Wayland desktop.
+    let sync = |renderer| {
+        prefer_immediate(renderer, false);
+        choose(renderer);
+    };
+    // `App::begin_stream` with Variable refresh rate on Fastest.
+    let begin = |renderer| {
+        stream_begins(renderer, true);
+        sync(renderer);
+        InWindow::enter()
+    };
+    let _sdl = super::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: on one thread under the lock; the dummy driver opens no device or window.
+    unsafe {
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, c"dummy".as_ptr());
+        assert!(SDL_InitSubSystem(SDL_INIT_VIDEO), "{}", super::error());
+        let window = SDL_CreateWindow(c"two streams".as_ptr(), 64, 64, SDL_WINDOW_HIDDEN);
+        let renderer = SDL_CreateRenderer(window, c"software".as_ptr());
+        assert!(!renderer.is_null(), "{}", super::error());
+
+        let first = begin(renderer);
+        assert!(tears(renderer), "Fastest");
+        // A device on its way out, or a display with no other mode: nothing is claimed.
+        assert!(!leave_tearing(renderer, || {}));
+        assert!(leave_tearing(renderer, || sync(renderer)));
+        let second = begin(renderer);
+        assert!(!tears(renderer), "the second side begins");
+        sync(renderer);
+        assert!(!tears(renderer), "the first side presents");
+        // The first side reconnects beside the second, which found nothing itself.
+        drop(first);
+        let first = begin(renderer);
+        assert!(!tears(renderer), "a side comes back");
+        // V-Sync off without VRR asks for tearing on its own.
+        prefer_immediate(renderer, true);
+        choose(renderer);
+        assert!(!tears(renderer));
+        drop((first, second));
+        let alone = begin(renderer);
+        assert!(tears(renderer), "a new stream in an empty window finds out for itself");
+        drop(alone);
+
+        stream_begins(renderer, false);
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+    }
 }
 
 /// The window properties of `vendor/sdl3-src/patches/wayland-scanout.patch`.

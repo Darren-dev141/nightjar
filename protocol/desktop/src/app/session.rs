@@ -134,10 +134,13 @@ impl App {
         // A VRR stream with `vrr_tear_free = false` ("Fastest") presents `IMMEDIATE` on Wayland
         // unless `NIGHTJAR_WAYLAND_VRR_TEARING=0` overrides it (`wl_scanout::vrr_tearing`).
         #[cfg(target_os = "linux")]
-        sdl::set_vrr_tearing(stream::wl_scanout::vrr_tearing(
-            settings.vrr_tear_free,
-            stream::wl_scanout::env_on(stream::wl_scanout::VRR_TEARING_ENV),
-        ));
+        sdl::stream_begins(
+            self.renderer,
+            stream::wl_scanout::vrr_tearing(
+                settings.vrr_tear_free,
+                stream::wl_scanout::env_on(stream::wl_scanout::VRR_TEARING_ENV),
+            ),
+        );
         // "HDR brightness follows the desktop": an installed description follows it in place.
         #[cfg(target_os = "linux")]
         stream::wl_scanout::set_brightness(stream::wl_scanout::Brightness::of_setting(

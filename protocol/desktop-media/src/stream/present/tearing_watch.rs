@@ -12,8 +12,8 @@
 //!
 //! No compositor or graphics chip is named here: the watch reads what the compositor answers for each
 //! picture (`wl_presentation`) and counts the ones it threw away although nothing newer had come to
-//! take their place. Once that is a clear share the stream asks for MAILBOX, which never tears, and
-//! keeps it to its end (`Streaming::leave_tearing`).
+//! take their place. Once that is a clear share the window goes over to MAILBOX, which never tears, for
+//! as long as a stream lives in it (`sdl::leave_tearing`).
 
 use crate::stream::wl_presentation::{Outcome, Shown};
 
@@ -22,11 +22,13 @@ use crate::stream::wl_presentation::{Outcome, Shown};
 const KEPT: usize = 64;
 /// Pictures a look at the answers takes before it starts over, some three seconds at 60 fps.
 const LOOK: u32 = 200;
-/// Times a look must find pictures thrown away: one picture in twenty, or more. A loss of one in
-/// three is found after some thirty pictures. Whole frames on the same screen lost fewer than one in
-/// a hundred. Pictures lost in a row count once: a refused flip loses one picture between shown ones,
-/// a compositor that stalls for a moment several at a time, and a window nobody sees, under another
-/// one or on another desktop, all of them.
+/// Times a look must find pictures thrown away: one picture in twenty where every twentieth is lost. A
+/// loss of one in three is found after some thirty pictures. Losses that come at random reach the
+/// number with a smaller share too, once enough looks have passed: at 60 fps 3% took about a minute
+/// and 2% some six minutes in a model of this watch, and whole frames on the same screen lost fewer
+/// than 1%. Pictures lost in a row count once: a refused flip loses one picture between shown ones, a
+/// compositor that stalls for a moment several at a time, and a window nobody sees, under another one
+/// or on another desktop, all of them.
 const LOSSES: u32 = 10;
 
 /// What a look found: this many of the pictures were never shown.
@@ -54,7 +56,6 @@ pub struct TearingWatch {
     losses: u32,
     /// Thrown away since the last one shown, not yet in `lost`.
     run: u32,
-    left: bool,
 }
 
 impl Default for TearingWatch {
@@ -66,7 +67,6 @@ impl Default for TearingWatch {
             lost: 0,
             losses: 0,
             run: 0,
-            left: false,
         }
     }
 }
@@ -89,12 +89,9 @@ impl TearingWatch {
     }
 
     /// Reads the compositor's answer for a picture, on a display whose shortest refresh is
-    /// `refresh_us` (0 when unknown). Some once a clear share of the pictures is thrown away: leave
-    /// tearing and say so with [`Self::leave`], or go on and the look starts over.
+    /// `refresh_us` (0 when unknown). Some once a clear share of the pictures is thrown away; the look
+    /// then starts over.
     pub fn answered(&mut self, shown: &Shown, refresh_us: u64) -> Option<TearingLoss> {
-        if self.left {
-            return None;
-        }
         match shown.outcome {
             Outcome::Presented { .. } => {
                 let run = std::mem::take(&mut self.run);
@@ -121,9 +118,12 @@ impl TearingWatch {
         found.then_some(look)
     }
 
-    /// Whether the display had time to show picture `frame` before the next present came: a whole
-    /// refresh, or it still is the newest. Two pictures within a refresh leave room for one, and the
-    /// first is thrown away by every compositor.
+    /// Whether the display had time to show picture `frame` before the next present came: it still is
+    /// the newest, or the next one came a refresh and a quarter after it. Two pictures within a
+    /// refresh leave room for one, and the first is thrown away by every compositor. The quarter is for
+    /// a stream at the display's own rate, whose pictures leave here a refresh apart and reach the
+    /// compositor a millisecond or two sooner or later: there only a loss that is told before the next
+    /// present counts, as a refused flip's is.
     fn had_its_turn(&self, frame: u32, refresh_us: u64) -> bool {
         let kept = self.count.min(KEPT);
         let present = (1..=kept)
@@ -135,27 +135,14 @@ impl TearingWatch {
                 at_us,
                 next_us: Some(next_us),
                 ..
-            }) => refresh_us > 0 && next_us.saturating_sub(*at_us) >= refresh_us,
+            }) => refresh_us > 0 && next_us.saturating_sub(*at_us) >= refresh_us + refresh_us / 4,
             None => false,
         }
     }
 
     /// Forgets the presents and answers of the display the window was on.
     pub fn new_display(&mut self) {
-        *self = Self {
-            left: self.left,
-            ..Self::default()
-        };
-    }
-
-    /// The stream presents without tearing from here to its end, on every display.
-    pub fn leave(&mut self) {
-        self.left = true;
-    }
-
-    /// Whether the stream left tearing ([`Self::leave`]).
-    pub fn left(&self) -> bool {
-        self.left
+        *self = Self::default();
     }
 }
 
@@ -316,24 +303,46 @@ mod tests {
         }
     }
 
+    /// 119.9 pictures a second on a 120 Hz screen that shows the newest one at each refresh and refuses
+    /// none. Each leaves here on time and is up to 2 ms on its way, so that now and then two reach the
+    /// compositor within one refresh, a little more than a refresh after each other here.
     #[test]
-    fn it_is_said_once_and_a_new_display_does_not_bring_tearing_back() {
+    fn a_stream_at_the_displays_own_rate_loses_nothing_to_tearing() {
+        const EVERY_US: u64 = 8_340;
+        let mut way = 1_u32;
+        let arrivals: Vec<u64> = (0..120 * 120)
+            .map(|frame| {
+                way = way.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                frame * EVERY_US + u64::from((way >> 16) % 2_000)
+            })
+            .collect();
+        let refresh = |at_us: u64| at_us / REFRESH_US;
+        let shown = |frame: usize| refresh(arrivals[frame]) != refresh(arrivals[frame + 1]);
+        let last = arrivals.len() - 1;
+        assert!((0..last).filter(|&frame| !shown(frame)).count() > last / 50);
         let mut watch = TearingWatch::default();
-        assert!(!watch.left());
-        assert!(stream(&mut watch, 600, 17_000, |frame| frame % 3 != 1).is_some());
-        // Not acted on (the stream was not tearing): the next look finds it again.
-        assert!(stream(&mut watch, 600, 17_000, |frame| frame % 3 != 1).is_some());
-        watch.leave();
-        assert_eq!(
-            stream(&mut watch, 600, 17_000, |frame| frame % 3 != 1),
-            None
-        );
-        watch.new_display();
-        assert!(watch.left());
-        assert_eq!(
-            stream(&mut watch, 600, 17_000, |frame| frame % 3 != 1),
-            None
-        );
+        let mut found = 0;
+        for frame in 0..last {
+            watch.presented(Some(frame as u32), frame as u64 * EVERY_US);
+            // A picture that was replaced is told once the next one is there.
+            if frame > 0 {
+                let told = answer(frame as u32 - 1, shown(frame - 1));
+                found += u32::from(watch.answered(&told, REFRESH_US).is_some());
+            }
+        }
+        assert_eq!(found, 0);
+        // A flip refused there is told before the next picture leaves.
+        let refused = |frame: u32| frame % 3 != 1;
+        assert!(stream(&mut TearingWatch::default(), 600, EVERY_US, refused).is_some());
+    }
+
+    /// Nothing is settled by a finding: the renderer may not have left tearing.
+    #[test]
+    fn a_loss_that_goes_on_is_found_again() {
+        let mut watch = TearingWatch::default();
+        for _ in 0..3 {
+            assert!(stream(&mut watch, 600, 17_000, |frame| frame % 3 != 1).is_some());
+        }
     }
 
     #[test]
