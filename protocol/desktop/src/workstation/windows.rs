@@ -975,7 +975,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         snapshot: SurfaceSnapshot,
     ) -> Result<ReconcileReport, WindowError> {
         let release = controller.apply_snapshot(snapshot)?;
-        let mut report = self.sync_from_controller_with_hook(controller, |_| {});
+        let mut report = self.sync_from_controller_with_hook(controller, false, |_| {});
         report.release = release;
         Ok(report)
     }
@@ -986,9 +986,12 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
     /// Empty or absent snapshots clear and destroy all previously managed surfaces.
     /// Invokes `before_destroy` STRICTLY BEFORE any managed window or SDL renderer is
     /// destroyed so overlay GUI textures are freed first (H1).
+    /// While Work is `paused`, no window shows here or comes to the front: `open_new_windows`
+    /// opens the one that is needed.
     pub fn sync_from_controller_with_hook(
         &mut self,
         controller: &WindowController,
+        paused: bool,
         mut before_destroy: impl FnMut(&[NativeWindowId]),
     ) -> ReconcileReport {
         let Some(applied) = controller.snapshot().cloned() else {
@@ -1130,7 +1133,8 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
                 };
                 // Until its first picture it is black. Beside a window in use it stays hidden so
                 // long. The first one of all shows at once, also to say why it has no picture.
-                let waits = visible && self.surfaces.values().any(ManagedSurface::is_open);
+                let waits =
+                    visible && (paused || self.surfaces.values().any(ManagedSurface::is_open));
                 let shown = SurfaceWindowDescriptor {
                     visible: visible && !waits,
                     ..desc.clone()
@@ -1156,6 +1160,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         // One that was open before is not pulled to the front: a dialog may just have opened over
         // it, or the person is in another program.
         if let Some(focus_key) = focused
+            && !paused
             && report.created.contains(&focus_key)
             && let Some(managed) = self.surfaces.get(&focus_key)
             && managed.desc.visible

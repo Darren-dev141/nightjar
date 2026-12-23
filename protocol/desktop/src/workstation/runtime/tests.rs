@@ -1677,38 +1677,48 @@ fn a_new_window_does_not_open_black_while_work_is_paused() {
     host.join().unwrap();
 }
 
-/// Work goes on with a click into one of its windows, so a pause must never be without one.
+/// Work goes on with a click into one of its windows, so a pause must never be without one. But
+/// the person is in another program, and that one keeps the keyboard.
 #[test]
-fn a_new_window_opens_during_a_pause_when_it_is_the_only_one_left() {
-    let (server, ticket, record, client_id) = loopback_pc();
-    let token = ticket.attachment_token.clone();
-    let generation = ticket.generation;
-    let host = std::thread::spawn(move || {
-        let mut transport = accept(server, &token, generation);
-        for (list, windows) in [(1, &[10, 20][..]), (2, &[20])] {
-            let id = [0xa0 + list as u8; 16];
-            let tracks = tracks_of(windows, list);
-            server_accept_video_bind(&mut transport, &token, generation, id, &tracks);
-        }
-        while transport.receive().is_ok() {}
-    });
+fn a_new_window_opens_quietly_during_a_pause_when_it_is_the_only_one_left() {
+    // It waited hidden beside the other one, or it is there for the first time.
+    for (before, left) in [(&[10, 20][..], 20), (&[10], 30)] {
+        let (server, ticket, record, client_id) = loopback_pc();
+        let token = ticket.attachment_token.clone();
+        let generation = ticket.generation;
+        let host = std::thread::spawn(move || {
+            let mut transport = accept(server, &token, generation);
+            for (list, windows) in [(1, before), (2, &[left])] {
+                let id = [0xa0 + list as u8; 16];
+                let tracks = tracks_of(windows, list);
+                server_accept_video_bind(&mut transport, &token, generation, id, &tracks);
+            }
+            while transport.receive().is_ok() {}
+        });
 
-    let mut rt = connect(ticket, &record, &client_id).unwrap();
-    let mut sink = NoopVideoSink::default();
-    drain_video_bind(&mut rt, &mut sink);
-    assert!(rt.windows().waits_for_a_new_window());
-    rt.request_video_renegotiation();
-    let _ = rt.handle_focus_loss(&mut sink);
-    poll_while(&mut rt, &mut sink, |rt| {
-        rt.windows().waits_for_a_new_window()
-    });
-    assert_eq!(rt.windows().surface_keys(), [window_key(20, 2)]);
-    assert!(!rt.windows().waits_for_a_new_window(), "no window to click");
-    let handle = rt.windows().handle_for(window_key(20, 2)).unwrap();
-    assert_eq!(rt.windows().backend().opened_in_a_pause, [handle]);
-    assert!(rt.is_soft_suspended());
-    drop(rt);
-    host.join().unwrap();
+        let mut rt = connect(ticket, &record, &client_id).unwrap();
+        let mut sink = NoopVideoSink::default();
+        drain_video_bind(&mut rt, &mut sink);
+        assert_eq!(rt.windows().waits_for_a_new_window(), before.len() > 1);
+        rt.request_video_renegotiation();
+        let _ = rt.handle_focus_loss(&mut sink);
+        let left = window_key(left, 2);
+        poll_while(&mut rt, &mut sink, |rt| {
+            rt.windows().surface_keys() != [left] || rt.windows().waits_for_a_new_window()
+        });
+        assert_eq!(rt.windows().surface_keys(), [left]);
+        assert!(!rt.windows().waits_for_a_new_window(), "no window to click");
+        let handle = rt.windows().handle_for(left).unwrap();
+        let screen = rt.windows().backend();
+        assert_eq!(screen.opened_in_a_pause, [handle]);
+        assert_eq!(
+            screen.windows[&handle].focus_count, 0,
+            "pulled to the front"
+        );
+        assert!(rt.is_soft_suspended());
+        drop(rt);
+        host.join().unwrap();
+    }
 }
 
 /// Its first picture got lost while it was still hidden. It counts as in view all the same, or

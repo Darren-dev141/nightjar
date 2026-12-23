@@ -1742,9 +1742,11 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 self.authenticated_apps_video_revision = None;
                 self.authenticated_apps_track_count = 0;
                 self.pending_decode_pictures.clear();
-                let windows = self
-                    .windows
-                    .sync_from_controller_with_hook(&self.controller, before_destroy);
+                let windows = self.windows.sync_from_controller_with_hook(
+                    &self.controller,
+                    self.soft_suspended,
+                    before_destroy,
+                );
                 self.note_windows_that_did_not_open(windows.failed_creations);
                 if self.picture.agreed(Instant::now())
                     && let Some(layout) = self.controller.snapshot()
