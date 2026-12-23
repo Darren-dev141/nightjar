@@ -1186,7 +1186,7 @@ fn connect(
     let session = Session::start(
         &host,
         config,
-        media::video_decoder(shared.clone()),
+        media::video_decoder(shared.clone(), settings.bitrate_kbps),
         media::audio_renderer(shared.clone()),
         listener,
         interrupt,

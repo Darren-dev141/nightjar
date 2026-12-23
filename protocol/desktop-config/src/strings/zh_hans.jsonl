@@ -3276,6 +3276,8 @@
 ["Work is connected, but no picture has come from the PC yet. Nightjar keeps waiting. If none comes, disconnect and connect again.", "工作站已连接，但电脑还没有发来画面。Nightjar 会继续等待。如果一直没有画面，请断开连接后重新连接。"]
 ["This TV plays H.264 with stereo sound. This stream runs at {}×{} and {} fps.", "此电视支持 H.264 和立体声。此串流以 {0}×{1}、{2} fps 运行。"]
 ["This TV showed no picture at {}×{} and {} fps. Start the stream again: it will use a smaller picture.", "此电视在 {0}×{1}、{2} fps 下没有显示画面。请重新开始串流，之后会使用较小的画面。"]
+["This TV showed no picture at {} Mbps. Start the stream again: it will use at most {} Mbps.", "此电视在 {0} Mbps 下没有显示画面。请重新开始串流，之后最多使用 {1} Mbps。"]
+["This TV can’t keep up with {} Mbps. The next stream will use at most {} Mbps.", "此电视跟不上 {0} Mbps。下次串流最多使用 {1} Mbps。"]
 ["Choose picture", "选择图片"]
 ["Only on this device", "仅在此设备上"]
 ["Chosen picture", "已选图片"]

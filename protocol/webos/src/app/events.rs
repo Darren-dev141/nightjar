@@ -14,6 +14,7 @@ use nightjar_desktop_ui::ui::doctor_card::copy;
 use nightjar_desktop_ui::ui::{Command, Dialog, Failure, Screen};
 use nightjar_policy::http::AppRole;
 
+use crate::decoder_limit::{LARGE_PICTURE_KBPS, Mode, Refused, beyond_documented, refuse};
 use crate::logf;
 use crate::stream;
 use crate::text_follow;
@@ -1029,8 +1030,23 @@ impl<'a> App<'a> {
                         running.fps,
                         submit_avg_ms.unwrap_or(0.0),
                     );
-                    if let Some(warning) = tv_decoder_behind_toast(self.stream_shows.hide_warnings)
-                    {
+                    // Only an older TV has a figure to go down to.
+                    let picture = Mode {
+                        width: running.width,
+                        height: running.height,
+                        fps: running.fps,
+                    };
+                    let too_much = (crate::ndl::legacy().is_some()
+                        && beyond_documented(picture, running.bitrate_kbps))
+                    .then_some(running.bitrate_kbps);
+                    if too_much.is_some() {
+                        refuse(Refused::Bitrate);
+                        // The Control Center may be offering this bitrate for the next one.
+                        let offered = self.overlay.next_start_kbps;
+                        self.overlay.next_start_kbps = offered.and_then(|_| self.next_start_kbps());
+                    }
+                    let hide = self.stream_shows.hide_warnings;
+                    if let Some(warning) = tv_decoder_behind_toast(hide, too_much) {
                         self.overlay.toast = Some((warning, Instant::now()));
                         self.dirty = true;
                     }
@@ -1170,8 +1186,18 @@ pub(super) fn stream_start_controls_toast(
     (!hide_warnings).then(|| stream_controls_hint(pads, capture_system_keys).to_owned())
 }
 
-/// Live TV decoder-behind toast; suppressed by default while `hide_warnings` is enabled.
-pub(super) fn tv_decoder_behind_toast(hide_warnings: bool) -> Option<String> {
+/// Live TV decoder-behind toast; suppressed by default while `hide_warnings` is enabled. Where the
+/// bitrate was `too_much` for an older TV, the next stream gets less, and the player always hears so.
+pub(super) fn tv_decoder_behind_toast(
+    hide_warnings: bool,
+    too_much: Option<u32>,
+) -> Option<String> {
+    if let Some(kbps) = too_much {
+        return Some(trf(
+            "This TV can’t keep up with {} Mbps. The next stream will use at most {} Mbps.",
+            &[&copy::mbps(kbps), &copy::mbps(LARGE_PICTURE_KBPS)],
+        ));
+    }
     (!hide_warnings)
         .then(|| nightjar_desktop_ui::ui::tv_stream::decoder_falling_behind_warning().to_owned())
 }

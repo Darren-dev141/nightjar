@@ -866,7 +866,8 @@ impl<'a> App<'a> {
     }
 
     /// The bitrate the next start of the running game begins with; None where the settings hold
-    /// PyroWave's, which the TV does not play, or where the PC took the number for its encoder's.
+    /// PyroWave's, which the TV does not play, where the PC took the number for its encoder's, or
+    /// where this TV would not let a start keep it.
     pub(super) fn next_start_kbps(&self) -> Option<u32> {
         if !self.overlay.rates.counts_as_start() {
             return None;
@@ -879,7 +880,7 @@ impl<'a> App<'a> {
         }
         let options =
             StreamOptions::from_settings(&settings, self.launcher.display, self.multichannel);
-        Some(options.bitrate_kbps)
+        options.next_start_kbps(older_limit(), running.bitrate_kbps)
     }
 
     /// The player keeps the bitrate set in this stream for the next ones, as on the desktop.
@@ -965,8 +966,7 @@ impl<'a> App<'a> {
         if input_only {
             options.for_input_only();
         }
-        let older_limit = crate::ndl::legacy()
-            .map(|ndl| crate::decoder_limit::older_path(ndl.reports_pictures()));
+        let older_limit = older_limit();
         let legacy_adjusted =
             older_limit.is_some_and(|limit| options.limit_to_legacy_for(&settings, limit));
         let saved_kbps = options.bitrate_kbps;
@@ -1108,6 +1108,11 @@ impl<'a> App<'a> {
             self.toast(text);
         }
     }
+}
+
+/// What a TV with the older decoder path takes now; None on webOS 5 and later.
+fn older_limit() -> Option<crate::decoder_limit::Limit> {
+    crate::ndl::legacy().map(|ndl| crate::decoder_limit::older_path(ndl.reports_pictures()))
 }
 
 /// What a dropped stream takes along into its automatic reconnect.

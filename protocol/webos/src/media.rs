@@ -16,9 +16,10 @@ use nightjar_core::session::{
 };
 use nightjar_core::video::{Frame, FrameType};
 use nightjar_desktop_config::strings::{en, tr, trf};
+use nightjar_desktop_ui::ui::doctor_card::copy;
 use nightjar_policy::audio_reserve::{Reserve, Splice, Step};
 
-use crate::decoder_limit::{self, Limit, Mode, PictureWatch, Screen};
+use crate::decoder_limit::{self, LARGE_PICTURE_KBPS, Limit, Mode, PictureWatch, Refused, Screen};
 use crate::load_watch::{LoadWatch, Seen};
 use crate::logf;
 use crate::ndl::{self, HdrInfo};
@@ -870,8 +871,10 @@ struct LegacyVideo {
     owner: Option<u64>,
     /// A stream above 1080p60, watched until its first picture.
     watched: Option<(Mode, PictureWatch)>,
-    /// Remembers a mode the TV shows nothing in.
-    refuse: fn(Mode),
+    /// The bitrate the stream was started with.
+    kbps: u32,
+    /// Remembers what the TV shows nothing of.
+    refuse: fn(Refused),
 }
 
 /// Whether the legacy path takes this setup, and if not, why not in words for the user.
@@ -902,18 +905,27 @@ fn fit_area(width: i32, height: i32) -> (i32, i32, i32, i32) {
 
 impl LegacyVideo {
     /// The TV shows nothing in `mode`: ends the stream with the reason, and the next one asks for
-    /// less.
-    fn give_up(&mut self, legacy: &ndl::LegacyNdl, mode: Mode) {
-        logf!("video: the TV shows no picture in {mode}; the next stream asks for less");
-        (self.refuse)(mode);
+    /// less of what was `refused`.
+    fn give_up(&mut self, legacy: &ndl::LegacyNdl, mode: Mode, refused: Refused) {
+        logf!(
+            "video: the TV shows no picture in {mode} at {} kbps; the next stream asks for less ({refused:?})",
+            self.kbps
+        );
+        (self.refuse)(refused);
         self.watched = None;
         if let Some(owner) = self.owner.take() {
             legacy.close_video_if_owner(owner);
         }
-        self.shared.fail(trf(
-            "This TV showed no picture at {}×{} and {} fps. Start the stream again: it will use a smaller picture.",
-            &[&mode.width, &mode.height, &mode.fps],
-        ));
+        self.shared.fail(match refused {
+            Refused::Picture(_) => trf(
+                "This TV showed no picture at {}×{} and {} fps. Start the stream again: it will use a smaller picture.",
+                &[&mode.width, &mode.height, &mode.fps],
+            ),
+            Refused::Bitrate => trf(
+                "This TV showed no picture at {} Mbps. Start the stream again: it will use at most {} Mbps.",
+                &[&copy::mbps(self.kbps), &copy::mbps(LARGE_PICTURE_KBPS)],
+            ),
+        });
         crate::sdl::wake();
     }
 
@@ -943,7 +955,8 @@ impl LegacyVideo {
             }
             (Err(e), Some(mode)) if legacy.opens_1080p(crate::APP_ID) => {
                 logf!("video: {e}");
-                self.give_up(legacy, mode);
+                // It didn't come to a bitrate.
+                self.give_up(legacy, mode, Refused::Picture(mode));
                 return Err(-1);
             }
             // Another app may hold the decoder: nothing to remember this TV by.
@@ -979,7 +992,12 @@ impl LegacyVideo {
                 false
             }
             Screen::Black => {
-                self.give_up(legacy, mode);
+                let refused = if decoder_limit::beyond_documented(mode, self.kbps) {
+                    Refused::Bitrate
+                } else {
+                    Refused::Picture(mode)
+                };
+                self.give_up(legacy, mode, refused);
                 true
             }
         }
@@ -1435,12 +1453,14 @@ impl AudioRenderer for SdlAudio {
     }
 }
 
-pub fn video_decoder(shared: Arc<MediaShared>) -> Box<dyn VideoDecoder> {
+/// The TV's decoder for a stream started with `kbps`.
+pub fn video_decoder(shared: Arc<MediaShared>, kbps: u32) -> Box<dyn VideoDecoder> {
     if shared.legacy {
         Box::new(LegacyVideo {
             shared,
             owner: None,
             watched: None,
+            kbps,
             refuse: decoder_limit::refuse,
         })
     } else {
@@ -1860,14 +1880,15 @@ mod tests {
         }
     }
 
-    /// A 4K stream for an older TV, and what the TV was found to show nothing in.
-    fn large_legacy_stream() -> (LegacyVideo, VideoSetup, Limit) {
+    /// A 4K stream with `kbps` for an older TV; [`refused`] has what the TV showed nothing of.
+    fn large_legacy_stream(kbps: u32) -> (LegacyVideo, VideoSetup, Limit) {
         REFUSED.lock().unwrap_or_else(|p| p.into_inner()).clear();
         let video = LegacyVideo {
             shared: MediaShared::new(AudioConfiguration::STEREO, false),
             owner: None,
             watched: None,
-            refuse: |mode| REFUSED.lock().unwrap_or_else(|p| p.into_inner()).push(mode),
+            kbps,
+            refuse: |what| REFUSED.lock().unwrap_or_else(|p| p.into_inner()).push(what),
         };
         let setup = VideoSetup {
             width: 3840,
@@ -1882,22 +1903,54 @@ mod tests {
         };
         (video, setup, Limit::from_answer(Mode::of(&setup)))
     }
-    static REFUSED: Mutex<Vec<Mode>> = Mutex::new(Vec::new());
+    static REFUSED: Mutex<Vec<Refused>> = Mutex::new(Vec::new());
     fn refused() -> Vec<String> {
-        let modes = REFUSED.lock().unwrap_or_else(|p| p.into_inner());
-        modes.iter().map(Mode::to_string).collect()
+        let refused = REFUSED.lock().unwrap_or_else(|p| p.into_inner());
+        refused
+            .iter()
+            .map(|what| match what {
+                Refused::Picture(mode) => mode.to_string(),
+                Refused::Bitrate => "bitrate".to_owned(),
+            })
+            .collect()
+    }
+
+    /// The picture may be fine with less, so its size is not ruled out.
+    #[test]
+    fn a_large_picture_that_stays_black_above_lgs_bitrate_is_asked_for_again_with_less() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let legacy = fake_legacy(3840);
+        for (kbps, refusal, said) in [
+            (80_000, "bitrate", "80 Mbps"),
+            (80_000, "bitrate", "at most 50 Mbps"),
+            (LARGE_PICTURE_KBPS, "3840x2160@60", "smaller picture"),
+        ] {
+            let (mut video, setup, limit) = large_legacy_stream(kbps);
+            assert_eq!(video.setup_with(&legacy, limit, &setup), Ok(()));
+            assert!(!video.stays_black(&legacy, false, 1_000_000));
+            assert!(video.stays_black(&legacy, false, 6_000_000));
+            assert_eq!(refused(), [refusal], "{kbps}");
+            let message = video.shared.take_error();
+            assert!(message.contains(said), "{message}");
+        }
+
+        // A decoder that does not even open has not seen a bitrate.
+        let (mut video, setup, limit) = large_legacy_stream(80_000);
+        assert_eq!(video.setup_with(&fake_legacy(1920), limit, &setup), Err(-1));
+        assert_eq!(refused(), ["3840x2160@60"]);
+        assert!(video.shared.take_error().contains("smaller picture"));
     }
 
     #[test]
     fn a_large_picture_an_older_tv_does_not_open_is_not_asked_for_again() {
         let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let (mut video, setup, limit) = large_legacy_stream();
+        let (mut video, setup, limit) = large_legacy_stream(LARGE_PICTURE_KBPS);
         assert_eq!(video.setup_with(&fake_legacy(1920), limit, &setup), Err(-1));
         assert!(video.shared.take_error().contains("smaller picture"));
         assert_eq!(refused(), ["3840x2160@60"]);
 
         // A TV that opens nothing at the moment has another reason, which may pass.
-        let (mut video, setup, limit) = large_legacy_stream();
+        let (mut video, setup, limit) = large_legacy_stream(LARGE_PICTURE_KBPS);
         assert_eq!(video.setup_with(&fake_legacy(0), limit, &setup), Err(-1));
         assert!(video.shared.take_error().contains("refused the stream"));
         assert!(refused().is_empty());
@@ -1915,7 +1968,7 @@ mod tests {
     fn a_large_picture_an_older_tv_takes_none_of_is_not_asked_for_again() {
         let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let legacy = fake_legacy(3840);
-        let (mut video, setup, limit) = large_legacy_stream();
+        let (mut video, setup, limit) = large_legacy_stream(LARGE_PICTURE_KBPS);
         assert_eq!(video.setup_with(&legacy, limit, &setup), Ok(()));
         let owner = video.owner.expect("open");
         LEGACY_PLAY_FAIL.store(true, Ordering::SeqCst);
@@ -1930,7 +1983,7 @@ mod tests {
         assert!(!video.stays_black(&legacy, false, 60_000_000), "only once");
 
         // Up to 1080p60 nothing is watched: every one of these TVs shows it.
-        let (mut video, setup, limit) = large_legacy_stream();
+        let (mut video, setup, limit) = large_legacy_stream(LARGE_PICTURE_KBPS);
         let small = VideoSetup {
             width: 1920,
             height: 1080,

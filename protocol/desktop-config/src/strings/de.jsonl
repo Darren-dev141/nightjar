@@ -3276,6 +3276,8 @@
 ["Work is connected, but no picture has come from the PC yet. Nightjar keeps waiting. If none comes, disconnect and connect again.", "Die Arbeitsstation ist verbunden, aber vom PC kam noch kein Bild. Nightjar wartet weiter. Kommt keins, trenne die Verbindung und verbinde dich neu."]
 ["This TV plays H.264 with stereo sound. This stream runs at {}×{} and {} fps.", "Dieser Fernseher spielt H.264 mit Stereoton ab. Dieser Stream läuft mit {0}×{1} und {2} FPS."]
 ["This TV showed no picture at {}×{} and {} fps. Start the stream again: it will use a smaller picture.", "Dieser Fernseher hat bei {0}×{1} und {2} FPS kein Bild gezeigt. Starte den Stream noch einmal: Er nutzt dann ein kleineres Bild."]
+["This TV showed no picture at {} Mbps. Start the stream again: it will use at most {} Mbps.", "Dieser Fernseher hat bei {0} Mbit/s kein Bild gezeigt. Starte den Stream noch einmal: Er nutzt dann höchstens {1} Mbit/s."]
+["This TV can’t keep up with {} Mbps. The next stream will use at most {} Mbps.", "Dieser Fernseher kommt bei {0} Mbit/s nicht mit. Der nächste Stream nutzt höchstens {1} Mbit/s."]
 ["Choose picture", "Bild auswählen"]
 ["Only on this device", "Nur auf diesem Gerät"]
 ["Chosen picture", "Ausgewähltes Bild"]

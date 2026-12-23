@@ -16,6 +16,7 @@ use std::ffi::c_int;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use libloading::Library;
@@ -33,6 +34,9 @@ const REFUSED_FILE: &str = "decoder-refused.txt";
 const RULED_OUT_AFTER: usize = 2;
 /// The modes since Nightjar started; each is ruled out at once until it is closed.
 static REFUSED: Mutex<Vec<Mode>> = Mutex::new(Vec::new());
+/// A large picture stayed black or fell behind at more than [`LARGE_PICTURE_KBPS`] since Nightjar
+/// started: a bitrate chosen by hand is held to that figure until it is closed.
+static BITRATE_REFUSED: AtomicBool = AtomicBool::new(false);
 
 /// The rate LG documents for 4K H.264 on every 4K model of webOS 4.5 and later, for a table that
 /// names no rate.
@@ -40,6 +44,19 @@ const UNSTATED_FPS: u32 = 30;
 
 /// The highest bitrate LG documents for 4K H.264 (webOS 4.0 to 6.0).
 pub const LARGE_PICTURE_KBPS: u32 = 50_000;
+
+/// A stream only a bitrate chosen by hand can be: a large picture at more than LG documents.
+pub fn beyond_documented(picture: Mode, kbps: u32) -> bool {
+    picture.above_safe() && kbps > LARGE_PICTURE_KBPS
+}
+
+/// What was too much for the TV, so that the next stream asks for less.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    Picture(Mode),
+    /// More than [`LARGE_PICTURE_KBPS`]: the same picture may do with less.
+    Bitrate,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mode {
@@ -123,6 +140,8 @@ pub struct Limit {
     /// For each frame rate up to 60, the pixels of the smallest picture above [`SAFE`] that stayed
     /// black at that rate or a lower one.
     black_from: [u64; SAFE.fps as usize + 1],
+    /// The most a bitrate chosen by hand gets above [`SAFE`].
+    pub chosen_kbps: u32,
 }
 
 impl Limit {
@@ -144,6 +163,7 @@ impl Limit {
             fps: stated.max(SAFE.fps),
             pixel_rate: budget.pixel_rate().max(SAFE.pixel_rate()),
             black_from: [u64::MAX; SAFE.fps as usize + 1],
+            chosen_kbps: u32::MAX,
         }
     }
 
@@ -159,6 +179,14 @@ impl Limit {
                     *black_from = mode.pixels().min(*black_from);
                 }
             }
+        }
+        self
+    }
+
+    /// With a bitrate chosen by hand held to LG's figure, once more than that was too much.
+    fn with_bitrate_refused(mut self, refused: bool) -> Self {
+        if refused {
+            self.chosen_kbps = LARGE_PICTURE_KBPS;
         }
         self
     }
@@ -260,6 +288,7 @@ pub fn older_path(tells_shown_pictures: bool) -> Limit {
         .unwrap_or_else(|| Limit::from_answer(None))
         .without(&refused_in(&crate::paths::data_dir()))
         .without(&REFUSED.lock().unwrap_or_else(PoisonError::into_inner))
+        .with_bitrate_refused(BITRATE_REFUSED.load(Ordering::Relaxed))
 }
 
 fn refused_in(dir: &Path) -> Vec<Mode> {
@@ -270,8 +299,18 @@ fn refused_in(dir: &Path) -> Vec<Mode> {
     modes
 }
 
-/// Remembers that the TV showed no picture in `mode`.
-pub fn refuse(mode: Mode) {
+/// Remembers what was too much for the TV. A bitrate says nothing about the picture's size, so it
+/// never gets into [`REFUSED_FILE`].
+pub fn refuse(refused: Refused) {
+    let mode = match refused {
+        Refused::Picture(mode) => mode,
+        Refused::Bitrate => {
+            logf!(
+                "decoder: large pictures get at most {LARGE_PICTURE_KBPS} kbps until Nightjar is closed"
+            );
+            return BITRATE_REFUSED.store(true, Ordering::Relaxed);
+        }
+    };
     REFUSED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -482,6 +521,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_bitrate_that_was_too_much_leaves_the_picture_alone() {
+        let uhd60 = Limit::from_answer(Some(mode(3840, 2160, 60)));
+        assert_eq!(uhd60.chosen_kbps, u32::MAX);
+        let held = uhd60.with_bitrate_refused(true);
+        assert_eq!(held.chosen_kbps, LARGE_PICTURE_KBPS);
+        assert_eq!(held.fit(mode(3840, 2160, 60)), mode(3840, 2160, 60));
+        assert_eq!(uhd60.with_bitrate_refused(false), uhd60);
+
+        assert!(beyond_documented(mode(3840, 2160, 60), 50_001));
+        assert!(!beyond_documented(mode(3840, 2160, 60), 50_000));
+        assert!(!beyond_documented(mode(1920, 1080, 60), 200_000));
     }
 
     #[test]

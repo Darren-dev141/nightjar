@@ -992,10 +992,15 @@ fn webos_stream_warnings_and_hints_are_suppressed_by_default_and_available_on_op
     );
 
     assert_eq!(
-        tv_decoder_behind_toast(defaults.hide_connection_warnings),
+        tv_decoder_behind_toast(defaults.hide_connection_warnings, None),
         None
     );
-    assert!(tv_decoder_behind_toast(false).is_some());
+    assert!(tv_decoder_behind_toast(false, None).is_some());
+    // It changes the next stream, so nothing hides it.
+    assert_eq!(
+        tv_decoder_behind_toast(true, Some(80_500)).as_deref(),
+        Some("This TV can’t keep up with 80.5 Mbps. The next stream will use at most 50 Mbps.")
+    );
 
     let notices = [
         "On older webOS TVs, Native uses up to 1080p and Automatic up to 60 fps.",

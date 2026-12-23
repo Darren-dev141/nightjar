@@ -3276,6 +3276,8 @@
 ["Work is connected, but no picture has come from the PC yet. Nightjar keeps waiting. If none comes, disconnect and connect again.", "워크스테이션에 연결되었지만 PC에서 아직 화면이 오지 않았습니다. Nightjar가 계속 기다립니다. 화면이 오지 않으면 연결을 끊고 다시 연결하세요."]
 ["This TV plays H.264 with stereo sound. This stream runs at {}×{} and {} fps.", "이 TV는 H.264와 스테레오 사운드를 재생합니다. 이 스트림은 {0}×{1}, {2}fps로 실행됩니다."]
 ["This TV showed no picture at {}×{} and {} fps. Start the stream again: it will use a smaller picture.", "이 TV는 {0}×{1}, {2}fps에서 영상을 표시하지 못했습니다. 스트림을 다시 시작하면 더 작은 영상을 사용합니다."]
+["This TV showed no picture at {} Mbps. Start the stream again: it will use at most {} Mbps.", "이 TV는 {0} Mbps에서 영상을 표시하지 못했습니다. 스트림을 다시 시작하면 최대 {1} Mbps를 사용합니다."]
+["This TV can’t keep up with {} Mbps. The next stream will use at most {} Mbps.", "이 TV가 {0} Mbps를 따라가지 못합니다. 다음 스트림은 최대 {1} Mbps를 사용합니다."]
 ["Choose picture", "이미지 선택"]
 ["Only on this device", "이 기기에서만"]
 ["Chosen picture", "선택한 이미지"]
