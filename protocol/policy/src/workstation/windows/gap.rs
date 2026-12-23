@@ -18,6 +18,10 @@ const WAITS: Duration = Duration::from_secs(3);
 const ENDS_AGAIN: Duration = Duration::from_secs(10);
 /// The PC doesn't say what it ended an input over. Its answer takes no longer than this.
 const ANSWERS: Duration = Duration::from_millis(200);
+/// While a program starts, the PC stands still for a moment, and only then refuses what was typed.
+const STANDS_STILL: Duration = Duration::from_secs(1);
+/// So many letters in a row are text. Fewer can open something from a menu or answer a message.
+const TEXT: u32 = 3;
 const TELLS: Duration = Duration::from_secs(6);
 /// More than anybody types while it waits.
 const MOST: usize = 256;
@@ -64,6 +68,17 @@ impl LocalInput {
         }
     }
 
+    /// Whether this key writes or deletes a character, on its own or with Shift.
+    fn is_letter(&self) -> bool {
+        matches!(
+            self,
+            Self::Key {
+                code: 0x04..=0x27 | 0x2A | 0x2C..=0x38 | 0x54..=0x57 | 0x59..=0x64 | 0x87 | 0x89,
+                down: true,
+            }
+        )
+    }
+
     /// Whether this is a click on a picture of another size than the window has now. Everything in
     /// it can be elsewhere.
     fn is_misplaced(&self, now: Option<ViewSize>) -> bool {
@@ -101,6 +116,8 @@ struct Loss {
     from: Instant,
     /// Only a guess, and of no use in another window.
     only_in: Option<WindowId>,
+    /// A dialog that the person opened makes the guess wrong. Text opens none.
+    text: bool,
 }
 
 #[derive(Default)]
@@ -117,6 +134,8 @@ pub struct InputGap {
     /// When the last letter and the last click went to the PC.
     typed: Option<Instant>,
     clicked: Option<Instant>,
+    /// How many letters went there since the last other key or click.
+    letters: u32,
     loss: Option<Loss>,
 }
 
@@ -142,20 +161,25 @@ impl InputGap {
     /// The PC ended a running input by itself. What was just sent can be lost with it.
     pub fn ended(&mut self, window: WindowId, now: Instant) {
         let lately = |at, span| now.saturating_duration_since(at) < span;
-        let typed = self.typed.take().is_some_and(|at| lately(at, ANSWERS));
+        let typed = self.typed.take();
+        let text = std::mem::take(&mut self.letters) >= TEXT
+            && typed.is_some_and(|at| lately(at, STANDS_STILL));
+        let typed = typed.is_some_and(|at| lately(at, ANSWERS));
         let clicked = self.clicked.take().is_some_and(|at| lately(at, ANSWERS));
         let this = |span| move |(which, at)| which == window && lately(at, span);
-        if self.changed.is_some_and(this(ASKS_AGAIN)) {
+        let changed = self.changed.is_some_and(this(ASKS_AGAIN));
+        if (text || typed && !changed) && self.lost(Some(window), now).is_none() {
+            self.loss = Some(Loss {
+                from: now + ASKS_AGAIN,
+                only_in: Some(window),
+                text,
+            });
+        }
+        if changed {
             return;
         }
         let again = self.ended.replace((window, now));
         let again = again.is_some_and(this(ENDS_AGAIN));
-        if typed && self.lost(Some(window), now).is_none() {
-            self.loss = Some(Loss {
-                from: now + ASKS_AGAIN,
-                only_in: Some(window),
-            });
-        }
         if again || clicked {
             self.wait_for_a_click(window, now);
         } else {
@@ -164,7 +188,7 @@ impl InputGap {
     }
 
     /// The window's picture ended too, so the window changed on the PC, as when a dialog opens over
-    /// it. Both come back with the next list, and nothing was lost.
+    /// it. Both come back with the next list, and at most text was lost.
     pub fn picture_ended(&mut self, window: WindowId, now: Instant) {
         self.changed = Some((window, now));
         let with_it = |&mut (before, at): &mut (WindowId, Instant)| {
@@ -172,7 +196,8 @@ impl InputGap {
         };
         if self.ended.take_if(with_it).is_some() {
             self.back = None;
-            self.loss.take_if(|loss| loss.only_in == Some(window));
+            self.loss
+                .take_if(|loss| loss.only_in == Some(window) && !loss.text);
         }
     }
 
@@ -314,12 +339,17 @@ impl InputGap {
 
     /// This went to the PC. Everybody sees that a shortcut did nothing, so only letters count.
     pub fn sent(&mut self, controller: &WindowController, input: LocalInput, now: Instant) {
-        match input.press() {
+        let shortcut = SHORTCUTS.iter().any(|&code| controller.holds_key(code));
+        let press = input.press();
+        match press {
             Some(Press::Click) => self.clicked = Some(now),
-            Some(Press::Key) if !SHORTCUTS.iter().any(|&code| controller.holds_key(code)) => {
-                self.typed = Some(now);
-            }
+            Some(Press::Key) if !shortcut => self.typed = Some(now),
             _ => {}
+        }
+        if shortcut || press.is_some() && !input.is_letter() {
+            self.letters = 0;
+        } else if press.is_some() {
+            self.letters += 1;
         }
     }
 
@@ -334,6 +364,7 @@ impl InputGap {
         self.loss = Some(Loss {
             from: now,
             only_in: None,
+            text: false,
         });
     }
 
@@ -664,5 +695,63 @@ mod tests {
         }
         gap.picture_ended(WINDOW, after(now, 400));
         assert!(!gap.settle(&work, told));
+    }
+
+    /// A program that starts holds the PC up, so its end comes long after the last letter.
+    #[test]
+    fn text_counts_as_lost_longer_than_a_single_key_and_also_under_a_dialog() {
+        const CTRL: u32 = 0xE0;
+        const ALT: u32 = 0xE2;
+        const ENTER: u32 = 0x28;
+        let now = Instant::now();
+        // The keys go down in this order. Ctrl stays down, Alt comes up at once.
+        let sent = |codes: &[u32], click: bool| {
+            let (mut work, mut gap) = (work(7, 1920), InputGap::default());
+            for &code in codes {
+                let ups: &[bool] = if code == CTRL {
+                    &[true]
+                } else {
+                    &[true, false]
+                };
+                for &down in ups {
+                    let id = work.queue_key(code, down).unwrap();
+                    work.dispatch(id).unwrap();
+                    gap.sent(&work, letter(code, down), now);
+                }
+            }
+            if click {
+                gap.sent(&work, CLICK, now);
+            }
+            gap
+        };
+        let hears = |gap: &InputGap, end| gap.lost(Some(WINDOW), after(now, end + 500));
+        let some = Some(LostInput::Some);
+        for (codes, click, end, note) in [
+            (&[0x04, 0x05, 0x06][..], false, 600, some),
+            (&[0x04, 0x05, 0x06], false, 999, some),
+            (&[0x04, 0x05, 0x06], false, 1000, None),
+            (&[0x04, 0x05, 0x06], true, 600, None),
+            (&[0x04, 0x05, 0x06, ENTER], false, 600, None),
+            (&[0x04, 0x05, 0x06, CTRL, 0x06], false, 600, None),
+            // An N answers a message, and Alt, F, O opens a file.
+            (&[0x11], false, 600, None),
+            (&[0x04, 0x05, 0x06, ALT, 0x09, 0x12], false, 600, None),
+        ] {
+            let mut gap = sent(codes, click);
+            gap.ended(WINDOW, after(now, end));
+            assert_eq!(hears(&gap, end), note, "{codes:x?} {click} {end}");
+            assert_eq!(
+                gap.lost(Some(WindowId::new(8)), after(now, end + 500)),
+                None
+            );
+
+            // A dialog came, which ends the picture too, after or before the input.
+            gap.picture_ended(WINDOW, after(now, end + 100));
+            assert_eq!(hears(&gap, end), note, "{codes:x?} {click} {end}");
+            let mut gap = sent(codes, click);
+            gap.picture_ended(WINDOW, after(now, end - 100));
+            gap.ended(WINDOW, after(now, end));
+            assert_eq!(hears(&gap, end), note, "{codes:x?} {click} {end}");
+        }
     }
 }
