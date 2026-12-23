@@ -296,8 +296,6 @@ public final class WorkToolbar extends LinearLayout {
     /** For a page that has the session's actions in its head ({@link WorkOverviewView#releaseActions}). */
     public void setActionsInHead() {
         actionsInHead = true;
-        disconnectButton.setVisibility(View.GONE);
-        endButton.setVisibility(View.GONE);
         render();
     }
 
@@ -332,7 +330,11 @@ public final class WorkToolbar extends LinearLayout {
         releaseButton.setText(context.getString(state.isInputReleased()
                 ? R.string.ws_toolbar_input_released : R.string.ws_toolbar_release_input));
         boolean canContinue = state.hasAttachment() ? state.canReleaseControl() : state.grants().control;
-        continueButton.setVisibility(canContinue && !actionsInHead ? View.VISIBLE : View.GONE);
+        boolean ending = state.isEnding();
+        continueButton.setVisibility(canContinue && !actionsInHead && !ending ? View.VISIBLE : View.GONE);
+        disconnectButton.setVisibility(actionsInHead || ending ? View.GONE : View.VISIBLE);
+        endButton.setVisibility(actionsInHead || ending ? View.GONE : View.VISIBLE);
+        restartButton.setVisibility(ending ? View.GONE : View.VISIBLE);
         String continueLabel;
         if (!state.hasStatus() || state.isEnded()) {
             continueLabel = context.getString(R.string.ws_overview_start);

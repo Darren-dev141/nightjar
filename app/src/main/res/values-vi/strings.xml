@@ -1129,4 +1129,7 @@
     <string name="keyboard_shortcuts_combo_none">Tắt</string>
     <string name="keyboard_shortcuts_combo_help">Giữ nút thứ nhất rồi nhấn nút thứ hai. Khi có phím tắt được gán tổ hợp, PC chỉ nhận lần nhấn ngắn của nút thứ nhất khi bạn thả ra, còn lần nhấn giữ sẽ đến chậm một phần tư giây.</string>
     <string name="keyboard_shortcuts_combo_taken">Đã dùng cho %1$s</string>
+    <string name="ws_msg_ending">Đang kết thúc máy trạm…</string>
+    <string name="ws_err_no_window_at_start">Máy trạm không khởi động được vì chương trình của nó không mở cửa sổ nào có thể hiển thị. Hãy thử lại.</string>
+    <string name="ws_err_no_window_right_now">Máy trạm vẫn đang chạy trên PC, nhưng hiện không hiển thị được cửa sổ nào của nó. Hãy thử lại sau giây lát.</string>
 </resources>

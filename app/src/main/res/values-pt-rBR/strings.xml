@@ -1131,4 +1131,7 @@
     <string name="keyboard_shortcuts_combo_none">Desativado</string>
     <string name="keyboard_shortcuts_combo_help">Segure o primeiro botão e pressione o segundo. Enquanto um atalho tiver uma combinação, o PC recebe um toque curto do primeiro botão só quando você o solta, e um longo com um quarto de segundo de atraso.</string>
     <string name="keyboard_shortcuts_combo_taken">Já usado por %1$s</string>
+    <string name="ws_msg_ending">Encerrando a estação de trabalho…</string>
+    <string name="ws_err_no_window_at_start">A estação de trabalho não iniciou porque o programa dela não abriu nenhuma janela que possa ser mostrada. Tente novamente.</string>
+    <string name="ws_err_no_window_right_now">A estação de trabalho continua em execução no PC, mas nenhuma das janelas dela pode ser mostrada agora. Tente novamente em instantes.</string>
 </resources>

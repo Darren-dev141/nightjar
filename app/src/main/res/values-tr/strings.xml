@@ -1131,4 +1131,7 @@
     <string name="keyboard_shortcuts_combo_none">Kapalı</string>
     <string name="keyboard_shortcuts_combo_help">İlk düğmeyi basılı tutup ikincisine basın. Bir kısayolun kombinasyonu olduğu sürece bilgisayar, ilk düğmeye kısa basışı ancak bıraktığınızda, uzun basışı ise çeyrek saniye geç alır.</string>
     <string name="keyboard_shortcuts_combo_taken">Zaten kullanılıyor: %1$s</string>
+    <string name="ws_msg_ending">İş istasyonu sonlandırılıyor…</string>
+    <string name="ws_err_no_window_at_start">İş istasyonu başlamadı, çünkü programı gösterilebilecek bir pencere açmadı. Tekrar deneyin.</string>
+    <string name="ws_err_no_window_right_now">İş istasyonu bilgisayarda çalışmaya devam ediyor ama şu anda hiçbir penceresi gösterilemiyor. Birazdan tekrar deneyin.</string>
 </resources>

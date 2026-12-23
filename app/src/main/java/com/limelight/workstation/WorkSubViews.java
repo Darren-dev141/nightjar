@@ -1137,7 +1137,7 @@ public final class WorkSubViews extends LinearLayout {
             WorkHostState.Display display = displayDraft.get(i);
             WorkRow row = new WorkRow(context, context.getString(
                     display.primary ? R.string.ws_displays_item_primary : R.string.ws_displays_item_title,
-                    display.id), context.getString(R.string.ws_displays_item_details,
+                    i + 1), context.getString(R.string.ws_displays_item_details,
                     display.width, display.height, display.x, display.y,
                     display.scalePct, localizedOrientation(context, display.orientation)));
             row.add(displayAction(R.string.ws_displays_scale_down, index,

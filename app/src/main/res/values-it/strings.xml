@@ -1131,4 +1131,7 @@
     <string name="keyboard_shortcuts_combo_none">Disattivata</string>
     <string name="keyboard_shortcuts_combo_help">Tieni premuto il primo pulsante, poi premi il secondo. Finché una scorciatoia ha una combinazione, il PC riceve una pressione breve del primo pulsante solo al rilascio e una lunga con un quarto di secondo di ritardo.</string>
     <string name="keyboard_shortcuts_combo_taken">Già usato da %1$s</string>
+    <string name="ws_msg_ending">Chiusura della postazione…</string>
+    <string name="ws_err_no_window_at_start">La postazione non si è avviata, perché il suo programma non ha aperto nessuna finestra che si possa mostrare. Riprova.</string>
+    <string name="ws_err_no_window_right_now">La postazione è ancora in esecuzione sul PC, ma al momento non si può mostrare nessuna delle sue finestre. Riprova tra un momento.</string>
 </resources>

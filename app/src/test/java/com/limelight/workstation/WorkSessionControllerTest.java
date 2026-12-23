@@ -255,6 +255,31 @@ public class WorkSessionControllerTest {
         assertEquals("end", host.refusals.get(1));
     }
 
+    /** The PC writes them in English, and they say what a person can do. */
+    @Test
+    @Config(qualifiers = "de")
+    public void whyWorkShowsNoWindowIsSaidInTheLanguageOfTheApp() {
+        String[][] cases = {
+                {"Work didn't start, because its program opened no window that can be shown. Try again.",
+                        "Die Arbeitsstation ist nicht gestartet, weil ihr Programm kein Fenster geöffnet hat, "
+                                + "das sich zeigen lässt. Versuche es noch einmal."},
+                {"Work is still running on the PC, but none of its windows can be shown right now. "
+                        + "Try again in a moment.",
+                        "Die Arbeitsstation läuft auf dem PC weiter, aber gerade lässt sich keines ihrer Fenster "
+                                + "zeigen. Versuche es gleich noch einmal."},
+                {"Something else.", "Something else."},
+        };
+        host.context = RuntimeEnvironment.getApplication();
+        WorkSessionController controller = controller();
+        controller.applyStatusJson(Json.parseObject(STATUS_ACTIVE));
+        for (String[] c : cases) {
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                    REFUSED_JSON.replaceFirst("\"message\":\"[^\"]*\"", "\"message\":\"" + c[0] + "\"")));
+            controller.start();
+            assertEquals(c[1], controller.state().lastError());
+        }
+    }
+
     @Test
     public void handoffDetachesBridgeReleasesInputAndNeverAttachesReleasedTicket() {
         WorkSessionController controller = controller();

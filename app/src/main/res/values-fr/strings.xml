@@ -1131,4 +1131,7 @@
     <string name="keyboard_shortcuts_combo_none">Désactivée</string>
     <string name="keyboard_shortcuts_combo_help">Maintenez le premier bouton, puis appuyez sur le second. Tant qu’un raccourci a une combinaison, le PC ne reçoit un appui court sur le premier bouton qu’au relâchement, et un appui long avec un quart de seconde de retard.</string>
     <string name="keyboard_shortcuts_combo_taken">Déjà utilisé par %1$s</string>
+    <string name="ws_msg_ending">Fermeture du poste de travail…</string>
+    <string name="ws_err_no_window_at_start">Le poste de travail n’a pas démarré, car son programme n’a ouvert aucune fenêtre pouvant être affichée. Réessayez.</string>
+    <string name="ws_err_no_window_right_now">Le poste de travail tourne toujours sur le PC, mais aucune de ses fenêtres ne peut être affichée pour le moment. Réessayez dans un instant.</string>
 </resources>

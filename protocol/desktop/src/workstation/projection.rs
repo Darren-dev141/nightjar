@@ -528,6 +528,14 @@ pub fn default_refusal_message(reason: RefusalReason) -> &'static str {
     }
 }
 
+/// Refusals in the PC's own words, which `tr` finds again wherever they show.
+const _: [&str; 2] = [
+    en("Work didn't start, because its program opened no window that can be shown. Try again."),
+    en(
+        "Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.",
+    ),
+];
+
 pub fn map_phase(phase: WorkPhase, generation: u64) -> WorkSessionPhase {
     match phase {
         WorkPhase::Active => WorkSessionPhase::Active,
@@ -1133,6 +1141,27 @@ mod tests {
             Some("Approve this device on the PC first.")
         );
         assert!(!projected.diagnostics.healthy);
+    }
+
+    #[test]
+    fn the_pcs_words_about_missing_windows_show_translated() {
+        use nightjar_desktop_config::strings::{Lang, translate};
+        let status = sample_status(WorkPhase::Detached, true, true);
+        for (said, german) in [
+            (
+                "Work didn't start, because its program opened no window that can be shown. Try again.",
+                "Die Arbeitsstation ist nicht gestartet, weil",
+            ),
+            (
+                "Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.",
+                "Die Arbeitsstation läuft auf dem PC weiter, aber",
+            ),
+        ] {
+            let mut work = project_work_host_state(None, &status, &WorkExtras::default());
+            apply_refusal(&mut work, RefusalReason::RevisionConflict, said);
+            let shown = work.status_notice.unwrap();
+            assert!(translate(Lang::De, &shown).starts_with(german), "{shown}");
+        }
     }
 
     #[test]

@@ -1135,4 +1135,7 @@
     <string name="keyboard_shortcuts_combo_none">Вимкнено</string>
     <string name="keyboard_shortcuts_combo_help">Утримуйте першу кнопку й натисніть другу. Поки хоча б одне сполучення клавіш має комбінацію, ПК отримує коротке натискання першої кнопки лише після відпускання, а довге — із затримкою в чверть секунди.</string>
     <string name="keyboard_shortcuts_combo_taken">Уже зайнято: %1$s</string>
+    <string name="ws_msg_ending">Робоча станція завершується…</string>
+    <string name="ws_err_no_window_at_start">Робоча станція не запустилася: її програма не відкрила вікна, яке можна показати. Спробуйте ще раз.</string>
+    <string name="ws_err_no_window_right_now">Робоча станція досі запущена на ПК, але зараз не можна показати жодне з її вікон. Спробуйте ще раз трохи згодом.</string>
 </resources>

@@ -1366,6 +1366,70 @@ public class WorkSessionControllerMediaTest {
         }
     }
 
+    /** The PC hangs up first and needs some more seconds until Work has ended. */
+    @Test
+    public void endingWorkOffersNothingToResumeUntilThePcSaysWhatBecameOfIt() {
+        String detachedJson = STATUS_ACTIVE.replace("\"phase\":\"active\"", "\"phase\":\"detached\"")
+                .replaceFirst("\"controller\":\\{[^}]*\\},", "").replace("\"revision\":7", "\"revision\":8");
+        String none = "{\"error\":{\"kind\":\"network\",\"message\":\"timed out\"}}";
+        String named = NativeApiFixtures.ok(STATUS_ACTIVE);
+        String detached = NativeApiFixtures.ok(detachedJson);
+        String ended = NativeApiFixtures.ok(detachedJson.replace("\"phase\":\"detached\"", "\"phase\":\"ended\""));
+        String over = "Workstation ended.";
+        String lost = "Connection lost. Resume to reconnect.";
+        // Whether somebody ended Work, what is said at last, and the PC's answer to each question after the loss.
+        Object[][] cases = {
+                {true, over, named, named, named, ended},
+                {true, over, none, none, ended},
+                {true, lost, named, none, none, none},
+                {true, lost, named, detached},
+                {false, over, named, ended},
+        };
+        bridge.reconnectSupported = true;
+        for (Object[] c : cases) {
+            String name = java.util.Arrays.toString(c);
+            boolean asked = (boolean) c[0];
+            List<Runnable> answers = new ArrayList<>();
+            Runnable hear = () -> {
+                while (!answers.isEmpty()) answers.remove(0).run();
+            };
+            List<Runnable> later = new ArrayList<>();
+            Fixture fixture = createController(answers::add);
+            fixture.controller.setLaterForTest((step, delayMs) -> later.add(step));
+            fixture.controller.setRefreshStatusAfterTransitionsForTest(true);
+            WorkHostState state = fixture.controller.state();
+            transport.reply("pc", "workstation.status", named);
+            fixture.controller.refresh(true);
+            hear.run();
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+            fixture.controller.start();
+            hear.run();
+            fixture.controller.refresh(true);
+            hear.run();
+            assertFalse(name, state.isEnding());
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(HANDOFF_RELEASED_JSON));
+            if (asked) {
+                state.end(true);
+                assertTrue("from the press on: " + name, state.isEnding());
+                assertEquals(name, "Ending the workstation…", state.lastMessage());
+            }
+            bridge.connected = false;
+            fixture.controller.pollLive();
+            for (int i = 2; i < c.length; i++) {
+                assertEquals(name + i, asked ? "Ending the workstation…" : lost, state.lastMessage());
+                assertEquals(name + i, asked, state.isEnding());
+                assertTrue(name + i, state.hasRetainedResumeState());
+                transport.reply("pc", "workstation.status", (String) c[i]);
+                if (i > 2) later.remove(0).run();
+                hear.run();
+            }
+            assertEquals(name, c[1], state.lastMessage());
+            assertFalse(name, state.isEnding());
+            assertEquals(name, c[1] == lost, state.hasRetainedResumeState());
+            fixture.controller.release();
+        }
+    }
+
     /** Wi-Fi is gone for a while: the PC gives no answer, comes back and Work is resumed. */
     @Test
     public void workCanBeResumedAfterTheNetworkWasAwayAndItsCopyStays() {
@@ -1467,7 +1531,9 @@ public class WorkSessionControllerMediaTest {
                 {"disconnect", disconnected, true, released, null},
                 {"disconnect", disconnected, true, none, null},
                 {"handoff", "Control handed off.", true, released, null},
-                {"end", lost, true, released, null},
+                {"end", "Ending the workstation…", true, released, null},
+                {"end", lost, true, none, none},
+                {"end", lost, false, refused, named},
                 {"disconnect", disconnected, true, none, none},
                 {"disconnect", disconnected, true, broken, none},
                 {"disconnect", disconnected, true, refused, none},

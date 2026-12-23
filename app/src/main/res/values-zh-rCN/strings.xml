@@ -1129,4 +1129,7 @@
     <string name="keyboard_shortcuts_combo_none">关闭</string>
     <string name="keyboard_shortcuts_combo_help">按住第一个按键，再按第二个。只要有快捷键设置了组合键，短按第一个按键会在松开时才发送到电脑，长按则会延迟四分之一秒。</string>
     <string name="keyboard_shortcuts_combo_taken">已被“%1$s”使用</string>
+    <string name="ws_msg_ending">正在结束工作站…</string>
+    <string name="ws_err_no_window_at_start">工作站未能启动，因为它的程序没有打开可以显示的窗口。请重试。</string>
+    <string name="ws_err_no_window_right_now">工作站仍在电脑上运行，但目前无法显示它的任何窗口。请稍后重试。</string>
 </resources>

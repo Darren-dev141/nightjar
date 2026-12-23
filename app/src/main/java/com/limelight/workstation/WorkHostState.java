@@ -402,7 +402,13 @@ public final class WorkHostState {
     /** Maximum opaque device key length accepted in an {@code invitees} entry. */
     public static final int MAX_INVITEE_DEVICE_LENGTH = 256;
     private static final int MAX_VIEWER_ROWS = 256;
+    /** The questions after a lost connection come at once, 2 s later and 4 s after that, each once the one before has failed. */
+    private static final int END_UNANSWERED_MOST = 3;
     private static final int MAX_INVITEE_ROWS = 128;
+    private static final String NO_WINDOW_AT_START =
+            "Work didn't start, because its program opened no window that can be shown. Try again.";
+    private static final String NO_WINDOW_RIGHT_NOW =
+            "Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.";
     private static final int MAX_DISPLAY_NAME_LENGTH = 256;
 
     /** One viewer visit with the identifier needed for an exact removal. */
@@ -800,6 +806,10 @@ public final class WorkHostState {
      * status that still names the visit shows that it goes on.
      */
     private boolean leavingFailed;
+    /** Somebody ended Work, and the PC hasn't said yet what became of it. That takes it some seconds. */
+    private boolean ending;
+    /** How often the PC gave no answer since the connection went over that. */
+    private int endUnanswered;
     private long latestStatusRequest;
     private boolean statusAsked;
 
@@ -1282,9 +1292,15 @@ public final class WorkHostState {
         return leaving != null;
     }
 
+    /** Work is being ended: there is nothing to resume, and nothing to start yet. */
+    public boolean isEnding() {
+        return ending && (hasAttachment() || isLossOpen());
+    }
+
     private void leave(String action) {
         leaving = action;
         leavingFailed = false;
+        ending = "end".equals(action);
     }
 
     /** Fingerprint of the paired host, pinned certificate and local client identity. */
@@ -1748,7 +1764,7 @@ public final class WorkHostState {
                 fullDesktopTransitionInFlight = false;
                 pendingPresentation = null;
                 lastRefusal = reply.refused;
-                lastError = reply.refused.message;
+                lastError = said(reply.refused);
                 lastMessage = null;
                 if (target == PresentationKind.FULL_DESKTOP) {
                     presentationKind = PresentationKind.APPS;
@@ -2045,7 +2061,7 @@ public final class WorkHostState {
                             && finalReply.refused != null
                             && finalReply.refused.message != null
                             && !finalReply.refused.message.isEmpty()
-                            ? finalReply.refused.message
+                            ? said(finalReply.refused)
                             : text("ws_err_presentation_rollback_failed",
                                     "Could not revert the host back to applications after video switch failed.");
                     failLocal("presentation", failureMessage + " " + rollbackDetail);
@@ -2071,12 +2087,20 @@ public final class WorkHostState {
             lastError = null;
             lastMessage = handoff ? text("ws_msg_handed_off", "Control handed off.")
                     : text("ws_msg_disconnected", "Disconnected; work keeps running.");
+        } else if (isEnding()) {
+            // The PC hangs up first and then signs Work out.
+            endUnanswered = 0;
+            lastMessage = text("ws_msg_ending", "Ending the workstation…");
         } else {
-            lastMessage = text("ws_msg_connection_lost_resume",
-                    "Connection lost. Resume to reconnect.");
+            sayConnectionLost();
         }
         inputReleased = false;
         notifyChanged();
+    }
+
+    private void sayConnectionLost() {
+        lastMessage = text("ws_msg_connection_lost_resume",
+                "Connection lost. Resume to reconnect.");
     }
 
     public void releaseLocalInput() {
@@ -3213,6 +3237,9 @@ public final class WorkHostState {
         final long request = nextRequestId();
         final long gen = generation != 0 ? generation : 1;
         leave("end");
+        lastError = null;
+        lastMessage = text("ws_msg_ending", "Ending the workstation…");
+        notifyChanged();
         run("end", () -> client.workstationSession(NativeWorkstation.SessionRequest.end(
                 attachment, gen, request, generation, revision, confirmEnd)),
                 reply -> applySessionReply(reply, "end"));
@@ -3980,11 +4007,24 @@ public final class WorkHostState {
         return args != null && args.length > 0 ? String.format(java.util.Locale.US, fallback, args) : fallback;
     }
 
+    /** The PC writes a refusal in English. Two of them say what a person can do about it. */
+    @Nullable
+    private String said(@NonNull NativeWorkstation.Refused refused) {
+        if (NO_WINDOW_AT_START.equals(refused.message)) {
+            return text("ws_err_no_window_at_start", NO_WINDOW_AT_START);
+        }
+        if (NO_WINDOW_RIGHT_NOW.equals(refused.message)) {
+            return text("ws_err_no_window_right_now", NO_WINDOW_RIGHT_NOW);
+        }
+        return refused.message;
+    }
+
     private static void deleteQuietly(@Nullable String path) {
         if (path != null && !path.isEmpty()) WorkFileStore.deleteQuietly(new File(path));
     }
 
     private void reportError(String action, NativeApiException error) {
+        if ("end".equals(action)) ending = false;
         // No answer is part of the lost connection, and that message already says what to do.
         if (!("status".equals(action) && isLossOpen()
                 && error.getKind() == NativeApiException.Kind.NETWORK)) {
@@ -3992,6 +4032,10 @@ public final class WorkHostState {
                     ? text("ws_err_action_failed", "Workstation action failed.")
                     : error.getMessage();
             lastMessage = null;
+        } else if (isEnding() && ++endUnanswered >= END_UNANSWERED_MOST) {
+            // More likely the network is away, and the PC may never have heard of the end.
+            ending = false;
+            sayConnectionLost();
         }
         notifyError(action, error);
         notifyChanged();
@@ -4047,6 +4091,7 @@ public final class WorkHostState {
     private void applySessionReply(NativeWorkstation.SessionReply reply, String action) {
         if (reply.isTicket() && reply.ticket != null) {
             leaving = null;
+            ending = false;
             NativeWorkstation.AttachmentTicket ticket = reply.ticket;
             boolean callerRelease = "handoff".equals(action) && isReleasedTicket(ticket);
             boolean disconnect = "disconnect".equals(action);
@@ -4144,8 +4189,9 @@ public final class WorkHostState {
                 lastMessage = text("ws_msg_started", "Started the workstation.");
             }
         } else if (reply.isRefused()) {
+            if ("end".equals(action)) ending = false;
             lastRefusal = reply.refused;
-            lastError = reply.refused.message;
+            lastError = said(reply.refused);
             lastMessage = null;
         }
         notifyChanged();
@@ -4239,11 +4285,29 @@ public final class WorkHostState {
                 rawTelemetry.optInt("video_rate_millihz", 0),
                 rawTelemetry.optInt("bitrate_kbps", 0),
                 rawTelemetry.optLong("sample_age_ms", 0));
+        boolean offeredToResume = retainedContinuity != null;
         reconcileRetainedContinuityAfterStatus();
+        followEnd(offeredToResume);
         // Nobody comes back by itself then. The offer to resume stays.
         if (!hasAttachment() && "pc_locked".equals(json.optString("disconnected", ""))) {
             lastMessage = text("ws_msg_pc_locked", "The PC was locked.");
         }
+    }
+
+    /** Until the PC has begun to end Work, its status names this visit as before. */
+    private void followEnd(boolean offeredToResume) {
+        boolean ended = "ended".equals(phase);
+        if (ended && (ending || offeredToResume)) {
+            lastMessage = text("ws_msg_ended", "Workstation ended.");
+        } else if (!ending || isLossOpen() || hasAttachment() && "active".equals(phase)) {
+            return;
+        } else if ("detached".equals(phase)) {
+            // It never heard of the end.
+            sayConnectionLost();
+        } else {
+            lastMessage = null;
+        }
+        ending = false;
     }
 
     /**

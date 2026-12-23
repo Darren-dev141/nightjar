@@ -1135,4 +1135,7 @@
     <string name="keyboard_shortcuts_combo_none">Wyłączone</string>
     <string name="keyboard_shortcuts_combo_help">Przytrzymaj pierwszy przycisk, a potem naciśnij drugi. Dopóki jakiś skrót ma kombinację, PC otrzymuje krótkie naciśnięcie pierwszego przycisku dopiero po jego puszczeniu, a długie z opóźnieniem ćwierć sekundy.</string>
     <string name="keyboard_shortcuts_combo_taken">Już używane przez: %1$s</string>
+    <string name="ws_msg_ending">Kończenie stacji roboczej…</string>
+    <string name="ws_err_no_window_at_start">Stacja robocza się nie uruchomiła, bo jej program nie otworzył okna, które można pokazać. Spróbuj ponownie.</string>
+    <string name="ws_err_no_window_right_now">Stacja robocza nadal działa na komputerze, ale żadnego z jej okien nie można teraz pokazać. Spróbuj ponownie za chwilę.</string>
 </resources>

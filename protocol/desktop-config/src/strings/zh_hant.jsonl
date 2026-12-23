@@ -3319,3 +3319,5 @@
 ["Automatic keeps it small but readable. Choose a larger size if you sit farther away.", "「自動」會讓它保持小巧但清晰易讀。如果坐得較遠，請選擇較大的尺寸。"]
 ["Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. At 100% nothing shines through.", "調低可透過覆蓋層看到更多遊戲畫面，在 OLED 螢幕上也較不顯眼；但在明亮場景中文字較難辨識。100% 時完全不透明。"]
 ["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "調整串流中控制中心的大小，不縮放遊戲畫面。「自動」會跟隨介面縮放，在電腦上較小。"]
+["Work didn't start, because its program opened no window that can be shown. Try again.", "工作站未能啟動，因為它的程式沒有開啟可以顯示的視窗。請再試一次。"]
+["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "工作站仍在電腦上執行，但目前無法顯示它的任何視窗。請稍後再試一次。"]

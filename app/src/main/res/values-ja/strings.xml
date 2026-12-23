@@ -1129,4 +1129,7 @@
     <string name="keyboard_shortcuts_combo_none">オフ</string>
     <string name="keyboard_shortcuts_combo_help">1つ目のボタンを押したまま、2つ目を押します。組み合わせを設定したショートカットがある間、1つ目のボタンの短押しは離したときに、長押しは0.25秒遅れてPCに届きます。</string>
     <string name="keyboard_shortcuts_combo_taken">%1$sで使用中</string>
+    <string name="ws_msg_ending">ワークステーションを終了しています…</string>
+    <string name="ws_err_no_window_at_start">プログラムが表示できるウィンドウを開かなかったため、ワークステーションを起動できませんでした。もう一度お試しください。</string>
+    <string name="ws_err_no_window_right_now">ワークステーションは PC で引き続き動作していますが、現在表示できるウィンドウがありません。少ししてからもう一度お試しください。</string>
 </resources>

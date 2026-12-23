@@ -1131,4 +1131,7 @@
     <string name="keyboard_shortcuts_combo_none">Desactivada</string>
     <string name="keyboard_shortcuts_combo_help">Mantén pulsado el primer botón y luego pulsa el segundo. Mientras un atajo tenga una combinación, el PC recibe una pulsación corta del primer botón solo al soltarlo, y una larga con un cuarto de segundo de retraso.</string>
     <string name="keyboard_shortcuts_combo_taken">Ya lo usa %1$s</string>
+    <string name="ws_msg_ending">Finalizando la estación de trabajo…</string>
+    <string name="ws_err_no_window_at_start">La estación de trabajo no se inició porque su programa no abrió ninguna ventana que se pueda mostrar. Vuelve a intentarlo.</string>
+    <string name="ws_err_no_window_right_now">La estación de trabajo sigue funcionando en el PC, pero ahora mismo no se puede mostrar ninguna de sus ventanas. Vuelve a intentarlo en un momento.</string>
 </resources>

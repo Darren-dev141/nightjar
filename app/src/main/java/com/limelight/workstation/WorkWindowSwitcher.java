@@ -165,8 +165,9 @@ public final class WorkWindowSwitcher extends LinearLayout {
             }
         }
 
+        int number = 0;
         for (WorkHostState.Display display : state.displays()) {
-            String label = context.getString(R.string.ws_displays_item_title, display.id)
+            String label = context.getString(R.string.ws_displays_item_title, ++number)
                     + " · " + display.width + "×" + display.height;
             MaterialButton button = WorkStyle.segment(context, label);
             button.setSelected(selectedDisplayId != null && selectedDisplayId == display.id);

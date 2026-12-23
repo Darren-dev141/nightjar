@@ -74,10 +74,10 @@ public class WorkPresentationTest {
         try (ActivityController<TestScreen> controller =
                      Robolectric.buildActivity(TestScreen.class).setup().visible()) {
             TestScreen activity = controller.get();
-            WorkHostState.Display portrait = display(2, 1080, 1920, 125, "portrait", false);
+            WorkHostState.Display portrait = display(-1829384756, 1080, 1920, 125, "portrait", false);
             Display physical = activity.getWindowManager().getDefaultDisplay();
             WorkPresentation.WorkDisplayPresentation presentation =
-                    new WorkPresentation.WorkDisplayPresentation(activity, physical, portrait);
+                    new WorkPresentation.WorkDisplayPresentation(activity, physical, portrait, 2);
 
             assertEquals(portrait, presentation.virtualDisplay());
             assertNotNull(presentation.surfaceView());
@@ -102,7 +102,7 @@ public class WorkPresentationTest {
             WorkHostState.Display display = display(2, 1080, 1920, 125, "portrait", false);
             Display physical = activity.getWindowManager().getDefaultDisplay();
             WorkPresentation.WorkDisplayPresentation presentation =
-                    new WorkPresentation.WorkDisplayPresentation(activity, physical, display);
+                    new WorkPresentation.WorkDisplayPresentation(activity, physical, display, 1);
             WorkInputRouter router = new WorkInputRouter(new WorkTestBridge(), null);
             presentation.setInputRouter(router);
             presentation.surfaceHost().measure(

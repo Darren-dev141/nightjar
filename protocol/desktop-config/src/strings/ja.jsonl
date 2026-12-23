@@ -3319,3 +3319,5 @@
 ["Automatic keeps it small but readable. Choose a larger size if you sit farther away.", "「自動」では、読みやすさを保ったまま小さく表示します。離れて見る場合は大きめのサイズを選んでください。"]
 ["Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. At 100% nothing shines through.", "下げるとオーバーレイ越しにゲームが見やすくなり、OLED 画面でも目立ちにくくなりますが、明るい場面では文字が読みにくくなります。100% ではまったく透けません。"]
 ["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "ゲーム映像の大きさは変えずに、ストリーミング中のコントロールセンターの大きさを調整します。「自動」はインターフェース倍率に従い、パソコンでは小さめになります。"]
+["Work didn't start, because its program opened no window that can be shown. Try again.", "プログラムが表示できるウィンドウを開かなかったため、ワークステーションを起動できませんでした。もう一度お試しください。"]
+["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "ワークステーションは PC で引き続き動作していますが、現在表示できるウィンドウがありません。少ししてからもう一度お試しください。"]

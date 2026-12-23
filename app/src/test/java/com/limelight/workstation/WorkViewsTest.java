@@ -123,6 +123,78 @@ public class WorkViewsTest {
         return state;
     }
 
+    /** While the PC ends Work, no button offers to go on with it or to end it once more. */
+    @Test
+    public void whileWorkEndsNoButtonOffersToGoOn() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            List<Runnable> waiting = new ArrayList<>();
+            boolean[] wait = {false};
+            WorkHostState state = new WorkHostState(client(), step -> {
+                if (wait[0]) waiting.add(step); else step.run();
+            }, Runnable::run);
+            state.applyStatusJson(Json.parseObject(STATUS_JSON));
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+            state.start();
+            WorkToolbar toolbar = new WorkToolbar(activity, state, () -> { });
+            WorkOverviewView overview = new WorkOverviewView(activity, state);
+            List<View> buttons = Arrays.asList(toolbar.disconnectButton(), toolbar.endButton(),
+                    toolbar.restartButton(), button(overview, "Disconnect"), overview.endButton());
+            for (View button : buttons) assertEquals(View.VISIBLE, button.getVisibility());
+
+            wait[0] = true;
+            state.end(true);
+            assertEquals(1, waiting.size());
+            toolbar.render();
+            overview.render();
+            for (int i = 0; i < 2; i++) {
+                for (View button : buttons) assertEquals(View.GONE, button.getVisibility());
+                assertEquals(View.GONE, toolbar.continueButton().getVisibility());
+                assertEquals(View.GONE, overview.primaryButton().getVisibility());
+                assertEquals(View.GONE, overview.watchButton().getVisibility());
+                assertEquals(View.GONE, button(overview, "Hand off control").getVisibility());
+                toolbar.setActionsInHead();
+            }
+
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok("{\"result\":\"refused\","
+                    + "\"request_id\":2,\"reason\":\"revision_conflict\",\"message\":\"Look again.\"}"));
+            waiting.remove(0).run();
+            overview.render();
+            assertEquals("Look again.", state.lastError());
+            assertEquals(View.VISIBLE, button(overview, "Disconnect").getVisibility());
+            assertEquals(View.VISIBLE, overview.endButton().getVisibility());
+        }
+    }
+
+    /** A virtual display's number on the PC is large, and reads as a negative one in Java. */
+    @Test
+    public void displaysAreCountedAndNotNamedByTheirNumberOnThePc() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkHostState state = connectedState();
+            String odd = DISPLAYS_JSON.replace("\"id\":1,", "\"id\":13472555396238087564,")
+                    .replace("\"id\":2,", "\"id\":65537,");
+            transport.reply("pc", "workstation.displays", NativeApiFixtures.ok(odd));
+            WorkSubViews views = new WorkSubViews(activity, state);
+            try {
+                views.selectTab(WorkSubViews.TAB_DISPLAYS);
+                state.applyDisplaysJson(Json.parseObject(odd));
+                List<String> page = texts(views.displaysList());
+                assertTrue(page.toString(), page.contains("Display 1 (Primary)"));
+                assertTrue(page.toString(), page.contains("Display 2"));
+                WorkWindowSwitcher switcher = new WorkWindowSwitcher(activity, state);
+                switcher.show();
+                List<String> strip = texts(switcher);
+                assertTrue(strip.toString(), strip.contains("Display 1 · 1920×1080"));
+                assertTrue(strip.toString(), strip.contains("Display 2 · 1080×1920"));
+            } finally {
+                views.dispose();
+            }
+        }
+    }
+
     private static void idle() {
         shadowOf(Looper.getMainLooper()).idle();
     }

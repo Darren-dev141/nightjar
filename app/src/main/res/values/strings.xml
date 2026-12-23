@@ -1187,4 +1187,7 @@
     <string name="keyboard_shortcuts_combo_none">Off</string>
     <string name="keyboard_shortcuts_combo_help">Hold the first button, then press the second. While a shortcut has a combo, the PC gets a short press of the first button only when you let go, and a long one a quarter of a second late.</string>
     <string name="keyboard_shortcuts_combo_taken">Already used by %1$s</string>
+    <string name="ws_msg_ending">Ending the workstation…</string>
+    <string name="ws_err_no_window_at_start">Work didn\'t start, because its program opened no window that can be shown. Try again.</string>
+    <string name="ws_err_no_window_right_now">Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.</string>
 </resources>

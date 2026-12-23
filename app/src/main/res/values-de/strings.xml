@@ -1131,4 +1131,7 @@
     <string name="keyboard_shortcuts_combo_none">Aus</string>
     <string name="keyboard_shortcuts_combo_help">Halte die erste Taste und drücke dann die zweite. Solange ein Kurzbefehl eine Kombination hat, erhält der PC einen kurzen Druck der ersten Taste erst beim Loslassen und einen langen eine Viertelsekunde später.</string>
     <string name="keyboard_shortcuts_combo_taken">Bereits belegt: %1$s</string>
+    <string name="ws_msg_ending">Arbeitsstation wird beendet…</string>
+    <string name="ws_err_no_window_at_start">Die Arbeitsstation ist nicht gestartet, weil ihr Programm kein Fenster geöffnet hat, das sich zeigen lässt. Versuche es noch einmal.</string>
+    <string name="ws_err_no_window_right_now">Die Arbeitsstation läuft auf dem PC weiter, aber gerade lässt sich keines ihrer Fenster zeigen. Versuche es gleich noch einmal.</string>
 </resources>

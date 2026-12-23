@@ -221,16 +221,17 @@ public final class WorkOverviewView extends LinearLayout {
         View shown = attached ? disconnectButton : continueButton;
         View hidden = attached ? continueButton : disconnectButton;
         boolean focused = hidden.isFocused();
-        shown.setVisibility(View.VISIBLE);
+        boolean ending = state.isEnding();
+        shown.setVisibility(ending ? View.GONE : View.VISIBLE);
         if (focused) shown.requestFocus();
         hidden.setVisibility(View.GONE);
-        boolean showWatch = state.hasStatus() && !state.isEnded() && !state.isDetached()
+        boolean showWatch = !ending && state.hasStatus() && !state.isEnded() && !state.isDetached()
                 && !state.hasAttachment() && !primaryIsWatch;
         watchButton.setVisibility(showWatch ? View.VISIBLE : View.GONE);
         watchButton.setEnabled(showWatch);
-        handoffButton.setVisibility(state.canReleaseControl() ? View.VISIBLE : View.GONE);
+        handoffButton.setVisibility(state.canReleaseControl() && !ending ? View.VISIBLE : View.GONE);
         handoffButton.setEnabled(state.canReleaseControl());
-        endButton.setVisibility(attached && grants.control ? View.VISIBLE : View.GONE);
+        endButton.setVisibility(attached && grants.control && !ending ? View.VISIBLE : View.GONE);
 
         viewerManagement.render();
         browserInvite.render();
