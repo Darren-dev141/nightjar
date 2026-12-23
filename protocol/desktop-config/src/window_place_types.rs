@@ -89,13 +89,7 @@ pub fn restore(
     created: (i32, i32),
 ) -> Option<Rect> {
     let (_, usable) = &displays[saved_display(saved, displays)?];
-    let (top, left, bottom, right) = frame;
-    let area = Rect {
-        x: usable.x + left,
-        y: usable.y + top,
-        w: (usable.w - left - right).max(1),
-        h: (usable.h - top - bottom).max(1),
-    };
+    let area = room(*usable, frame);
     if saved.window.w <= 0 || saved.window.h <= 0 {
         let w = created.0.clamp(1, area.w);
         let h = created.1.clamp(1, area.h);
@@ -106,6 +100,32 @@ pub fn restore(
     let x = (usable.x + saved.window.x).clamp(area.x, area.x + area.w - w);
     let y = (usable.y + saved.window.y).clamp(area.y, area.y + area.h - h);
     Some(Rect { x, y, w, h })
+}
+
+/// Where the client area of a window with this `frame` (as in [`restore`]) may lie on a display.
+fn room(usable: Rect, (top, left, bottom, right): (i32, i32, i32, i32)) -> Rect {
+    Rect {
+        x: usable.x + left,
+        y: usable.y + top,
+        w: (usable.w - left - right).max(1),
+        h: (usable.h - top - bottom).max(1),
+    }
+}
+
+/// Where a window that wants to be at `wanted` opens so that all of it is on the display, its title bar
+/// too: moved in, and smaller in its own shape when there is no room. `frame` as in [`restore`].
+pub fn whole(wanted: Rect, usable: Rect, frame: (i32, i32, i32, i32)) -> Rect {
+    let area = room(usable, frame);
+    let part = |room: i32, size: i32| f64::from(room) / f64::from(size.max(1));
+    let scale = part(area.w, wanted.w).min(part(area.h, wanted.h)).min(1.0);
+    let w = ((f64::from(wanted.w) * scale).round() as i32).clamp(1, area.w);
+    let h = ((f64::from(wanted.h) * scale).round() as i32).clamp(1, area.h);
+    Rect {
+        x: wanted.x.clamp(area.x, area.x + area.w - w),
+        y: wanted.y.clamp(area.y, area.y + area.h - h),
+        w,
+        h,
+    }
 }
 
 #[cfg(test)]
@@ -183,6 +203,21 @@ mod tests {
         assert_eq!(restore(&saved, &displays, (31, 8, 8, 8), CREATED), Some(Rect { x: 472, y: 31, w: 800, h: 600 }));
         let saved = placement("TV", small, Rect { x: 0, y: 0, w: 1280, h: 680 });
         assert_eq!(restore(&saved, &displays, (31, 8, 8, 8), CREATED), Some(Rect { x: 8, y: 31, w: 1264, h: 641 }));
+    }
+
+    #[test]
+    fn a_window_opens_whole_and_with_its_title_bar_in_reach() {
+        // The PC's whole desktop starts in the corner of its screen; here the title bar needs room above it.
+        let desktop = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+        let large = Rect { x: 0, y: 0, w: 2880, h: 1680 };
+        assert_eq!(whole(desktop, large, (78, 20, 20, 20)), Rect { x: 20, y: 78, ..desktop });
+        // On a screen of the same size, with a taskbar: smaller, in the same shape.
+        assert_eq!(whole(desktop, LEFT, (31, 8, 8, 8)), Rect { x: 8, y: 31, w: 1780, h: 1001 });
+        // A window from the PC's second screen, on a device with one.
+        let beside = Rect { x: 2200, y: 300, w: 800, h: 600 };
+        assert_eq!(whole(beside, LEFT, NO_FRAME), Rect { x: 1120, ..beside });
+        let fits = Rect { x: 2020, y: 50, w: 1280, h: 800 };
+        assert_eq!(whole(fits, RIGHT, (31, 8, 8, 8)), fits);
     }
 
     #[test]

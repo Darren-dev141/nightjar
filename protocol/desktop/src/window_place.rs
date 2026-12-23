@@ -4,7 +4,7 @@
 use sdl3_sys::everything::*;
 
 pub use nightjar_desktop_config::window_place_types::{
-    Placement, Rect, Seen, record, restore, saved_display,
+    Placement, Rect, Seen, record, restore, saved_display, whole,
 };
 
 /// Each display's name and usable bounds (without the taskbar).
@@ -176,6 +176,34 @@ pub fn apply(window: *mut SDL_Window, saved: Option<&Placement>) {
             SDL_MaximizeWindow(window);
         }
     }
+}
+
+/// Where this window can be so that all of it is on the display `wanted` lies on ([`whole`]); `wanted`
+/// itself when SDL can't tell.
+pub fn on_screen(window: *mut SDL_Window, wanted: Rect) -> Rect {
+    let mut usable = SDL_Rect::default();
+    let (mut top, mut left, mut bottom, mut right) = (0, 0, 0, 0);
+    let place = SDL_Rect {
+        x: wanted.x,
+        y: wanted.y,
+        w: wanted.w,
+        h: wanted.h,
+    };
+    // SAFETY: a live window on the main thread; on failure the borders stay 0.
+    let known = unsafe {
+        SDL_GetWindowBordersSize(window, &mut top, &mut left, &mut bottom, &mut right);
+        SDL_GetDisplayUsableBounds(SDL_GetDisplayForRect(&place), &mut usable)
+    };
+    if !known {
+        return wanted;
+    }
+    let usable = Rect {
+        x: usable.x,
+        y: usable.y,
+        w: usable.w,
+        h: usable.h,
+    };
+    whole(wanted, usable, (top, left, bottom, right))
 }
 
 /// The window's place now, to save at exit (see [`record`]); None when it is minimized or its

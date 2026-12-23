@@ -29,6 +29,8 @@ use nightjar_policy::workstation::{
 };
 use sdl3_sys::everything::*;
 
+use crate::window_place;
+
 /// Opaque handle to a native OS window managed by [`NativeWindowBackend`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NativeWindowId(pub u64);
@@ -487,11 +489,21 @@ impl NativeWindowBackend for SdlWindowBackend {
         // SAFETY: `win` is non-null and owned by this backend until `destroy_window`.
         let (renderer, initial_logical) = unsafe {
             let density = SDL_GetWindowPixelDensity(win);
-            let logical = logical_window_size(desc.bounds, density);
-            if density.is_finite() && (density - 1.0).abs() > 0.01 {
-                let _ = SDL_SetWindowSize(win, logical.0, logical.1);
+            let (w, h) = logical_window_size(desc.bounds, density);
+            // The PC's desktop starts at 0, 0: opened just there, the title bar would lie above the screen.
+            let place = window_place::on_screen(
+                win,
+                window_place::Rect {
+                    x: desc.bounds.x,
+                    y: desc.bounds.y,
+                    w,
+                    h,
+                },
+            );
+            if (place.w, place.h) != (width, height) {
+                let _ = SDL_SetWindowSize(win, place.w, place.h);
             }
-            SDL_SetWindowPosition(win, desc.bounds.x, desc.bounds.y);
+            SDL_SetWindowPosition(win, place.x, place.y);
             if let Some(parent_id) = parent
                 && let Some(parent_win) = self.windows.get(&parent_id).map(|m| m.window)
             {
@@ -512,7 +524,7 @@ impl NativeWindowBackend for SdlWindowBackend {
                 let _ = SDL_RenderClear(r);
                 let _ = SDL_RenderPresent(r);
             }
-            (r, logical)
+            (r, (place.w, place.h))
         };
         // SAFETY: `win` is a live main-thread `SDL_Window` just created above.
         let sdl_id = unsafe { SDL_GetWindowID(win) }.0;
@@ -555,9 +567,12 @@ impl NativeWindowBackend for SdlWindowBackend {
             let cur_size = SDL_GetWindowSize(win, &mut cur_w, &mut cur_h).then_some((cur_w, cur_h));
             let next_logical =
                 if should_resize_on_update(prev_bounds, prev_remote_logical, desc, cur_size) {
-                    let (width, height) = logical_window_size(desc.bounds, density);
-                    let _ = SDL_SetWindowSize(win, width, height);
-                    Some((width, height))
+                    let (w, h) = logical_window_size(desc.bounds, density);
+                    let (mut x, mut y) = (0, 0);
+                    SDL_GetWindowPosition(win, &mut x, &mut y);
+                    let place = window_place::on_screen(win, window_place::Rect { x, y, w, h });
+                    let _ = SDL_SetWindowSize(win, place.w, place.h);
+                    Some((place.w, place.h))
                 } else {
                     None
                 };
@@ -1929,6 +1944,107 @@ mod tests {
         assert_eq!(desc.layout, resized_remote.fit_in(local_size).ok());
     }
 
+    /// An app's window with these bounds on the PC, shown in its own size.
+    fn window_at(bounds: Rect) -> SurfaceWindowDescriptor {
+        SurfaceWindowDescriptor {
+            key: key(1, 1),
+            kind: SurfaceKind::Application,
+            parent: None,
+            modal: false,
+            bounds,
+            scale_pct: 100,
+            view_size: ViewSize {
+                width: bounds.width,
+                height: bounds.height,
+            },
+            layout: None,
+            visible: true,
+            minimized: false,
+            focused: false,
+            presented_revision: None,
+            frame_cleared: false,
+            title: String::new(),
+        }
+    }
+
+    /// The PC's screens may be larger than this device's, or beside where it has one. SDL's dummy driver
+    /// needs no display.
+    #[cfg(not(target_vendor = "apple"))] // There SDL starts its video on the process's main thread only.
+    #[test]
+    fn a_window_the_screen_has_no_room_for_opens_and_grows_whole_on_it() {
+        use nightjar_desktop_media::sdl;
+        let _guard = sdl::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let place = |backend: &SdlWindowBackend, handle| {
+            let window = backend.raw_window(handle).unwrap();
+            let (mut x, mut y, mut w, mut h) = (0, 0, 0, 0);
+            // SAFETY: a live window of this test, on its thread.
+            unsafe {
+                SDL_GetWindowPosition(window, &mut x, &mut y);
+                SDL_GetWindowSize(window, &mut w, &mut h);
+            }
+            (x, y, w, h)
+        };
+        // SAFETY: this test owns SDL's video and everything it makes, on one thread.
+        unsafe {
+            assert!(SDL_SetHintWithPriority(
+                SDL_HINT_VIDEO_DRIVER,
+                c"dummy".as_ptr(),
+                SDL_HINT_OVERRIDE
+            ));
+            assert!(SDL_InitSubSystem(SDL_INIT_VIDEO), "{}", sdl::error());
+            let mut screen = SDL_Rect::default();
+            assert!(SDL_GetDisplayUsableBounds(
+                SDL_GetPrimaryDisplay(),
+                &mut screen
+            ));
+            let (w, h) = (screen.w as u32, screen.h as u32);
+            let mut backend = SdlWindowBackend::new();
+
+            // Three screens wide, two high, and all of it beside this device's screen.
+            let huge = Rect {
+                x: screen.w,
+                y: 0,
+                width: w * 3,
+                height: h * 2,
+            };
+            let whole = (
+                0,
+                0,
+                screen.w,
+                (f64::from(screen.h) * 2.0 / 3.0).round() as i32,
+            );
+            let opened = backend.create_window(&window_at(huge), None).unwrap();
+            assert_eq!(place(&backend, opened), whole);
+
+            // One that fits stays where the PC has it, and has room again when it grows.
+            let small = Rect {
+                x: 60,
+                y: 40,
+                width: w / 2,
+                height: h / 2,
+            };
+            let grown = backend.create_window(&window_at(small), None).unwrap();
+            let own = (60, 40, screen.w / 2, screen.h / 2);
+            assert_eq!(place(&backend, grown), own);
+            let mut desc = window_at(small);
+            desc.bounds = huge;
+            backend.update_window(grown, &desc);
+            assert_eq!(place(&backend, grown), (60, 40, whole.2, whole.3));
+            // Shown smaller than on the PC, it still follows the PC's next size.
+            desc.view_size = ViewSize {
+                width: whole.2 as u32,
+                height: whole.3 as u32,
+            };
+            desc.bounds = small;
+            backend.update_window(grown, &desc);
+            assert_eq!(place(&backend, grown), own);
+
+            drop(backend);
+            SDL_QuitSubSystem(SDL_INIT_VIDEO);
+            SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+        }
+    }
+
     #[test]
     fn hidpi_bounds_and_update_window_resize_guards() {
         let base = Rect {
@@ -1941,25 +2057,7 @@ mod tests {
         assert_eq!(logical_window_size(base, 1.0), (2560, 1440));
         assert_eq!(logical_window_size(base, 0.0), (2560, 1440));
 
-        let mut desc = SurfaceWindowDescriptor {
-            key: key(1, 1),
-            kind: SurfaceKind::Application,
-            parent: None,
-            modal: false,
-            bounds: base,
-            scale_pct: 100,
-            view_size: ViewSize {
-                width: 2560,
-                height: 1440,
-            },
-            layout: None,
-            visible: true,
-            minimized: false,
-            focused: false,
-            presented_revision: None,
-            frame_cleared: false,
-            title: String::new(),
-        };
+        let mut desc = window_at(base);
         // Modal/scale_pct change with unchanged bounds must not resize.
         desc.modal = true;
         desc.scale_pct = 150;
