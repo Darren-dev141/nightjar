@@ -781,11 +781,16 @@ impl WorkSessionState {
     }
 
     fn poll_projection(&mut self, event: &str, service: Option<String>) -> PollProjection {
+        let now = Instant::now();
         // While Work is paused nobody polls.
-        if let Some(why) = self.picture.overdue(Instant::now(), true) {
+        if let Some(why) = self.picture.overdue(now, true) {
             self.log_picture(true, why.line());
         }
-        let phase = phase_str(lock(&self.controller).session().phase()).to_owned();
+        let controller = lock(&self.controller);
+        let phase = phase_str(controller.session().phase()).to_owned();
+        let old_layout_goes_on =
+            self.picture.old_one_goes_on(now) && !self.layout_renewal.none_left(&controller);
+        drop(controller);
         PollProjection {
             event: event.to_owned(),
             service,
@@ -794,7 +799,7 @@ impl WorkSessionState {
             request_keyframe: std::mem::take(&mut self.keyframe_requested),
             window_failing: std::mem::take(&mut self.window_failing),
             no_window: self.layout_renewal.no_window(),
-            no_picture: self.picture.why(),
+            no_picture: self.picture.why().filter(|_| !old_layout_goes_on),
             log: std::mem::take(&mut self.log),
             video_workspace: self.video.is_some() && self.video_workspace,
             negotiation_pending: channel_negotiation_pending(self),
@@ -1061,7 +1066,7 @@ pub struct PollProjection {
     /// Work goes on without a window. The next one that opens shows by itself.
     #[serde(default)]
     pub no_window: bool,
-    /// Why no picture shows, unless Work only has no window.
+    /// Why no picture shows, or why the last one stands still, unless Work only has no window.
     #[serde(default)]
     pub no_picture: Option<NoPicture>,
     /// Each line once.
@@ -9135,7 +9140,12 @@ mod tests {
                     1,
                 ))
                 .unwrap();
-            while transport.receive().is_ok() {}
+            while transport.receive().is_ok() {
+                let _ = transport.respond(|srv, raw, _| -> Result<(), WorkChannelError> {
+                    srv.receive(&tok, generation, raw)?;
+                    Err(WorkChannelError::Denied)
+                });
+            }
         });
 
         let mut params = fixture.open_params(token, generation, Role::Control, false);
@@ -9179,6 +9189,19 @@ mod tests {
         });
         control_channel(handle, &confirm.to_string()).unwrap();
         assert!(!picture_due());
+
+        // It refuses the next layout. The picture before goes on, or stands there without a word.
+        control_channel(handle, r#"{"op":"request_keyframe"}"#).unwrap();
+        let refused = poll_until(handle, "video_waiting");
+        assert_eq!(refused.no_picture, None, "a picture showed just now");
+        SESSIONS
+            .with(handle, |state| {
+                let long_ago = Instant::now().checked_sub(Duration::from_secs(6));
+                state.picture.shown(long_ago.unwrap());
+            })
+            .unwrap();
+        let old = poll_session(handle).unwrap();
+        assert_eq!(old.no_picture, Some(NoPicture::Refused));
 
         close_session(handle, CloseReason::Disconnect).unwrap();
         fixture.stop();

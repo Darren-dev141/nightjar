@@ -384,8 +384,9 @@ public interface WorkSessionBridge {
     }
 
     /**
-     * Why Work shows no picture: {@code refused}, {@code useless_answer}, {@code not_shown} or
-     * {@code none_came}. Null while one shows or is still on its way, or no window is open.
+     * Why Work shows no picture or only an old one that stands still: {@code refused},
+     * {@code useless_answer}, {@code not_shown} or {@code none_came}. Null while one goes on or is
+     * still on its way, or no window is open.
      */
     @Nullable
     default String noPicture() {

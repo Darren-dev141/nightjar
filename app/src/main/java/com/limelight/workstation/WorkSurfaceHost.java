@@ -109,15 +109,11 @@ public final class WorkSurfaceHost extends FrameLayout {
         addView(blankMessage, middle);
     }
 
-    /** Says why there is no picture, for as long as the cover is there. */
+    /** Says why there is no picture, or over the last one why it stands still. */
     public void setBlankMessage(@Nullable CharSequence message) {
         if (TextUtils.equals(blankMessage.getText(), message == null ? "" : message)) return;
         blankMessage.setText(message);
-        updateBlankMessage();
-    }
-
-    private void updateBlankMessage() {
-        blankMessage.setVisibility(blanked && blankMessage.length() > 0 ? VISIBLE : GONE);
+        blankMessage.setVisibility(blankMessage.length() > 0 ? VISIBLE : GONE);
     }
 
     public TextView blankMessage() {
@@ -185,7 +181,6 @@ public final class WorkSurfaceHost extends FrameLayout {
     public void setBlanked(boolean blanked) {
         this.blanked = blanked;
         blankCover.setVisibility(blanked ? VISIBLE : GONE);
-        updateBlankMessage();
         setKeepScreenOn(!blanked);
     }
 
