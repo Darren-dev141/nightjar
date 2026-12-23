@@ -1884,7 +1884,7 @@ impl App {
         }
         if matches!(exit, Exit::CloseWindow) {
             // Closing the window ends both.
-            self.split_end_other();
+            self.split_end_other(exit);
             self.split = None;
             return false;
         }
@@ -1895,7 +1895,7 @@ impl App {
             ended.label(split.setup.layout).to_lowercase()
         );
         self.split_swap();
-        self.split_end_other();
+        self.split_end_other(exit);
         let others = self
             .split
             .as_mut()
@@ -1905,8 +1905,9 @@ impl App {
         true
     }
 
-    /// Ends the other side's stream (quitting its game when it was chosen so for a leave).
-    fn split_end_other(&mut self) {
+    /// Ends the other side's stream, which ended with `exit`, and asks of its PC what the player
+    /// left it for.
+    fn split_end_other(&mut self, exit: &Exit) {
         let window = self.window;
         let Some(split) = self.split.as_mut() else {
             return;
@@ -1915,7 +1916,14 @@ impl App {
             return;
         };
         let host = ended.host_id;
-        if matches!(ended.exit, Some(Exit::User) | None) && self.disconnect_quits(&ended) {
+        let quits = self.disconnect_quits(&ended);
+        let left_for = left_for(
+            exit,
+            &mut self.overlay.install_host_update,
+            ended.settings_after.is_some(),
+            quits,
+        );
+        if left_for == Some(LeftFor::Quit) {
             self.quitting_on_leave = Some((host, ended.app().name.clone()));
             self.hosts.quit_app(host);
         }
@@ -1924,6 +1932,9 @@ impl App {
         self.abr_stops.extend(stop.map(|stop| (host, stop)));
         self.push_teardown(teardown);
         self.hosts.refresh_after_exit(host);
+        if left_for == Some(LeftFor::Update) {
+            self.hosts.install_update(host);
+        }
     }
 
     /// The side left plays alone: every controller back on it, and a reconnect at the whole
@@ -1993,6 +2004,26 @@ impl App {
         }
         exit
     }
+}
+
+/// What a side's PC does once the player left its stream.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LeftFor {
+    Quit,
+    Update,
+}
+
+/// What a player who left a side wants of its PC. A stream that ended by itself, or with the
+/// window, wasn't left, and its game keeps running, as it does for the controller settings. The
+/// `update` is taken here: the other side's stream ends next, and it isn't for that one's PC.
+fn left_for(exit: &Exit, update: &mut bool, settings: bool, quits: bool) -> Option<LeftFor> {
+    if !matches!(exit, Exit::User) {
+        return None;
+    }
+    if std::mem::take(update) {
+        return Some(LeftFor::Update);
+    }
+    (quits && !settings).then_some(LeftFor::Quit)
 }
 
 /// The exit a stream ends with while its side may be taking the whole screen: a leave then is
@@ -2116,6 +2147,34 @@ mod tests {
     fn with_a_and_b_swapped_the_other_button_confirms() {
         assert!(confirm_button(false) == SDL_GAMEPAD_BUTTON_SOUTH);
         assert!(confirm_button(true) == SDL_GAMEPAD_BUTTON_EAST);
+    }
+
+    #[test]
+    fn only_a_side_the_player_left_quits_its_game() {
+        let quits = |exit| left_for(&exit, &mut false, false, true);
+        assert_eq!(quits(Exit::User), Some(LeftFor::Quit));
+        for ended in [
+            Exit::Ended(None),
+            Exit::Ended(Some("The PC ended the stream.".to_owned())),
+            Exit::Terminated(-1),
+            Exit::CloseWindow,
+        ] {
+            assert_eq!(quits(ended), None);
+        }
+        assert_eq!(left_for(&Exit::User, &mut false, false, false), None);
+    }
+
+    #[test]
+    fn an_update_goes_to_the_pc_of_the_side_left_for_it_and_not_to_the_other() {
+        let mut update = true;
+        let left = left_for(&Exit::User, &mut update, false, true);
+        assert_eq!(left, Some(LeftFor::Update));
+        assert!(!update, "the end of the other side's stream would take it");
+    }
+
+    #[test]
+    fn a_side_left_for_the_controller_settings_keeps_its_game_running() {
+        assert_eq!(left_for(&Exit::User, &mut false, true, true), None);
     }
 
     #[test]
