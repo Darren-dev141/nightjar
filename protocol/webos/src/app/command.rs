@@ -20,6 +20,7 @@ use nightjar_desktop_ui::ui::{
     playing_elsewhere, settings_line,
 };
 use nightjar_policy::continue_here::joins_after_read;
+use nightjar_policy::game_info::names::is_no_game;
 use nightjar_policy::http::{AppControl, AppRole, StreamMove};
 use nightjar_policy::recovery::Backoff;
 
@@ -481,7 +482,9 @@ impl<'a> App<'a> {
                 if let (Some(uuid), Some(h)) = (uuid, self.model.get_mut(host))
                     && let Some(version) = h.begin_art(app, &version)
                 {
-                    self.hosts.load_cover(self.art_frame, &uuid, app, &version);
+                    let no_game = h.app_name(app).is_some_and(is_no_game);
+                    self.hosts
+                        .load_cover(self.art_frame, &uuid, app, &version, no_game);
                 }
             }
             Command::RequestHeroArt { host, app, version } => {

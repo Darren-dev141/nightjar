@@ -4,7 +4,7 @@
 //! updated.
 //!
 //! The files are Sunshine's (`src_assets/common/assets` in <https://github.com/LizardByte/Sunshine>);
-//! Rubylight up to 8.1.0, Apollo and Vibepollo ship them unchanged, so one list serves every host.
+//! Rubylight, Apollo and Vibepollo ship them unchanged, so one list serves every host.
 //! Below is each version Sunshine has shipped, by the day it came, and Apollo's picture of its
 //! "Virtual Display" entry, drawn in the same style.
 

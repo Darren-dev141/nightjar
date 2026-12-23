@@ -492,6 +492,18 @@ impl Host {
         }
     }
 
+    /// The name of `app`: its entry in the PC's list, else its game in the PC's library.
+    pub fn app_name(&self, app: i32) -> Option<&str> {
+        if let Apps::Loaded(apps) = &self.apps
+            && let Some(entry) = apps.iter().find(|a| a.id == app)
+        {
+            return Some(&entry.name);
+        }
+        let games = &self.library()?.games;
+        let game = games.iter().find(|g| g.app_id as i32 == app)?;
+        Some(&game.title)
+    }
+
     pub fn display_name(&self) -> &str {
         if let Some(alias) = self.record.alias.as_deref().filter(|a| !a.is_empty()) {
             alias
@@ -1022,6 +1034,21 @@ pub mod tests {
         listed.extend(features.iter().map(|f| serde_json::Value::from(*f)));
         value["permissions"]["shared_folders"] = shared_folders.into();
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn an_app_is_named_by_the_pcs_list_or_by_its_library() {
+        let mut host = super::Host::new(1, super::HostRecord::default());
+        let mut app = super::running_app_unlisted(&host, 7);
+        assert_eq!(host.app_name(7), None);
+        app.name = "Desktop".into();
+        let saved = super::config::ClassicApps::of(&[app.clone()]);
+        assert!(host.set_classic_apps(Some(saved)));
+        assert_eq!(host.app_name(7), Some("Desktop"));
+        app.name = "Low Res Desktop".into();
+        host.apps = super::Apps::Loaded(super::Arc::new(vec![app]));
+        assert_eq!(host.app_name(7), Some("Low Res Desktop"));
+        assert_eq!(host.app_name(8), None);
     }
 
     #[test]

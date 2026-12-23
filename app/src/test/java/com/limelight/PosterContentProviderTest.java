@@ -1,6 +1,7 @@
 package com.limelight;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -63,10 +64,30 @@ public class PosterContentProviderTest {
 
         Files.copy(new File("../protocol/client/tests/fixtures/box-placeholder.png").toPath(), cached("12").toPath(),
                 StandardCopyOption.REPLACE_EXISTING);
-        Uri grey = PosterContentProvider.createBoxArtUri(PC, "12");
-        assertThrows(FileNotFoundException.class, () -> provider.openBoxArtFile(grey, "r"));
+        PosterContentProvider.writeTitlePoster(RuntimeEnvironment.getApplication(), PC, "12", "Hades II");
+        try (ParcelFileDescriptor poster = provider.openBoxArtFile(PosterContentProvider.createBoxArtUri(PC, "12"), "r")) {
+            assertNotEquals("not the PC's grey box", cached("12").length(), poster.getStatSize());
+        }
         assertThrows(FileNotFoundException.class,
                 () -> provider.openBoxArtFile(PosterContentProvider.createBoxArtUri(PC, "13"), "r"));
+    }
+
+    // Up to 8.1.0 the picture a PC has for its desktop was a cover, so its card got no title poster.
+    @Test
+    public void aCardFromBeforeKeepsThePcsPictureUntilItsPosterIsWritten() throws Exception {
+        PosterContentProvider provider = Robolectric.buildContentProvider(PosterContentProvider.class).create().get();
+        Files.copy(new File("../protocol/client/tests/fixtures/desktop-placeholder.png").toPath(), cached("41").toPath(),
+                StandardCopyOption.REPLACE_EXISTING);
+        Uri desktop = PosterContentProvider.createBoxArtUri(PC, "41");
+        try (ParcelFileDescriptor poster = provider.openBoxArtFile(desktop, "r")) {
+            assertEquals("no empty card", cached("41").length(), poster.getStatSize());
+        }
+        PosterContentProvider.writeTitlePoster(RuntimeEnvironment.getApplication(), PC, "41", "Desktop");
+        long written = PosterContentProvider.titlePosterFile(RuntimeEnvironment.getApplication(), PC, "41").length();
+        assertNotEquals(cached("41").length(), written);
+        try (ParcelFileDescriptor poster = provider.openBoxArtFile(desktop, "r")) {
+            assertEquals(written, poster.getStatSize());
+        }
     }
 
     @Test
@@ -97,9 +118,10 @@ public class PosterContentProviderTest {
         PosterContentProvider provider = Robolectric.buildContentProvider(PosterContentProvider.class).create().get();
         Files.copy(new File("../protocol/client/tests/fixtures/box-placeholder.png").toPath(), cached("22").toPath(),
                 StandardCopyOption.REPLACE_EXISTING);
+        assertThrows("nothing written yet", FileNotFoundException.class,
+                () -> provider.openBoxArtFile(PosterContentProvider.createBoxArtUri(PC, "21"), "r"));
         for (String appId : new String[] {"21", "22"}) {
             Uri uri = PosterContentProvider.createBoxArtUri(PC, appId);
-            assertThrows("nothing written yet", FileNotFoundException.class, () -> provider.openBoxArtFile(uri, "r"));
             PosterContentProvider.writeTitlePoster(context, PC, appId, "Hollow Knight");
             File written = PosterContentProvider.titlePosterFile(context, PC, appId);
             try (ParcelFileDescriptor poster = provider.openBoxArtFile(uri, "r")) {

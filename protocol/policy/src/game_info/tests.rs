@@ -106,6 +106,7 @@ fn the_entries_every_pc_has_are_no_games() {
         "Desktop only",
         "Windows Desktop",
         "Remote Desktop",
+        "Low Res Desktop",
         "Virtual Desktop",
         "Virtual Display",
         "Virtual Display 2",

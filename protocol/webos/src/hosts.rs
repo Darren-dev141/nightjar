@@ -37,6 +37,11 @@ const COVER_DISK_HIGH_WATER: u64 = COVER_DISK_BUDGET + 4 * 1024 * 1024;
 /// What the cache holds for a game whose PC has no cover. Never an empty file: a power cut leaves
 /// those where a cover was being written.
 const NO_COVER: &[u8] = b"no cover";
+/// What the file of the cover of an entry that is no game has before its ".png". Up to 8.1.0 the picture
+/// a PC brings itself for its desktop was kept as a cover, shrunk, so nothing tells it from one: under
+/// this name the PC is asked once more, and the old file goes ([`remove_stale_cover_versions`]). With a
+/// dot, which no version keeps ([`safe_name`]).
+const NO_GAME_MARK: &str = ".2";
 /// The most memory a decoded cover may take: a TV gives an app little, and draws the cover at
 /// 360x480.
 const COVER_DECODE_BYTES: u64 = 96 * 1024 * 1024;
@@ -206,7 +211,22 @@ struct CoverJob {
     app_id: i32,
     version: String,
     wide: bool,
+    /// An entry of the PC that is no game (`nightjar_policy::game_info::names::is_no_game`).
+    no_game: bool,
     client: Result<HostClient, String>,
+}
+
+impl CoverJob {
+    /// The name of its file in its PC's folder.
+    fn file_name(&self) -> String {
+        let prefix = picture_prefix(self.app_id, self.wide);
+        let mark = if self.no_game && !self.wide {
+            NO_GAME_MARK
+        } else {
+            ""
+        };
+        format!("{prefix}{}{mark}.png", safe_name(&self.version))
+    }
 }
 
 impl Hosts {
@@ -437,23 +457,32 @@ impl Hosts {
     }
 
     /// Asks for one game's cover in the interface's frame number `frame`; it arrives as `Event::Cover`, `Event::CoverMissing`, or
-    /// `Event::CoverFailed`.
-    pub fn load_cover(&self, frame: u64, uuid: &str, app_id: i32, version: &str) {
-        self.load_picture(frame, uuid, app_id, version, false);
+    /// `Event::CoverFailed`. `no_game` says that the entry is the PC's desktop or the like.
+    pub fn load_cover(&self, frame: u64, uuid: &str, app_id: i32, version: &str, no_game: bool) {
+        self.load_picture(frame, uuid, app_id, version, false, no_game);
     }
 
     /// As [`Self::load_cover`] for one game's wide art; it arrives as `Event::WideArt` or `Event::WideArtFailed`.
     pub fn load_wide_art(&self, frame: u64, uuid: &str, app_id: i32, version: &str) {
-        self.load_picture(frame, uuid, app_id, version, true);
+        self.load_picture(frame, uuid, app_id, version, true, false);
     }
 
-    fn load_picture(&self, frame: u64, uuid: &str, app_id: i32, version: &str, wide: bool) {
+    fn load_picture(
+        &self,
+        frame: u64,
+        uuid: &str,
+        app_id: i32,
+        version: &str,
+        wide: bool,
+        no_game: bool,
+    ) {
         let _ = self.covers.send(CoverJob {
             frame,
             uuid: uuid.to_owned(),
             app_id,
             version: version.to_owned(),
             wide,
+            no_game,
             client: self.client(uuid),
         });
     }
@@ -797,7 +826,7 @@ fn start_cover_worker(events: Sender<Event>) -> Sender<CoverJob> {
                 let dir = root.join(safe_name(&job.uuid));
                 let _ = std::fs::create_dir_all(&dir);
                 let prefix = picture_prefix(job.app_id, job.wide);
-                let file = dir.join(format!("{prefix}{}.png", safe_name(&job.version)));
+                let file = dir.join(job.file_name());
                 // A stage on a TV is 1920 wide and shows wide art over four fifths of that.
                 let most = if job.wide { (1280, 720) } else { (360, 480) };
                 enum CoverOutcome {
@@ -1407,6 +1436,7 @@ mod tests {
                 app_id,
                 version: "v".into(),
                 wide: false,
+                no_game: false,
                 client: Err("not asked".into()),
             });
         };
@@ -1499,6 +1529,44 @@ mod tests {
         pending.lock().unwrap().remove(&first);
         assert!(discover(49989, &local).is_none());
         assert!(discover(48989, &local).is_some());
+    }
+
+    #[test]
+    fn a_desktops_picture_from_before_is_not_taken_for_its_cover() {
+        let dir = std::env::temp_dir().join(format!(
+            "nightjar-webos-no-game-covers-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create dir");
+        let job = |version: &str, wide, no_game| CoverJob {
+            frame: 0,
+            uuid: "pc".into(),
+            app_id: 42,
+            version: version.into(),
+            wide,
+            no_game,
+            client: Err("not asked".into()),
+        };
+        // Sunshine and Apollo name no version, Rubylight does: 8.1.0's file under either.
+        for (version, stored) in [("", "42-.png"), ("v1", "42-v1.png")] {
+            let old = dir.join(stored);
+            std::fs::write(&old, b"the PC's own picture, shrunk").expect("write cover");
+            // A game keeps its cover, and wide art its file: a PC brings neither of its own.
+            assert_eq!(job(version, false, false).file_name(), stored);
+            let wide = format!("w{stored}");
+            assert_eq!(job(version, true, true).file_name(), wide);
+
+            let asked = dir.join(job(version, false, true).file_name());
+            assert!(!asked.exists(), "the PC is asked once more");
+            std::fs::write(&asked, NO_COVER).expect("write cover");
+            remove_stale_cover_versions(&dir, &picture_prefix(42, false), &asked);
+            assert!(asked.exists() && !old.exists(), "{stored}");
+            // Even a version with the mark's own sign is another file.
+            let like = job(&format!("{version}{NO_GAME_MARK}"), false, false).file_name();
+            assert_ne!(asked, dir.join(like));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -174,6 +174,7 @@ pub fn is_no_game(name: &str) -> bool {
         "desktop"
             | "windows desktop"
             | "remote desktop"
+            | "low res desktop"
             | "virtual desktop"
             | "virtual display"
             | "pc desktop"
