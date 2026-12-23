@@ -2819,6 +2819,7 @@
 ["Two games from two PCs on one screen. Each side streams half of the resolution chosen here and a share of the bitrate.", "Дві гри з двох ПК на одному екрані. Кожна сторона передає половину вибраної тут роздільності й частку бітрейту."]
 ["Split screen needs two paired PCs. Pair another PC first.", "Для розділеного екрана потрібні два сполучені ПК. Спершу сполучіть ще один ПК."]
 ["Split screen needs another paired PC.", "Для розділеного екрана потрібен ще один сполучений ПК."]
+["This PC asks for the PIN first. Start split screen from Home.", "Цей ПК спершу запитує PIN-код. Запустіть розділений екран на сторінці «Головна»."]
 ["Side by side", "Поруч"]
 ["Top and bottom", "Згори й знизу"]
 ["Bottom", "Внизу"]

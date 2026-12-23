@@ -208,7 +208,33 @@ public abstract class GameSplitSide extends Game {
         options.shareChange = split::setShare;
         options.layoutLabel = !layoutChanges() ? 0 : otherLayout() == SplitScreen.Layout.TOP_BOTTOM
                 ? R.string.split_screen_to_top_bottom : R.string.split_screen_to_side_by_side;
+        if (audioRenderer != null && !prefConfig.muteAudio) {
+            options.output = SplitScreenSetup.choiceName(this, R.array.audio_output_device_names,
+                    R.array.audio_output_device_values, prefConfig.audioOutputDevice);
+        }
+        options.microphoneOn = conn != null && conn.getMicrophoneStatus().canMute();
+        options.microphone = options.microphoneOn ? SplitScreenSetup.choiceName(this, R.array.mic_input_device_names,
+                R.array.mic_input_device_values, prefConfig.micInputDevice) : getString(R.string.overlay_off);
         return options;
+    }
+
+    /** Where this side's sound plays, picked from the Control Center: it moves at once, and stays there after a reconnect. */
+    void pickSoundOutput() {
+        if (!connected || isFinishing()) return;
+        com.limelight.ui.ActionSheet sheet = new com.limelight.ui.ActionSheet(this, getString(R.string.split_screen_sound_output));
+        sheet.setSubtitle(getString(R.string.split_screen_sound_output_help));
+        String[] labels = getResources().getStringArray(R.array.audio_output_device_names);
+        String[] keys = getResources().getStringArray(R.array.audio_output_device_values);
+        for (int i = 0; i < keys.length && i < labels.length; i++) {
+            String key = keys[i];
+            sheet.addChoice(labels[i], null, key.equals(prefConfig.audioOutputDevice)).setOnClickListener(chosen -> {
+                prefConfig.audioOutputDevice = key;
+                getIntent().putExtra(SplitScreen.EXTRA_AUDIO_OUTPUT, key);
+                if (audioRenderer != null) audioRenderer.setOutputPreference(key);
+                sheet.dismiss();
+            });
+        }
+        menuActions.showStreamDialog(sheet);
     }
 
     /** The other side ended: this one reconnects across the whole screen, at the whole bitrate. */

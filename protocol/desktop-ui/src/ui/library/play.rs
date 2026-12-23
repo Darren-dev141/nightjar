@@ -113,6 +113,18 @@ impl PlayWake {
     }
 }
 
+/// The question before `app` starts where Nightjar has to quit what the PC runs first: a PC that
+/// asks about it itself (`Host::confirms_replacement`) needs none.
+pub fn quit_question(host: &Host, app: &nightjar_policy::http::App) -> Option<Dialog> {
+    (host.running_app().is_some() && !host.confirms_replacement()).then(|| Dialog::ConfirmQuit {
+        host: host.id,
+        start: Some((app.id, app.name.clone())),
+        running: running_name(host),
+        resume: resume_target(host),
+        named: host.running_app(),
+    })
+}
+
 impl Launcher {
     /// Starts an entry of a PC's app list as selecting it does: a control tile asks first, the
     /// running game resumes, another game asks before it replaces the running one. A dialog to ask
@@ -124,7 +136,6 @@ impl Launcher {
         commands: &mut Vec<Command>,
     ) -> Option<Dialog> {
         let id = host.id;
-        let running = host.running_app();
         let is_running = helpers::is_running_entry(host, app);
         if app.is_control_action() {
             return Some(Dialog::ConfirmAction {
@@ -145,14 +156,8 @@ impl Launcher {
                 app: app.id,
                 resume: true,
             });
-        } else if running.is_some() && !host.confirms_replacement() {
-            return Some(Dialog::ConfirmQuit {
-                host: id,
-                start: Some((app.id, app.name.clone())),
-                running: running_name(host),
-                resume: resume_target(host),
-                named: host.running_app(),
-            });
+        } else if let Some(dialog) = quit_question(host, app) {
+            return Some(dialog);
         } else {
             commands.push(Command::Launch {
                 host: id,

@@ -422,6 +422,8 @@ impl Demo {
                                             current: self.sides.map_or(Side::First, |(side, _)| side),
                                             sides: ["Racing".to_owned(), "Puzzle".to_owned()],
                                             share: 50,
+                                            audio_output: Some(String::new()),
+                                            microphone: Some("Headset".to_owned()),
                                         },
                                     );
                                 }

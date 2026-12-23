@@ -22,7 +22,16 @@
 use super::*;
 use nightjar_policy::split_screen::{self as policy, Assignments, Input, Side};
 
+use nightjar_desktop_ui::ui::split_screen::{Answer, QuestionView};
 pub(crate) use nightjar_desktop_ui::ui::split_screen::{SideSetup, SplitSetup};
+
+/// What a starting side's PC asks before the side's game can start, while the other side plays.
+struct Question {
+    view: QuestionView,
+    /// The app Nightjar quits first; None where the PC closes it for the launch once confirmed
+    /// (`App::pending_replace`).
+    quits: Option<i32>,
+}
 
 /// Split screen while it runs.
 pub(crate) struct SplitScreen {
@@ -53,6 +62,8 @@ pub(crate) struct SplitScreen {
     /// Each controller's last stick direction on the selector (-1, 0, 1), so a held stick moves
     /// it once.
     stick: std::collections::HashMap<u32, i32>,
+    /// The starting side's question, until it is answered.
+    question: Option<Question>,
 }
 
 impl SplitScreen {
@@ -128,6 +139,26 @@ fn pad_of(event: &SDL_Event) -> Option<SDL_JoystickID> {
     }
 }
 
+/// The way a stick was just pushed along an axis (-1 or 1): once for each push, however long it is
+/// held. `last` keeps the axis' last way.
+fn stick_pushed(
+    last: &mut std::collections::HashMap<u32, i32>,
+    axis: u32,
+    value: i16,
+) -> Option<i32> {
+    let dir = if value < -20_000 {
+        -1
+    } else if value > 20_000 {
+        1
+    } else if value.unsigned_abs() < 8_000 {
+        0
+    } else {
+        return None;
+    };
+    let was = last.insert(axis, dir).unwrap_or(0);
+    (dir != 0 && dir != was).then_some(dir)
+}
+
 fn device_event(kind: SDL_EventType, which: SDL_JoystickID) -> SDL_Event {
     SDL_Event {
         gdevice: SDL_GamepadDeviceEvent {
@@ -198,6 +229,14 @@ impl App {
             self.save_hosts();
         }
         let mut view = self.overlay.split_add.take().unwrap_or_default();
+        // Nothing was read of the other PCs while this stream played: what the picked one runs now
+        // decides whether its game starts, resumes or asks first.
+        if let Some(host) = view.host
+            && view.asked != Some(host)
+        {
+            view.asked = Some(host);
+            self.hosts.poll_one(host);
+        }
         view.hosts = self
             .hosts
             .list
@@ -246,6 +285,15 @@ impl App {
             return Err("No stream is playing.");
         };
         policy::check_pair(Some(&s.host_id), Some(&host)).map_err(policy::PairRefusal::en)?;
+        // The PIN's screen is the launcher's, which this stream covers.
+        if self.launcher.pin.as_ref().is_some_and(|pin| {
+            let uuid = self.hosts.get(host).map(|h| h.record.unique_id.as_str());
+            pin.locks_stream(&pin_lock::stream_key(uuid.unwrap_or_default(), host))
+        }) {
+            return Err(strings::en(
+                "This PC asks for the PIN first. Start split screen from Home.",
+            ));
+        }
         if s.menu_visible {
             s.toggle_menu(window, &mut self.pads);
         }
@@ -308,18 +356,42 @@ impl App {
             introduced: false,
             panel: None,
             stick: Default::default(),
+            question: None,
         });
         self.start_split_side(Side::Second);
         Ok(())
     }
 
+    /// [`Self::start_split_from`], with a refusal said in the launcher.
+    pub(crate) fn start_split_or_say(&mut self, setup: SplitSetup, side: usize) {
+        if let Err(why) = self.start_split_from(setup, side) {
+            self.launcher
+                .message(tr("Split screen could not start"), tr(why).to_owned());
+        }
+    }
+
     /// Starts split screen from its setup page: the first side now, the second once the first
     /// plays. Refuses two sides on the same PC.
-    pub(crate) fn start_split(&mut self, mut setup: SplitSetup) -> Result<(), &'static str> {
+    pub(crate) fn start_split(&mut self, setup: SplitSetup) -> Result<(), &'static str> {
+        self.start_split_from(setup, 0)
+    }
+
+    /// [`Self::start_split`] with the PIN given for the PCs of the sides before `asks`. It is asked
+    /// for both before either starts: the first side's stream covers the PIN's screen.
+    fn start_split_from(&mut self, mut setup: SplitSetup, asks: usize) -> Result<(), &'static str> {
         policy::check_pair(Some(&setup.sides[0].host), Some(&setup.sides[1].host))
             .map_err(policy::PairRefusal::en)?;
         if self.launch_pending() || self.streaming.is_some() {
             return Err("A stream is already starting.");
+        }
+        for side in asks..setup.sides.len() {
+            let pending = PinPending::Split {
+                setup: Box::new(setup.clone()),
+                side,
+            };
+            if self.pin_holds(setup.sides[side].host, pending) {
+                return Ok(());
+            }
         }
         setup.share = policy::normalize_share(setup.share);
         let full = setup.resolution.unwrap_or_else(|| {
@@ -359,6 +431,7 @@ impl App {
             introduced: false,
             panel: None,
             stick: Default::default(),
+            question: None,
         });
         self.start_split_side(Side::First);
         Ok(())
@@ -390,7 +463,265 @@ impl App {
             "nightjar: split screen: starting the {} side",
             side.label(split.setup.layout).to_lowercase()
         );
+        // A PC that does not ask about the game it runs refuses another one: it is quit first.
+        if !resume && let Some(dialog) = self.split_quit_question(host, app) {
+            match dialog {
+                Dialog::ConfirmQuit {
+                    start: Some((_, name)),
+                    running,
+                    named,
+                    ..
+                } if self.split_starts_beside() => self.split_ask(&name, &running, None, named),
+                dialog => self.launcher.ask(dialog),
+            }
+            return;
+        }
         self.launch(host, app, resume, LaunchKind::Stream, LaunchFrom::Launcher);
+    }
+
+    fn split_quit_question(&self, host: u64, app: i32) -> Option<Dialog> {
+        let host = self.hosts.get(host)?;
+        let Apps::Loaded(apps) = &host.apps else {
+            return None;
+        };
+        let app = apps.iter().find(|a| a.id == app)?;
+        ui::quit_question(&host.ui_view(), app)
+    }
+
+    /// A side starts on this PC now.
+    pub(crate) fn split_starts_on(&self, host: u64) -> bool {
+        let split = self.split.as_ref();
+        split.is_some_and(|s| s.starting.is_some_and(|side| s.side(side).host == host))
+    }
+
+    /// A side starts beside the one playing: the launcher and its questions are out of sight.
+    pub(crate) fn split_starts_beside(&self) -> bool {
+        self.streaming.is_some()
+            && self
+                .split
+                .as_ref()
+                .is_some_and(|s| s.starting.is_some() && s.other.is_none())
+    }
+
+    /// Asks in the starting side's empty half what the launcher would ask: whether to close what
+    /// its PC runs. The question takes every controller, the keys and the pointer until it is
+    /// answered; the side that plays runs on. `quits`: the app Nightjar quits itself.
+    pub(crate) fn split_ask(
+        &mut self,
+        app: &str,
+        running: &str,
+        played_on: Option<&str>,
+        quits: Option<i32>,
+    ) {
+        let window = self.window;
+        let Some(host) = self
+            .split
+            .as_ref()
+            .and_then(|s| self.hosts.get(s.side(s.starting?).host))
+        else {
+            return;
+        };
+        let (title, body, replace) = if quits.is_some() {
+            (
+                trf("Quit {} and start {}?", &[&running, &app]),
+                tr("Unsaved progress in the running game is lost.").to_owned(),
+                strings::en("Quit and start"),
+            )
+        } else {
+            (
+                trf("Close {} and start {}?", &[&running, &app]),
+                match played_on {
+                    Some(device) => trf(
+                        "{} is playing on {}. That stream ends, and unsaved progress is lost.",
+                        &[&running, &device],
+                    ),
+                    None => tr("The PC asks before it closes the running app. Unsaved progress in it is lost.").to_owned(),
+                },
+                strings::en("Close and start"),
+            )
+        };
+        let (mut answers, mut chosen) =
+            ui::split_screen::answers(&host.ui_view(), running, replace);
+        if played_on.is_some() {
+            // Resuming it here would take it from the other device, which this does not ask.
+            answers.retain(|(answer, _)| !matches!(answer, Answer::Resume(_)));
+            chosen = Answer::Cancel;
+        }
+        eprintln!("nightjar: split screen: the starting side's PC runs another app; asking first");
+        if let Some((s, _)) = self.streaming.as_mut()
+            && s.menu_visible
+        {
+            s.toggle_menu(window, &mut self.pads);
+        }
+        self.overlay.split_answer = None;
+        if let Some(split) = self.split.as_mut() {
+            split.stick.clear();
+            split.question = Some(Question {
+                view: QuestionView {
+                    title,
+                    body,
+                    answers,
+                    chosen,
+                },
+                quits,
+            });
+        }
+        self.split_hold_inputs(true);
+    }
+
+    /// The question's answer: the side's start goes on, or the other side plays on alone.
+    fn split_answered(&mut self, answer: Answer) {
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        let (Some(question), Some(side)) = (split.question.take(), split.starting) else {
+            return;
+        };
+        self.split_hold_inputs(false);
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        match (answer, question.quits) {
+            (Answer::Cancel, _) => {
+                eprintln!("nightjar: split screen: the side's start was cancelled");
+                self.pending_replace = None;
+                self.split_side_gone(None);
+            }
+            (Answer::Resume(app), _) => {
+                self.pending_replace = None;
+                split.setup.sides[side.index()].app = app;
+                self.start_split_side(side);
+            }
+            (Answer::Replace, None) => self.command(Command::ConfirmReplace),
+            (Answer::Replace, Some(named)) => {
+                let (host, app) = (split.side(side).host, split.side(side).app);
+                if self.hosts.get(host).and_then(|h| h.running_app()) == Some(named) {
+                    self.pending_launch = Some((host, app));
+                    self.hosts.quit_app(host);
+                } else {
+                    // It runs another one by now, or none: start over with what it runs.
+                    self.start_split_side(side);
+                }
+            }
+        }
+    }
+
+    /// An event while a starting side's question is up: directions move between its answers, A,
+    /// Start or Enter gives the chosen one, B or Escape cancels, and the pointer clicks. Returns
+    /// whether the question took it.
+    pub(crate) fn split_question_event(&mut self, event: &SDL_Event) -> bool {
+        let swap = self.pads.swap_face_buttons;
+        let Some(split) = self.split.as_mut() else {
+            return false;
+        };
+        let Some(question) = split.question.as_mut() else {
+            return false;
+        };
+        // SAFETY: reading the type, then the member that type names.
+        let kind = SDL_EventType(unsafe { event.r#type });
+        if matches!(
+            kind,
+            SDL_EVENT_GAMEPAD_BUTTON_DOWN | SDL_EVENT_GAMEPAD_AXIS_MOTION
+        ) && handheld::overlay::has_controllers()
+        {
+            // A Steam overlay over the window has the controllers.
+            return true;
+        }
+        let mut by = 0;
+        let mut answer = overlay::menu_back(event, swap).then_some(Answer::Cancel);
+        match kind {
+            SDL_EVENT_GAMEPAD_BUTTON_DOWN => {
+                // SAFETY: a gamepad button event.
+                let button = SDL_GamepadButton(i32::from(unsafe { event.gbutton }.button));
+                let go = if swap {
+                    SDL_GAMEPAD_BUTTON_EAST
+                } else {
+                    SDL_GAMEPAD_BUTTON_SOUTH
+                };
+                match button {
+                    SDL_GAMEPAD_BUTTON_DPAD_LEFT | SDL_GAMEPAD_BUTTON_DPAD_UP => by = -1,
+                    SDL_GAMEPAD_BUTTON_DPAD_RIGHT | SDL_GAMEPAD_BUTTON_DPAD_DOWN => by = 1,
+                    _ if button == go || button == SDL_GAMEPAD_BUTTON_START => {
+                        answer = Some(question.view.chosen);
+                    }
+                    _ => {}
+                }
+            }
+            SDL_EVENT_GAMEPAD_AXIS_MOTION => {
+                // SAFETY: a gamepad axis event.
+                let a = unsafe { event.gaxis };
+                if matches!(
+                    SDL_GamepadAxis(i32::from(a.axis)),
+                    SDL_GAMEPAD_AXIS_LEFTX | SDL_GAMEPAD_AXIS_LEFTY
+                ) {
+                    let axis = (a.which.0 << 1) | u32::from(a.axis & 1);
+                    by = stick_pushed(&mut split.stick, axis, a.value).unwrap_or(0);
+                }
+            }
+            SDL_EVENT_GAMEPAD_BUTTON_UP
+            | SDL_EVENT_JOYSTICK_AXIS_MOTION
+            | SDL_EVENT_JOYSTICK_BUTTON_DOWN
+            | SDL_EVENT_JOYSTICK_BUTTON_UP
+            | SDL_EVENT_JOYSTICK_HAT_MOTION
+            | SDL_EVENT_KEY_UP
+            | SDL_EVENT_TEXT_INPUT => {}
+            SDL_EVENT_KEY_DOWN => {
+                // SAFETY: a key event.
+                let k = unsafe { event.key };
+                match k.scancode {
+                    SDL_SCANCODE_LEFT | SDL_SCANCODE_UP => by = -1,
+                    SDL_SCANCODE_RIGHT | SDL_SCANCODE_DOWN | SDL_SCANCODE_TAB => by = 1,
+                    SDL_SCANCODE_RETURN | SDL_SCANCODE_KP_ENTER | SDL_SCANCODE_SPACE
+                        if !k.repeat =>
+                    {
+                        answer = Some(question.view.chosen);
+                    }
+                    _ => {}
+                }
+            }
+            SDL_EVENT_MOUSE_MOTION
+            | SDL_EVENT_MOUSE_BUTTON_DOWN
+            | SDL_EVENT_MOUSE_BUTTON_UP
+            | SDL_EVENT_MOUSE_WHEEL => {
+                self.gui.handle(event, Scale::of(self.window));
+            }
+            _ => return false,
+        }
+        if by != 0 {
+            question.view.chosen = question.view.step(by);
+        }
+        if let Some(answer) = answer {
+            self.split_answered(answer);
+        }
+        if let Some((s, _)) = self.streaming.as_mut() {
+            s.needs_redraw = true;
+        }
+        true
+    }
+
+    /// The question for this frame, and the half it is asked in.
+    fn split_question_view(&self) -> Option<(SDL_FRect, QuestionView)> {
+        let question = self.split.as_ref()?.question.as_ref()?;
+        Some((self.split_starting_half()?, question.view.clone()))
+    }
+
+    /// The launcher's part of a start: split screen ends with a first side whose start was
+    /// cancelled, or it would take over the next stream from that PC.
+    pub(crate) fn split_home_step(&mut self) {
+        let starts = self
+            .split
+            .as_ref()
+            .is_some_and(|s| s.starting.is_some() && s.other.is_none());
+        if starts
+            && self.streaming.is_none()
+            && !self.start_waits()
+            && self.pending_replace.is_none()
+            && !self.has_pending_device_reconnect()
+            && matches!(self.launcher.dialog, Dialog::None)
+        {
+            eprintln!("nightjar: split screen: the first side's start was given up");
+            self.split = None;
+        }
     }
 
     /// The settings a split screen side's start begins with, in place of the profile a stream
@@ -519,6 +850,10 @@ impl App {
             return;
         };
         split.current = started;
+        // What it plays, where that is not what was picked: the game its PC ran already.
+        if let Some((s, _)) = self.streaming.as_ref() {
+            split.setup.sides[started.index()].app = s.app().id;
+        }
         if split.other.is_none() {
             // The first side up plays in its half, with every controller, while the other starts
             // beside it (`split_connect_step`).
@@ -562,6 +897,11 @@ impl App {
     /// A split side's start failed or was cancelled: the side that plays takes the whole
     /// screen, or split screen ends when none does.
     pub(crate) fn split_launch_failed(&mut self) {
+        self.split_side_gone(Some(tr("The other side could not start.")));
+    }
+
+    /// The side being started stays out, and the one that plays, if any, hears `why`.
+    fn split_side_gone(&mut self, why: Option<&str>) {
         let Some(split) = self.split.as_mut() else {
             return;
         };
@@ -581,8 +921,8 @@ impl App {
         }
         eprintln!("nightjar: split screen: a side did not start; the other plays on alone");
         let others = std::mem::take(&mut split.other_pads);
-        if let Some((s, _)) = self.streaming.as_mut() {
-            s.show_toast(tr("The other side could not start."));
+        if let (Some((s, _)), Some(why)) = (self.streaming.as_mut(), why) {
+            s.show_toast(why);
         }
         self.split_survivor(others);
     }
@@ -642,7 +982,21 @@ impl App {
 
     /// While a side starts beside the one playing: the start's network read, its decoder checks
     /// and its connection go on from the stream's frame, as the launcher's frame would run them.
+    /// A start that waits for nothing any more has ended: the empty half never stays without one.
     fn split_connect_step(&mut self) {
+        // The PCs' answers: a game list read again, and the end of a game quit for this start.
+        let (events, changed, _) = self.hosts.drain_tracked(&self.gui.ctx);
+        if changed {
+            self.save_hosts();
+        }
+        for event in events {
+            if let HostEvent::Quit { id, result } = event {
+                self.quit_answered(id, result);
+            }
+        }
+        if let Some(answer) = self.overlay.split_answer.take() {
+            self.split_answered(answer);
+        }
         self.probe_step();
         if let Some(receiver) = &self.network_query
             && let Ok(network) = receiver.try_recv()
@@ -661,17 +1015,44 @@ impl App {
             self.launch_ready(host, app, resume, kind);
         }
         self.poll_attempt();
+        let asks = self
+            .split
+            .as_ref()
+            .and_then(|s| s.question.as_ref())
+            .is_some_and(|q| q.quits.is_some() || self.pending_replace.is_some());
+        if self.split_starts_beside()
+            && !asks
+            && !self.launch_pending()
+            && self.pending_launch.is_none()
+            && !self.has_pending_device_reconnect()
+        {
+            eprintln!("nightjar: split screen: the side's start ended without a stream");
+            self.split_launch_failed();
+        }
+    }
+
+    /// The half of the side that starts beside the one playing.
+    fn split_starting_half(&self) -> Option<SDL_FRect> {
+        if !self.split_starts_beside() {
+            return None;
+        }
+        let split = self.split.as_ref()?;
+        let (mut w, mut h) = (0, 0);
+        // SAFETY: a live renderer.
+        unsafe { SDL_GetCurrentRenderOutputSize(self.renderer, &mut w, &mut h) };
+        let rect = split.rects((w, h))[split.starting?.index()];
+        Some(stream::split::view_rect(rect))
     }
 
     /// What the empty half says while its side starts: the game and the PC, and the start's
-    /// stage when it reports one.
+    /// stage when it reports one. Nothing while it asks something.
     fn split_connecting_view(&self) -> Option<(SDL_FRect, String)> {
+        let half = self.split_starting_half()?;
         let split = self.split.as_ref()?;
-        let side = split.starting?;
-        if self.streaming.is_none() || split.other.is_some() {
+        if split.question.is_some() {
             return None;
         }
-        let setup = split.side(side);
+        let setup = split.side(split.starting?);
         let host = self.hosts.get(setup.host)?;
         let game = match &host.apps {
             Apps::Loaded(apps) => apps
@@ -681,14 +1062,7 @@ impl App {
             _ => None,
         }
         .unwrap_or_default();
-        let (mut w, mut h) = (0, 0);
-        // SAFETY: a live renderer.
-        unsafe { SDL_GetCurrentRenderOutputSize(self.renderer, &mut w, &mut h) };
-        let rect = split.rects((w, h))[side.index()];
-        Some((
-            stream::split::view_rect(rect),
-            trf("Starting {} on {}…", &[&game, &host.record.name]),
-        ))
+        Some((half, trf("Starting {} on {}…", &[&game, &host.record.name])))
     }
 
     /// Before the frame: the other side's stream runs on (its notices, its pictures, its end),
@@ -696,14 +1070,16 @@ impl App {
     /// brings its page up.
     pub(crate) fn split_step(&mut self) {
         let window = self.window;
+        self.overlay.split_question = self.split_question_view();
         let Some(split) = self.split.as_mut() else {
             self.split_add_step();
             return;
         };
         if split.starting.is_some() && split.other.is_none() && self.streaming.is_some() {
             // A side starts beside the one playing.
-            self.overlay.split_connecting = self.split_connecting_view();
             self.split_connect_step();
+            self.overlay.split_connecting = self.split_connecting_view();
+            self.overlay.split_question = self.split_question_view();
             return;
         }
         self.overlay.split_connecting = None;
@@ -1296,7 +1672,32 @@ impl App {
             current: split.current,
             sides,
             share: split.setup.share,
+            audio_output: current
+                .local_audio_available()
+                .then(|| current.settings.audio_output_device.clone()),
+            microphone: current
+                .settings
+                .microphone
+                .then(|| current.settings.mic_input_device.clone()),
         })
+    }
+
+    /// The shown side's sound output or microphone, picked in the Control Center: it changes at
+    /// once, and is the side's when it reconnects.
+    fn split_pick_sound(&mut self, output: Option<String>, microphone: Option<String>) {
+        let (Some(split), Some((s, _))) = (self.split.as_mut(), self.streaming.as_mut()) else {
+            return;
+        };
+        let setup = &mut split.setup.sides[split.current.index()];
+        if let Some(name) = output {
+            s.set_audio_output(&name);
+            setup.audio_output = name;
+        }
+        if let Some(name) = microphone {
+            s.set_microphone_device(&name, &mut self.pads);
+            setup.microphone = name;
+        }
+        s.needs_redraw = true;
     }
 
     /// Does what split screen's Control Center row asked for.
@@ -1316,6 +1717,8 @@ impl App {
                 self.set_split_selector(true);
             }
             CardAction::Share(share) => self.set_split_share(share),
+            CardAction::AudioOutput(name) => self.split_pick_sound(Some(name), None),
+            CardAction::Microphone(name) => self.split_pick_sound(None, Some(name)),
             CardAction::Layout(layout) => {
                 if let Some((s, _)) = self.streaming.as_mut()
                     && s.menu_visible
@@ -1385,25 +1788,15 @@ impl App {
                     policy::Layout::SideBySide => SDL_GAMEPAD_AXIS_LEFTX,
                     policy::Layout::TopBottom => SDL_GAMEPAD_AXIS_LEFTY,
                 };
-                if SDL_GamepadAxis(i32::from(a.axis)) == along {
-                    let dir = if a.value < -20_000 {
-                        -1
-                    } else if a.value > 20_000 {
-                        1
-                    } else if a.value.unsigned_abs() < 8_000 {
-                        0
-                    } else {
-                        return true;
+                if SDL_GamepadAxis(i32::from(a.axis)) == along
+                    && let Some(dir) = stick_pushed(&mut split.stick, a.which.0, a.value)
+                {
+                    let (dx, dy) = match layout {
+                        policy::Layout::SideBySide => (dir, 0),
+                        policy::Layout::TopBottom => (0, dir),
                     };
-                    let last = split.stick.insert(a.which.0, dir).unwrap_or(0);
-                    if dir != 0 && dir != last {
-                        let (dx, dy) = match layout {
-                            policy::Layout::SideBySide => (dir, 0),
-                            policy::Layout::TopBottom => (0, dir),
-                        };
-                        moved = policy::direction_press(layout, dx, dy)
-                            .map(|press| (Input::Pad(u64::from(a.which.0)), press));
-                    }
+                    moved = policy::direction_press(layout, dx, dy)
+                        .map(|press| (Input::Pad(u64::from(a.which.0)), press));
                 }
             }
             SDL_EVENT_GAMEPAD_BUTTON_UP
@@ -1692,6 +2085,23 @@ pub(crate) fn split_wait(wait: stream::Wait, other: stream::Wait) -> stream::Wai
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_push_of_a_stick_counts_once_until_it_is_let_go() {
+        let mut last = Default::default();
+        assert_eq!(stick_pushed(&mut last, 0, 30_000), Some(1));
+        assert_eq!(stick_pushed(&mut last, 0, 32_000), None, "still held");
+        assert_eq!(stick_pushed(&mut last, 0, 15_000), None, "on its way back");
+        assert_eq!(stick_pushed(&mut last, 0, 25_000), None, "never let go");
+        assert_eq!(stick_pushed(&mut last, 0, 0), None);
+        assert_eq!(stick_pushed(&mut last, 0, 25_000), Some(1), "pushed again");
+        assert_eq!(stick_pushed(&mut last, 0, -25_000), Some(-1));
+        assert_eq!(
+            stick_pushed(&mut last, 1, -25_000),
+            Some(-1),
+            "another axis"
+        );
+    }
 
     #[test]
     fn a_leave_right_after_the_other_side_ended_is_the_side_left_taking_the_screen() {

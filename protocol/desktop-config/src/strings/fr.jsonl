@@ -2819,6 +2819,7 @@
 ["Two games from two PCs on one screen. Each side streams half of the resolution chosen here and a share of the bitrate.", "Deux jeux de deux PC sur un écran. Chaque côté diffuse la moitié de la définition choisie ici et une part du débit."]
 ["Split screen needs two paired PCs. Pair another PC first.", "L’écran partagé nécessite deux PC appairés. Appairez d’abord un autre PC."]
 ["Split screen needs another paired PC.", "L’écran partagé nécessite un autre PC appairé."]
+["This PC asks for the PIN first. Start split screen from Home.", "Ce PC demande d’abord le code PIN. Lancez l’écran partagé depuis l’accueil."]
 ["Side by side", "Côte à côte"]
 ["Top and bottom", "Haut et bas"]
 ["Bottom", "En bas"]

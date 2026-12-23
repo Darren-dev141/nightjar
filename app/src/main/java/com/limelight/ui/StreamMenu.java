@@ -45,7 +45,7 @@ public final class StreamMenu {
         OVERLAY_OFF, OVERLAY_MICRO, OVERLAY_COMPACT, OVERLAY_STATISTICS, OVERLAY_DEBUG,
         OVERLAY_TOP_LEFT, OVERLAY_TOP_RIGHT, OVERLAY_BOTTOM_LEFT, OVERLAY_BOTTOM_RIGHT,
         OVERLAY_COPY, STREAM_DIAGNOSTICS, STREAM_HEALTH, LATENCY_TEST, PROBLEM_REPORT, SPLIT_SCREEN,
-        SPLIT_SELECTOR, SPLIT_LAYOUT, SPLIT_END
+        SPLIT_SELECTOR, SPLIT_LAYOUT, SPLIT_OUTPUT, SPLIT_MICROPHONE, SPLIT_END
     }
 
     public enum Section {
@@ -359,6 +359,10 @@ public final class StreamMenu {
         public java.util.function.IntConsumer shareChange;
         /** What cutting the screen the other way is called; 0 where this device cannot. */
         public int layoutLabel;
+        /** The shown side's sound output as chosen; null where it plays none. Its microphone, or that it is off. */
+        public String output, microphone;
+        /** The shown side's PC hears a microphone, so another can be picked. */
+        public boolean microphoneOn;
     }
 
     /** Runs a chosen item. Items that close the menu run once it is gone. */
@@ -528,6 +532,8 @@ public final class StreamMenu {
             case SPLIT_SCREEN:
             case SPLIT_SELECTOR:
             case SPLIT_LAYOUT:
+            case SPLIT_OUTPUT:
+            case SPLIT_MICROPHONE:
             case SPLIT_END: return ControlCenterModel.SPLIT;
             default: return null;
         }

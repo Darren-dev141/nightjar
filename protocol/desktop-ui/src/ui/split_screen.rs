@@ -269,6 +269,100 @@ pub fn selector(ctx: &egui::Context, view: &SelectorView) -> bool {
     done
 }
 
+/// An answer to a [`QuestionView`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// Close what the PC runs and start the side's game.
+    Replace,
+    /// Play what the PC runs on this side instead.
+    Resume(i32),
+    /// Leave the side out.
+    Cancel,
+}
+
+/// What a side's PC asks before the side's game can start, shown in its empty half while the
+/// other side plays: the PC runs another game.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuestionView {
+    pub title: String,
+    pub body: String,
+    /// The answers in their order, with their buttons' words.
+    pub answers: Vec<(Answer, String)>,
+    /// The answer a controller or the keyboard stands on.
+    pub chosen: Answer,
+}
+
+/// The answers for a PC that runs `running`, and the one the question starts on: the game that
+/// runs where it can be resumed, else Cancel, never the one that closes it.
+pub fn answers(host: &Host, running: &str, replace: &str) -> (Vec<(Answer, String)>, Answer) {
+    let resume = resume_target(host);
+    let mut out = vec![(Answer::Replace, tr(replace).to_owned())];
+    out.extend(resume.map(|app| (Answer::Resume(app), trf("Resume {}", &[&running]))));
+    out.push((Answer::Cancel, tr("Cancel").to_owned()));
+    (out, resume.map_or(Answer::Cancel, Answer::Resume))
+}
+
+impl QuestionView {
+    /// The answer `by` places after the chosen one, which stays at either end.
+    pub fn step(&self, by: i32) -> Answer {
+        let at = self.answers.iter().position(|(a, _)| *a == self.chosen);
+        let last = self.answers.len().saturating_sub(1) as i32;
+        let to = (at.unwrap_or(0) as i32 + by).clamp(0, last);
+        self.answers.get(to as usize).map_or(self.chosen, |a| a.0)
+    }
+}
+
+/// Draws the question in `area`, the side's half. Returns the answer clicked.
+pub fn question(ctx: &egui::Context, area: Rect, view: &QuestionView) -> Option<Answer> {
+    let id = egui::Id::unique("split-question");
+    // A row of buttons where they fit, else one under the other, as in a tall half.
+    let width = (area.width() - 2.0 * space::XL).clamp(200.0, 460.0);
+    let mut clicked = None;
+    egui::Area::new(id)
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::CENTER_CENTER)
+        .fixed_pos(area.center())
+        .constrain_to(area)
+        .show(ctx, |ui| {
+            widgets::glass_behind(
+                ui,
+                glass::Material::Panel,
+                design_tokens::RADIUS_SHEET,
+                space::L,
+                |ui| {
+                    ui.set_width(width);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&view.title)
+                                .font(bold(text::TITLE))
+                                .color(ON_SURFACE),
+                        )
+                        .wrap(),
+                    );
+                    ui.add_space(space::XS);
+                    ui.label(RichText::new(&view.body).color(ON_SURFACE_VARIANT));
+                    ui.add_space(space::M);
+                    ui.horizontal_wrapped(|ui| {
+                        for (answer, words) in &view.answers {
+                            let button = if *answer == Answer::Replace {
+                                danger_button(ui, words)
+                            } else {
+                                quiet_button(ui, words)
+                            };
+                            if *answer == view.chosen {
+                                button.request_focus();
+                            }
+                            if button.clicked() {
+                                clicked = Some(*answer);
+                            }
+                        }
+                    });
+                },
+            );
+        });
+    clicked
+}
+
 /// Split screen in the one Control Center both sides share: which side it shows, each side's
 /// game, and what can change during the stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -280,6 +374,11 @@ pub struct CardView {
     pub sides: [String; 2],
     /// The first side's share of the bitrate, in percent.
     pub share: u8,
+    /// The shown side's sound output, by its name (empty: the system's default); None while it
+    /// plays no sound here.
+    pub audio_output: Option<String>,
+    /// The shown side's microphone the same way; None with the microphone off for its PC.
+    pub microphone: Option<String>,
 }
 
 impl CardView {
@@ -298,7 +397,7 @@ impl CardView {
 }
 
 /// What the Control Center's split screen row asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CardAction {
     /// Show this side: the Control Center then acts on it.
     ShowSide(Side),
@@ -308,6 +407,10 @@ pub enum CardAction {
     Share(u8),
     /// Cut the screen the other way: each side reconnects in its new half.
     Layout(Layout),
+    /// The shown side's sound goes to this output (empty: the system's default).
+    AudioOutput(String),
+    /// The shown side's PC hears this microphone (empty: the system's default).
+    Microphone(String),
     /// End this side's stream; the other takes the whole screen.
     EndSide(Side),
     /// Turn the stream into split screen's first side, with this PC's game on the second.
@@ -329,6 +432,8 @@ pub struct AddView {
     pub host: Option<u64>,
     pub app: Option<i32>,
     pub layout: Layout,
+    /// The PC asked again what it runs now, since it was picked.
+    pub asked: Option<u64>,
 }
 
 /// Draws the form for adding a second PC to the stream: the layout, a PC and a game.
@@ -412,7 +517,36 @@ pub fn show_add_section(ui: &mut Ui, view: &mut AddView) -> Option<CardAction> {
     }
 }
 
-/// Draws split screen's page in the Control Center: a tile for what happens at once, then the share.
+/// A list of this computer's sound outputs or microphones beside its name. Returns the one picked.
+fn device_choice(
+    ui: &mut Ui,
+    label: &str,
+    now: &str,
+    devices: impl FnOnce() -> Vec<String>,
+) -> Option<String> {
+    let mut picked = now.to_owned();
+    control_center_cards::choice(ui, tr(label), |ui, width| {
+        Combo::from_id_salt(("split-device", label))
+            .width(width)
+            .selected_text(setup::device_label(now))
+            .show_ui(ui, |ui| {
+                let devices = devices();
+                ui.selectable_value(&mut picked, String::new(), setup::device_label(""));
+                // A device stays chosen while it is unplugged.
+                if !now.is_empty() && !devices.iter().any(|name| name == now) {
+                    let gone = trf("{} (disconnected)", &[&now]);
+                    ui.selectable_value(&mut picked, now.to_owned(), gone);
+                }
+                for name in devices {
+                    ui.selectable_value(&mut picked, name.clone(), name);
+                }
+            })
+    });
+    (picked != now).then_some(picked)
+}
+
+/// Draws split screen's page in the Control Center: a tile for what happens at once, then the
+/// share, then the shown side's sound output and microphone.
 pub fn show_section(ui: &mut Ui, view: &CardView) -> Option<CardAction> {
     use crate::glyphs::Icon as G;
     use control_center_cards as cards;
@@ -431,7 +565,7 @@ pub fn show_section(ui: &mut Ui, view: &CardView) -> Option<CardAction> {
     ];
     let mut out = None;
     cards::grid(ui, tiles.len(), |ui, n, width| {
-        let (icon, label, action) = tiles[n];
+        let (icon, label, action) = tiles[n].clone();
         let tile = cards::Card {
             icon: Some(icon),
             label,
@@ -462,6 +596,20 @@ pub fn show_section(ui: &mut Ui, view: &CardView) -> Option<CardAction> {
             out = Some(CardAction::Share(share));
         }
     });
+    let hooks = crate::platform_hooks::hooks();
+    if let Some(now) = &view.audio_output {
+        let picked = device_choice(ui, en("Sound output"), now, hooks.audio_playback_devices);
+        out = out.or(picked.map(CardAction::AudioOutput));
+    }
+    match &view.microphone {
+        Some(now) => {
+            let picked = device_choice(ui, en("Microphone"), now, hooks.audio_recording_devices);
+            out = out.or(picked.map(CardAction::Microphone));
+        }
+        None => {
+            cards::status_row(ui, tr("Microphone"), tr("Off"));
+        }
+    }
     out
 }
 
@@ -583,6 +731,77 @@ mod tests {
         form.press(Key::Enter);
         assert_eq!(form.view.app, Some(2));
         assert!(!form.open(), "the game's list");
+    }
+
+    fn asking(resume: Option<i32>) -> QuestionView {
+        let mut answers = vec![(Answer::Replace, "Close and start".to_owned())];
+        answers.extend(resume.map(|app| (Answer::Resume(app), "Resume Racing".to_owned())));
+        answers.push((Answer::Cancel, "Cancel".to_owned()));
+        QuestionView {
+            title: "Close Racing and start Puzzle?".to_owned(),
+            body: "Unsaved progress in it is lost.".to_owned(),
+            answers,
+            chosen: resume.map_or(Answer::Cancel, Answer::Resume),
+        }
+    }
+
+    #[test]
+    fn a_questions_answers_are_walked_from_end_to_end() {
+        let mut view = asking(Some(7));
+        assert_eq!(view.step(-1), Answer::Replace);
+        assert_eq!(view.step(1), Answer::Cancel);
+        view.chosen = Answer::Cancel;
+        assert_eq!(view.step(1), Answer::Cancel, "it stays at the end");
+        let without = asking(None);
+        assert_eq!(without.step(-1), Answer::Replace, "nothing to resume");
+    }
+
+    /// The question stands in its side's half, whichever that is, and a click gives its answer.
+    #[test]
+    fn a_question_is_asked_and_answered_in_its_half() {
+        for half in [
+            Rect::from_min_size(pos2(480.0, 0.0), vec2(480.0, 540.0)),
+            Rect::from_min_size(pos2(0.0, 270.0), vec2(960.0, 270.0)),
+        ] {
+            let ctx = egui::Context::default();
+            crate::theme::own_palette();
+            crate::theme::apply(&ctx);
+            let view = asking(Some(7));
+            let frame = |events| {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(960.0, 540.0))),
+                    events,
+                    ..Default::default()
+                };
+                let mut answer = None;
+                let mut out = ctx.run_ui(input, |ui| answer = question(ui.ctx(), half, &view));
+                out.textures_delta.clear();
+                answer
+            };
+            for _ in 0..3 {
+                assert_eq!(frame(Vec::new()), None);
+            }
+            let id = egui::Id::unique("split-question");
+            let panel = ctx.memory(|m| m.area_rect(id)).expect("the question");
+            assert!(
+                half.expand(1.0).contains_rect(panel),
+                "{panel:?} in {half:?}"
+            );
+            // Clicks along its row of buttons, from the right: the first to answer is the last button.
+            let clicked = (0..panel.width() as i32).rev().step_by(4).find_map(|x| {
+                let pos = pos2(panel.left() + x as f32, panel.bottom() - space::L - 16.0);
+                let button = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                frame(vec![egui::Event::PointerMoved(pos)]);
+                frame(vec![button(true)]);
+                frame(vec![button(false)])
+            });
+            assert_eq!(clicked, Some(Answer::Cancel), "{half:?}");
+        }
     }
 
     #[test]

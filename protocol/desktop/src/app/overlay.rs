@@ -498,6 +498,10 @@ pub(crate) struct StreamOverlay {
     pub(crate) split_selector: Option<ui::split_screen::SelectorView>,
     /// Its Done was clicked.
     pub(crate) split_selector_done: bool,
+    /// What the starting side's PC asks first, and the half that asks it (`app::split`).
+    pub(crate) split_question: Option<(SDL_FRect, ui::split_screen::QuestionView)>,
+    /// Its answer, clicked.
+    pub(crate) split_answer: Option<ui::split_screen::Answer>,
     /// The half whose side starts beside the one playing, and what it says (`app::split`).
     pub(crate) split_connecting: Option<(SDL_FRect, String)>,
     /// Split screen's row in the Control Center, while both sides play.
@@ -732,6 +736,12 @@ pub(crate) enum AgentBannerPointerRouting {
 }
 
 impl StreamOverlay {
+    /// Whether split screen has a panel up that takes the keys, the controllers and the pointer:
+    /// the selector, or a starting side's question.
+    pub(crate) fn split_panel_shown(&self) -> bool {
+        self.split_selector.is_some() || self.split_question.is_some()
+    }
+
     /// Whether the floating Control Center button shows: where it is on, and while a finger plays
     /// where the system keeps the tap that opens the Control Center. A finger also needs it while a
     /// game has the mouse; `curtain` is the launch curtain.
@@ -1592,7 +1602,7 @@ pub(crate) fn draw_overlay(
         overlay.radial_wheel.is_overlay_visible() && !s.menu_visible && curtain.is_none();
     let audio_muted_badge = !s.menu_visible && s.local_audio_available() && s.stream_muted();
     s.set_interactive_hud_visible(
-        overlay.pc_keyboard.visible || radial_visible || overlay.split_selector.is_some(),
+        overlay.pc_keyboard.visible || radial_visible || overlay.split_panel_shown(),
         agent_banner_shown,
     );
     // The picture is on a connected monitor: this screen says what it is for.
@@ -1619,7 +1629,7 @@ pub(crate) fn draw_overlay(
         && !agent_banner_shown
         && !radial_visible
         && !audio_muted_badge
-        && overlay.split_selector.is_none()
+        && !overlay.split_panel_shown()
         && other_hud.is_none()
         && overlay.split_connecting.is_none()
         && !touchpad_text
@@ -1704,7 +1714,7 @@ pub(crate) fn draw_overlay(
     // The menu and the screens that take input always run egui. The overlay repaints the shapes it
     // drew while what it shows is unchanged: its lines change once a second, not every present.
     let live = s.menu_visible
-        || overlay.split_selector.is_some()
+        || overlay.split_panel_shown()
         || other_hud.is_some()
         || overlay.split_connecting.is_some()
         || mic_only
@@ -1775,6 +1785,12 @@ pub(crate) fn draw_overlay(
             && ui::split_screen::selector(&ctx, view)
         {
             overlay.split_selector_done = true;
+        }
+        if let Some((area, view)) = &overlay.split_question {
+            let area = split_half_points(&ctx, *area);
+            if let Some(answer) = ui::split_screen::question(&ctx, area, view) {
+                overlay.split_answer = Some(answer);
+            }
         }
         // A screenshot leaves the lens out, as the picture does (`render::lens`).
         if !s.capture_wanted {

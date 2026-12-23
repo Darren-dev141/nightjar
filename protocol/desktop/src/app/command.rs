@@ -64,14 +64,22 @@ impl App {
                     self.command(Command::QuitAndLaunch { host, app, named })
                 }
                 Some(PinPending::ContinueHere { host, app }) => self.hosts.continue_here(host, app),
+                Some(PinPending::Split { setup, side }) => {
+                    // The answer is kept with the start, which asks for the other side's PC next.
+                    self.forget_pin_grant();
+                    self.start_split_or_say(*setup, side + 1);
+                }
                 None => {}
             },
             Command::PinCancelled => {
                 eprintln!("nightjar: stream start cancelled at the PIN");
-                if let Some(PinPending::Launch {
-                    from: LaunchFrom::CommandLine,
-                    ..
-                }) = self.pin_pending.take()
+                if let Some(
+                    PinPending::Launch {
+                        from: LaunchFrom::CommandLine,
+                        ..
+                    }
+                    | PinPending::Split { .. },
+                ) = self.pin_pending.take()
                     && let Some(cli) = self.cli.as_mut()
                 {
                     cli.cancel();
@@ -1037,10 +1045,7 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 }
             }
             Command::StartSplit(setup) => {
-                if let Err(why) = self.start_split(*setup) {
-                    self.launcher
-                        .message(tr("Split screen could not start"), tr(why).to_owned());
-                }
+                self.start_split_or_say(*setup, 0);
             }
             Command::OpenApps(host) => {
                 if !matches!(self.hosts.get(host).map(|h| &h.apps), Some(Apps::Loaded(_))) {

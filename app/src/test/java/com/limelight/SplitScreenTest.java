@@ -195,4 +195,30 @@ public class SplitScreenTest {
         assertEquals(android.view.KeyEvent.KEYCODE_DPAD_UP, SplitDialogInput.direction(0.3f, -1f));
         assertEquals(android.view.KeyEvent.KEYCODE_DPAD_RIGHT, SplitDialogInput.direction(0.9f, 0.6f));
     }
+
+    /** What a side's PC asks before its game starts comes before the selector, and both sides hear who asks. */
+    @Test
+    public void aSideThatAsksIsHeardByBothUntilItIsAnswered() throws Exception {
+        android.os.IBinder binder = org.robolectric.Robolectric.buildService(SplitScreenService.class).create().get().onBind(null);
+        android.os.Messenger service = new android.os.Messenger(binder);
+        int[] heard = {-2, -2};
+        for (int side = 0; side < 2; side++) {
+            int at = side;
+            android.os.Message hello = android.os.Message.obtain(null, SplitScreenService.MSG_HELLO, side, 0);
+            hello.setData(new android.os.Bundle());
+            hello.replyTo = new android.os.Messenger(new android.os.Handler(android.os.Looper.getMainLooper(), state -> {
+                heard[at] = state.getData().getInt(SplitScreenService.KEY_ASKS, -2);
+                return true;
+            }));
+            service.send(hello);
+        }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        org.junit.Assert.assertArrayEquals(new int[] {SplitScreenService.NO_SIDE, SplitScreenService.NO_SIDE}, heard);
+        int[][] steps = {{1, 1, 1}, {0, 1, 0}, {0, 0, 1}, {1, 0, SplitScreenService.NO_SIDE}};
+        for (int[] step : steps) {
+            service.send(android.os.Message.obtain(null, SplitScreenService.MSG_ASKS, step[0], step[1]));
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            org.junit.Assert.assertArrayEquals(new int[] {step[2], step[2]}, heard);
+        }
+    }
 }

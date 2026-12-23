@@ -33,7 +33,7 @@ final class SplitDialogInput {
     }
 
     void send(InputEvent event) {
-        Dialog dialog = game.streamMenu;
+        Dialog dialog = game.menuActions.openDialog();
         if (dialog == null || !dialog.isShowing()) return;
         if (event instanceof KeyEvent) key(dialog, (KeyEvent) event);
         else if (event instanceof MotionEvent) motion(dialog, (MotionEvent) event);

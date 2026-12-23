@@ -485,6 +485,25 @@ impl Streaming {
         }
     }
 
+    /// Another sound output for this side, by its name (empty: the system's default). The sound
+    /// moves there at once, and stays there when the side reconnects.
+    pub fn set_audio_output(&mut self, name: &str) {
+        for settings in [&mut self.plan.settings, &mut self.settings] {
+            settings.audio_output_device = name.to_owned();
+        }
+        self.output_picked(name);
+        *lock(&self.shared.audio_output_picked) = Some(name.to_owned());
+    }
+
+    /// Another microphone for this side, by its name (empty: the system's default). A muted one
+    /// stays muted: the new one opens once it is not.
+    pub fn set_microphone_device(&mut self, name: &str, pads: &mut Gamepads) {
+        for settings in [&mut self.plan.settings, &mut self.settings] {
+            settings.mic_input_device = name.to_owned();
+        }
+        self.mute_microphone(self.microphone_muted, pads);
+    }
+
     /// Split screen began beside this stream: it reconnects in its half, at its share of the
     /// bitrate, with every other setting as it streamed.
     pub fn take_split_size(&mut self, width: u32, height: u32, kbps: u32) {

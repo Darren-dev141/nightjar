@@ -2819,6 +2819,7 @@
 ["Two games from two PCs on one screen. Each side streams half of the resolution chosen here and a share of the bitrate.", "İki PC'den iki oyun tek ekranda. Her taraf burada seçilen çözünürlüğün yarısını ve bit hızının bir payını yayınlar."]
 ["Split screen needs two paired PCs. Pair another PC first.", "Bölünmüş ekran için iki eşleştirilmiş PC gerekir. Önce başka bir PC eşleştirin."]
 ["Split screen needs another paired PC.", "Bölünmüş ekran için eşleştirilmiş bir PC daha gerekir."]
+["This PC asks for the PIN first. Start split screen from Home.", "Bu PC önce PIN soruyor. Bölünmüş ekranı Ana sayfadan başlat."]
 ["Side by side", "Yan yana"]
 ["Top and bottom", "Üst ve alt"]
 ["Bottom", "Alt"]

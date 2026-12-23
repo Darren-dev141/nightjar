@@ -12,7 +12,9 @@ pub(crate) use helpers::{
     effective_launcher_window_mode, launcher_focus_after_stream, launcher_gamepad_input_allowed,
     pointer_input, sc26_stream_local_routing_allowed, ui_gamepad_navigation_allowed, window_shown,
 };
-use helpers::{decodes_on_device, launcher_button, synth_sc26_mouse_button, synth_sc26_mouse_motion};
+use helpers::{
+    decodes_on_device, launcher_button, synth_sc26_mouse_button, synth_sc26_mouse_motion,
+};
 
 /// Dispatch focus before launcher shortcuts and the normal egui fallback. The wheel turns the window
 /// under the pointer, focused or not, as every desktop does.
@@ -1037,6 +1039,45 @@ impl App {
         answered
     }
 
+    /// The PC answered a quit: what waited for it starts, or its failure is said.
+    pub(crate) fn quit_answered(&mut self, id: u64, result: Result<(), String>) {
+        match result {
+            Err(e)
+                if self
+                    .quitting_on_leave
+                    .as_ref()
+                    .is_some_and(|(host, _)| *host == id) =>
+            {
+                let (_, name) = self.quitting_on_leave.take().expect("checked above");
+                // The game is still running on the PC, which its card shows; a toast, not a modal.
+                self.launcher.toast(crate::hosts::quit_failure(&e, &name));
+            }
+            Ok(()) => {
+                if self
+                    .quitting_on_leave
+                    .as_ref()
+                    .is_some_and(|(host, _)| *host == id)
+                {
+                    self.quitting_on_leave = None;
+                }
+                if self.pending_launch.is_some_and(|(host, _)| host == id) {
+                    let (_, app) = self.pending_launch.take().expect("checked above");
+                    self.launch(id, app, false, LaunchKind::Stream, LaunchFrom::Replace);
+                }
+            }
+            Err(e) => {
+                if self.pending_launch.is_some_and(|(host, _)| host == id) {
+                    self.pending_launch = None;
+                }
+                let name = self.hosts.get(id).map_or_else(
+                    || tr("the running app").to_owned(),
+                    |h| crate::ui::running_name(&h.ui_view()),
+                );
+                self.launcher.toast(crate::hosts::quit_failure(&e, &name));
+            }
+        }
+    }
+
     /// Whether the player is just in the launcher: nothing streams, starts, ends or waits, nothing
     /// was opened from outside for one stream, and an answer can be saved.
     fn may_ask_about_pacing(&mut self) -> bool {
@@ -1530,41 +1571,7 @@ impl App {
                         self.launcher.open(Screen::Apps(id));
                     }
                 }
-                HostEvent::Quit { id, result } => match result {
-                    Err(e)
-                        if self
-                            .quitting_on_leave
-                            .as_ref()
-                            .is_some_and(|(host, _)| *host == id) =>
-                    {
-                        let (_, name) = self.quitting_on_leave.take().expect("checked above");
-                        // The game is still running on the PC, which its card shows; a toast, not a modal.
-                        self.launcher.toast(crate::hosts::quit_failure(&e, &name));
-                    }
-                    Ok(()) => {
-                        if self
-                            .quitting_on_leave
-                            .as_ref()
-                            .is_some_and(|(host, _)| *host == id)
-                        {
-                            self.quitting_on_leave = None;
-                        }
-                        if self.pending_launch.is_some_and(|(host, _)| host == id) {
-                            let (_, app) = self.pending_launch.take().expect("checked above");
-                            self.launch(id, app, false, LaunchKind::Stream, LaunchFrom::Replace);
-                        }
-                    }
-                    Err(e) => {
-                        if self.pending_launch.is_some_and(|(host, _)| host == id) {
-                            self.pending_launch = None;
-                        }
-                        let name = self.hosts.get(id).map_or_else(
-                            || tr("the running app").to_owned(),
-                            |h| crate::ui::running_name(&h.ui_view()),
-                        );
-                        self.launcher.toast(crate::hosts::quit_failure(&e, &name));
-                    }
-                },
+                HostEvent::Quit { id, result } => self.quit_answered(id, result),
                 // A packet that could not be sent at all (no network, no route) ends the wait.
                 // Only the running wake ends: a send of a cancelled one may fail after a new one began.
                 HostEvent::Wake {
@@ -1801,6 +1808,7 @@ impl App {
         self.wake_step();
         let had_replace = self.pending_replace.is_some();
         self.replace_step();
+        self.split_home_step();
         if had_replace && self.pending_replace.is_none() {
             state_changed = true;
         }

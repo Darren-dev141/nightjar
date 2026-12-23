@@ -2819,6 +2819,7 @@
 ["Two games from two PCs on one screen. Each side streams half of the resolution chosen here and a share of the bitrate.", "2 台の PC の 2 つのゲームを 1 つの画面で。各側はここで選んだ解像度の半分とビットレートの一部をストリーミングします。"]
 ["Split screen needs two paired PCs. Pair another PC first.", "画面分割にはペアリング済みの PC が 2 台必要です。先にもう 1 台の PC をペアリングしてください。"]
 ["Split screen needs another paired PC.", "画面分割にはもう 1 台ペアリング済みの PC が必要です。"]
+["This PC asks for the PIN first. Start split screen from Home.", "この PC は先に PIN の入力が必要です。ホームから画面分割を開始してください。"]
 ["Side by side", "左右"]
 ["Top and bottom", "上下"]
 ["Bottom", "下"]

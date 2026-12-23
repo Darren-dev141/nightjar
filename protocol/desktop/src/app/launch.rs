@@ -227,12 +227,18 @@ impl App {
                 None,
             ),
         };
+        let app = plan.app.name.clone();
+        self.pending_replace = Some(plan);
+        // The launcher is out of sight while the other side of a split screen plays.
+        if self.split_starts_beside() {
+            self.split_ask(&app, &running, played_on.as_deref(), None);
+            return;
+        }
         self.launcher.ask(Dialog::ConfirmReplace {
-            app: plan.app.name.clone(),
+            app,
             running,
             played_on,
         });
-        self.pending_replace = Some(plan);
     }
 
     /// A replace prompt closed without the answer (Cancel, Escape, or another dialog over it)
@@ -637,6 +643,11 @@ impl App {
     /// Whether the PIN lock holds a stream start on `host` back; it then asks for the PIN and
     /// keeps `pending` until the PIN screen answers (Command::PinPassed or PinCancelled).
     pub(crate) fn pin_holds(&mut self, host: u64, pending: PinPending) -> bool {
+        // Split screen asked for both PCs before its first side started (`start_split`): the
+        // second one's screen would stand behind the first side's stream.
+        if self.split_starts_on(host) {
+            return false;
+        }
         let Some(pin) = self.launcher.pin.as_mut() else {
             return false;
         };

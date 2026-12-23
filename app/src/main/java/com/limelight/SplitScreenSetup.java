@@ -375,6 +375,11 @@ public final class SplitScreenSetup {
     }
 
     private String choiceName(int names, int values, String value) {
+        return choiceName(activity, names, values, value);
+    }
+
+    /** What the choice stored as {@code value} is called; the first one's name for a value there is no choice for. */
+    static String choiceName(android.content.Context activity, int names, int values, String value) {
         String[] labels = activity.getResources().getStringArray(names);
         String[] keys = activity.getResources().getStringArray(values);
         for (int i = 0; i < keys.length && i < labels.length; i++) {

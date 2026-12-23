@@ -2819,6 +2819,7 @@
 ["Two games from two PCs on one screen. Each side streams half of the resolution chosen here and a share of the bitrate.", "在一個螢幕上玩兩台電腦的兩款遊戲。每一側串流此處所選解析度的一半和一部分位元速率。"]
 ["Split screen needs two paired PCs. Pair another PC first.", "分割畫面需要兩台已配對的電腦。請先配對另一台電腦。"]
 ["Split screen needs another paired PC.", "分割畫面還需要一台已配對的電腦。"]
+["This PC asks for the PIN first. Start split screen from Home.", "這台電腦會先要求輸入 PIN 碼。請從首頁啟動分割畫面。"]
 ["Side by side", "左右"]
 ["Top and bottom", "上下"]
 ["Bottom", "底部"]

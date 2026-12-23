@@ -34,9 +34,9 @@ final class SplitSelector {
         return playing.isEmpty() ? sideName(side) : sideName(side) + " · " + playing;
     }
 
-    /** Opens, fills or closes the selector as the coordinator says. */
+    /** Opens, fills or closes the selector as the coordinator says. A side's question comes first. */
     void refresh() {
-        boolean open = game.split.selectorOpen() && game.split.side() == 0 && game.split.hasPeer();
+        boolean open = game.split.selectorOpen() && !game.split.aSideAsks() && game.split.side() == 0 && game.split.hasPeer();
         if (!open) {
             if (selector != null) {
                 ActionSheet closing = selector;

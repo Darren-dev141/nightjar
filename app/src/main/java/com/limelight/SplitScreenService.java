@@ -54,6 +54,8 @@ public class SplitScreenService extends Service implements InputManager.InputDev
 
     /** Side to here: cut the screen as {@link #KEY_LAYOUT} says; each side reconnects in its new half. */
     static final int MSG_LAYOUT = 11;
+    /** Side to here: side {@code arg1} asks something before its game can start ({@code arg2} 1), or no longer (0). */
+    static final int MSG_ASKS = 12;
 
     static final String KEY_PLACED = "placed";
     static final String KEY_PEER = "peer";
@@ -67,9 +69,11 @@ public class SplitScreenService extends Service implements InputManager.InputDev
     static final String KEY_DRIVER = "driver";
     static final String KEY_MODULE = "module";
     static final String KEY_LAYOUT = "layout";
+    static final String KEY_ASKS = "asks";
 
     private final Messenger[] sides = new Messenger[2];
     private final boolean[] ended = new boolean[2];
+    private final boolean[] asks = new boolean[2];
     private final Messenger messenger = new Messenger(new Handler(Looper.getMainLooper(), this::handle));
     private JSONArray placed;
     private int share = 50;
@@ -104,6 +108,7 @@ public class SplitScreenService extends Service implements InputManager.InputDev
             case MSG_HELLO:
                 sides[side] = msg.replyTo;
                 ended[side] = false;
+                asks[side] = false;
                 watchDeath(side, msg.replyTo);
                 games[side] = msg.getData().getString(KEY_GAMES, "");
                 if (panel == side) setPanel(NO_SIDE);
@@ -150,6 +155,10 @@ public class SplitScreenService extends Service implements InputManager.InputDev
                 moving = side;
                 tell(side, MSG_PANEL_SHOW, msg.getData());
                 return true;
+            case MSG_ASKS:
+                asks[side] = msg.arg2 == 1;
+                sendState();
+                return true;
             case MSG_ENDED:
                 sideEnded(side);
                 return true;
@@ -179,6 +188,7 @@ public class SplitScreenService extends Service implements InputManager.InputDev
     private void sideEnded(int side) {
         sides[side] = null;
         ended[side] = true;
+        asks[side] = false;
         setPanel(NO_SIDE);
         if (sides[1 - side] != null) {
             // The other takes the whole screen, and every input with it.
@@ -248,6 +258,8 @@ public class SplitScreenService extends Service implements InputManager.InputDev
             data.putStringArray(KEY_GAMES, games);
             data.putInt(KEY_PANEL, panel);
             data.putInt(KEY_DRIVER, driver);
+            // Both may ask: one after the other.
+            data.putInt(KEY_ASKS, asks[0] ? 0 : asks[1] ? 1 : NO_SIDE);
             tell(side, MSG_STATE, data);
         }
     }

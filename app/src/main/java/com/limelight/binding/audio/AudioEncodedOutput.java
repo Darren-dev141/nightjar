@@ -112,6 +112,11 @@ final class AudioEncodedOutput {
         return -1;
     }
 
+    /** Moves the playing track to {@code device}; one that does not take the format ends it, and it is made again. */
+    void moveTo(AudioDeviceInfo device) {
+        AudioOutputSupport.moveTrack(track, device);
+    }
+
     private void report() {
         AudioTrack current = track;
         int routed = -1;

@@ -92,7 +92,8 @@ pub use home::tip_flow::{TipPc, TipStream};
 pub use launch_scene::{Failure, settings_line};
 use library::*;
 pub use library::{
-    asked_start, at_sentence_start, join_target, playing_elsewhere, policy_role, running_name,
+    asked_start, at_sentence_start, join_target, playing_elsewhere, policy_role, quit_question,
+    running_name,
 };
 use nightjar_policy::http::PcPower;
 pub use settings::{DISPLAY_CHOICES, pick_display_choice};

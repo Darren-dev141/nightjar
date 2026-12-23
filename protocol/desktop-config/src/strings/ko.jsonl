@@ -2819,6 +2819,7 @@
 ["Two games from two PCs on one screen. Each side streams half of the resolution chosen here and a share of the bitrate.", "두 PC의 두 게임을 한 화면에서. 각 쪽은 여기서 고른 해상도의 절반과 비트레이트의 일부를 스트리밍합니다."]
 ["Split screen needs two paired PCs. Pair another PC first.", "화면 분할에는 페어링된 PC 두 대가 필요합니다. 먼저 다른 PC를 페어링하세요."]
 ["Split screen needs another paired PC.", "화면 분할에는 페어링된 PC가 한 대 더 필요합니다."]
+["This PC asks for the PIN first. Start split screen from Home.", "이 PC는 먼저 PIN을 요구합니다. 홈에서 화면 분할을 시작하세요."]
 ["Side by side", "좌우"]
 ["Top and bottom", "위아래"]
 ["Bottom", "아래쪽"]

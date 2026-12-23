@@ -122,7 +122,7 @@ fn step(screen: &[Item], two_columns: bool, from: Item, key: Key, column: Side) 
 }
 
 /// The words of a sound device: the system's default, or its name.
-fn device_label(name: &str) -> String {
+pub(super) fn device_label(name: &str) -> String {
     if name.is_empty() {
         tr("System default").to_owned()
     } else {

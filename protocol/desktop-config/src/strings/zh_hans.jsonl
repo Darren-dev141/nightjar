@@ -2819,6 +2819,7 @@
 ["Two games from two PCs on one screen. Each side streams half of the resolution chosen here and a share of the bitrate.", "在一个屏幕上玩两台电脑的两款游戏。每一侧串流此处所选分辨率的一半和一部分码率。"]
 ["Split screen needs two paired PCs. Pair another PC first.", "分屏需要两台已配对的电脑。请先配对另一台电脑。"]
 ["Split screen needs another paired PC.", "分屏还需要一台已配对的电脑。"]
+["This PC asks for the PIN first. Start split screen from Home.", "这台电脑会先要求输入 PIN 码。请从主页启动分屏。"]
 ["Side by side", "左右"]
 ["Top and bottom", "上下"]
 ["Bottom", "底部"]

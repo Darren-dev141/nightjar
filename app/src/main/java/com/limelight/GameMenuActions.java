@@ -160,6 +160,12 @@ final class GameMenuActions {
         if (splitSide() != null && game.streamMenu == null) splitSide().split.panelClosed();
     }
 
+    /** The stream's open menu or dialog, or what the PC asks before the game can start; null for neither. */
+    android.app.Dialog openDialog() {
+        if (game.streamMenu != null) return game.streamMenu;
+        return game.streamConnection == null ? null : game.streamConnection.launchConfirmationDialog;
+    }
+
     /** The Control Center, or a dialog of the stream's, is open here. */
     boolean streamDialogOpen() {
         return game.streamMenu != null && game.streamMenu.isShowing();
@@ -608,6 +614,8 @@ final class GameMenuActions {
             case SPLIT_SCREEN: action = this::showSplitScreen; break;
             case SPLIT_SELECTOR: action = () -> { if (splitSide() != null) splitSide().split.setSelector(true); }; break;
             case SPLIT_LAYOUT: action = () -> { if (splitSide() != null) splitSide().split.setLayout(splitSide().otherLayout()); }; break;
+            case SPLIT_OUTPUT: action = () -> { if (splitSide() != null) splitSide().pickSoundOutput(); }; break;
+            case SPLIT_MICROPHONE: action = hostActions::showMicInput; break;
             case SPLIT_END: action = this::leaveStream; break;
             case KEEP_PLAYING: action = game.lifecycle::keepPlayingDuringCall; break;
             case SUSPEND_GAME:
@@ -681,7 +689,7 @@ final class GameMenuActions {
      * stream menu or dialog from here: B goes back, A chooses, the D-pad moves the focus.
      */
     void steerStreamMenu(int keyCode) {
-        android.app.Dialog dialog = game.streamMenu;
+        android.app.Dialog dialog = openDialog();
         if (dialog == null && game.spinner != null) dialog = game.spinner.dialog();
         if (dialog == null || !dialog.isShowing() || dialog.getWindow() == null) return;
         if (keyCode == KeyEvent.KEYCODE_BUTTON_B) {

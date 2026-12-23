@@ -56,6 +56,12 @@ final class AudioTrackBackend {
         return track;
     }
 
+    /** Moves the playing track to {@code device}, or back to Android's own choice with null. */
+    void moveTo(AudioDeviceInfo device) {
+        AudioOutputSupport.moveTrack(track, device);
+        renderer.refreshRoute(-1);
+    }
+
     /** Applies client-side local stream gain ({@code 0.0f..=1.0f}) to the active PCM AudioTrack. */
     void applyCurrentVolume() {
         synchronized (gainLock) {

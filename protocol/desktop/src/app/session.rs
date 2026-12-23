@@ -1646,7 +1646,7 @@ impl App {
         streaming.set_interactive_hud_visible(
             overlay.pc_keyboard.visible
                 || overlay.radial_wheel.is_overlay_visible()
-                || overlay.split_selector.is_some(),
+                || overlay.split_panel_shown(),
             overlay.agent_banner_visible(),
         );
         overlay.magnifier.follow(streaming, window);
@@ -2154,6 +2154,7 @@ impl App {
         // Split screen: the selector takes what moves the inputs, and the other side's
         // controllers play there.
         if self.split_selector_event(event)
+            || self.split_question_event(event)
             || self.split_panel_event(event)
             || self.split_route_event(event)
         {

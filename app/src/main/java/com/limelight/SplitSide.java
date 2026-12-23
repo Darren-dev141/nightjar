@@ -60,6 +60,8 @@ final class SplitSide implements ServiceConnection {
     /** The side the one Control Center shows and the side whose inputs drive it, or NO_SIDE. */
     private int panel = SplitScreenService.NO_SIDE, driver = SplitScreenService.NO_SIDE;
     private boolean panelMovesHere;
+    /** The side that asks something before its game can start, or NO_SIDE. */
+    private int asks = SplitScreenService.NO_SIDE;
     private final SplitDialogInput dialogInput;
 
     SplitSide(GameSplitSide game) {
@@ -212,6 +214,22 @@ final class SplitSide implements ServiceConnection {
         send(SplitScreenService.MSG_PANEL_SHOW, 1 - side, data);
     }
 
+    /** This side asks something before its game can start: until {@link #answered}, every input of either side answers it. */
+    void asks(Dialog question) {
+        if (alone) return;
+        watch(question);
+        send(SplitScreenService.MSG_ASKS, side, 1, null);
+    }
+
+    void answered() {
+        dialogInput.reset();
+        send(SplitScreenService.MSG_ASKS, side, 0, null);
+    }
+
+    boolean aSideAsks() {
+        return asks != SplitScreenService.NO_SIDE;
+    }
+
     /** Both sides are there: neither is alone, nor still on its way. */
     boolean hasPeer() {
         return !alone && peer != null;
@@ -291,6 +309,7 @@ final class SplitSide implements ServiceConnection {
         if (newGames != null && newGames.length == 2) games = newGames;
         panel = data.getInt(SplitScreenService.KEY_PANEL, SplitScreenService.NO_SIDE);
         driver = data.getInt(SplitScreenService.KEY_DRIVER, SplitScreenService.NO_SIDE);
+        asks = data.getInt(SplitScreenService.KEY_ASKS, SplitScreenService.NO_SIDE);
         if (panel == 1 - side) game.menuActions.closeStreamMenu();
         game.splitStateChanged();
     }
@@ -368,13 +387,15 @@ final class SplitSide implements ServiceConnection {
         return ANY;
     }
 
-    /** The side an input of {@code owner}'s goes to: the Control Center's while it drives that, its own otherwise. */
+    /** The side an input of {@code owner}'s goes to: the one that asks, the Control Center's while it drives that, or its own. */
     private int targetOf(int owner) {
+        if (aSideAsks()) return asks;
         return panel != SplitScreenService.NO_SIDE && owner == driver ? panel : owner;
     }
 
     /** Whether an input of {@code owner}'s that is for this side goes to the menu or dialog open here, not to the game. */
     private boolean forDialog(int owner) {
+        if (aSideAsks()) return asks == side;
         return game.menuActions.streamDialogOpen() && (panel != side || owner == driver);
     }
 

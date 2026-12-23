@@ -456,19 +456,36 @@ final class StreamMenuModulePage {
             shown.setText(split.shareText.apply(share));
             split.shareChange.accept(share);
         });
+        LinearLayout sound = view.addRowGroup();
+        MenuRow above = null;
+        if (split.output != null) {
+            above = addSplitSound(sound, Item.SPLIT_OUTPUT, R.string.split_screen_sound_output, R.drawable.ic_headphones, split.output);
+        }
+        MenuRow microphone = addSplitSound(sound, Item.SPLIT_MICROPHONE, R.string.stream_microphone, R.drawable.ic_mic, split.microphone);
+        if (split.microphoneOn) above = microphone;
+        else microphone.setEnabled(false);
         TileGrid tiles = view.addCardGrid();
         if (split.layoutLabel != 0) {
             Entry layout = StreamMenuCatalog.action(Section.HOST, Item.SPLIT_LAYOUT, split.layoutLabel, R.drawable.ic_split_screen);
             TileGrid.Tile across = card(layout, activity.getString(split.layoutLabel), null, null, capsShown);
             tiles.addView(across);
-            // Down from the slider, as wide as both tiles, never lands on what ends the side.
+            // Down from a row as wide as both tiles never lands on what ends the side.
             across.setId(View.generateViewId());
-            slider.setNextFocusDownId(across.getId());
+            (above == null ? slider : above).setNextFocusDownId(across.getId());
         }
         Entry end = StreamMenuCatalog.action(Section.HOST, Item.SPLIT_END, R.string.split_screen_end_side, R.drawable.ic_stop);
         TileGrid.Tile ending = view.addEndingCard(tiles, R.drawable.ic_stop, activity.getString(R.string.split_screen_end_side));
         host.put(end, ending);
         ending.setOnClickListener(pressed -> host.choose(end));
+    }
+
+    /** The shown side's sound output or microphone, leading on to its choices. */
+    private MenuRow addSplitSound(LinearLayout group, Item item, int label, int icon, String value) {
+        Entry entry = StreamMenuCatalog.action(Section.HOST, item, label, icon);
+        MenuRow row = view.addStatusRow(group, activity.getString(label), value, null);
+        host.put(entry, row);
+        row.setOnClickListener(pressed -> host.choose(entry));
+        return row;
     }
 
     private void addBitrateSlider(Options o) {
