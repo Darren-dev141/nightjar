@@ -3927,7 +3927,7 @@ kind = "action"
 scope = "global"
 desktop_key = "client_roaming"
 picker = { array = "@array/roaming_names", default_index = 1 }
-advice = "Except mobile data by default. When this device changes networks, the stream moves to the new address instead of waiting for the old one; Any network also lets it move onto mobile data or another metered network, which uses a lot of data. On a device without mobile data, Any network is offered once chosen only. Needs a PC that offers client roaming (Rubylight 3.0); other PCs keep the network grace period. Stored as the switches `checkbox_client_roaming` and `checkbox_roaming_metered`."
+advice = "Except mobile data by default. When this device changes networks, the stream moves to the new address instead of waiting for the old one; Any network also lets it move onto mobile data or another metered network, which uses a lot of data. The stream also moves to a new port when a firewall on the PC blocks the old one while picture or sound still arrive. On a device without mobile data, Any network is offered once chosen only. Needs a PC that offers client roaming (Rubylight 3.0); other PCs keep the network grace period. Stored as the switches `checkbox_client_roaming` and `checkbox_roaming_metered`."
 
 [[android_setting]]
 key = "list_network_grace"
