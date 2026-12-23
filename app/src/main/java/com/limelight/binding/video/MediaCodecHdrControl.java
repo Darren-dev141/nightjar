@@ -93,6 +93,7 @@ final class MediaCodecHdrControl {
             boolean vulkanUnchanged = !firstReport
                     && previousMode == enabled
                     && java.util.Arrays.equals(r.currentHdrMetadata, metadata);
+            if (!enabled) r.vulkanHelper.noteHdr10PlusSeen();
             r.currentHdrMode = enabled;
             if (!enabled) {
                 r.directHdr10PlusNoted = null;

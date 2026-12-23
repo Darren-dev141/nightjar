@@ -67,8 +67,8 @@ final class MediaCodecVulkanHelper {
     private long lastVulkanDiagnosticsNs;
     // The Vulkan renderer's last diagnostics line, for this stream's row in the problem report
     volatile String vulkanDiagnostics;
-    // Whether HDR10+ reached the Vulkan renderer's window by its stop, for the same row
-    volatile boolean vulkanPassedHdr10Plus;
+    // Whether HDR10+ reached the screen at some time in this stream, for the same row
+    volatile boolean hdr10PlusSeen;
     private volatile boolean vulkanHandoverPending;
     // The renderer such a stream was handed back from: stopped, freed with the decoder
     volatile VulkanRendererBridge handedBackVulkan;
@@ -519,7 +519,6 @@ final class MediaCodecVulkanHelper {
                 r.getStreamTransfer());
         r.vulkanHdr10Plus = supported && r.prefs.hdrFormat != HdrFormatChoice.HDR10;
         r.vulkanHdr10PlusNoted = null;
-        vulkanPassedHdr10Plus = false;
     }
 
     VulkanRendererBridge createVulkanRenderer() {
@@ -575,6 +574,7 @@ final class MediaCodecVulkanHelper {
 
     void closeUpscaler(boolean handoverToVulkan) {
         if (r.upscaler != null) {
+            noteHdr10PlusSeen();
             boolean warp = r.upscaler.drawsFrameWarp();
             r.upscaler.close();
             synchronized (r.reconfigure.vulkanRateLock) {
@@ -631,15 +631,30 @@ final class MediaCodecVulkanHelper {
         if (!tenBit) return "8-bit SDR";
         Boolean hdr = r.currentHdrMode;
         return "10-bit " + (hdr == null ? "(waiting for the PC's HDR report)" :
-                hdr ? packedHdr10PlusText() : "SDR (the PC reports SDR)");
+                hdr ? packedHdr10PlusText(false) : "SDR (the PC reports SDR)");
     }
 
-    String packedHdr10PlusText() {
+    /** @param seen for a whole stream's row: HDR10+ reached the screen, whatever the last picture had. */
+    String packedHdr10PlusText(boolean seen) {
         GlesUpscaler presenter = r.upscaler;
         PackedHdr10Plus hdr10Plus = presenter == null ? null : presenter.hdr10Plus();
         return PackedHdr10Plus.describe(r.prefs.hdrFormat == HdrFormatChoice.HDR10, screenHasHdr10Plus(),
                 r.packedHdr10Plus, presenter != null && presenter.isColorLutActive(),
-                hdr10Plus == null ? null : hdr10Plus.state());
+                seen ? PackedHdr10Plus.State.PASSED : hdr10Plus == null ? null : hdr10Plus.state());
+    }
+
+    /**
+     * Whether HDR10+ reached the screen in this stream. Each way to the screen only knows its present
+     * state, so this is also called before one ends or starts over.
+     */
+    boolean noteHdr10PlusSeen() {
+        GlesUpscaler presenter = r.packing == null ? null : r.upscaler;
+        PackedHdr10Plus packed = presenter == null ? null : presenter.hdr10Plus();
+        if (vulkanPassesHdr10Plus() || (packed != null && packed.hasPassed()) ||
+                MediaCodecHdrControl.directPassesHdr10Plus(r)) {
+            hdr10PlusSeen = true;
+        }
+        return hdr10PlusSeen;
     }
 
     boolean screenHasHdr10Plus() {

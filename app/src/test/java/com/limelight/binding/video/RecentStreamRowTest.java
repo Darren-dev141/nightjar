@@ -5,6 +5,9 @@ import android.app.Application;
 import android.graphics.SurfaceTexture;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
+import android.opengl.EGL14;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.view.Display;
 import android.view.Surface;
 
@@ -172,40 +175,120 @@ public class RecentStreamRowTest {
         Shadows.shadowOf(display).setDisplayHdrCapabilities(display.getDisplayId(), 1000, 500, 0.05f, hdrTypes);
     }
 
-    // nightjar#360: packed 4:4:4 with HDR10+ worked, and the report said "HDR on" and no more.
-    @Test
-    public void theRowSaysPackedFullChromaAndItsHdrFormatOrWhyItHasLess() throws Exception {
+    /** A packed 4:4:4 stream with HDR10+ on both sides, whose presenter hands over with {@code hdr10Plus}. */
+    private void packedStream(PackedHdr10Plus hdr10Plus) throws Exception {
         stream("AFTNE4E43F", "c2.mtk.hevc.decoder", 512);
         screen(Display.HdrCapabilities.HDR_TYPE_HDR10, Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS);
         renderer.videoFormat = MoonBridge.VIDEO_FORMAT_H265_MAIN10;
         renderer.packing = new Packed444(1, 3200, 2880, 2, 0);
         renderer.packedHdr10Plus = true;
         renderer.currentHdrMode = true;
-        // The presenter has a thread and a GPU surface of its own; the row only asks for its HDR10+ state.
-        PackedHdr10Plus handedOver = new PackedHdr10Plus(new PackedHdr10Plus.Window() {
+        renderer.upscaler = presenter(hdr10Plus);
+    }
+
+    private static PackedHdr10Plus handOver() {
+        return new PackedHdr10Plus(new PackedHdr10Plus.Window() {
             @Override public int set(byte[] t35) { return 0; }
             @Override public void close() { }
         });
-        renderer.upscaler = MediaCodecPhaseReportTest.unconstructed(GlesUpscaler.class);
-        ReflectionHelpers.setField(renderer.upscaler, "hdr10Plus", handedOver);
-        try {
-            assertEquals("4:4:4 (packed) 10-bit, HDR10, no HDR10+ in the stream yet", picture());
-            handedOver.note(1000, new byte[] {1});
-            handedOver.present(1000, true);
-            assertEquals("4:4:4 (packed) 10-bit, HDR10+", picture());
+    }
 
-            screen(Display.HdrCapabilities.HDR_TYPE_HDR10);
-            assertEquals("4:4:4 (packed) 10-bit, HDR10, this screen reports no HDR10+", picture());
-            renderer.prefs.hdrFormat = HdrFormatChoice.HDR10;
-            assertEquals("4:4:4 (packed) 10-bit, HDR10 (HDR10 only is chosen)", picture());
+    /** The presenter without its GPU surface: the row only asks for its HDR10+ state, and it can be closed. */
+    private static GlesUpscaler presenter(PackedHdr10Plus hdr10Plus) throws Exception {
+        HandlerThread thread = new HandlerThread("NoGpuPresenter");
+        thread.start();
+        GlesUpscaler presenter = MediaCodecPhaseReportTest.unconstructed(GlesUpscaler.class);
+        ReflectionHelpers.setField(presenter, "hdr10Plus", hdr10Plus);
+        ReflectionHelpers.setField(presenter, "thread", thread);
+        ReflectionHelpers.setField(presenter, "handler", new Handler(thread.getLooper()));
+        ReflectionHelpers.setField(presenter, "display", EGL14.EGL_NO_DISPLAY);
+        return presenter;
+    }
 
-            renderer.videoFormat = MoonBridge.VIDEO_FORMAT_H265;
-            renderer.currentHdrMode = false;
-            renderer.codecSelector.packedHdrDrop = MediaCodecDecoderRenderer.ISSUE_HOST_NO_TEN_BIT;
-            assertEquals("4:4:4 (packed) 8-bit, SDR, HDR off: host doesn't offer 10-bit full chroma", picture());
-        } finally {
-            renderer.upscaler = null;
-        }
+    private void endPackedStream() {
+        renderer.vulkanHelper.closeUpscaler(true);
+        renderer.cleanup();
+    }
+
+    // nightjar#360: packed 4:4:4 with HDR10+ worked, and the report said "HDR on" and no more.
+    @Test
+    public void theRowSaysPackedFullChromaAndItsHdrFormatOrWhyItHasLess() throws Exception {
+        PackedHdr10Plus handedOver = handOver();
+        packedStream(handedOver);
+        assertEquals("4:4:4 (packed) 10-bit, HDR10, no HDR10+ in the stream yet", picture());
+        handedOver.note(1000, new byte[] {1});
+        handedOver.present(1000, true);
+        assertEquals("4:4:4 (packed) 10-bit, HDR10+", picture());
+
+        screen(Display.HdrCapabilities.HDR_TYPE_HDR10);
+        assertEquals("4:4:4 (packed) 10-bit, HDR10, this screen reports no HDR10+", picture());
+        renderer.prefs.hdrFormat = HdrFormatChoice.HDR10;
+        assertEquals("4:4:4 (packed) 10-bit, HDR10 (HDR10 only is chosen)", picture());
+
+        renderer.videoFormat = MoonBridge.VIDEO_FORMAT_H265;
+        renderer.currentHdrMode = false;
+        renderer.codecSelector.packedHdrDrop = MediaCodecDecoderRenderer.ISSUE_HOST_NO_TEN_BIT;
+        assertEquals("4:4:4 (packed) 8-bit, SDR, HDR off: host doesn't offer 10-bit full chroma", picture());
+        endPackedStream();
+    }
+
+    // The row is written after the last picture, which often is the PC's desktop without any metadata.
+    @Test
+    public void theRowNamesTheHdr10PlusAPackedStreamHadBeforeItsLastPictures() throws Exception {
+        PackedHdr10Plus handedOver = handOver();
+        packedStream(handedOver);
+        handedOver.note(1000, new byte[] {1});
+        handedOver.present(1000, true);
+        handedOver.note(2000, null);
+        handedOver.present(2000, true);
+        assertEquals(PackedHdr10Plus.State.NONE, handedOver.state());
+        assertEquals("4:4:4 (packed) 10-bit, HDR10+", picture());
+        endPackedStream();
+    }
+
+    @Test
+    public void theRowNamesTheHdr10PlusAPackedStreamHadBeforeItsDecoderRestarted() throws Exception {
+        PackedHdr10Plus handedOver = handOver();
+        packedStream(handedOver);
+        handedOver.note(1000, new byte[] {1});
+        handedOver.present(1000, true);
+        // The restart builds a new presenter (MediaCodecRecovery).
+        renderer.vulkanHelper.closeUpscaler(true);
+        renderer.upscaler = presenter(handOver());
+        assertEquals("4:4:4 (packed) 10-bit, HDR10+", picture());
+        endPackedStream();
+    }
+
+    /** A 10-bit stream on the direct way, whose decoder takes the PC's HDR10+. */
+    private void directHdr10PlusStream() {
+        stream("AFTNE4E43F", "c2.mtk.hevc.decoder", 512);
+        screen(Display.HdrCapabilities.HDR_TYPE_HDR10, Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS);
+        renderer.videoFormat = MoonBridge.VIDEO_FORMAT_H265_MAIN10;
+        renderer.currentHdrMode = true;
+        renderer.directHdr10Plus = true;
+        renderer.directHdr10PlusNoted = new byte[] {1};
+        renderer.directHdr10PlusParamApplied = true;
+    }
+
+    @Test
+    public void theRowNamesTheHdr10PlusAStreamHadBeforeThePcSwitchedHdrOffAndOn() {
+        directHdr10PlusStream();
+        renderer.setHdrMode(false, null);
+        renderer.setHdrMode(true, null);
+        assertNull(renderer.directHdr10PlusNoted);
+        assertEquals("4:2:0 10-bit, HDR10+", picture());
+        // Only of its own stream.
+        assertEquals("4:2:0 10-bit, HDR10, no HDR10+ in the stream yet", picture());
+        renderer.cleanup();
+    }
+
+    @Test
+    public void theRowNamesTheHdr10PlusAStreamHadBeforeItsDecoderRestarted() {
+        directHdr10PlusStream();
+        configure("c2.mtk.hevc.decoder", true);
+        assertNull(renderer.directHdr10PlusNoted);
+        assertTrue(renderer.directHdr10Plus);
+        assertEquals("4:2:0 10-bit, HDR10+", picture());
         renderer.cleanup();
     }
 

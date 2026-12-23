@@ -12,7 +12,7 @@ pub struct Picture<'a> {
     pub packed: bool,
     /// The codec's own 4:4:4 was offered to the PC.
     pub offered_444: bool,
-    /// Why the stream was started without 4:4:4 (`sharp_color::Why::words`). None where nobody
+    /// Why the stream was started without 4:4:4 (`sharp_color::without_444`). None where nobody
     /// asked for it.
     pub without_444: Option<&'a str>,
     /// The HDR format, with the reason where it is less than what was asked for. None for SDR.

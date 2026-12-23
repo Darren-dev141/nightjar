@@ -1333,7 +1333,7 @@ impl App {
             self.packed_note = chroma.note;
         }
         let packed_modes = chroma.modes;
-        let without_444 = chroma.pick.without_444().map(str::to_owned);
+        let without_444 = chroma.without_444;
         // If `full_chroma::decide` turned off packed 4:4:4 (for example, 1440p240 exceeding
         // decoder budget), re-evaluate renderer selection so macOS switches back from `"gpu"`
         // to `"metal"` and keeps zero-copy VideoToolbox (`macos_vt_direct`).

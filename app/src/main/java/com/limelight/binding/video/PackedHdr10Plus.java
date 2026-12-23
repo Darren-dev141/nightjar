@@ -51,6 +51,7 @@ final class PackedHdr10Plus implements AutoCloseable {
     // The GL thread's: the payload of the latched picture, and the one the window holds.
     private byte[] decoded, shown;
     private volatile State state;
+    private volatile boolean passed;
 
     /** {@code window} is null where the app cannot reach it. */
     PackedHdr10Plus(Window window) {
@@ -64,6 +65,11 @@ final class PackedHdr10Plus implements AutoCloseable {
 
     State state() {
         return state;
+    }
+
+    /** Whether the window ever took a payload: {@link #state()} is about the picture on screen. */
+    boolean hasPassed() {
+        return passed;
     }
 
     /** The payload noted last, which {@link Hdr10PlusSei} compares the next one with. */
@@ -102,6 +108,7 @@ final class PackedHdr10Plus implements AutoCloseable {
         }
         if (shown == null) LimeLog.info("HDR10+ metadata passed to the packed 4:4:4 output window");
         shown = wanted;
+        if (wanted != null) passed = true;
         state = wanted == null ? State.NONE : State.PASSED;
     }
 

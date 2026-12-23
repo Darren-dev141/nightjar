@@ -99,6 +99,11 @@ fn encoded(formats: u32, host_scm: u32) -> u32 {
     .fold(0, |all, (format, _)| all | format)
 }
 
+/// Whether the PC encodes 4:4:4 for any codec, not only the one that will be streamed.
+pub(crate) fn encodes_444(host_scm: u32) -> bool {
+    encoded(YUV444_FORMATS | YUV444_10_FORMATS, host_scm) != 0
+}
+
 /// The 4:4:4 and 10-bit formats of the codec families in `base`.
 fn of_families(base: u32, formats: u32) -> u32 {
     let mut families = VIDEO_FORMAT_MASK_H264;

@@ -203,22 +203,9 @@ pub struct TwoStepOutcome {
     pub keep_sdr10: bool,
     pub sharp_input: Option<sharp_color::Input>,
     pub sharp_pick: Option<sharp_color::Pick>,
+    /// Why a stream that asked for 4:4:4 starts without it ([`sharp_color::without_444`]).
+    pub without_444: Option<String>,
     pub notices: Vec<NegotiationNotice>,
-}
-
-impl TwoStepOutcome {
-    /// Why a stream that asked for 4:4:4 starts without it, in a problem report's words.
-    pub fn without_444(&self) -> Option<&str> {
-        let why = self.sharp_pick.as_ref()?.without_444()?;
-        // The app leaves the packed step out only for the rest of a session in which it failed:
-        // the PC refused it, or this device could not go on with it.
-        let failed = self.sharp_input.as_ref().is_some_and(|i| !i.packed_engine);
-        Some(if failed {
-            "packed 4:4:4 failed earlier in this session"
-        } else {
-            why
-        })
-    }
 }
 
 /// Executes the two-step codec/color/HDR negotiation matching `NvConnection.startApp`:
@@ -233,6 +220,7 @@ pub fn negotiate_two_step(
     let mut offered = cfg.initial_formats;
     let mut sharp_input_out = None;
     let mut sharp_pick_out = None;
+    let mut without_444 = None;
     let mut packed_444 = false;
     let mut native_444 = false;
     let mut keep_sdr10 = cfg.sdr10;
@@ -250,7 +238,9 @@ pub fn negotiate_two_step(
         );
         let probe_formats =
             negotiate_video_formats(packed_formats(offered, input.hdr), cfg.host_scm);
-        let pick = sharp_color::decide(&input, || platform.prepare_packed_modes(probe_formats));
+        let (pick, why) =
+            sharp_color::decide_and_say(&input, || platform.prepare_packed_modes(probe_formats));
+        without_444 = why;
         packed_444 = matches!(pick, sharp_color::Pick::Packed { .. });
         native_444 = matches!(pick, sharp_color::Pick::Native { .. });
         offered = formats_after_pick(&pick, offered, input.hdr);
@@ -332,6 +322,7 @@ pub fn negotiate_two_step(
         keep_sdr10,
         sharp_input: sharp_input_out,
         sharp_pick: sharp_pick_out,
+        without_444,
         notices,
     }
 }
@@ -428,18 +419,23 @@ mod tests {
             cfg(&mut config);
             negotiate_two_step(config, &mut StubPlatform)
         };
-        let says = |cfg: fn(&mut TwoStepConfig)| start(cfg).without_444().map(str::to_owned);
+        let says = |cfg: fn(&mut TwoStepConfig)| start(cfg).without_444;
         assert_eq!(
-            says(|_| ()).as_deref(),
-            Some("no packed mode passed this device's check")
+            says(|c| c.sdr10 = true).as_deref(),
+            Some("no 4:4:4 decoder on this device; no packed mode passed this device's check")
         );
         assert_eq!(
-            says(|c| c.host_packed = Some(0)).as_deref(),
-            Some("the PC offers none or refused it before")
+            says(|c| {
+                c.initial_formats |= VIDEO_FORMAT_H265_REXT8_444;
+                c.sdr10 = true;
+                c.host_packed = Some(0);
+            })
+            .as_deref(),
+            Some("the PC offers no native 4:4:4; the PC offers no packed mode")
         );
         assert_eq!(
             says(|c| c.packed_engine = false).as_deref(),
-            Some("packed 4:4:4 failed earlier in this session")
+            Some("HDR goes before native 4:4:4; packed 4:4:4 failed earlier in this session")
         );
         // What nobody asked for, and a 4:4:4 stream, need no reason.
         assert_eq!(says(|c| c.sharp_color = false), None);

@@ -49,13 +49,15 @@ final class MediaCodecOverlayReport {
         if (vulkanLine == null) vulkanLine = r.vulkanHelper.vulkanDiagnostics;
         r.vulkanHelper.vulkanDiagnostics = null;
         String directHdr10PlusLine = describeDirectHdr10Plus(r);
+        String picture = describePicture(r);
+        r.vulkanHelper.hdr10PlusSeen = false;
         String row = Instant.ofEpochMilli(startMs).truncatedTo(ChronoUnit.SECONDS) + " " +
                 (SystemClock.uptimeMillis() - r.streamStartUptimeMs) / 1000 + " s" +
                 " | " + (pyroWave ? "PyroWave" : r.activeDecoderName + " " + configuredMime(r)) +
                 " | " + r.initialWidth + "x" + r.initialHeight + " " + r.refreshRate + " fps" +
                 " HDR " + onOff(Boolean.TRUE.equals(r.currentHdrMode)) +
                 (r.getPreferredColorRange() == MoonBridge.COLOR_RANGE_FULL ? " full range" : "") +
-                " | picture " + describePicture(r) +
+                " | picture " + picture +
                 " | engine " + StreamEngine.label() +
                 " | low latency " + onOff(lowLatency) + ", vendor " + describeVendor(r) +
                 ", hints " + onOff(r.prefs.phonePerformanceHints) + ", RFI " + onOff(rfi) +
@@ -110,9 +112,9 @@ final class MediaCodecOverlayReport {
             boolean asked = (r.videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0 && !r.codecSelector.sdr10;
             return !asked ? null : r.currentHdrMode == null ? "no HDR report from the PC" : "SDR (the PC reports SDR)";
         }
-        if (r.packing != null) return r.vulkanHelper.packedHdr10PlusText();
+        boolean hdr10Plus = r.vulkanHelper.noteHdr10PlusSeen();
+        if (r.packing != null) return r.vulkanHelper.packedHdr10PlusText(hdr10Plus);
         int format = r.announcedHdrFormat;
-        boolean hdr10Plus = MediaCodecHdrControl.directPassesHdr10Plus(r) || r.vulkanHelper.vulkanPassedHdr10Plus;
         if (hdr10Plus || HdrFormatPolicy.dolbyVision(format) ||
                 HdrFormatPolicy.transfer(format) == MediaFormat.COLOR_TRANSFER_HLG) {
             return HdrFormatPolicy.overlayWord(format, r.dolbyVisionActive, hdr10Plus);

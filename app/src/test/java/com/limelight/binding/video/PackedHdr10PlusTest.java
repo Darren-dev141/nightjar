@@ -2,6 +2,7 @@ package com.limelight.binding.video;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -68,11 +69,13 @@ public class PackedHdr10PlusTest {
         hdr10Plus.note(1000, DIM);
         hdr10Plus.note(2000, null);
         assertNull(hdr10Plus.noted());
+        assertFalse(hdr10Plus.hasPassed());
         hdr10Plus.present(1000, true);
         hdr10Plus.present(2000, true);
         assertEquals(2, window.calls.size());
         assertNull(window.calls.get(1));
         assertEquals(State.NONE, hdr10Plus.state());
+        assertTrue("the stream had HDR10+ all the same", hdr10Plus.hasPassed());
     }
 
     @Test

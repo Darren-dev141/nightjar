@@ -455,7 +455,7 @@ public class NvConnectionHostNoticeTest {
             assertFalse(lastContext().streamConfig.isPacked444());
             assertTrue(messages.contains(pcNotice));
             // The problem report gets the reason every time (#360).
-            assertEquals("the PC offers none or refused it before", without444Seen);
+            assertEquals("no 4:4:4 decoder on this device; the PC offers no packed mode", without444Seen);
             // Once per PC.
             assertFalse(stream(none, false, offered, false).contains(pcNotice));
             lastConnection.stop();
@@ -477,6 +477,7 @@ public class NvConnectionHostNoticeTest {
             assertFalse(lastContext().streamConfig.isPacked444());
             // The stream that had it re-armed the notice.
             assertTrue(messages.contains(pcNotice));
+            assertEquals("no 4:4:4 decoder on this device; the PC refused packed 4:4:4 before", without444Seen);
 
             // Switching the setting asks the PC again, and a stream that starts with it ends the memory.
             com.limelight.computers.HostPackedModes.clearRefusals(app);
@@ -497,6 +498,7 @@ public class NvConnectionHostNoticeTest {
             assertTrue(failedStages.isEmpty());
             assertFalse(lastContext().streamConfig.isPacked444());
             assertTrue(messages.contains(deviceNotice));
+            assertEquals("no 4:4:4 decoder on this device; no packed mode passed this device's check", without444Seen);
 
             // With the setting off nothing is asked.
             sessionPacked = false;

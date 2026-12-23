@@ -57,16 +57,6 @@ pub enum Pick {
     Without(Why),
 }
 
-impl Pick {
-    /// Why a stream that asked for 4:4:4 starts without it, in a problem report's words.
-    pub fn without_444(&self) -> Option<&str> {
-        match self {
-            Pick::Without(why) => why.words(),
-            Pick::Native { .. } | Pick::Packed { .. } => None,
-        }
-    }
-}
-
 /// Why a stream goes without sharper colored text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Why {
@@ -105,20 +95,6 @@ impl Why {
             Why::Device => "device",
             Why::NoCommonMode => "no_common_mode",
         }
-    }
-
-    /// The reason in a problem report's words. None for what the player chose: Off, and PyroWave,
-    /// whose 4:4:4 is a codec choice of its own.
-    pub fn words(&self) -> Option<&str> {
-        Some(match self {
-            Why::Off | Why::PyroWave => return None,
-            Why::Hdr => "HDR goes first, and the PC and this device share no 10-bit packed mode",
-            Why::Decoder(reason) if !reason.is_empty() => reason,
-            Why::Decoder(_) => "this device decodes none",
-            Why::Host => "the PC offers none or refused it before",
-            Why::Device => "no packed mode passed this device's check",
-            Why::NoCommonMode => "the PC and this device share no packed mode",
-        })
     }
 }
 
@@ -190,6 +166,55 @@ pub fn decide(input: &Input, device_packed: impl FnOnce() -> u8) -> Pick {
         }
     }
     Pick::Without(limit(native_refusal, packed_refusal))
+}
+
+/// [`decide`], and why a stream that asked for 4:4:4 starts without it, in a problem report's words
+/// ([`without_444`]).
+pub fn decide_and_say(input: &Input, device_packed: impl FnOnce() -> u8) -> (Pick, Option<String>) {
+    let mut device_modes = None;
+    let pick = decide(input, || *device_modes.insert(device_packed()));
+    (pick, without_444(input, device_modes))
+}
+
+/// Why a stream that asked for 4:4:4 starts without it, in a problem report's words: what ruled out
+/// the codec's own and what ruled out packed, since it is often not the same side ([`Why`] names
+/// one, for the notice). None with 4:4:4 and for what the player chose: Off, and PyroWave, whose
+/// 4:4:4 is a codec choice of its own. `device_modes`: what the packed check answered, None where
+/// [`decide`] did not run it.
+pub fn without_444(input: &Input, device_modes: Option<u8>) -> Option<String> {
+    if !input.auto || input.pyrowave {
+        return None;
+    }
+    let native = if input.hdr {
+        "HDR goes before native 4:4:4".to_owned()
+    } else {
+        match native_offer(input) {
+            Ok(_) => return None,
+            Err(Why::Decoder(reason)) if !reason.is_empty() => reason,
+            Err(Why::Decoder(_)) => "this device decodes no native 4:4:4".to_owned(),
+            Err(_) if color::encodes_444(input.host_scm) => {
+                "the PC and this device share no native 4:4:4 for this codec".to_owned()
+            }
+            Err(_) => "the PC offers no native 4:4:4".to_owned(),
+        }
+    };
+    let asked = full_chroma::before_launch(input.host_packed, input.packed_refused_before, || device_modes.unwrap_or(0));
+    let packed = match asked {
+        // The app leaves packed out only for the rest of a session in which it failed: the PC
+        // refused it, or this device could not go on with it.
+        _ if !input.packed_engine => "packed 4:4:4 failed earlier in this session",
+        Err(Unavailable::Host) if input.host_packed.is_none() => "the PC refused packed 4:4:4 before",
+        Err(Unavailable::Host) => "the PC offers no packed mode",
+        Err(Unavailable::Device) => "no packed mode passed this device's check",
+        Err(Unavailable::NoCommonMode) => "the PC and this device share no packed mode",
+        Ok(_) if !input.hdr => return None,
+        Ok(modes) => match input.host_packed {
+            None => "the PC's packed modes aren't known, and HDR needs a 10-bit one",
+            Some(host) if modes & host & LAYERED_MODES != 0 => return None,
+            Some(_) => "the PC and this device share no 10-bit packed mode",
+        },
+    };
+    Some(format!("{native}; {packed}"))
 }
 
 /// Whether [`decide`] would run its `device_packed` check for `input`: the codec's own 4:4:4 is
@@ -353,17 +378,18 @@ mod tests {
     }
 
     #[test]
-    fn each_case_picks_its_way() {
-        let cases: Vec<(&str, Input, u8, Pick, bool)> = vec![
-            ("off", Input { auto: false, ..auto() }, HEVC_8, Pick::Without(Why::Off), false),
-            ("PyroWave", Input { pyrowave: true, ..auto() }, HEVC_8, Pick::Without(Why::PyroWave), false),
-            ("native accepted", auto(), HEVC_8, Pick::Native { formats: HEVC | VIDEO_FORMAT_H265_REXT8_444 }, false),
+    fn each_case_picks_its_way_and_says_why() {
+        let cases: Vec<(&str, Input, u8, Pick, bool, Option<&str>)> = vec![
+            ("off", Input { auto: false, ..auto() }, HEVC_8, Pick::Without(Why::Off), false, None),
+            ("PyroWave", Input { pyrowave: true, ..auto() }, HEVC_8, Pick::Without(Why::PyroWave), false, None),
+            ("native accepted", auto(), HEVC_8, Pick::Native { formats: HEVC | VIDEO_FORMAT_H265_REXT8_444 }, false, None),
             (
                 "native refused by the decoder, then packed",
                 Input { decodable: SDR10_FORMATS, decoder_reason: "no 4:4:4 profile".into(), ..auto() },
                 HEVC_8,
                 Pick::Packed { modes: HEVC_8, native_refusal: Why::Decoder("no 4:4:4 profile".into()) },
                 true,
+                None,
             ),
             (
                 "native refused by the host, then packed",
@@ -371,6 +397,7 @@ mod tests {
                 HEVC_8,
                 Pick::Packed { modes: HEVC_8, native_refusal: Why::Host },
                 true,
+                None,
             ),
             (
                 "neither side: the PC encodes no 4:4:4 and has no packed mode",
@@ -378,6 +405,7 @@ mod tests {
                 HEVC_8,
                 Pick::Without(Why::Host),
                 false,
+                Some("the PC offers no native 4:4:4; the PC offers no packed mode"),
             ),
             (
                 "HDR with a 10-bit packed mode on both sides",
@@ -385,6 +413,7 @@ mod tests {
                 HEVC_8 | HEVC_10,
                 Pick::Packed { modes: HEVC_10, native_refusal: Why::Hdr },
                 true,
+                None,
             ),
             (
                 "NVIDIA-style host with AV1 4:2:0, HEVC 4:4:4 and all packed modes picks native HEVC 4:4:4",
@@ -398,6 +427,7 @@ mod tests {
                 0x0f,
                 Pick::Native { formats: HEVC | VIDEO_FORMAT_H265_REXT8_444 },
                 false,
+                None,
             ),
             (
                 "HDR without a 10-bit packed mode in common: HDR wins",
@@ -405,6 +435,7 @@ mod tests {
                 HEVC_8,
                 Pick::Without(Why::Hdr),
                 true,
+                Some("HDR goes before native 4:4:4; the PC and this device share no 10-bit packed mode"),
             ),
             (
                 "HDR on a PC whose packed modes are not known before the launch",
@@ -412,6 +443,7 @@ mod tests {
                 HEVC_8 | HEVC_10,
                 Pick::Without(Why::Hdr),
                 true,
+                Some("HDR goes before native 4:4:4; the PC's packed modes aren't known, and HDR needs a 10-bit one"),
             ),
             (
                 "AV1 given up for HEVC RExt",
@@ -419,6 +451,7 @@ mod tests {
                 HEVC_8,
                 Pick::Native { formats: HEVC | VIDEO_FORMAT_H265_REXT8_444 },
                 false,
+                None,
             ),
             (
                 "10-bit SDR with native: RExt 4:4:4 10-bit",
@@ -426,6 +459,7 @@ mod tests {
                 HEVC_8,
                 Pick::Native { formats: HEVC | VIDEO_FORMAT_H265_REXT10_444 },
                 false,
+                None,
             ),
             (
                 "an engine without a packed path",
@@ -433,6 +467,7 @@ mod tests {
                 HEVC_8,
                 Pick::Without(Why::Decoder("no 4:4:4 profile".into())),
                 false,
+                Some("no 4:4:4 profile; packed 4:4:4 failed earlier in this session"),
             ),
             (
                 "the device's packed check finds nothing: the native refusal is said first",
@@ -440,6 +475,7 @@ mod tests {
                 0,
                 Pick::Without(Why::Host),
                 true,
+                Some("the PC offers no native 4:4:4; no packed mode passed this device's check"),
             ),
             (
                 "a decoder without 4:4:4 and a PC without a packed mode: the PC is the limit",
@@ -447,6 +483,7 @@ mod tests {
                 HEVC_8,
                 Pick::Without(Why::Host),
                 false,
+                Some("no 4:4:4 profile; the PC offers no packed mode"),
             ),
             (
                 "a decoder without 4:4:4 and a PC that refused packed before",
@@ -454,6 +491,7 @@ mod tests {
                 HEVC_8,
                 Pick::Without(Why::Host),
                 false,
+                Some("no 4:4:4 profile; the PC refused packed 4:4:4 before"),
             ),
             (
                 "a PC that packs and a device that takes neither way: the device is the limit",
@@ -461,6 +499,7 @@ mod tests {
                 0,
                 Pick::Without(Why::Decoder("no 4:4:4 profile".into())),
                 true,
+                Some("no 4:4:4 profile; no packed mode passed this device's check"),
             ),
             (
                 "no packed mode in common after a native refusal by the decoder",
@@ -468,6 +507,7 @@ mod tests {
                 HEVC_8,
                 Pick::Without(Why::Decoder("no 4:4:4 profile".into())),
                 true,
+                Some("no 4:4:4 profile; the PC and this device share no packed mode"),
             ),
             (
                 "HDR and a PC that offers no packed mode",
@@ -475,22 +515,49 @@ mod tests {
                 HEVC_8 | HEVC_10,
                 Pick::Without(Why::Host),
                 false,
+                Some("HDR goes before native 4:4:4; the PC offers no packed mode"),
             ),
         ];
-        for (name, input, device, pick, checked) in cases {
-            assert_eq!(decided(&input, device), (pick, checked), "{name}");
+        for (name, input, device, pick, checked, why) in cases {
+            assert_eq!(decided(&input, device), (pick.clone(), checked), "{name}");
+            assert_eq!(decide_and_say(&input, || device), (pick, why.map(str::to_owned)), "{name}");
         }
     }
 
+    /// The row a problem report makes of them. Each names the side that ruled its way out: the PC of
+    /// the first does encode 4:4:4, that of the second does pack, and nobody asked the third's.
     #[test]
-    fn a_report_names_every_reason_but_the_players_own_choice() {
-        for why in [Why::Off, Why::PyroWave] {
-            assert_eq!(why.words(), None);
-        }
-        assert_eq!(Why::Decoder("no 4:4:4 profile".into()).words(), Some("no 4:4:4 profile"));
-        let others = [Why::Hdr, Why::Decoder(String::new()), Why::Host, Why::Device, Why::NoCommonMode];
-        let said: std::collections::BTreeSet<_> = others.iter().filter_map(Why::words).collect();
-        assert_eq!(said.len(), others.len(), "each in words of its own: {said:?}");
+    fn a_report_blames_only_the_side_that_ruled_a_way_out() {
+        use nightjar_policy::video_codec::picture::{report, Picture};
+        let row = |input: Input, device: u8, format: u32, hdr: Option<&str>| {
+            let without_444 = decide_and_say(&input, || device).1;
+            report(Picture { format, hdr, without_444: without_444.as_deref(), ..Picture::default() })
+        };
+        let hdr10 = Some("HDR10");
+        assert_eq!(
+            row(Input { hdr: true, host_packed: Some(0), ..auto() }, HEVC_10, VIDEO_FORMAT_H265_MAIN10, hdr10),
+            "4:2:0 10-bit (4:4:4 not used: HDR goes before native 4:4:4; the PC offers no packed mode), HDR10"
+        );
+        assert_eq!(
+            row(Input { host_scm: SCM_420, ..auto() }, 0, VIDEO_FORMAT_H265, None),
+            "4:2:0 8-bit (4:4:4 not used: the PC offers no native 4:4:4; no packed mode passed this device's check), SDR"
+        );
+        assert_eq!(
+            row(Input { hdr: true, host_packed: None, ..auto() }, HEVC_10, VIDEO_FORMAT_H265_MAIN10, hdr10),
+            "4:2:0 10-bit (4:4:4 not used: HDR goes before native 4:4:4; the PC's packed modes aren't known, and HDR needs a 10-bit one), HDR10"
+        );
+        // A device that decodes only H.264's, and a PC that streams HEVC: neither side has none.
+        let h264_only = Input { decodable: VIDEO_FORMAT_H264_HIGH8_444, host_packed: Some(AV1_8), ..auto() };
+        assert_eq!(
+            row(h264_only, HEVC_8, VIDEO_FORMAT_H265, None),
+            "4:2:0 8-bit (4:4:4 not used: the PC and this device share no native 4:4:4 for this codec; \
+             the PC and this device share no packed mode), SDR"
+        );
+        let unsaid = Input { decodable: 0, ..auto() };
+        assert_eq!(
+            row(unsaid, 0, VIDEO_FORMAT_H265, None),
+            "4:2:0 8-bit (4:4:4 not used: this device decodes no native 4:4:4; no packed mode passed this device's check), SDR"
+        );
     }
 
     #[test]
