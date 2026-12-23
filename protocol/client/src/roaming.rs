@@ -89,7 +89,7 @@ impl fmt::Display for RoamEvent {
         match self {
             Self::Started {
                 trigger: RoamTrigger::NetworkChanged,
-            } => f.write_str("Roaming: the network changed, moving the stream"),
+            } => f.write_str("Roaming: telling the PC that the stream moved"),
             Self::Started {
                 trigger: RoamTrigger::HostSilent,
             } => f.write_str("Roaming: the PC went silent, checking the path"),

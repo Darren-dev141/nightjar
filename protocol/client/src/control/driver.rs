@@ -668,6 +668,10 @@ impl ControlClient {
         if self.roam_triggers.rebind_due(roaming, now) {
             // The session's roamer binds the new sockets and restarts the attempt from them.
             self.shared.rebind_wanted.store(true, Ordering::Release);
+        } else if roaming.unanswered_silence(now).is_none() {
+            // The host was heard again (or roaming is held) before the roamer looked: the
+            // ports work, and a move now would only disturb a stream that is back.
+            self.shared.rebind_wanted.store(false, Ordering::Release);
         }
         let timer = roaming.poll(now);
         // The host's control port, from whichever address it answers.

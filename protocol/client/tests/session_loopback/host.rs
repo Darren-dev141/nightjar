@@ -81,6 +81,9 @@ struct Roamable {
     direct_inputs: Vec<(Instant, Vec<u8>)>,
     /// (new, old): where a roamed client is now, and the address ENet knows it by.
     moved: Option<(SocketAddr, SocketAddr)>,
+    /// The client's address whose connection a firewall on the PC blocked: nothing from it
+    /// arrives here, and nothing sent there reaches it.
+    blocked: Option<SocketAddr>,
 }
 
 impl rusty_enet::Socket for Roamable {
@@ -96,6 +99,9 @@ impl rusty_enet::Socket for Roamable {
             Some((new, old)) if address == old => new,
             _ => address,
         };
+        if self.blocked == Some(to) {
+            return Ok(buffer.len());
+        }
         // A full send buffer drops the datagram, as rusty_enet's own UdpSocket does.
         rusty_enet::Socket::send(&mut self.socket, to, buffer)
     }
@@ -106,6 +112,7 @@ impl rusty_enet::Socket for Roamable {
     ) -> io::Result<Option<(SocketAddr, PacketReceived)>> {
         loop {
             match self.socket.recv_from(buffer) {
+                Ok((_, from)) if self.blocked == Some(from) => {}
                 Ok((length, from)) if is_roaming(&buffer[..length]) => {
                     self.roaming.push((from, buffer[..length].to_vec()));
                 }
@@ -190,6 +197,9 @@ pub(crate) struct FakeHost {
     pub(crate) roaming: Arc<Mutex<Vec<(SocketAddr, Payload)>>>,
     /// The control stream stops servicing ENet while set.
     pub(crate) silent: Arc<AtomicBool>,
+    /// Set, it blocks the control stream's connection with the port the client has now, as a
+    /// firewall on the PC does. Other ports, and the media, go on.
+    pub(crate) block: Arc<AtomicBool>,
     pub(crate) media: Arc<Mutex<MediaState>>,
     /// Raw payloads of `0x5547` transport feedback messages the control stream received.
     pub(crate) feedback_reports: Arc<Mutex<Vec<Vec<u8>>>>,
@@ -208,7 +218,12 @@ impl FakeHost {
         self.peer_where(media, |peer| peer.ip() == ip)
     }
 
-    fn peer_where(&self, media: Media, wanted: impl Fn(SocketAddr) -> bool) -> SocketAddr {
+    /// [`Self::peer`], once the stream's pings come from a sender that is `wanted`.
+    pub(crate) fn peer_where(
+        &self,
+        media: Media,
+        wanted: impl Fn(SocketAddr) -> bool,
+    ) -> SocketAddr {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             {
@@ -386,6 +401,8 @@ fn start_host_options(
     let ends_with = reason.clone();
     let roamed = Arc::new(Mutex::new(Vec::new()));
     let silent = Arc::new(AtomicBool::new(false));
+    let block = Arc::new(AtomicBool::new(false));
+    let blocking = block.clone();
     let feedback_reports = Arc::new(Mutex::new(Vec::new()));
     let (messages, disconnected, terminating, roam_log, silenced, control_media, feedback) = (
         control_messages.clone(),
@@ -407,6 +424,7 @@ fn start_host_options(
             roaming: Vec::new(),
             direct_inputs: Vec::new(),
             moved: None,
+            blocked: None,
         };
         let mut host = Host::new(socket, settings).unwrap();
         let mut peer = None;
@@ -427,6 +445,9 @@ fn start_host_options(
             if silenced.load(Ordering::SeqCst) {
                 thread::sleep(Duration::from_millis(1));
                 continue;
+            }
+            if blocking.swap(false, Ordering::SeqCst) {
+                host.socket_mut().blocked = current;
             }
             while let Some(event) = host.service().unwrap() {
                 match event {
@@ -572,6 +593,7 @@ fn start_host_options(
         reason,
         roaming: roamed,
         silent,
+        block,
         media,
         feedback_reports,
         announce_sdp,

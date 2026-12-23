@@ -325,7 +325,8 @@ impl ControlHandle {
 
     /// Whether a host silence's roaming attempt went unanswered from the stream's ports
     /// ([`super::SILENT_REBIND_AFTER`]): the session should move every socket to new ports on
-    /// the same address and call [`ControlHandle::network_changed`]. Taking it clears it.
+    /// the same address and call [`ControlHandle::network_changed`]. Taking it clears it, and so
+    /// does the host when it is heard again first.
     pub fn take_rebind_wanted(&self) -> bool {
         self.shared.rebind_wanted.swap(false, Ordering::AcqRel)
     }

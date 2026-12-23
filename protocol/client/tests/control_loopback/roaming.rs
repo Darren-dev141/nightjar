@@ -6,7 +6,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nightjar_core::control::driver::{connect, DriverConfig, Outcome};
+use nightjar_core::control::driver::{
+    connect, DriverConfig, Outcome, INPUT_CONTACT_LOST_AFTER, SILENT_REBIND_AFTER,
+};
 use nightjar_core::control::{ClientMessage, ControlEvent, HostCapabilities, SessionOptions};
 use nightjar_core::roaming::{LaunchSeq, RoamEvent, RoamTrigger};
 use rubylight_protocol::control::Reconfigure;
@@ -317,6 +319,34 @@ fn a_silent_host_is_probed_until_heard_again() {
         matches!(probe, Payload::Probe { flags: 0, .. }),
         "{probe:?}"
     );
+
+    handle.stop();
+    host.until("disconnect", |h| h.disconnected);
+    assert_eq!(running.join().unwrap(), Outcome::Stopped);
+}
+
+/// The silence outlasts the wait for new ports, and the host is heard again before the session
+/// looks: the request ends there, or a stream that is back would be moved. A host that stays
+/// silent leaves it standing until it is taken.
+#[test]
+fn a_request_for_new_ports_ends_when_the_host_is_heard_again() {
+    let mut host = TestHost::roamable();
+    let caps = HostCapabilities {
+        client_roaming: true,
+        ..caps()
+    };
+    let (running, handle, events) = run_roamable(&mut host, caps);
+    let asked = INPUT_CONTACT_LOST_AFTER + SILENT_REBIND_AFTER + Duration::from_millis(500);
+
+    thread::sleep(asked);
+    roam_events(&mut host, &events, |e| {
+        matches!(e, RoamEvent::Unneeded { .. })
+    });
+    assert!(!handle.take_rebind_wanted(), "the host was heard again");
+
+    thread::sleep(asked);
+    assert!(handle.take_rebind_wanted(), "the host is still silent");
+    assert!(!handle.take_rebind_wanted(), "once per silence");
 
     handle.stop();
     host.until("disconnect", |h| h.disconnected);
