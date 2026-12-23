@@ -1,14 +1,14 @@
 {
   "id": "com.butterpollo.nightjar",
-  "version": "8.1.0",
+  "version": "8.1.1",
   "type": "native",
-  "title": "Nightjar (webOS 4)",
-  "appDescription": "Play games from your PC: a client for Sunshine and other Moonlight hosts. For LG TVs from 2018 and 2019 with webOS 4.",
+  "title": "Nightjar",
+  "appDescription": "Play games from your PC: a client for Sunshine and other Moonlight hosts",
   "iconUri": "https://ramazankara.github.io/nightjar/webos44/icon.png",
   "sourceUrl": "https://github.com/RamazanKara/nightjar",
   "rootRequired": false,
-  "ipkUrl": "https://github.com/RamazanKara/nightjar/releases/download/v8.1.0/com.butterpollo.nightjar_8.1.0_arm-webos44.ipk",
+  "ipkUrl": "https://github.com/RamazanKara/nightjar/releases/download/v8.1.1/com.butterpollo.nightjar_8.1.1_arm.ipk",
   "ipkHash": {
-    "sha256": "1166074193559a631f33395ef7f0ccbfee81487cd1bd33e136ee78b275a81713"
+    "sha256": "8943567e8e1a7ac8fe410db927aa245dba61ffaa3392aaf6321e4270d999168a"
   }
 }
