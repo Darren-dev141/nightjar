@@ -56,4 +56,6 @@
     <string name="ws_no_picture_answer">Nightjar ne peut pas utiliser la réponse du PC, le poste de travail n’affiche donc aucune image. Il continue d’essayer. Si aucune n’arrive, mettez à jour Nightjar et l’application de streaming du PC.</string>
     <string name="ws_no_picture_not_shown">Le PC envoie l’image du poste de travail, mais cet appareil ne peut pas l’afficher. Mettez Nightjar à jour ou réinstallez-le. Son journal indique pourquoi.</string>
     <string name="ws_no_picture_none_came">Le poste de travail est connecté, mais aucune image n’est encore arrivée du PC. Nightjar continue d’attendre. Si aucune n’arrive, déconnectez-vous puis reconnectez-vous.</string>
+    <string name="ws_typing_lost">Une partie de ce que vous avez tapé ou cliqué n’est peut-être pas arrivée sur le PC. Vérifiez avant de continuer.</string>
+    <string name="ws_typing_tap">Ce que vous tapez n’arrive pas dans cette fenêtre pour le moment. Touchez-la pour continuer.</string>
 </resources>

@@ -21,6 +21,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.SurfaceView;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -68,14 +69,17 @@ public class WorkSurfaceHostTest {
                 1f, 1f, 0, 0, source, 0);
     }
 
-    private static void layout(WorkSurfaceHost host) {
+    private static void layout(View host) {
         host.measure(
                 View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY));
         host.layout(0, 0, 1000, 500);
     }
 
-    /** Between two windows the last picture stays, but only for a moment and without input. */
+    /**
+     * Between two windows the last picture stays, but only for a moment. A tap on it still names its
+     * window, so that the native session doesn't take what is typed next for the place before.
+     */
     @Test
     public void theCoverWaitsAMomentWhileAnotherWindowComes() {
         try (ActivityController<TestScreen> controller =
@@ -92,7 +96,8 @@ public class WorkSurfaceHostTest {
             assertEquals(View.GONE, host.blankCover().getVisibility());
             assertEquals("not stretched", 500, host.surfaceView().getLayoutParams().width);
             assertEquals(0, host.surfaceId());
-            assertEquals("input would go to the window before", 0, router.surfaceId());
+            assertEquals(7, router.surfaceId());
+            assertEquals(1, router.surfaceIncarnation());
             host.setSurfaceTarget(8, 1, 800, 400);
             host.setBlanked(false);
             assertEquals("the new window's shape", 1000,
@@ -106,6 +111,7 @@ public class WorkSurfaceHostTest {
             assertEquals(View.GONE, host.blankCover().getVisibility());
             shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MILLISECONDS);
             assertEquals(View.VISIBLE, host.blankCover().getVisibility());
+            assertEquals("nobody can aim there", 0, router.surfaceId());
         }
     }
 
@@ -282,6 +288,35 @@ public class WorkSurfaceHostTest {
             assertEquals(surfaceId, bridge.lastWheelSurfaceId);
             assertEquals(incarnation, bridge.lastWheelIncarnation);
             assertEquals(-WorkInputRouter.WHEEL_DELTA, bridge.lastWheelDy);
+        }
+    }
+
+    @Test
+    public void aHeldKeyComesUpOnThePcWhenAnotherPartOfTheScreenTakesTheKeyboard() {
+        try (ActivityController<TestScreen> controller =
+                     Robolectric.buildActivity(TestScreen.class).setup().visible()) {
+            TestScreen activity = controller.get();
+            WorkTestBridge bridge = new WorkTestBridge();
+            WorkInputRouter router = new WorkInputRouter(bridge, null);
+            WorkSurfaceHost host = WorkFreeformLauncher.createSurfaceHost(activity, router);
+            EditText field = new EditText(activity);
+            FrameLayout screen = new FrameLayout(activity);
+            screen.addView(host);
+            screen.addView(field);
+            activity.setContentView(screen);
+            layout(screen);
+
+            assertTrue(host.requestFocus());
+            assertTrue(host.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,
+                    KeyEvent.KEYCODE_CTRL_LEFT)));
+            assertEquals(1, bridge.keys.size());
+            // Its release goes to the field.
+            assertTrue(field.requestFocus());
+            assertEquals(2, bridge.keys.size());
+            assertEquals(WorkSessionBridge.INPUT_UP, bridge.keys.get(1)[0]);
+            assertEquals(bridge.keys.get(0)[2], bridge.keys.get(1)[2]);
+            assertEquals(0, router.modifiers());
+            assertEquals("the sound goes on", 0, bridge.releaseInputCount);
         }
     }
 

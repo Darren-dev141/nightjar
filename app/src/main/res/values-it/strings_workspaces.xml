@@ -56,4 +56,6 @@
     <string name="ws_no_picture_answer">Nightjar non può usare la risposta del PC, quindi la postazione non mostra immagini. Continua a provare. Se non ne arriva nessuna, aggiorna Nightjar e l’app di streaming del PC.</string>
     <string name="ws_no_picture_not_shown">Il PC invia l’immagine della postazione, ma questo dispositivo non può mostrarla. Aggiorna Nightjar o reinstallalo. Il suo log indica il motivo.</string>
     <string name="ws_no_picture_none_came">La postazione è connessa, ma dal PC non è ancora arrivata nessuna immagine. Nightjar continua ad aspettare. Se non ne arriva nessuna, disconnetti e riconnetti.</string>
+    <string name="ws_typing_lost">Una parte di ciò che hai scritto o cliccato potrebbe non essere arrivata al PC. Controlla prima di continuare.</string>
+    <string name="ws_typing_tap">Quello che scrivi non arriva a questa finestra in questo momento. Toccala per continuare.</string>
 </resources>

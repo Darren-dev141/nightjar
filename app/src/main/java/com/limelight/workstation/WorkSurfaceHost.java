@@ -41,6 +41,7 @@ public final class WorkSurfaceHost extends FrameLayout {
     private final SurfaceView surfaceView;
     private final View blankCover;
     private final TextView blankMessage;
+    private final TextView typingNote;
     @Nullable private WorkInputRouter inputRouter;
     @Nullable private Listener listener;
     @Nullable private Runnable userInteractionListener;
@@ -122,25 +123,44 @@ public final class WorkSurfaceHost extends FrameLayout {
         addView(blankCover, new LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        blankMessage = WorkStyle.note(context);
-        blankMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        blankMessage.setVisibility(GONE);
-        LayoutParams middle = new LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        int clear = context.getResources().getDimensionPixelSize(R.dimen.nj_space_xl);
-        middle.setMargins(clear, clear, clear, clear);
-        addView(blankMessage, middle);
+        blankMessage = addNote(Gravity.CENTER);
+        typingNote = addNote(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+    }
+
+    private TextView addNote(int gravity) {
+        TextView note = WorkStyle.note(getContext());
+        note.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        note.setVisibility(GONE);
+        LayoutParams place = new LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, gravity);
+        int clear = getResources().getDimensionPixelSize(R.dimen.nj_space_xl);
+        place.setMargins(clear, clear, clear, clear);
+        addView(note, place);
+        return note;
+    }
+
+    private static void say(@NonNull TextView note, @Nullable CharSequence message) {
+        if (TextUtils.equals(note.getText(), message == null ? "" : message)) return;
+        note.setText(message);
+        note.setVisibility(note.length() > 0 ? VISIBLE : GONE);
     }
 
     /** Says why there is no picture, or over the last one why it stands still. */
     public void setBlankMessage(@Nullable CharSequence message) {
-        if (TextUtils.equals(blankMessage.getText(), message == null ? "" : message)) return;
-        blankMessage.setText(message);
-        blankMessage.setVisibility(blankMessage.length() > 0 ? VISIBLE : GONE);
+        say(blankMessage, message);
     }
 
     public TextView blankMessage() {
         return blankMessage;
+    }
+
+    /** Says that keys or taps didn't reach the PC. */
+    public void setTypingNote(@Nullable CharSequence message) {
+        say(typingNote, message);
+    }
+
+    public TextView typingNote() {
+        return typingNote;
     }
 
     public SurfaceView surfaceView() {
@@ -217,13 +237,13 @@ public final class WorkSurfaceHost extends FrameLayout {
 
     /**
      * The picture is no longer valid, and another window's is about to take its place. The last
-     * one stays on the screen as it is, but without input and not for longer than
-     * {@link #WINDOW_CHANGE_MS}.
+     * one stays on the screen as it is, but not for longer than {@link #WINDOW_CHANGE_MS}. What is
+     * tapped on it still says which window was meant, and the native session decides what becomes
+     * of it.
      */
     public void setBlankedSoon() {
         surfaceId = 0L;
         surfaceIncarnation = 0L;
-        if (inputRouter != null) inputRouter.setSurface(0L, 0L, 0, 0);
         if (blanked) return;
         blanked = true;
         postDelayed(coverLate, WINDOW_CHANGE_MS);
@@ -304,6 +324,7 @@ public final class WorkSurfaceHost extends FrameLayout {
         if (gainFocus && userInteractionListener != null) {
             userInteractionListener.run();
         }
+        if (!gainFocus && inputRouter != null) inputRouter.releaseKeys();
     }
 
     @Override

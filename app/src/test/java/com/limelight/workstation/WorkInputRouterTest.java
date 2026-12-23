@@ -428,6 +428,27 @@ public class WorkInputRouterTest {
         assertEquals(1, localBridge.keys.size());
     }
 
+    /** The cover or the next picture can come while the finger is down. */
+    @Test
+    public void aTouchEndsInTheWindowWhereItBegan() {
+        WorkInputRouter router = new WorkInputRouter(bridge, null);
+        router.setLetterbox(1000, 500, 1000, 500);
+        for (int[] next : new int[][] {{0, 0, 0}, {7, 2, 1000}}) {
+            router.setSurface(7L, 1L, 1000, 500);
+            assertTrue(router.handleTouch(finger(MotionEvent.ACTION_DOWN)));
+            router.setSurface(next[0], next[1], next[2], next[2] / 2);
+            assertTrue(router.handleTouch(finger(MotionEvent.ACTION_UP)));
+            assertEquals(WorkSessionBridge.INPUT_UP, bridge.lastPointerAction);
+            assertEquals(7L, bridge.lastPointerSurfaceId);
+            assertEquals(1L, bridge.lastPointerIncarnation);
+        }
+    }
+
+    private static MotionEvent finger(int action) {
+        return event(action, MotionEvent.TOOL_TYPE_FINGER, InputDevice.SOURCE_TOUCHSCREEN,
+                500f, 250f, 1f, 0f, 0f, 0);
+    }
+
     @Test
     public void focusLossClearsHeldModifiersAndKeysAndReleasesRemoteInput() {
         WorkInputRouter router = new WorkInputRouter(bridge, null);

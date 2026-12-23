@@ -547,6 +547,8 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
     private volatile int openWindows;
     private volatile int windowShown;
     @Nullable private volatile String noPicture;
+    private volatile boolean inputHeldBack;
+    @Nullable private volatile String typingNote;
     private volatile boolean videoLive;
     private volatile boolean videoWorkspace;
     private volatile boolean inputLive;
@@ -1146,13 +1148,13 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         int py;
         synchronized (lock) {
             if (!connected || handle != current) return;
-            Surface target = resolveSurfaceLocked(surfaceId, incarnation);
+            // As with a tap, see sendPointerEvent.
+            Surface target = resolveSurfaceLocked(surfaceId, 0L);
             if (target == null || target.width <= 0 || target.height <= 0) return;
             Long known = incarnations.get(target.surfaceId);
             if (known == null || known.longValue() == 0L) return;
-            if (incarnation != 0L && known.longValue() != incarnation) return;
             windowId = target.surfaceId;
-            resolvedInc = known.longValue();
+            resolvedInc = incarnation != 0L ? incarnation : known.longValue();
             px = Math.max(0, Math.min(target.width - 1, Math.round(x)));
             py = Math.max(0, Math.min(target.height - 1, Math.round(y)));
         }
@@ -1670,12 +1672,32 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         return connected ? noPicture : null;
     }
 
+    @Override
+    public boolean isInputHeldBack() {
+        return inputHeldBack;
+    }
+
+    @Override
+    public boolean chooseWindow() {
+        if (!WorkSessionBridge.super.chooseWindow()) return false;
+        inputHeldBack = false;
+        return true;
+    }
+
+    @Override
+    @Nullable
+    public String typingNote() {
+        return connected ? typingNote : null;
+    }
+
     private void readPictureState(@NonNull Json.Obj poll) {
         if (poll.optBoolean("window_failing", false)) windowFailing.set(true);
         noWindowOpen = poll.optBoolean("no_window", false);
         openWindows = poll.optInt("windows", 0);
         windowShown = poll.optInt("window_shown", 0);
         noPicture = poll.isNull("no_picture") ? null : poll.optString("no_picture", "");
+        inputHeldBack = poll.optBoolean("input_held_back", false);
+        typingNote = poll.isNull("typing_note") ? null : poll.optString("typing_note", "");
         Json.Arr lines = poll.optArray("log");
         for (int i = 0; lines != null && i < lines.length(); i++) {
             Json.Obj line = lines.optObject(i);
@@ -2191,12 +2213,13 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         synchronized (lock) {
             if (!connected || handle == 0) return;
             current = handle;
-            Surface target = resolveSurfaceLocked(surfaceId, requestedIncarnation);
+            // The picture from before the last list stays on the screen for a moment. Only the native
+            // session knows whether a tap on it still fits.
+            Surface target = resolveSurfaceLocked(surfaceId, 0L);
             if (target == null || target.width <= 0 || target.height <= 0) return;
             Long known = incarnations.get(target.surfaceId);
             if (known == null) return;
-            if (requestedIncarnation != 0 && known != requestedIncarnation) return;
-            incarnation = known;
+            incarnation = requestedIncarnation != 0 ? requestedIncarnation : known;
             viewWidth = target.width;
             viewHeight = target.height;
             windowId = target.surfaceId;

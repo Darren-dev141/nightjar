@@ -56,4 +56,6 @@
     <string name="ws_no_picture_answer">Nightjar không dùng được phản hồi của PC nên máy trạm không hiện hình. Nightjar vẫn tiếp tục thử. Nếu vẫn không có hình, hãy cập nhật Nightjar và ứng dụng stream của PC.</string>
     <string name="ws_no_picture_not_shown">PC đang gửi hình của máy trạm nhưng thiết bị này không hiển thị được. Hãy cập nhật Nightjar hoặc cài đặt lại. Nhật ký của Nightjar cho biết lý do.</string>
     <string name="ws_no_picture_none_came">Máy trạm đã kết nối nhưng chưa có hình nào từ PC. Nightjar vẫn đang chờ. Nếu không có hình, hãy ngắt kết nối rồi kết nối lại.</string>
+    <string name="ws_typing_lost">Một phần những gì bạn đã gõ hoặc nhấp có thể chưa đến được PC. Hãy kiểm tra trước khi tiếp tục.</string>
+    <string name="ws_typing_tap">Những gì bạn gõ hiện không đến được cửa sổ này. Hãy chạm vào cửa sổ để tiếp tục.</string>
 </resources>

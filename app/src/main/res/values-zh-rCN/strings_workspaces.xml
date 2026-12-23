@@ -56,4 +56,6 @@
     <string name="ws_no_picture_answer">Nightjar 无法使用电脑的回应，因此工作站没有画面。它会继续尝试。如果一直没有画面，请更新 Nightjar 和电脑的串流应用。</string>
     <string name="ws_no_picture_not_shown">电脑正在发送工作站的画面，但此设备无法显示。请更新或重新安装 Nightjar。原因记录在它的日志中。</string>
     <string name="ws_no_picture_none_came">工作站已连接，但电脑还没有发来画面。Nightjar 会继续等待。如果一直没有画面，请断开连接后重新连接。</string>
+    <string name="ws_typing_lost">你输入或点击的部分内容可能没有传到电脑。请先检查再继续。</string>
+    <string name="ws_typing_tap">你输入的内容目前无法传到此窗口。点按窗口以继续。</string>
 </resources>

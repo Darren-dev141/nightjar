@@ -2,6 +2,7 @@
 package com.limelight.workstation;
 
 import android.graphics.Rect;
+import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -11,9 +12,9 @@ import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
-import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -58,7 +59,8 @@ public final class WorkInputRouter {
     @Nullable private final Listener listener;
     private final Rect content = new Rect();
     private final float[] pointScratch = new float[2];
-    private final Set<Integer> heldKeys = new LinkedHashSet<>();
+    /** Each with the code its press was sent with. */
+    private final Map<Integer, Integer> heldKeys = new LinkedHashMap<>();
     /** Keys of the numeric pad that went down without Num Lock. */
     private final Set<Integer> padWithoutNumLock = new HashSet<>();
     private ShortcutMode shortcutMode = ShortcutMode.SMART;
@@ -67,6 +69,8 @@ public final class WorkInputRouter {
     private long physicalSmartMetaTime;
     private long surfaceId;
     private long surfaceIncarnation;
+    private long pressedSurface;
+    private long pressedIncarnation;
     private int surfaceWidth;
     private int surfaceHeight;
     private int trackedMeta;
@@ -292,8 +296,7 @@ public final class WorkInputRouter {
         int masked = event.getActionMasked();
         if (masked == MotionEvent.ACTION_CANCEL) {
             if (pointerActive && !inputReleased) {
-                bridge.sendPointer(WorkSessionBridge.INPUT_CANCEL, surfaceId, surfaceIncarnation,
-                        lastPointerX, lastPointerY, 0, 0f);
+                sendPointer(WorkSessionBridge.INPUT_CANCEL, lastPointerX, lastPointerY, 0, 0f);
             }
             pointerActive = false;
             return true;
@@ -307,8 +310,7 @@ public final class WorkInputRouter {
             if (pointerActive && (action == WorkSessionBridge.INPUT_UP
                     || action == WorkSessionBridge.INPUT_BUTTON_RELEASE
                     || action == WorkSessionBridge.INPUT_CANCEL)) {
-                bridge.sendPointer(action, surfaceId, surfaceIncarnation,
-                        lastPointerX, lastPointerY, buttonState, 0f);
+                sendPointer(action, lastPointerX, lastPointerY, buttonState, 0f);
                 if (action != WorkSessionBridge.INPUT_BUTTON_RELEASE || buttonState == 0) {
                     pointerActive = false;
                 }
@@ -318,8 +320,7 @@ public final class WorkInputRouter {
         lastPointerX = point[0];
         lastPointerY = point[1];
         float pressure = clamp(event.getPressure(index), 0f, 1f);
-        bridge.sendPointer(action, surfaceId, surfaceIncarnation, point[0], point[1],
-                buttonState, pressure);
+        sendPointer(action, point[0], point[1], buttonState, pressure);
         if (action == WorkSessionBridge.INPUT_DOWN) {
             pointerActive = true;
         } else if (action == WorkSessionBridge.INPUT_UP
@@ -341,8 +342,7 @@ public final class WorkInputRouter {
         int masked = event.getActionMasked();
         if (masked == MotionEvent.ACTION_CANCEL) {
             if (touchActive && !inputReleased) {
-                bridge.sendPointer(WorkSessionBridge.INPUT_CANCEL, surfaceId, surfaceIncarnation,
-                        lastTouchX, lastTouchY, 0, 0f);
+                sendPointer(WorkSessionBridge.INPUT_CANCEL, lastTouchX, lastTouchY, 0, 0f);
             }
             touchActive = false;
             return true;
@@ -354,8 +354,7 @@ public final class WorkInputRouter {
         if (!mapPoint(event.getX(index), event.getY(index), point)) {
             if (touchActive && (action == WorkSessionBridge.INPUT_UP
                     || action == WorkSessionBridge.INPUT_CANCEL)) {
-                bridge.sendPointer(action, surfaceId, surfaceIncarnation,
-                        lastTouchX, lastTouchY, 0, 0f);
+                sendPointer(action, lastTouchX, lastTouchY, 0, 0f);
                 touchActive = false;
             }
             return true;
@@ -363,7 +362,7 @@ public final class WorkInputRouter {
         lastTouchX = point[0];
         lastTouchY = point[1];
         float pressure = clamp(event.getPressure(index), 0f, 1f);
-        bridge.sendPointer(action, surfaceId, surfaceIncarnation, point[0], point[1], 0, pressure);
+        sendPointer(action, point[0], point[1], 0, pressure);
         if (action == WorkSessionBridge.INPUT_DOWN) {
             touchActive = true;
         } else if (action == WorkSessionBridge.INPUT_UP
@@ -371,6 +370,21 @@ public final class WorkInputRouter {
             touchActive = false;
         }
         return true;
+    }
+
+    /** A press ends where it began, also when its picture is covered or another one has come. */
+    private void sendPointer(int action, float x, float y, int buttons, float pressure) {
+        boolean held = pointerActive || touchActive;
+        boolean ends = action == WorkSessionBridge.INPUT_UP
+                || action == WorkSessionBridge.INPUT_CANCEL
+                || action == WorkSessionBridge.INPUT_BUTTON_RELEASE;
+        if (!held && action == WorkSessionBridge.INPUT_DOWN) {
+            pressedSurface = surfaceId;
+            pressedIncarnation = surfaceIncarnation;
+        }
+        boolean before = held && ends;
+        bridge.sendPointer(action, before ? pressedSurface : surfaceId,
+                before ? pressedIncarnation : surfaceIncarnation, x, y, buttons, pressure);
     }
 
     private static int pointerIndex(MotionEvent event) {
@@ -484,20 +498,27 @@ public final class WorkInputRouter {
     }
 
     private void releaseHeldRemoteModifiers(long eventTime) {
-        List<Integer> modifiers = new ArrayList<>();
-        for (Integer code : heldKeys) {
-            if (modifierBit(code) != 0) modifiers.add(code);
+        for (int code : new ArrayList<>(heldKeys.keySet())) {
+            if (modifierBit(code) != 0) releaseKey(code, eventTime);
         }
-        for (int code : modifiers) {
-            heldKeys.remove(code);
-            trackedMeta &= ~modifierBit(code);
-            int usage = hidUsageFor(code);
-            if (usage != 0) {
-                int hid = ((HID_PAGE_KEYBOARD & 0xFF) << HID_PAGE_SHIFT)
-                        | (usage & HID_USAGE_MASK);
-                bridge.sendKey(WorkSessionBridge.INPUT_UP, code, hid, trackedMeta, eventTime);
-            }
-        }
+    }
+
+    private void releaseKey(int code, long eventTime) {
+        int hidCode = heldKeys.remove(code);
+        updateModifiers(code, KeyEvent.ACTION_UP);
+        bridge.sendKey(WorkSessionBridge.INPUT_UP, code, hidCode, trackedMeta, eventTime);
+    }
+
+    /**
+     * Another part of the screen has the keyboard now and gets every release too. Without this a held
+     * Ctrl would stay down on the PC.
+     */
+    void releaseKeys() {
+        long now = SystemClock.uptimeMillis();
+        for (int code : new ArrayList<>(heldKeys.keySet())) releaseKey(code, now);
+        physicalSmartMetaKeyCode = 0;
+        physicalSmartMetaHidCode = 0;
+        physicalSmartMetaTime = 0L;
     }
 
     /**
@@ -557,7 +578,7 @@ public final class WorkInputRouter {
                 | (physicalMetaHeld ? KeyEvent.META_META_ON : 0);
         boolean hasMeta = (combinedMeta & (KeyEvent.META_META_ON | KeyEvent.META_META_LEFT_ON
                 | KeyEvent.META_META_RIGHT_ON)) != 0;
-        boolean heldRemote = heldKeys.contains(keyCode);
+        boolean heldRemote = heldKeys.containsKey(keyCode);
 
         // Always clear physical smart-Meta tracking on Meta key-up even when Meta was also held remotely.
         if (action == KeyEvent.ACTION_UP && isBareMeta(keyCode) && physicalSmartMetaKeyCode == keyCode) {
@@ -608,11 +629,11 @@ public final class WorkInputRouter {
 
         if (action == KeyEvent.ACTION_DOWN && shortcutMode == ShortcutMode.SMART
                 && physicalSmartMetaKeyCode != 0 && !isBareMeta(keyCode)
-                && !heldKeys.contains(physicalSmartMetaKeyCode)) {
+                && !heldKeys.containsKey(physicalSmartMetaKeyCode)) {
             int bufferedKey = physicalSmartMetaKeyCode;
             int bufferedHid = physicalSmartMetaHidCode;
             long bufferedTime = physicalSmartMetaTime;
-            if (hasMeta && heldKeys.add(bufferedKey)) {
+            if (hasMeta && heldKeys.putIfAbsent(bufferedKey, bufferedHid) == null) {
                 updateModifiers(bufferedKey, KeyEvent.ACTION_DOWN);
                 bridge.sendKey(WorkSessionBridge.INPUT_DOWN, bufferedKey, bufferedHid,
                         event.getMetaState() | trackedMeta, bufferedTime);
@@ -620,7 +641,7 @@ public final class WorkInputRouter {
         }
 
         if (action == KeyEvent.ACTION_DOWN) {
-            heldKeys.add(keyCode);
+            heldKeys.put(keyCode, hidCode);
         } else if (action == KeyEvent.ACTION_UP) {
             heldKeys.remove(keyCode);
         }
@@ -720,7 +741,7 @@ public final class WorkInputRouter {
     }
 
     private boolean anyHeldWithModifierBit(int bit) {
-        for (int held : heldKeys) {
+        for (int held : heldKeys.keySet()) {
             if (modifierBit(held) == bit) return true;
         }
         return false;

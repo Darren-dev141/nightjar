@@ -56,4 +56,6 @@
     <string name="ws_no_picture_answer">Nightjar が PC の応答を利用できないため、ワークステーションの映像が表示されません。再試行は続きます。映像が届かない場合は、Nightjar と PC のストリーミングアプリを更新してください。</string>
     <string name="ws_no_picture_not_shown">PC はワークステーションの映像を送信していますが、このデバイスでは表示できません。Nightjar を更新するか、インストールし直してください。理由は Nightjar のログに記録されています。</string>
     <string name="ws_no_picture_none_came">ワークステーションに接続しましたが、PC からまだ映像が届いていません。Nightjar は待機を続けます。映像が届かない場合は、切断してから接続し直してください。</string>
+    <string name="ws_typing_lost">入力やクリックの一部が PC に届いていない可能性があります。確認してから続けてください。</string>
+    <string name="ws_typing_tap">現在、入力した文字がこのウィンドウに届いていません。続けるには、ウィンドウをタップしてください。</string>
 </resources>

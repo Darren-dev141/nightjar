@@ -11,6 +11,7 @@ import static org.junit.Assert.assertTrue;
 import android.app.Application;
 import android.graphics.SurfaceTexture;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.View;
@@ -1699,7 +1700,7 @@ public class WorkSessionControllerMediaTest {
     }
 
     @Test
-    public void distinguishesStoppedFromRefusedForBoundedClipboardRebindAndInputFocusRecovery() {
+    public void distinguishesStoppedFromRefusedForBoundedClipboardRebind() {
         Fixture fixture = createController();
         attach(fixture);
         fixture.controller.pollLive();
@@ -1741,39 +1742,48 @@ public class WorkSessionControllerMediaTest {
         assertFalse("Clipboard refused must latch immediately without auto-rebind",
                 fixture.clipboardBridge.isListening());
         assertEquals(opsBeforeRefused, countContaining(bridge.controlOps, "begin_clipboard"));
+    }
 
-        // 2. Input "stopped" recovers on user focus/tap; "refused" stays latched until takeInput().
+    /**
+     * A key was down when the PC ended the input. Java neither forgets it nor ends anything else, and
+     * asks again as soon as the native session says so or the person comes back to the window.
+     */
+    @Test
+    public void inputThatThePcEndedOrRefusedComesBackByItselfOrWithATap() {
+        Fixture fixture = createController();
+        attach(fixture);
         bridge.surfaces = Collections.singletonList(new WorkSessionBridge.Surface(
                 10L, 1L, WorkSessionBridge.SurfaceKind.APPLICATION, 1L, 0L, 1280, 720, true, true));
         fixture.controller.pollSurfaces();
-        bridge.pollEvent = "stopped";
-        bridge.pollService = "input";
-        fixture.controller.pollLive();
-        bridge.pollEvent = null;
-        bridge.pollService = null;
-        int inputBindsBefore = bridge.inputBegins.size();
-        fixture.controller.pollLive();
-        assertEquals("Input stays stopped until explicit user focus or tap",
-                inputBindsBefore, bridge.inputBegins.size());
-
+        WorkInputRouter router = fixture.controller.inputRouter();
+        assertTrue(router.handleKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_SHIFT_LEFT), true));
+        int releases = bridge.releaseInputCount;
+        Runnable tap = fixture.controller::onUserSurfaceInteraction;
+        Runnable focus = fixture.controller::onFocusGained;
+        Runnable take = fixture.controller::takeInput;
+        Runnable nothing = () -> bridge.inputHeldBack = false;
+        for (String event : new String[]{"stopped", "refused"}) {
+            for (Runnable back : new Runnable[]{nothing, tap, focus, take}) {
+                int begins = bridge.inputBegins.size();
+                bridge.inputHeldBack = true;
+                bridge.pollEvent = event;
+                bridge.pollService = "input";
+                fixture.controller.pollLive();
+                bridge.pollEvent = null;
+                bridge.pollService = null;
+                fixture.controller.pollLive();
+                assertEquals("not yet", begins, bridge.inputBegins.size());
+                back.run();
+                fixture.controller.pollLive();
+                assertEquals(event, begins + 1, bridge.inputBegins.size());
+            }
+        }
+        assertEquals("only a tap or coming back counts as one", 6, bridge.chosenWindows);
+        assertEquals("sound and picture go on", releases, bridge.releaseInputCount);
+        assertEquals("Shift is still down here", 1, router.heldKeyCount());
         fixture.controller.onUserSurfaceInteraction();
-        assertEquals("User surface tap clears inputHostStopped when stopped (not refused)",
-                inputBindsBefore + 1, bridge.inputBegins.size());
-
-        bridge.pollEvent = "refused";
-        bridge.pollService = "input";
-        fixture.controller.pollLive();
-        bridge.pollEvent = null;
-        bridge.pollService = null;
-        int inputBindsAfterRefused = bridge.inputBegins.size();
-        fixture.controller.onUserSurfaceInteraction();
-        fixture.controller.onFocusGained();
-        assertEquals("Input refused must stay latched across tap and focus until takeInput()",
-                inputBindsAfterRefused, bridge.inputBegins.size());
-
-        fixture.controller.takeInput();
-        assertEquals("Explicit takeInput() clears refused input latch",
-                inputBindsAfterRefused + 1, bridge.inputBegins.size());
+        assertEquals("nothing to bring back", 6, bridge.chosenWindows);
     }
 
     @Test

@@ -104,7 +104,11 @@ public class WorkSessionControllerTest {
     }
 
     private void attachSession(WorkSessionController controller) {
-        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE));
+        attachSession(controller, STATUS_ACTIVE);
+    }
+
+    private void attachSession(WorkSessionController controller, String status) {
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(status));
         controller.refresh(true);
         assertTrue(controller.isProjected());
         transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
@@ -713,6 +717,54 @@ public class WorkSessionControllerTest {
         bridge.noWindowOpen = false;
         controller.pollTickOffMainForTest();
         assertEquals(android.view.View.GONE, message.getVisibility());
+    }
+
+    @Test
+    public void whoTypesIntoAGapHearsOfItAtOnceAndOnlyWhileTheyHaveTheKeyboard() {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        host.primarySurfaceHost = new WorkSurfaceHost(app);
+        WorkSessionController controller = new WorkSessionController(
+                client(), bridge, certDer, host, Runnable::run, Runnable::run);
+        attachSession(controller);
+        android.widget.TextView note = host.primarySurfaceHost.typingNote();
+        assertEquals(android.view.View.GONE, note.getVisibility());
+        String[] notes = {"lost", "tap"};
+        int[] texts = {
+                com.limelight.R.string.ws_typing_lost,
+                com.limelight.R.string.ws_typing_tap,
+        };
+        for (int i = 0; i < notes.length; i++) {
+            bridge.typingNote = notes[i];
+            controller.pollTickOffMainForTest();
+            assertEquals(app.getString(texts[i]), note.getText().toString());
+            assertEquals(android.view.View.VISIBLE, note.getVisibility());
+        }
+        controller.releaseLocalInput();
+        controller.pollTickOffMainForTest();
+        assertEquals(android.view.View.GONE, note.getVisibility());
+
+        controller.takeInput();
+        assertEquals(android.view.View.VISIBLE, note.getVisibility());
+        bridge.typingNote = null;
+        controller.pollTickOffMainForTest();
+        assertEquals(android.view.View.GONE, note.getVisibility());
+    }
+
+    @Test
+    public void whoMayOnlyWatchIsNeverToldOfLostTyping() {
+        Application app = RuntimeEnvironment.getApplication();
+        host.context = app;
+        host.primarySurfaceHost = new WorkSurfaceHost(app);
+        WorkSessionController controller = new WorkSessionController(
+                client(), bridge, certDer, host, Runnable::run, Runnable::run);
+        attachSession(controller, STATUS_ACTIVE.replace("\"control\":true", "\"control\":false"));
+        assertFalse(controller.state().grants().control);
+        assertFalse(controller.state().isInputReleased());
+        bridge.typingNote = "lost";
+        controller.pollTickOffMainForTest();
+        assertEquals(android.view.View.GONE,
+                host.primarySurfaceHost.typingNote().getVisibility());
     }
 
     @Test
@@ -1957,6 +2009,17 @@ public class WorkSessionControllerTest {
                 2L, 2, idr.clone(), 0, idr.length));
         while (!deferredMain.isEmpty()) deferredMain.remove(0).run();
         assertFalse("Fresh frame after resume must unblank normally", primarySurface.isBlanked());
+
+        // Another window comes. Until its picture shows, a tap still names the one that was tapped.
+        decoder.decode(new WorkVideoDecoder.Frame(102L, 8L, "h264", 640, 480, 3000L, true,
+                1L, 3, idr.clone(), 0, idr.length));
+        deferredMain.remove(0).run();
+        assertTrue(primarySurface.isBlanked());
+        assertEquals(101L, controller.inputRouter().surfaceId());
+        assertEquals(7L, controller.inputRouter().surfaceIncarnation());
+        while (!deferredMain.isEmpty()) deferredMain.remove(0).run();
+        assertFalse(primarySurface.isBlanked());
+        assertEquals(102L, controller.inputRouter().surfaceId());
     }
 
     @Test

@@ -408,6 +408,27 @@ public interface WorkSessionBridge {
         return false;
     }
 
+    /**
+     * Whether the PC refused or ended the window's input, and now isn't the time to ask for it again.
+     */
+    default boolean isInputHeldBack() {
+        return false;
+    }
+
+    /** The person tapped the window in use or came back to it. That brings its input back. */
+    default boolean chooseWindow() {
+        return controlChannel("{\"op\":\"choose_window\"}");
+    }
+
+    /**
+     * What the person has to hear about keys and taps that didn't reach the PC: {@code lost},
+     * {@code tap} if none arrives before the window is tapped, or null.
+     */
+    @Nullable
+    default String typingNote() {
+        return null;
+    }
+
     /** True when a {@code Service::Clipboard} route is bound with clipboard-file read access. */
     default boolean isClipboardFilesReadLive() {
         return isConnected();

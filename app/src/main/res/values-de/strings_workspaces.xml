@@ -56,4 +56,6 @@
     <string name="ws_no_picture_answer">Nightjar kann die Antwort des PCs nicht nutzen, deshalb zeigt die Arbeitsstation kein Bild. Nightjar versucht es weiter. Kommt keins, aktualisiere Nightjar und die Streaming-App des PCs.</string>
     <string name="ws_no_picture_not_shown">Der PC sendet das Bild der Arbeitsstation, aber dieses Gerät kann es nicht zeigen. Aktualisiere Nightjar oder installiere es neu. Den Grund nennt sein Protokoll.</string>
     <string name="ws_no_picture_none_came">Die Arbeitsstation ist verbunden, aber vom PC kam noch kein Bild. Nightjar wartet weiter. Kommt keins, trenne die Verbindung und verbinde dich neu.</string>
+    <string name="ws_typing_lost">Vielleicht ist nicht alles, was du getippt oder angeklickt hast, beim PC angekommen. Prüfe es, bevor du weitermachst.</string>
+    <string name="ws_typing_tap">Was du tippst, kommt gerade nicht in diesem Fenster an. Tippe hinein, um weiterzumachen.</string>
 </resources>

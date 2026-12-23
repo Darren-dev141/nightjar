@@ -69,6 +69,10 @@ use crate::native_api;
 use crate::slab::{MutexSlab, lock};
 use crate::workspaces::WorkspaceRegistration;
 
+mod typing;
+use typing::Typing;
+pub use typing::TypingNote;
+
 static SESSIONS: MutexSlab<WorkSessionState> = MutexSlab::new();
 
 /// Bounded media drain caps so Java can only ever observe fresh workstation
@@ -480,6 +484,7 @@ struct WorkSessionState {
     window_failing: bool,
     /// Says why no picture shows.
     picture: PictureWatch,
+    typing: Typing,
     /// Goes to Java with the next poll.
     log: Vec<LogLine>,
     file_transfers: BTreeMap<u64, ManagedFile>,
@@ -797,6 +802,8 @@ impl WorkSessionState {
         self.layout_wanted = true;
         self.front_ended |= self.video_workspace || self.front.shows(window);
         self.front.ended(window);
+        drop(controller);
+        self.picture_ended(window, now);
     }
 
     fn poll_projection(&mut self, event: &str, service: Option<String>) -> PollProjection {
@@ -810,6 +817,7 @@ impl WorkSessionState {
         let old_layout_goes_on =
             self.picture.old_one_goes_on(now) && !self.layout_renewal.none_left(&controller);
         drop(controller);
+        let (input_held_back, typing_note) = self.settle_typing(now);
         let one_of_several = self.video.is_some() && !self.video_workspace;
         let (window_shown, windows) =
             (self.front.position().filter(|_| one_of_several)).unwrap_or_default();
@@ -827,6 +835,8 @@ impl WorkSessionState {
             window_shown,
             video_workspace: self.video.is_some() && self.video_workspace,
             negotiation_pending: channel_negotiation_pending(self),
+            input_held_back,
+            typing_note,
         }
     }
 
@@ -1105,6 +1115,11 @@ pub struct PollProjection {
     pub video_workspace: bool,
     #[serde(default)]
     pub negotiation_pending: bool,
+    /// The PC refused or ended the window's input, and now isn't the time to ask for it again.
+    #[serde(default)]
+    pub input_held_back: bool,
+    #[serde(default)]
+    pub typing_note: Option<TypingNote>,
 }
 
 /// Metadata for one encoded access unit drained into an Android decoder buffer.
@@ -1246,6 +1261,8 @@ enum ChannelOp {
     NextWindow,
     /// A window opened that isn't in the layout yet.
     FindWindow,
+    /// The person tapped the window in use or came back to it.
+    ChooseWindow,
     #[serde(rename = "begin_webauthn")]
     BeginWebAuthn,
     #[serde(rename = "stop_webauthn")]
@@ -1485,6 +1502,7 @@ pub fn open_session_with_binding(
         wanted_workspace: false,
         window_failing: false,
         picture: PictureWatch::default(),
+        typing: Typing::default(),
         log: Vec::new(),
         file_transfers: BTreeMap::new(),
         file_preparations: BTreeMap::new(),
@@ -1647,32 +1665,15 @@ pub fn focus_surface(
         .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
 }
 
-/// Queues and dispatches a HID keyboard event through `WindowController` and
-/// the live `work_input` TLS route when bound.
+/// Sends a HID keyboard event over the live `work_input` TLS route, or keeps it until there is one.
 pub fn send_key(handle: i64, code: u32, down: bool) -> Result<bool, String> {
     SESSIONS
-        .with(handle, |state| {
-            let id = {
-                let mut controller = lock(&state.controller);
-                if state.video.is_some()
-                    && !controller
-                        .focused()
-                        .is_some_and(|key| state.presented_surfaces.contains_key(&key))
-                {
-                    return Err("focused surface has not confirmed a rendered frame".to_owned());
-                }
-                controller
-                    .queue_key(code, down)
-                    .map_err(|err| format!("key input refused: {err:?}"))?
-            };
-            state.dispatch_input_id(id)?;
-            Ok(true)
-        })
+        .with(handle, |state| state.send_key(code, down).map(|()| true))
         .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
 }
 
-/// Queues and dispatches a pointer, touch, or stylus event targeting a surface
-/// through `WindowController` and the live `work_input` TLS route when bound.
+/// Sends a pointer, touch, or stylus event targeting a surface over the live `work_input` TLS
+/// route, or keeps it until there is one.
 pub fn send_pointer(handle: i64, input: PointerInput) -> Result<bool, String> {
     let surface = SurfaceKey::new(
         WindowId::new(input.window_id),
@@ -1684,17 +1685,9 @@ pub fn send_pointer(handle: i64, input: PointerInput) -> Result<bool, String> {
     };
     SESSIONS
         .with(handle, |state| {
-            if state.video.is_some() && !state.presented_surfaces.contains_key(&surface) {
-                return Err("target surface has not confirmed a rendered frame".to_owned());
-            }
-            let id = {
-                let mut controller = lock(&state.controller);
-                controller
-                    .queue_pointer(surface, view, input.x, input.y, input.action)
-                    .map_err(|err| format!("pointer input refused: {err:?}"))?
-            };
-            state.dispatch_input_id(id)?;
-            Ok(true)
+            state
+                .send_pointer(surface, view, (input.x, input.y), input.action)
+                .map(|()| true)
         })
         .ok_or_else(|| "unknown or closed Work session handle".to_owned())?
 }
@@ -1706,6 +1699,7 @@ pub fn send_pointer(handle: i64, input: PointerInput) -> Result<bool, String> {
 pub fn release_input(handle: i64) -> Result<ReleaseProjection, String> {
     SESSIONS
         .with(handle, |state| {
+            state.leave_typing(Instant::now());
             let (released_count, held_input_count) = {
                 let mut controller = lock(&state.controller);
                 let release = controller.emergency_release();
@@ -2166,13 +2160,7 @@ fn begin_video_locked(state: &mut WorkSessionState, workspace: bool) -> Result<(
         return Err("Work channel negotiation is already in progress".to_owned());
     }
     // Host listener refuses RWBN kind 5/6 while Service::Input is bound.
-    if let Some(input_route) = state.routes.input.take()
-        && let Some(channels) = state.channels.as_mut()
-    {
-        let mut controller = lock(&state.controller);
-        let _ = controller.emergency_release();
-        let _ = channels.stop(&mut controller, &input_route);
-    }
+    state.stop_input();
     state.video_revision = state.video_revision.saturating_add(1).max(1);
     let revision = state.video_revision;
     let window_end = state.capabilities.window_end;
@@ -2322,6 +2310,7 @@ fn finish_pending_video_reply(
             state
                 .front
                 .accepted(&lock(&state.controller), Instant::now());
+            state.windows_listed();
             if let Some(channels) = state.channels.as_mut() {
                 let mut controller = lock(&state.controller);
                 let _ = channels.sync(&mut controller);
@@ -2836,6 +2825,7 @@ fn retire_transport_for_resume(state: &mut WorkSessionState) {
 
 fn pause_for_resume(state: &mut WorkSessionState, deliberate: bool) -> PollProjection {
     retire_transport_for_resume(state);
+    state.leave_typing(Instant::now());
     {
         let mut controller = lock(&state.controller);
         if deliberate {
@@ -2893,6 +2883,8 @@ fn pause_for_resume(state: &mut WorkSessionState, deliberate: bool) -> PollProje
         window_shown: 0,
         video_workspace: false,
         negotiation_pending: false,
+        input_held_back: false,
+        typing_note: None,
     }
 }
 
@@ -3099,7 +3091,13 @@ pub fn poll_session(handle: i64) -> Result<PollProjection, String> {
                             match svc {
                                 Service::Playback => state.audio_playback_enabled = true,
                                 Service::Microphone => state.audio_mic_enabled = true,
-                                Service::Clipboard | Service::Input => {}
+                                Service::Clipboard => {}
+                                Service::Input => {
+                                    if !state.input_arrived(Instant::now()) {
+                                        let service = Some(service_str(svc).to_owned());
+                                        return Ok(state.poll_projection("stopped", service));
+                                    }
+                                }
                                 Service::WebAuthn => {
                                     let route = state.routes.webauthn.clone();
                                     if let (Some(channels), Some(route)) =
@@ -3118,6 +3116,8 @@ pub fn poll_session(handle: i64) -> Result<PollProjection, String> {
                         }
                         ChannelEvent::Stopped(route) => {
                             let svc = route.service();
+                            // An answer that came too late has a route that never was in use.
+                            let used = state.routes.input.as_ref() == Some(&route);
                             state.routes.clear_matching(&route);
                             match svc {
                                 Service::Playback => {
@@ -3136,6 +3136,9 @@ pub fn poll_session(handle: i64) -> Result<PollProjection, String> {
                                 }
                                 Service::Input => {
                                     let _ = lock(&state.controller).emergency_release();
+                                    if used {
+                                        state.input_ended(Instant::now());
+                                    }
                                 }
                                 Service::WebAuthn => {
                                     state.abort_web_authn_local(WebAuthnCancelReason::Disconnected);
@@ -3159,7 +3162,7 @@ pub fn poll_session(handle: i64) -> Result<PollProjection, String> {
                                     state.incoming_clipboard_image = None;
                                     state.incoming_clipboard_files.clear();
                                 }
-                                Service::Input => {}
+                                Service::Input => state.input_refused(Instant::now()),
                                 Service::WebAuthn => {
                                     state.abort_web_authn_local(WebAuthnCancelReason::Disconnected);
                                 }
@@ -3398,6 +3401,7 @@ pub fn control_channel(handle: i64, op_json: &str) -> Result<SessionSnapshotDto,
                         return Err("presented surface is not in the current snapshot".to_owned());
                     }
                     state.presented_surfaces.insert(key, revision);
+                    state.picture_shown(key);
                     if let Some(took) = state.picture.shown(Instant::now()) {
                         let line =
                             format!("first picture {} ms after the PC's yes", took.as_millis());
@@ -3422,13 +3426,8 @@ pub fn control_channel(handle: i64, op_json: &str) -> Result<SessionSnapshotDto,
                             SurfaceKey::new(WindowId::new(window), Incarnation::new(incarnation));
                         lock(&state.controller).focused() == Some(key)
                     };
-                    if stop_input
-                        && let Some(input_route) = state.routes.input.take()
-                        && let Some(channels) = state.channels.as_mut()
-                    {
-                        let mut controller = lock(&state.controller);
-                        let _ = controller.emergency_release();
-                        let _ = channels.stop(&mut controller, &input_route);
+                    if stop_input {
+                        state.stop_input();
                     }
                 }
                 ChannelOp::StopVideo => {
@@ -3450,6 +3449,7 @@ pub fn control_channel(handle: i64, op_json: &str) -> Result<SessionSnapshotDto,
                 }
                 ChannelOp::NextWindow => state.front.choose_next(Instant::now()),
                 ChannelOp::FindWindow => state.front.find_new(),
+                ChannelOp::ChooseWindow => state.choose_window(Instant::now()),
                 ChannelOp::BeginWebAuthn => {
                     let channels = state
                         .channels
@@ -4174,6 +4174,9 @@ pub fn send_pen(
             if !state.tablet_granted {
                 return Err("Tablet peripheral grant is required for pen input".to_owned());
             }
+            if state.keep_pen(target, &sample) {
+                return Ok(true);
+            }
             {
                 let controller = lock(&state.controller);
                 if controller.focused() != Some(target) {
@@ -4205,6 +4208,7 @@ pub fn send_pen(
 pub fn release_pen(handle: i64) -> Result<bool, String> {
     SESSIONS
         .with(handle, |state| {
+            state.pen_left();
             let Some(route) = state.routes.input.clone() else {
                 return Ok(false);
             };
@@ -6584,7 +6588,7 @@ mod tests {
         .clone()
     }
 
-    struct LoopbackFixture {
+    pub(super) struct LoopbackFixture {
         server_id: ClientIdentity,
         client_id: ClientIdentity,
         port: u16,
@@ -6628,7 +6632,7 @@ mod tests {
             }
         }
 
-        fn spawn_scripted(
+        pub(super) fn spawn_scripted(
             token: &str,
             generation: u64,
             script: impl FnOnce(ServerTransport) + Send + 'static,
@@ -6653,7 +6657,7 @@ mod tests {
             }
         }
 
-        fn open_params(
+        pub(super) fn open_params(
             &self,
             token: &str,
             generation: u64,
@@ -6677,7 +6681,7 @@ mod tests {
             }
         }
 
-        fn stop(mut self) {
+        pub(super) fn stop(mut self) {
             if let Some(close_tx) = self.close_tx.take() {
                 let _ = close_tx.send(());
             }
@@ -6687,7 +6691,10 @@ mod tests {
         }
     }
 
-    fn default_test_track(window: u64, incarnation: u64) -> nightjar_core::work_video::Track {
+    pub(super) fn default_test_track(
+        window: u64,
+        incarnation: u64,
+    ) -> nightjar_core::work_video::Track {
         nightjar_core::work_video::Track {
             window,
             incarnation,
@@ -7488,23 +7495,37 @@ mod tests {
             })
         );
 
-        // Forward key down and touch/stylus pointer down on the focused application surface.
+        // What is pressed before the PC takes input only waits.
         assert!(send_key(opened.handle, 0x04, true).unwrap());
-        assert!(
-            send_pointer(
-                opened.handle,
-                PointerInput {
-                    window_id: 100,
-                    incarnation: 1,
-                    view_width: 1280,
-                    view_height: 720,
-                    x: 320.0,
-                    y: 240.0,
-                    action: PointerAction::Down(1),
-                },
-            )
-            .unwrap()
-        );
+        let tap = PointerInput {
+            window_id: 100,
+            incarnation: 1,
+            view_width: 1280,
+            view_height: 720,
+            x: 320.0,
+            y: 240.0,
+            action: PointerAction::Down(1),
+        };
+        assert!(send_pointer(opened.handle, tap).unwrap());
+        let waiting = surface_snapshot(opened.handle).unwrap();
+        assert_eq!(waiting.held_input_count, 0);
+        SESSIONS
+            .with(opened.handle, |state| {
+                let mut controller = lock(&state.controller);
+                let app = SurfaceKey::new(WindowId::new(100), Incarnation::new(1));
+                let view = ViewSize {
+                    width: 1280,
+                    height: 720,
+                };
+                let press = PointerAction::Down(1);
+                for queued in [
+                    controller.queue_key(0x04, true),
+                    controller.queue_pointer(app, view, 320.0, 240.0, press),
+                ] {
+                    controller.dispatch(queued.unwrap()).unwrap();
+                }
+            })
+            .unwrap();
         let before_release = surface_snapshot(opened.handle).unwrap();
         assert_eq!(before_release.held_input_count, 2);
 
@@ -8129,7 +8150,7 @@ mod tests {
         fixture.stop();
     }
 
-    fn build_encrypted_rwvd_idr(
+    pub(super) fn build_encrypted_rwvd_idr(
         generation: u64,
         window: u64,
         incarnation: u64,
@@ -8525,7 +8546,8 @@ mod tests {
             .expect("drained idr");
         assert_eq!(drained.revision, meta.revision);
 
-        // B1: BeginInput and send_key MUST be refused until renderer confirms frame presentation!
+        // B1: BeginInput MUST be refused until renderer confirms frame presentation, and a key waits
+        // for it: the PC gets this one below, after the input.
         let begin_input_cmd = serde_json::json!({
             "op": "begin_input",
             "window": window_id,
@@ -8533,9 +8555,9 @@ mod tests {
         })
         .to_string();
         assert!(control_channel(opened.handle, &begin_input_cmd).is_err());
-        assert!(send_key(opened.handle, 0x04, true).is_err());
+        assert!(send_key(opened.handle, 0x04, true).unwrap());
 
-        // Confirm rendered presentation receipt -> BeginInput and send_key succeed!
+        // Confirm rendered presentation receipt -> BeginInput succeeds!
         let confirm_cmd = serde_json::json!({
             "op": "confirm_video_presented",
             "window": window_id,
@@ -8550,7 +8572,6 @@ mod tests {
         control_channel(opened.handle, &begin_input_cmd).expect("begin input after render");
         let bound_in = poll_until(opened.handle, "bound");
         assert_eq!(bound_in.service.as_deref(), Some("input"));
-        assert!(send_key(opened.handle, 0x04, true).unwrap());
 
         // 3. Negotiate playback audio + clipboard with file read/write.
         control_channel(

@@ -56,4 +56,6 @@
     <string name="ws_no_picture_answer">Nightjar nie może użyć odpowiedzi komputera, dlatego stacja robocza nie pokazuje obrazu. Próbuje dalej. Jeśli obraz się nie pojawi, zaktualizuj Nightjar i aplikację do strumieniowania na komputerze.</string>
     <string name="ws_no_picture_not_shown">Komputer wysyła obraz stacji roboczej, ale to urządzenie nie może go pokazać. Zaktualizuj Nightjar lub zainstaluj go ponownie. Przyczynę podają jego logi.</string>
     <string name="ws_no_picture_none_came">Stacja robocza jest połączona, ale z komputera nie dotarł jeszcze obraz. Nightjar czeka dalej. Jeśli obraz się nie pojawi, rozłącz się i połącz ponownie.</string>
+    <string name="ws_typing_lost">Część tego, co wpisano lub kliknięto, mogła nie dotrzeć do komputera. Sprawdź to, zanim przejdziesz dalej.</string>
+    <string name="ws_typing_tap">To, co piszesz, nie dociera teraz do tego okna. Dotknij go, aby kontynuować.</string>
 </resources>

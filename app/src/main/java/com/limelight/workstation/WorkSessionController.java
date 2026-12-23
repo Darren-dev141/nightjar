@@ -202,8 +202,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
     private boolean videoBound;
     private volatile boolean videoHostStopped;
     private boolean inputRequested;
-    private boolean inputHostStopped;
-    private boolean inputHostRefused;
     private boolean playbackRequested;
     private boolean clipboardRequested;
     private boolean lastClipboardRead;
@@ -846,13 +844,12 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
     }
 
-    /** Clears non-refused host-stopped input latch when the user focuses or taps the surface. */
+    /** Brings an input back that the PC refused or ended, when the user focuses or taps the surface. */
     public void onUserSurfaceInteraction() {
         if (released || paused || manualInputReleased || state.isInputReleased()) return;
-        if (inputHostStopped && !inputHostRefused) {
-            inputHostStopped = false;
-            inputRequested = false;
-            if (bridge.isConnected()) syncLiveMediaGrants();
+        if (bridge.isConnected() && bridge.isInputHeldBack()) {
+            bridge.chooseWindow();
+            syncLiveMediaGrants();
         }
     }
 
@@ -1007,7 +1004,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     primary.setSurfaceTarget(0L, 0L, 0, 0);
                 }
             }
-            if (window == 0L || inputRouter.surfaceId() == window) {
+            if (!soon && (window == 0L || inputRouter.surfaceId() == window)) {
                 inputRouter.setSurface(0L, 0L, 0, 0);
             }
             if (presentation != null) {
@@ -1697,11 +1694,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
             } else {
                 releasedByFocusLoss = false;
             }
-        } else if (!manualInputReleased && !state.isInputReleased()
-                && inputHostStopped && !inputHostRefused) {
-            inputHostStopped = false;
-            inputRequested = false;
-            if (bridge.isConnected()) syncLiveMediaGrants();
+        } else {
+            onUserSurfaceInteraction();
         }
         maybeFlushPendingClipboardFileOp();
     }
@@ -1723,8 +1717,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
         else inputRouter.takeInput();
         videoHostStopped = false;
         inputRequested = false;
-        inputHostStopped = false;
-        inputHostRefused = false;
+        if (bridge.isConnected() && bridge.isInputHeldBack()) bridge.chooseWindow();
         playbackRequested = false;
         clipboardRequested = false;
         lastClipboardRead = false;
@@ -3101,8 +3094,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
             videoBound = true;
             // Installing a new VideoLease retires prior input/playback/clipboard consents on host.
             inputRequested = false;
-            inputHostStopped = false;
-            inputHostRefused = false;
             playbackRequested = false;
             clipboardRequested = false;
             clipboardHostStopped = false;
@@ -3140,8 +3131,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
         if ("bound".equals(event) && "input".equals(service)) {
             inputRequested = true;
-            inputHostStopped = false;
-            inputHostRefused = false;
         }
         if ("bound".equals(event) && "clipboard".equals(service)) {
             clipboardHostStopped = false;
@@ -3162,12 +3151,9 @@ public final class WorkSessionController implements WorkHostState.Listener {
             }
         }
         if ((isStopped || isRefused) && "input".equals(service)) {
+            // The native session let go of everything on the PC and says when to ask again. What is
+            // held down here stays: releaseInput would end the sound and the picture's proof too.
             inputRequested = false;
-            inputHostStopped = true;
-            if (isRefused) {
-                inputHostRefused = true;
-            }
-            inputRouter.releaseHeldInput();
         }
         if ("bound".equals(event) && "microphone".equals(service)) {
             microphoneBound = true;
@@ -3221,6 +3207,16 @@ public final class WorkSessionController implements WorkHostState.Listener {
         return noWindow ? str("ws_no_window", "No window open in Work") : null;
     }
 
+    @Nullable
+    private String whatWasLost(@Nullable String typingNote) {
+        if ("lost".equals(typingNote)) {
+            return str("ws_typing_lost",
+                    "Some of what you typed or clicked may not have reached the PC.");
+        }
+        return "tap".equals(typingNote)
+                ? str("ws_typing_tap", "Your typing doesn’t reach this window right now.") : null;
+    }
+
     private void syncLiveMediaGrants() {
         if (released || paused) return;
         boolean attached = bridge.isConnected() && state.hasAttachment()
@@ -3229,6 +3225,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (boundPrimarySurface != null) {
             boundPrimarySurface.setBlankMessage(attached ? whyBlank(bridge.noPicture(), noWindow)
                     : null);
+            boolean types = attached && state.grants().control && !state.isInputReleased();
+            boundPrimarySurface.setTypingNote(types ? whatWasLost(bridge.typingNote()) : null);
         }
         WorkWindowSwitcher switcher = host.windowSwitcher();
         if (switcher != null) {
@@ -3259,8 +3257,9 @@ public final class WorkSessionController implements WorkHostState.Listener {
         }
 
         // 2. Focused presented surface input negotiation (BeginInput) — only after rendered frame.
-        if (attached && !noWindow && !inputReleased && state.grants().control && !inputHostStopped
-                && !inputRequested && !bridge.isInputLive() && !bridge.isNegotiationInFlight()) {
+        if (attached && !noWindow && !inputReleased && state.grants().control
+                && !bridge.isInputHeldBack() && !inputRequested && !bridge.isInputLive()
+                && !bridge.isNegotiationInFlight()) {
             long[] target = resolvePresentedInputTarget();
             if (target != null) {
                 bridge.focusSurface(target[0], target[1]);
@@ -3672,8 +3671,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
         videoBound = false;
         videoHostStopped = false;
         inputRequested = false;
-        inputHostStopped = false;
-        inputHostRefused = false;
         presentedWindow = 0L;
         presentedIncarnation = 0L;
         presentedRevision = 0L;

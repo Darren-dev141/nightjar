@@ -979,6 +979,11 @@ public class JniWorkSessionBridgeTest {
         int before = nativeBridge.pointerCount;
         bridge.sendPointer(WorkSessionBridge.INPUT_DOWN, 99, 1f, 1f, 1, 1f);
         assertEquals(before, nativeBridge.pointerCount);
+
+        // On the picture from before the last list. The native session has to hear of it.
+        bridge.sendPointer(WorkSessionBridge.INPUT_DOWN, 7L, 4L, 40f, 60f, 1, 1f);
+        assertEquals(before + 1, nativeBridge.pointerCount);
+        assertEquals(4L, nativeBridge.pointerIncarnation);
     }
 
     @Test public void releaseInputAndSnapshotCommandsForwardToNative() throws Exception {
@@ -1270,6 +1275,29 @@ public class JniWorkSessionBridgeTest {
         assertNull(bridge.noPicture());
     }
 
+    @Test public void theNativeSessionSaysWhenToAskForTheInputAndWhatWasLost() throws Exception {
+        RecordingNative nativeBridge = new RecordingNative();
+        nativeBridge.surfacesReply = "{\"ok\":" + SNAPSHOT_WITH_SURFACES + "}";
+        nativeBridge.controlReply = "{\"ok\":" + SNAPSHOT_WITH_SURFACES + "}";
+        JniWorkSessionBridge bridge = new JniWorkSessionBridge(endpoint(), true, nativeBridge);
+        assertTrue(bridge.attach(ticket(), new byte[]{1}));
+        nativeBridge.pollReply = "{\"ok\":{\"event\":\"none\",\"input_held_back\":true,"
+                + "\"typing_note\":\"tap\"}}";
+        bridge.pollTransportEvent();
+        assertTrue(bridge.isInputHeldBack());
+        assertEquals("tap", bridge.typingNote());
+
+        assertTrue(bridge.chooseWindow());
+        assertEquals("{\"op\":\"choose_window\"}", nativeBridge.controlJson);
+        assertFalse("asks at once", bridge.isInputHeldBack());
+
+        nativeBridge.pollReply = "{\"ok\":{\"event\":\"none\",\"input_held_back\":false,"
+                + "\"typing_note\":null}}";
+        bridge.pollTransportEvent();
+        assertFalse(bridge.isInputHeldBack());
+        assertNull(bridge.typingNote());
+    }
+
     @Test public void wheelPenCapabilitiesClipboardImageMicrophoneAndFilesForwardStrictly()
             throws Exception {
         RecordingNative nativeBridge = new RecordingNative();
@@ -1481,7 +1509,8 @@ public class JniWorkSessionBridgeTest {
             assertEquals("Scratch buffer must be zeroed even on malformed envelope", 0, b);
         }
 
-        // M1: High-bit 64-bit wheel and pen surface/incarnation IDs pass explicitly; mismatched drops!
+        // M1: High-bit 64-bit wheel and pen surface/incarnation IDs pass explicitly; mismatched wheel
+        // drops, and a mismatched pen never passes for the window's present picture.
         bridge.pollSurfaces();
         bridge.sendWheel(h1, max, 10, 20, 0, -120);
         assertEquals(h1, nativeBridge.wheelWindow);
@@ -1490,11 +1519,10 @@ public class JniWorkSessionBridgeTest {
         assertEquals(h1, nativeBridge.penWindow);
         assertEquals(max, nativeBridge.penIncarnation);
         int wheelBefore = nativeBridge.wheelCount;
-        int penBefore = nativeBridge.penCount;
         bridge.sendWheel(h1, h2, 10, 20, 0, -120);
         bridge.sendPen(WorkSessionBridge.INPUT_DOWN, h1, h2, 15f, 25f, 0.5f, 5, -5, 1, 1);
         assertEquals("Mismatched wheel incarnation must be dropped", wheelBefore, nativeBridge.wheelCount);
-        assertEquals("Mismatched pen incarnation must be dropped", penBefore, nativeBridge.penCount);
+        assertEquals(h2, nativeBridge.penIncarnation);
 
         // H10: Native download fd handoff is required and delegates cleanly.
         assertTrue(bridge.requiresCommittedDownloadFd());
