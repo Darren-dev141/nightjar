@@ -361,6 +361,15 @@ impl Hosts {
                     self.art_used.insert(texture.id(), frame);
                     self.art_landed = true;
                 }
+                Event::AutomaticArt { id, app, image } => {
+                    let shown = self.automatic.as_mut();
+                    if let Some(shown) = shown.filter(|a| (a.host, a.app) == (id, app)) {
+                        let linear = egui::TextureOptions::LINEAR;
+                        shown.art = image.map_or(Art::Missing, |image| {
+                            Art::Ready(ctx.load_texture("automatic-art", image, linear))
+                        });
+                    }
+                }
                 Event::HeroArt {
                     id,
                     app,

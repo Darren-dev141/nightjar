@@ -93,16 +93,18 @@ non-commercial use under the Twitch Developer Services Agreement.
 
 <a id="choose-picture"></a>
 
-**Choosing a picture yourself.** On Android, **Choose picture** in a game's
-options gives it another cover, **Desktop** and Steam Big Picture too. The
-options open with a long press on the game's card, or from its page.
+**Choosing a picture yourself.** **Choose picture** in a game's options gives it
+another cover, **Desktop** and Steam Big Picture too. The options open with a
+long press or a right click on the game's card, or from its page. LG TVs and
+Apple TV do not have it; they show a cover chosen on the PC.
 
 - **Automatic** is the cover as described above: the PC's own, else the one
   SteamGridDB has, else Nightjar's tile.
 - **Nightjar's tile** shows the game's name in Nightjar's own look. It is
   offered where Automatic shows a picture.
 - **From this device** takes one of your pictures. Nightjar keeps a copy the
-  size of a cover, without the place a photo was taken at. TVs do not offer it.
+  size of a cover, without the place a photo was taken at. Android TV does not
+  offer it.
 - **SteamGridDB** lists every cover it has for the game, with your own key.
   **Search for another game** helps when the name found the wrong one or none.
 

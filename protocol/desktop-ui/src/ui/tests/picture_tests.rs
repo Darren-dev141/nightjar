@@ -1,0 +1,287 @@
+//! "Choose picture" as it is used: the way to it, what has the focus, and what the app is told.
+
+use std::time::{Duration, Instant};
+
+use nightjar_policy::console::pictures::{Chosen, PcApp};
+
+use super::demo::PLAYED_GAME;
+use super::*;
+use crate::cover_choice::tests::{Fake, covers, games, steam_game};
+use crate::cover_choice::{CoverChoice, Listing, PickFailed, Picked, SearchState};
+use crate::ui::dialogs::picture_of;
+
+const LIBRARY_PC: &str = "demo-Living Room PC";
+
+/// The page of a game of the demo.
+fn page(app: u32, fake: Option<&Arc<Fake>>) -> Frames {
+    let mut f = demo_frames(vec2(1280.0, 800.0));
+    f.l.covers = fake.map(Fake::service);
+    let host = f.hosts.list[0].id;
+    f.l.go(Screen::Game { host, app });
+    f.settle();
+    f.settle();
+    f
+}
+
+/// Its dialog, opened from the page's options. The page behind the menu has a row of that name, too.
+fn opened(mut f: Frames) -> Frames {
+    click_text(&mut f, "Options");
+    let entry = f.placed.iter().rfind(|(t, ..)| t == "Choose picture");
+    let at = entry.expect("the menu offers it").1.center();
+    f.click_at(at, egui::PointerButton::Primary);
+    f
+}
+
+fn choice(f: &Frames) -> &CoverChoice {
+    match &f.l.dialog {
+        Dialog::Picture(choice) => choice,
+        _ => panic!("the dialog is not open: {:?}", f.drawn),
+    }
+}
+
+/// Frames until `there`, as the app's waker brings them.
+fn until(f: &mut Frames, there: impl Fn(&CoverChoice) -> bool) {
+    let started = Instant::now();
+    while !there(choice(f)) {
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", f.drawn);
+        std::thread::sleep(Duration::from_millis(1));
+        f.frame(Vec::new());
+    }
+    f.settle();
+}
+
+/// What the app was told to show: the dialog's number, the copies it counts for and the pick.
+fn picks(commands: Vec<Command>) -> Vec<(u64, Vec<PcApp>, Picked)> {
+    let picks = commands.into_iter().filter_map(|command| match command {
+        Command::ChoosePicture {
+            ask,
+            copies,
+            picked,
+        } => Some((ask, copies, picked)),
+        _ => None,
+    });
+    picks.collect()
+}
+
+/// Its PC names the game's Steam number, which SteamGridDB knows.
+fn found() -> Arc<Fake> {
+    Fake::new([steam_game(5, "Open World"), covers(0..12, 12)])
+}
+
+#[test]
+fn it_opens_on_what_shows_now_and_lists_the_games_covers() {
+    let mut f = opened(page(PLAYED_GAME, Some(&found())));
+    assert!(focus_shows(&f, "Automatic"));
+    until(&mut f, |c| c.listing == Listing::Covers);
+    for text in [
+        "Open World \u{b7} Only on this device",
+        "Nightjar’s tile",
+        "From this device",
+        "SteamGridDB",
+        "Open World (2020)",
+        "Search for another game",
+    ] {
+        assert!(shows(&f, text), "{text}: {:?}", f.drawn);
+    }
+    assert!(focus_shows(&f, "Automatic"), "the covers take no focus");
+    // Down through the row to the covers; the picked one's whole picture is asked for.
+    f.press(Key::ArrowDown);
+    assert!(focus_shows(&f, "Search for another game"));
+    f.press(Key::ArrowDown);
+    let picked = picks(f.press(Key::Enter));
+    let url = "https://cdn2.steamgriddb.com/grid/0.png".to_owned();
+    assert_eq!(picked.len(), 1);
+    assert_eq!(picked[0].2, Picked::Cover { id: 0, url });
+}
+
+#[test]
+fn a_pick_goes_out_once_and_the_dialog_stays_until_it_shows() {
+    let mut f = opened(page(PLAYED_GAME, Some(&found())));
+    f.press(Key::ArrowRight);
+    assert!(focus_shows(&f, "Nightjar’s tile"));
+    let mut sent = picks(f.press(Key::Enter));
+    let (ask, copies, picked) = sent.remove(0);
+    assert_eq!((sent.len(), picked), (0, Picked::OwnTile));
+    assert_eq!(copies.len(), 1);
+    assert_eq!(
+        (&*copies[0].host, copies[0].app_id, &*copies[0].install_id),
+        (LIBRARY_PC, PLAYED_GAME, "install-2")
+    );
+    assert!(picks(f.press(Key::Enter)).is_empty(), "one at a time");
+
+    assert!(f.l.picture_wanted(ask) && !f.l.picture_wanted(ask + 1));
+    f.l.picture_answered(ask + 1, Ok(()));
+    assert_eq!(choice(&f).picked, Some(Picked::OwnTile), "not its answer");
+    f.l.picture_answered(ask, Err(Some(PickFailed::Kept)));
+    f.settle();
+    assert!(shows(&f, "The choice could not be saved."));
+    assert_eq!(picks(f.press(Key::Enter)).len(), 1);
+    // Nobody chose a file after all.
+    f.l.picture_answered(ask, Err(None));
+    f.settle();
+    assert!(!shows(&f, "The choice could not be saved."));
+    assert!(!f.l.picture_wanted(ask), "nothing is on its way");
+    f.l.picture_answered(ask, Ok(()));
+    assert!(f.no_dialog());
+
+    // Closed while its picture loads: nothing is chosen any more.
+    let mut f = opened(f);
+    let ask = choice(&f).ask;
+    f.press(Key::ArrowRight);
+    assert_eq!(picks(f.press(Key::Enter)).len(), 1);
+    assert!(f.l.picture_wanted(ask));
+    f.press(Key::Escape);
+    assert!(f.no_dialog() && !f.l.picture_wanted(ask));
+}
+
+#[test]
+fn the_picture_chosen_before_comes_first_and_automatic_says_what_it_brings() {
+    let mut f = page(PLAYED_GAME, Some(&found()));
+    let chosen = |picture: &str| {
+        Arc::new(vec![Chosen {
+            app: PcApp {
+                host: LIBRARY_PC.into(),
+                install_id: "install-2".into(),
+                ..PcApp::default()
+            },
+            picture: (!picture.is_empty()).then(|| picture.to_owned()),
+        }])
+    };
+    f.hosts.list[0].chosen = chosen("0a0b0c0d-0000-8000-8000-000000000001");
+    let mut f = opened(f);
+    assert!(focus_shows(&f, "Chosen picture"));
+    // What Automatic would show is asked for beside it, at the version the PC has.
+    let host = f.hosts.list[0].id;
+    let asked = f.settle().into_iter().any(|command| {
+        matches!(command, Command::RequestAutomaticArt { host: h, app, version }
+            if (h, app, version.as_str()) == (host, PLAYED_GAME as i32, "1"))
+    });
+    assert!(asked);
+    assert!(!shows(&f, "Nightjar’s tile"), "not known yet");
+    let cover = f.hosts.list[0].art[&(PLAYED_GAME as i32)].clone();
+    f.hosts.automatic_art = Some((host, PLAYED_GAME as i32, cover));
+    f.settle();
+    assert!(shows(&f, "Nightjar’s tile"));
+    assert!(picks(f.press(Key::Enter)).is_empty() && f.no_dialog());
+
+    // Nightjar's own tile, chosen: it has the focus, although Automatic is unknown again.
+    f.hosts.list[0].chosen = chosen("");
+    f.hosts.automatic_art = None;
+    let f = opened(f);
+    assert!(focus_shows(&f, "Nightjar’s tile"));
+    assert!(!shows(&f, "Chosen picture"));
+}
+
+/// Where Automatic shows Nightjar's own tile, that is no second choice, and an entry that is no game
+/// waits for a search.
+#[test]
+fn an_entry_without_a_cover_has_one_tile() {
+    let fake = Fake::new([games(&[(9, "Desktop Quest")])]);
+    let mut f = page(1000, Some(&fake));
+    Arc::make_mut(&mut f.hosts.list[0].art).insert(1000, Art::Missing);
+    let mut f = opened(f);
+    until(&mut f, |c| c.listing != Listing::Searching);
+    assert!(shows(&f, "Automatic") && !shows(&f, "Nightjar’s tile"));
+    assert!(shows(&f, "Search for a game"));
+    assert_eq!(fake.asked(), ["/search/autocomplete/Desktop"]);
+}
+
+#[test]
+fn a_search_leads_back_to_its_row() {
+    let fake = found();
+    let mut f = opened(page(PLAYED_GAME, Some(&fake)));
+    until(&mut f, |c| c.listing == Listing::Covers);
+    click_text(&mut f, "Search for another game");
+    f.frame(vec![egui::Event::Text(" 3".into())]);
+    fake.reply(games(&[(3, "Space Haven")]));
+    f.press(Key::Enter);
+    let listed = |c: &CoverChoice| c.search.as_ref().unwrap().state == SearchState::Listed;
+    until(&mut f, listed);
+    assert_eq!(fake.asked()[2..], ["/search/autocomplete/Open%20World%203"]);
+    f.press(Key::ArrowDown);
+    assert!(focus_shows(&f, "Space Haven (2020)"));
+    f.press(Key::Escape);
+    assert!(choice(&f).search.is_none());
+    assert!(focus_shows(&f, "Search for another game"));
+
+    // The game picked there: its covers, and the focus on the row that names it.
+    f.press(Key::Enter);
+    fake.reply(covers(0..3, 3));
+    f.press(Key::ArrowDown);
+    f.press(Key::Enter);
+    until(&mut f, |c| c.covers.len() == 3);
+    assert!(focus_shows(&f, "Space Haven (2020)"));
+    f.press(Key::Escape);
+    assert!(f.no_dialog());
+}
+
+#[test]
+fn the_way_to_the_key_comes_back_to_the_dialog() {
+    let fake = found();
+    fake.key.lock().unwrap().clear();
+    let mut f = opened(page(PLAYED_GAME, Some(&fake)));
+    click_text(&mut f, "Add the key");
+    f.settle();
+    assert!(f.l.screen == Screen::Settings && f.no_dialog());
+    assert!(shows(&f, "SteamGridDB API key"), "{:?}", f.drawn);
+    // Back without a key: nothing opens.
+    f.l.back(&mut Vec::new(), false);
+    f.settle();
+    assert!(matches!(f.l.screen, Screen::Game { .. }) && f.no_dialog());
+
+    let mut f = opened(f);
+    click_text(&mut f, "Add the key");
+    f.settle();
+    *fake.key.lock().unwrap() = "key".into();
+    f.l.back(&mut Vec::new(), false);
+    f.settle();
+    assert!(matches!(f.l.screen, Screen::Game { .. }));
+    until(&mut f, |c| c.listing == Listing::Covers);
+}
+
+#[test]
+fn it_is_offered_where_covers_can_be_had() {
+    let mut f = page(PLAYED_GAME, None);
+    click_text(&mut f, "Options");
+    assert!(!shows(&f, "Choose picture"));
+    let mut f = page(PLAYED_GAME, Some(&found()));
+    f.l.tv = true;
+    f.settle();
+    click_text(&mut f, "Options");
+    assert!(!shows(&f, "Choose picture"));
+    // From the menu of a cover, too.
+    f.l.tv = false;
+    let host = f.hosts.list[0].id;
+    f.l.go(Screen::AllGames);
+    let game = GameTarget::Library {
+        app: PLAYED_GAME,
+        favourite: false,
+    };
+    f.l.ask(Dialog::GameMenu { host, game });
+    f.settle();
+    click_text(&mut f, "Choose picture");
+    assert_eq!(choice(&f).of.title, "Open World");
+}
+
+/// One card stands for a game on several PCs: the choice counts for all of them, and from a PC's own
+/// list for that PC alone.
+#[test]
+fn a_choice_counts_for_the_copies_the_card_stands_for() {
+    let mut f = page(PLAYED_GAME, None);
+    let mut other = f.hosts.list[0].library().unwrap().games[2].clone();
+    (other.app_id, other.install_id) = (5, "other".into());
+    let studio = f.hosts.list[1].native.library.as_mut().unwrap();
+    Arc::make_mut(studio).games.push(other);
+    let sources: Vec<Source<'_>> = f.hosts.list.iter().map(Source::of).collect();
+    let copies = |only_here| -> Vec<(String, u32)> {
+        let game = GameTarget::Library {
+            app: PLAYED_GAME,
+            favourite: false,
+        };
+        let of = picture_of(&f.hosts.list[0], game, &sources, only_here).unwrap();
+        of.copies.into_iter().map(|c| (c.host, c.app_id)).collect()
+    };
+    let here = (LIBRARY_PC.to_owned(), PLAYED_GAME);
+    assert_eq!(copies(true), std::slice::from_ref(&here));
+    assert_eq!(copies(false), [here, ("demo-Studio PC".to_owned(), 5)]);
+}

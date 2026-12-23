@@ -322,6 +322,17 @@ fn a_game_carries_the_players_marks_and_its_kept_cover() {
     let path = store.art_path("u1", 7, "v1");
     assert!(crate::hosts::keep_cover(&path, b"picture"));
     assert_eq!(show()["cover"], path.to_str().unwrap());
+
+    // What was chosen for it on this device shows here too.
+    let pictures = ChosenPictures::open(store.dir());
+    let Ok(Choice::Picture(name)) = pictures.choose(mark("u1").into(), Some(b"chosen")) else {
+        panic!("no picture");
+    };
+    assert_eq!(show()["cover"], pictures.path(&name).to_str().unwrap());
+    pictures.choose(mark("u1").into(), None).unwrap();
+    assert_eq!(show()["cover"], Value::Null, "Nightjar's own tile");
+    pictures.automatic(&mark("u1").into()).unwrap();
+    assert_eq!(show()["cover"], path.to_str().unwrap());
 }
 
 #[test]

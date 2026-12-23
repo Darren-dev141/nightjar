@@ -1,6 +1,8 @@
 //! Box art: the workers that load covers, the size each is kept at, and dropping the ones out of sight.
 
 use super::*;
+use nightjar_core::console::pictures::ChosenPictures;
+use nightjar_core::http::is_placeholder_box_art;
 use nightjar_desktop_ui::cover_queue::CoverQueue;
 
 /// The largest a cover is drawn, in points: the game page's. Every card, Home's hero and a PC's
@@ -35,7 +37,7 @@ pub use nightjar_desktop_ui::hosts_model::covers_noted;
 
 impl Hosts {
     /// As [`Self::spawn`], for a cover: on one of the few threads covers load on.
-    fn load_art(&self, work: impl FnOnce() -> Option<Event> + Send + 'static) {
+    pub(super) fn load_art(&self, work: impl FnOnce() -> Option<Event> + Send + 'static) {
         if cfg!(feature = "demo-library") {
             return;
         }
@@ -53,6 +55,9 @@ impl Hosts {
     /// version ([`Host::cover_version`], empty when the PC gives none); a new one fetches again,
     /// and none keeps the cover that is known. At most [`ART_WORKERS`] covers load at once.
     pub fn request_art(&mut self, id: u64, app: i32, version: &str, store: &Store) {
+        if is_chosen(version) {
+            return self.request_chosen_art(id, app, version, store);
+        }
         let Some(identity) = self.identity.clone() else {
             return;
         };
@@ -70,54 +75,15 @@ impl Hosts {
         let files = self.art_files.clone();
         let scale = self.art_scale;
         self.load_art(move || {
-            let cached = std::fs::read(&cache).ok().and_then(|bytes| {
-                if nightjar_core::http::is_placeholder_box_art(&bytes) {
-                    Some((bytes, None))
-                } else if let Some(image) = decode_image(&bytes) {
-                    Some((bytes, Some(image)))
-                } else {
-                    let _ = std::fs::remove_file(&cache);
-                    None
-                }
-            });
-            let (bytes, decoded) = match (cached, record) {
-                (Some((bytes, image)), _) => (Some(bytes), image),
-                (None, None) => return Some(Event::ArtAway { id, app, version }),
-                (None, Some(record)) => match client_for(&identity, &record, &record.address)
-                    .and_then(|c| c.box_art(app).map_err(|e| e.to_string()))
-                {
-                    Ok(bytes) => {
-                        let decoded = if nightjar_core::http::is_placeholder_box_art(&bytes) {
-                            None
-                        } else if let Some(image) = decode_image(&bytes) {
-                            Some(image)
-                        } else {
-                            eprintln!("nightjar: box art for app {app}: invalid image data");
-                            return Some(Event::ArtFailed { id, app, version });
-                        };
-                        if keep_cover(&cache, &bytes) {
-                            files
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                .saved(&cache, app);
-                        }
-                        (Some(bytes), decoded)
-                    }
-                    // Hosts answer 404 for apps without art.
-                    Err(e) if e.starts_with("not found") => (None, None),
-                    Err(e) => {
-                        eprintln!("nightjar: box art for app {app}: {e}");
-                        return Some(Event::ArtFailed { id, app, version });
-                    }
-                },
+            let (bytes, decoded) = match pc_cover(&identity, record.as_ref(), &cache, &files, app) {
+                PcCover::Here(bytes, image) => (bytes, image),
+                PcCover::Away => return Some(Event::ArtAway { id, app, version }),
+                PcCover::Failed => return Some(Event::ArtFailed { id, app, version }),
             };
             // The PC's own cover wins; SteamGridDB's only stands in for none (a 404 or the
             // placeholder, never a failed load), fetched on its own worker and landing as a later
             // cover of the same version.
-            let real = bytes
-                .as_deref()
-                .is_some_and(|b| !nightjar_core::http::is_placeholder_box_art(b));
-            if let Some(fallback) = fallback.filter(|_| !real) {
+            if let Some(fallback) = fallback.filter(|_| decoded.is_none()) {
                 return fallback.fill(id, app, version, scale, bytes);
             }
             let (image, prepared, sized) = match decoded {
@@ -276,6 +242,7 @@ impl Hosts {
     /// point than the window has now.
     fn sharpen_covers(&mut self, store: &Store) {
         let scale = self.art_scale;
+        let chosen = ChosenPictures::open(store.dir());
         let mut jobs = Vec::new();
         for host in &mut self.list {
             let updates: Vec<_> = host
@@ -296,22 +263,23 @@ impl Hosts {
             for (app, version) in updates {
                 // Taken as sized for the new scale from here, so it is asked for once.
                 art_sized.insert(app, scale);
-                jobs.push((
-                    host.id,
-                    app,
-                    version.clone(),
-                    store.art_path(&host.record.unique_id, app, &version),
-                ));
+                let file = if is_chosen(&version) {
+                    chosen.path(&version)
+                } else {
+                    store.art_path(&host.record.unique_id, app, &version)
+                };
+                jobs.push((host.id, app, version, file));
             }
         }
         for (id, app, version, cache) in jobs {
             // A cover SteamGridDB filled in has no file of the PC's: its worker sizes it again.
-            let fallback = self.get(id).and_then(|host| self.cover_fallback(host, app));
+            let fallback = self
+                .get(id)
+                .filter(|_| !is_chosen(&version))
+                .and_then(|host| self.cover_fallback(host, app));
             self.load_art(move || {
                 let file = std::fs::read(&cache).ok();
-                let real = file
-                    .as_deref()
-                    .is_some_and(|b| !nightjar_core::http::is_placeholder_box_art(b));
+                let real = file.as_deref().is_some_and(|b| !is_placeholder_box_art(b));
                 if let Some(fallback) = fallback.filter(|_| !real) {
                     fallback.sharpen(id, app, version, scale);
                     return None;
@@ -467,10 +435,70 @@ impl ArtPool {
     }
 }
 
+/// What a PC has for a cover.
+pub(super) enum PcCover {
+    /// The file, none when the PC has none for the app, and the picture in it, none when it is only
+    /// the PC's stand-in.
+    Here(Option<Vec<u8>>, Option<egui::ColorImage>),
+    /// It is not on this device, and the PC is away.
+    Away,
+    /// The PC gave no good answer.
+    Failed,
+}
+
+/// The PC's cover of `app`: the file `cache`, else what the PC sends where `record` says how to
+/// reach it, which is then kept there.
+pub(super) fn pc_cover(
+    identity: &Arc<ClientIdentity>,
+    record: Option<&HostRecord>,
+    cache: &std::path::Path,
+    files: &Mutex<crate::config::ArtFiles>,
+    app: i32,
+) -> PcCover {
+    if let Ok(bytes) = std::fs::read(cache) {
+        if is_placeholder_box_art(&bytes) {
+            return PcCover::Here(Some(bytes), None);
+        }
+        if let Some(image) = decode_image(&bytes) {
+            return PcCover::Here(Some(bytes), Some(image));
+        }
+        let _ = std::fs::remove_file(cache);
+    }
+    let Some(record) = record else {
+        return PcCover::Away;
+    };
+    let bytes = match client_for(identity, record, &record.address)
+        .and_then(|c| c.box_art(app).map_err(|e| e.to_string()))
+    {
+        Ok(bytes) => bytes,
+        // Hosts answer 404 for apps without art.
+        Err(e) if e.starts_with("not found") => return PcCover::Here(None, None),
+        Err(e) => {
+            eprintln!("nightjar: box art for app {app}: {e}");
+            return PcCover::Failed;
+        }
+    };
+    let image = if is_placeholder_box_art(&bytes) {
+        None
+    } else if let Some(image) = decode_image(&bytes) {
+        Some(image)
+    } else {
+        eprintln!("nightjar: box art for app {app}: invalid image data");
+        return PcCover::Failed;
+    };
+    if keep_cover(cache, &bytes) {
+        files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .saved(cache, app);
+    }
+    PcCover::Here(Some(bytes), image)
+}
+
 /// An app's cover from its box art bytes. A host's grey placeholder is no cover, so the card shows the title.
 pub(super) fn art_image(bytes: Option<Vec<u8>>) -> Option<egui::ColorImage> {
     bytes
-        .filter(|b| !nightjar_core::http::is_placeholder_box_art(b))
+        .filter(|b| !is_placeholder_box_art(b))
         .and_then(|b| decode_image(&b))
 }
 
@@ -524,28 +552,45 @@ pub(super) fn cover_size(size: [usize; 2], scale: f32) -> Option<[usize; 2]> {
 /// was made smaller. Its pixels are already multiplied by their alpha, which is what resampling
 /// wants: a clear pixel's colour does not bleed into the ones beside it.
 pub(super) fn cover_sized(image: egui::ColorImage, scale: f32) -> (egui::ColorImage, Option<f32>) {
-    let Some([w, h]) = cover_size(image.size, scale) else {
-        return (image, None);
-    };
+    let small = cover_size(image.size, scale).and_then(|size| shrunk(&image, size));
+    match small {
+        Some(small) => (small, Some(scale)),
+        None => (image, None),
+    }
+}
+
+fn shrunk(image: &egui::ColorImage, [w, h]: [usize; 2]) -> Option<egui::ColorImage> {
     let [from_w, from_h] = image.size;
     let bytes: Vec<u8> = image
         .pixels
         .iter()
         .flat_map(|pixel| pixel.to_array())
         .collect();
-    let Some(full) = image::RgbaImage::from_raw(from_w as u32, from_h as u32, bytes) else {
-        return (image, None);
-    };
+    let full = image::RgbaImage::from_raw(from_w as u32, from_h as u32, bytes)?;
     let small = image::imageops::resize(
         &full,
         w as u32,
         h as u32,
         image::imageops::FilterType::Lanczos3,
     );
-    (
-        egui::ColorImage::from_rgba_premultiplied([w, h], small.as_raw()),
-        Some(scale),
-    )
+    Some(egui::ColorImage::from_rgba_premultiplied(
+        [w, h],
+        small.as_raw(),
+    ))
+}
+
+/// The cover in `bytes` for a frame of 2:3 that is `width` pixels wide, no larger than it needs.
+pub(crate) fn small_cover(bytes: &[u8], width: u32) -> Option<egui::ColorImage> {
+    let image = decode_image(bytes)?;
+    let [w, h] = image.size.map(|side| side.max(1) as f32);
+    let share = (width as f32 / w).max(width as f32 * 1.5 / h);
+    if share >= 1.0 {
+        return Some(image);
+    }
+    let size = image
+        .size
+        .map(|side| ((side as f32 * share).round() as usize).max(1));
+    shrunk(&image, size)
 }
 
 /// What a cover may be before it is decoded: covers are drawn at most 420 by 630 points, so

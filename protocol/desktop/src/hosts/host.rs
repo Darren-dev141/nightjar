@@ -453,6 +453,7 @@ impl Host {
             art_sized: Arc::clone(&self.art_sized),
             art_retry: Arc::clone(&self.art_retry),
             hero_art_retry: Arc::clone(&self.hero_art_retry),
+            chosen: Arc::default(),
             native: self.native.clone(),
             classic_apps: self.classic_apps.clone(),
             classic: self.classic.clone(),

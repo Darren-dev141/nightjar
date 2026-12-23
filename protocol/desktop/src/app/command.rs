@@ -1029,6 +1029,14 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
                 self.hosts
                     .request_hero_art(host, app, &version, &self.store)
             }
+            Command::RequestAutomaticArt { host, app, version } => self
+                .hosts
+                .request_automatic_art(host, app, &version, &self.store),
+            Command::ChoosePicture {
+                ask,
+                copies,
+                picked,
+            } => self.choose_picture(ask, copies, picked),
             Command::CloseGame(host) => self.hosts.session_action(host, ActionId::CloseGame),
             Command::UpdateGame { host, app } => self.hosts.update_game(host, app),
             Command::LoadApps(host) => {

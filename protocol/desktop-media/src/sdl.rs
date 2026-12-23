@@ -385,6 +385,50 @@ pub fn choose_cube_file(window: *mut SDL_Window) -> FileChoice {
     receiver
 }
 
+/// One picture of this device. `name` is what the dialog calls these files.
+pub fn choose_picture_file(window: *mut SDL_Window, name: &str) -> FileChoice {
+    if cfg!(target_os = "ios") {
+        return choose_on_ios(None);
+    }
+    struct Request {
+        sender: std::sync::mpsc::Sender<Result<Option<std::path::PathBuf>, String>>,
+        filter: SDL_DialogFileFilter,
+        _name: std::ffi::CString,
+    }
+    unsafe extern "C" fn chosen(
+        userdata: *mut std::ffi::c_void,
+        files: *const *const c_char,
+        _: i32,
+    ) {
+        // SDL calls once; the request keeps the filter and its name alive until this callback.
+        let request = unsafe { Box::from_raw(userdata.cast::<Request>()) };
+        let _ = request.sender.send(unsafe { chosen_path(files) });
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let name = std::ffi::CString::new(name).unwrap_or_default();
+    let request = Box::into_raw(Box::new(Request {
+        sender,
+        filter: SDL_DialogFileFilter {
+            name: name.as_ptr(),
+            pattern: c"png;jpg;jpeg;bmp".as_ptr(),
+        },
+        _name: name,
+    }));
+    // SAFETY: invoked on the UI thread; SDL owns the callback's lifetime.
+    unsafe {
+        SDL_ShowOpenFileDialog(
+            Some(chosen),
+            request.cast(),
+            window,
+            &(*request).filter,
+            1,
+            std::ptr::null(),
+            false,
+        );
+    }
+    receiver
+}
+
 /// Moonlight's settings file, `Moonlight.conf` or a portable copy's `Moonlight.ini`. The dialog
 /// starts in `folder` where the system supports that, even one this process can't see.
 pub fn choose_moonlight_file(window: *mut SDL_Window, folder: Option<&str>) -> FileChoice {

@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
+use nightjar_core::console::pictures::{Choice, ChosenPictures};
 use nightjar_core::http::{ClientIdentity, ServerInfo};
 use nightjar_policy::console::{ClassicApps, Favourite};
 use serde_json::{Map, Value, json};
@@ -584,13 +585,20 @@ fn game_json(
         "favourite": marked(&marks.favourites),
         "hidden": marked(&marks.hidden),
         "last_played": played.map(|(_, at)| *at).max(),
-        "cover": cover_file(store, record, game),
+        "cover": cover_file(store, game, this),
     })
 }
 
-/// The kept cover of a game, unless it is the PC's grey stand-in for none.
-fn cover_file(store: &Store, record: &HostRecord, game: &Game) -> Option<String> {
-    let path = store.art_path(&record.unique_id, game.id, &game.art);
+/// The cover Nightjar shows of `game`: the picture chosen for it on this device, else the PC's kept
+/// one, unless that is the grey stand-in for none.
+fn cover_file(store: &Store, game: &Game, this: Favourite) -> Option<String> {
+    let pictures = ChosenPictures::open(store.dir());
+    let pcs = store.art_path(&this.host, game.id, &game.art);
+    let path = match pictures.of(&this.into()) {
+        Some(Choice::Picture(name)) => pictures.path(&name),
+        Some(Choice::OwnTile) => return None,
+        None => pcs,
+    };
     let bytes = std::fs::read(&path).ok()?;
     (!nightjar_core::http::is_placeholder_box_art(&bytes))
         .then(|| path.into_os_string().into_string().ok())

@@ -118,6 +118,14 @@ impl SettingsView {
         self.query.clear();
         self.confirm_reset = false;
     }
+
+    /// Opens `section` with the rows behind its fold, for a link to one of them.
+    pub(in crate::ui) fn open_whole(&mut self, section: &'static str) {
+        self.open(section);
+        if let Some(at) = SETTINGS_SECTIONS.iter().position(|s| *s == section) {
+            self.more[at] = true;
+        }
+    }
 }
 
 pub(super) fn search_id() -> Id {

@@ -165,13 +165,13 @@ app's cache folder (`game-info`) for up to 30 days. Those services see your
 public IP address and the game names; their own terms and privacy policies
 apply. Clear the fields to stop it.
 
-**Choose picture** in a game's options (Android) asks SteamGridDB for the covers
-of that game when you open it, with your key: it sends the game's name or Steam
-app id, also of an entry like Desktop, and what you type into its search. The
-covers it lists come from steamgriddb.com's own servers, which do not get the
-key. Without a key it sends nothing. A picture of your own never leaves this
-device. The picture you choose is kept in the app's own files until you choose
-another or **Automatic**, or remove the PC; Android's backup leaves it out.
+**Choose picture** in a game's options asks SteamGridDB for the covers of that
+game when you open it, with your key: it sends the game's name or Steam app id,
+also of an entry like Desktop, and what you type into its search. The covers it
+lists come from steamgriddb.com's own servers, which do not get the key. Without
+a key it sends nothing. A picture of your own never leaves this device. The
+picture you choose is kept in the app's own files until you choose another or
+**Automatic**, or remove the PC; backups leave it out.
 
 ## Sharing a problem or crash report
 

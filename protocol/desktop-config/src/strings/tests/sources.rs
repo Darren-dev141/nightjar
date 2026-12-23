@@ -1,7 +1,7 @@
 //! Source inventories for the desktop localization table tests (`SOURCES` and `MARKED_ONLY`).
 
 /// The UI sources, up to their test modules.
-pub(super) const SOURCES: [(&str, &str); 164] = [
+pub(super) const SOURCES: [(&str, &str); 166] = [
     ("strings.rs", include_str!("../../strings.rs")),
     ("app_types.rs", include_str!("../../app_types.rs")),
     ("clips.rs", include_str!("../../clips.rs")),
@@ -10,6 +10,10 @@ pub(super) const SOURCES: [(&str, &str); 164] = [
     (
         "open_play.rs",
         include_str!("../../../../desktop/src/open_play.rs"),
+    ),
+    (
+        "pictures.rs",
+        include_str!("../../../../desktop/src/pictures.rs"),
     ),
     (
         "full_chroma.rs",
@@ -275,6 +279,10 @@ pub(super) const SOURCES: [(&str, &str); 164] = [
     (
         "ui/dialogs/pairing_panel.rs",
         include_str!("../../../../desktop-ui/src/ui/dialogs/pairing_panel.rs"),
+    ),
+    (
+        "ui/dialogs/picture_dialog.rs",
+        include_str!("../../../../desktop-ui/src/ui/dialogs/picture_dialog.rs"),
     ),
     (
         "ui/dialogs/session_dialogs.rs",

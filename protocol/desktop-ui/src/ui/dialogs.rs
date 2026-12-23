@@ -364,6 +364,8 @@ pub enum GameAction {
     StopOpenOnStart,
     /// Copy a link that opens its page.
     CopyLink,
+    /// Another cover for it on this device.
+    Picture,
 }
 
 impl GameAction {
@@ -382,6 +384,7 @@ impl GameAction {
             Self::OpenOnStart => (Icon::Play, en("Open this when Nightjar starts")),
             Self::StopOpenOnStart => (Icon::Stop, en("Stop opening this when Nightjar starts")),
             Self::CopyLink => (Icon::Link, en("Copy link")),
+            Self::Picture => (Icon::Picture, en("Choose picture")),
         };
         let hint = if enter {
             Some(en("Enter"))
@@ -436,6 +439,9 @@ impl Launcher {
             f32::from(self.centered_dialog()),
         );
         if matches!(self.dialog, Dialog::None) {
+            self.picture_again();
+        }
+        if matches!(self.dialog, Dialog::None) {
             if dim > 0.0 {
                 let layer = egui::LayerId::new(egui::Order::Foreground, Id::unique("sheet-out"));
                 ctx.layer_painter(layer).rect_filled(
@@ -469,6 +475,7 @@ impl Launcher {
             let _ = self.draw_host_dialog(ctx, view, commands, &mut dialog, &mut flow)
                 || self.draw_pair_dialog(ctx, view, commands, &mut dialog, &mut flow)
                 || self.draw_backup_dialog(ctx, commands, &mut dialog, &mut flow)
+                || self.draw_picture_dialog(ctx, view, commands, &mut dialog, &mut flow)
                 || self.draw_session_dialog(ctx, view, commands, &mut dialog, &mut flow);
         }
         self.dialog = dialog;
@@ -543,6 +550,13 @@ impl Launcher {
             self.focus_dialog = true;
             return;
         }
+        // Back from its search page.
+        if let Dialog::Picture(choice) = &mut self.dialog
+            && choice.leave_search()
+        {
+            self.focus_dialog = true;
+            return;
+        }
         let settings_row = match self.dialog {
             Dialog::ConfirmStreamReset => Some(settings::STREAM_RESET_LINK),
             Dialog::ConfirmPreset(preset) => Some(settings::preset_key(preset)),
@@ -602,6 +616,7 @@ impl Launcher {
                 | Dialog::StreamHotkey { .. }
                 | Dialog::ProfileName { .. }
                 | Dialog::DeleteProfile { .. }
+                | Dialog::Picture(_)
         );
         self.dialog = Dialog::None;
         // The first item takes the focus where the one it came from has gone (a deleted profile).
@@ -815,7 +830,7 @@ impl Launcher {
                 GameTarget::Classic { .. },
             ) => {}
             // The caller has every PC's library, which a title's copies take.
-            (GameAction::Hide | GameAction::Unhide, _) => {}
+            (GameAction::Hide | GameAction::Unhide | GameAction::Picture, _) => {}
         }
         None
     }
@@ -1041,6 +1056,7 @@ mod menus;
 mod pair_dialogs;
 pub(super) mod pairing_panel;
 mod parts;
+mod picture_dialog;
 mod session_dialogs;
 mod shortcut_combo;
 
@@ -1060,3 +1076,4 @@ use parts::{asking_line, choice_row, name_dialog, two_rows, waiting_line, waitin
 pub(super) use parts::{
     dialog_buttons, dialog_field, dialog_title, fit_width, ring_shapes, waiting_row,
 };
+pub(super) use picture_dialog::picture_of;

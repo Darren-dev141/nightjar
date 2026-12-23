@@ -321,6 +321,19 @@ pub enum Command {
         app: i32,
         version: String,
     },
+    /// Fetch what an app with a chosen picture would show without it, for the dialog that offers both:
+    /// the PC's cover at `version`, else the one looked up.
+    RequestAutomaticArt {
+        host: u64,
+        app: i32,
+        version: String,
+    },
+    /// Show what was picked in dialog `ask` for these copies of a game from now on.
+    ChoosePicture {
+        ask: u64,
+        copies: Vec<nightjar_policy::console::pictures::PcApp>,
+        picked: crate::cover_choice::Picked,
+    },
     /// Fetch wide hero key art when the host library advertises `artwork.hero` (or SteamGridDB has one cached).
     RequestHeroArt {
         host: u64,
@@ -478,6 +491,8 @@ impl Screen {
 
 pub enum Dialog {
     None,
+    /// Another cover for a game on this device.
+    Picture(Box<crate::cover_choice::CoverChoice>),
     /// "Why?" of Home's stream tip (`home::tip`).
     TipReason,
     AddHost {

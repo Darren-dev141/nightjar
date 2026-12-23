@@ -26,6 +26,8 @@ pub(super) const STREAM_RESET_LINK: &str = "stream-reset-link";
 pub(super) const COLOR_LUT_LINK: &str = "color-lut-link";
 pub(super) const CONNECTION_TEST_LINK: &str = "connection-test-link";
 pub(super) const PACE_TEST_LINK: &str = "pace-test-link";
+/// The field for the player's SteamGridDB key, which "Choose picture" leads to.
+pub(super) const COVER_KEY_LINK: &str = "cover-key-link";
 
 /// The settings sections in the order Android lists them (App only on the main settings). Recommended is
 /// the simple layer (SimpleProfile): three plain choices over the settings the other sections hold.

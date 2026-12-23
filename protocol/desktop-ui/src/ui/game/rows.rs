@@ -180,13 +180,26 @@ impl Launcher {
                 },
             });
         }
+        let this = GameTarget::Library {
+            app: game.app_id,
+            favourite: false,
+        };
+        if self.offers_pictures()
+            && let Some(of) = picture_of(host, this, sources, false)
+        {
+            rows.push(GameRow {
+                key: "picture".into(),
+                label: tr("Choose picture").to_owned(),
+                sub: Some((tr("Only on this device").to_owned(), *ON_SURFACE_VARIANT)),
+                brief: None,
+                said: None,
+                enabled: true,
+                act: RowAct::Picture(Box::new(of)),
+            });
+        }
         // A TV hides games from the menu: its page is low.
         if !host.record.unique_id.is_empty() && !self.tv {
             let on = console::is_hidden(source, &game.install_id, game.app_id, &self.hidden_games);
-            let target = GameTarget::Library {
-                app: game.app_id,
-                favourite: false,
-            };
             rows.push(GameRow {
                 key: "hide".into(),
                 label: tr("Hide game").to_owned(),
@@ -195,21 +208,14 @@ impl Launcher {
                 said: None,
                 enabled: true,
                 act: RowAct::Hide {
-                    games: hide_keys_of(host, target, sources),
+                    games: hide_keys_of(host, this, sources),
                     on,
                 },
             });
         }
         if self.play_links
             && host.paired()
-            && let Some(chosen) = open_game_of(
-                host,
-                GameTarget::Library {
-                    app: game.app_id,
-                    favourite: false,
-                },
-                &self.favourites,
-            )
+            && let Some(chosen) = open_game_of(host, this, &self.favourites)
         {
             let note = if cfg!(target_os = "ios") {
                 tr(
@@ -517,6 +523,11 @@ impl Launcher {
                 resume: *resume,
             }),
             RowAct::CopyLink(game) => commands.push(Command::CopyPlayLink(game.clone())),
+            RowAct::Picture(of) => {
+                if let Some(dialog) = self.picture_dialog((**of).clone()) {
+                    self.ask(dialog);
+                }
+            }
             RowAct::Shortcut(app) => commands.push(Command::CreateShortcut {
                 host: host.id,
                 app: app.clone(),

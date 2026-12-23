@@ -3,7 +3,7 @@
 use super::*;
 
 /// Static RSA-2048 client identity fixture (avoids per-test key generation).
-fn test_client_identity() -> Arc<ClientIdentity> {
+pub(super) fn test_client_identity() -> Arc<ClientIdentity> {
     static IDENTITY: std::sync::OnceLock<Arc<ClientIdentity>> = std::sync::OnceLock::new();
     Arc::clone(IDENTITY.get_or_init(|| {
         Arc::new(
@@ -22,7 +22,7 @@ pub(super) fn png(color: [u8; 3]) -> Vec<u8> {
 }
 
 /// A PNG of one colour and `size` pixels: 600 by 900 is the cover a store hands out.
-fn png_of(size: [u32; 2], color: [u8; 3]) -> Vec<u8> {
+pub(super) fn png_of(size: [u32; 2], color: [u8; 3]) -> Vec<u8> {
     let image = image::RgbImage::from_pixel(size[0], size[1], image::Rgb(color));
     let mut bytes = std::io::Cursor::new(Vec::new());
     image
@@ -32,7 +32,7 @@ fn png_of(size: [u32; 2], color: [u8; 3]) -> Vec<u8> {
 }
 
 /// A waker that tells the test of each wake, to wait for a cover loaded on the art threads.
-fn telling_waker() -> (Waker, Receiver<()>) {
+pub(super) fn telling_waker() -> (Waker, Receiver<()>) {
     let (tx, rx) = channel();
     let tx = Mutex::new(tx);
     let waker: Waker = Arc::new(move || {
@@ -48,14 +48,14 @@ pub(super) fn art_store(name: &str) -> (Store, std::path::PathBuf) {
     (Store::at(dir.clone()).expect("a settings folder"), dir)
 }
 
-fn cover_file(store: &Store, app: i32, bytes: &[u8]) -> std::path::PathBuf {
+pub(super) fn cover_file(store: &Store, app: i32, bytes: &[u8]) -> std::path::PathBuf {
     let path = store.art_path("uid", app, "v1");
     std::fs::create_dir_all(path.parent().expect("the PC's folder")).expect("the art cache");
     std::fs::write(&path, bytes).expect("the cover's file");
     path
 }
 
-fn cover_pixels(pc: &Host, app: i32) -> Option<[usize; 2]> {
+pub(super) fn cover_pixels(pc: &Host, app: i32) -> Option<[usize; 2]> {
     match pc.art.get(&app) {
         Some(Art::Ready(texture)) => Some(texture.size()),
         _ => None,
@@ -63,7 +63,7 @@ fn cover_pixels(pc: &Host, app: i32) -> Option<[usize; 2]> {
 }
 
 /// Frees the textures a test loaded, as the renderer would.
-fn end_pass(ctx: &egui::Context) {
+pub(super) fn end_pass(ctx: &egui::Context) {
     let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
     output.textures_delta.clear();
 }
@@ -623,7 +623,10 @@ fn an_offline_placeholder_never_queues_a_cover_download() {
     let job = jobs
         .recv_timeout(Duration::from_secs(20))
         .expect("online fallback still works");
-    assert_eq!((job.id, job.app, job.version.as_str()), (id, 7, "v1"));
+    assert_eq!(
+        (job.id, job.app, job.version.as_deref()),
+        (id, 7, Some("v1"))
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

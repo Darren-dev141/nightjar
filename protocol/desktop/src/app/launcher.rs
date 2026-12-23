@@ -1230,6 +1230,7 @@ impl App {
             }
         }
         state_changed |= self.poll_moonlight();
+        state_changed |= self.poll_pictures();
         if let Some((title, result)) = self
             .game_shortcut
             .as_ref()

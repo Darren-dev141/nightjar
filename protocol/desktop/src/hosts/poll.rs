@@ -468,6 +468,12 @@ pub enum Event {
         image: egui::ColorImage,
         sized: Option<f32>,
     },
+    /// What an app with a chosen picture would show without it; None when that is a title.
+    AutomaticArt {
+        id: u64,
+        app: i32,
+        image: Option<egui::ColorImage>,
+    },
     /// Wide hero key art fetched from SteamGridDB cache or the host's hero asset endpoint.
     HeroArt {
         id: u64,
@@ -1369,6 +1375,7 @@ impl Hosts {
             Arc::make_mut(&mut host.art_sized).clear();
         }
         self.art_used.clear();
+        self.automatic = None;
     }
 
     #[cfg(test)]

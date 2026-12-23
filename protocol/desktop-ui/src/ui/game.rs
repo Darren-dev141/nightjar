@@ -2,7 +2,7 @@
 //! is.
 
 use super::design_tokens as t;
-use super::dialogs::{hide_keys_of, open_game_of};
+use super::dialogs::{hide_keys_of, open_game_of, picture_of};
 use super::frame::Form;
 use super::glass;
 use super::home::{Known, MainAction, game_lines, live_running};
@@ -33,6 +33,8 @@ enum RowAct {
         host: u64,
         app: u32,
     },
+    /// Another cover for the game on this device.
+    Picture(Box<crate::cover_choice::PictureOf>),
     /// A link that opens this page.
     CopyLink(crate::config::OpenGame),
     /// A shortcut on this device that starts the game.
@@ -78,6 +80,7 @@ impl GameRow {
         match self.act {
             RowAct::Nothing => None,
             RowAct::CopyLink(_) => Some(Icon::Link),
+            RowAct::Picture(_) => Some(Icon::Picture),
             RowAct::Shortcut(_) => Some(Icon::Plus),
             RowAct::Update { .. } => Some(Icon::Download),
             _ => Some(Icon::Right),

@@ -192,6 +192,14 @@ impl Launcher {
                                 self.open_game.as_ref(),
                             ));
                         }
+                        let sources: Vec<Source> = view.hosts.list.iter().map(Source::of).collect();
+                        // From a PC's own list it is for that PC's app alone.
+                        let only_here = matches!(self.screen, Screen::Apps(_));
+                        let picture = picture_of(host, game, &sources, only_here)
+                            .filter(|_| self.offers_pictures());
+                        if picture.is_some() {
+                            actions.push(GameAction::Picture);
+                        }
                         if self.play_links
                             && host.paired()
                             && open_game_of(host, game, &self.favourites).is_some()
@@ -247,10 +255,11 @@ impl Launcher {
                         match outcome {
                             MenuOutcome::Chosen(n) => {
                                 next = self.choose_game_action(host, game, actions[n], commands);
+                                if actions[n] == GameAction::Picture {
+                                    next = picture.and_then(|of| self.picture_dialog(of));
+                                }
                                 close = next.is_none();
                                 if matches!(actions[n], GameAction::Hide | GameAction::Unhide) {
-                                    let sources: Vec<Source> =
-                                        view.hosts.list.iter().map(Source::of).collect();
                                     let games = hide_keys_of(host, game, &sources);
                                     commands.push(Command::SetHidden {
                                         games,
@@ -280,8 +289,6 @@ impl Launcher {
                                     },
                                 ) = (actions[n], game)
                                 {
-                                    let sources: Vec<Source> =
-                                        view.hosts.list.iter().map(Source::of).collect();
                                     let starred =
                                         console::favourite_games(&sources, &self.favourites);
                                     if let Some(index) =

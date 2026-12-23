@@ -443,6 +443,7 @@ fn the_overlay_sits_in_its_corner() {
 }
 
 use super::*;
+use nightjar_core::console::pictures::{Choice, PcApp};
 use std::sync::Arc;
 
 #[test]
@@ -1104,6 +1105,12 @@ fn removing_a_pc_leaves_nothing_of_it_behind() {
         std::fs::create_dir_all(cover.parent().unwrap()).unwrap();
         std::fs::write(cover, b"x").unwrap();
     }
+    let pictures = ChosenPictures::open(store.dir());
+    for host in ["gone", "kept"] {
+        let picture = Some(host.as_bytes());
+        pictures.choose(app_one_of(host), picture).unwrap();
+    }
+    hosts.set_chosen(pictures.list());
     save_hosts(&store, &hosts).unwrap();
     let game = config::OpenGame {
         host: "gone".into(),
@@ -1144,7 +1151,21 @@ fn removing_a_pc_leaves_nothing_of_it_behind() {
     );
     assert!(!store.art_path("gone", 1, "").exists());
     assert!(store.art_path("kept", 1, "").exists());
+    assert_eq!(pictures.of(&app_one_of("gone")), None);
+    assert!(pictures.of(&app_one_of("kept")).is_some());
+    let files = std::fs::read_dir(dir.join("console").join("pictures"));
+    assert_eq!(files.unwrap().count(), 1, "a photo of somebody's goes too");
     std::fs::remove_dir_all(dir).ok();
+}
+
+/// The app with number 1 of PC `host`, as somebody chose a picture for it.
+fn app_one_of(host: &str) -> PcApp {
+    PcApp {
+        host: host.into(),
+        app_id: 1,
+        title: "G".into(),
+        ..PcApp::default()
+    }
 }
 
 #[test]
@@ -1175,6 +1196,8 @@ fn a_pc_that_was_set_up_again_takes_the_place_of_its_old_card() {
         app_id: 1,
         title: "G".into(),
     }];
+    let pictures = ChosenPictures::open(store.dir());
+    pictures.choose(app_one_of("old"), Some(b"photo")).unwrap();
     let mut open_game = None;
     let mut replace = |hosts: &mut Hosts, new: u64| {
         let lists = (&mut recents, &mut favourites);
@@ -1214,6 +1237,15 @@ fn a_pc_that_was_set_up_again_takes_the_place_of_its_old_card() {
     assert_eq!((&*recents[0].host, &*favourites[0].host), ("new", "new"));
     assert_eq!(store.recents()[0].host, "new");
     assert_eq!(store.favourites()[0].host, "new");
+    assert_eq!(pictures.of(&app_one_of("old")), None);
+    let Some(Choice::Picture(name)) = pictures.of(&app_one_of("new")) else {
+        panic!("the chosen picture did not move");
+    };
+    assert_eq!(std::fs::read(pictures.path(&name)).unwrap(), b"photo");
+    assert_eq!(
+        hosts.ui_view().get(ids[2]).unwrap().chosen_art(1),
+        Some(&*name)
+    );
     std::fs::remove_dir_all(dir).ok();
 }
 

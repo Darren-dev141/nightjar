@@ -581,6 +581,7 @@ const SAME_IN_ENGLISH: &[&str] = &[
     "DualSense (USB/IP)",
     "Switch 2 Pro (USB/IP)",
     "DualShock 4 (ViGEmBus)",
+    "Cover {}",
 ];
 
 #[test]

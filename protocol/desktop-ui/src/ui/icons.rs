@@ -62,10 +62,11 @@ pub enum Icon {
     Touch,
     Exit,
     Download,
+    Picture,
 }
 
 /// How many icons there are: one place in [`flat`]'s cache for each.
-const COUNT: usize = Icon::Download as usize + 1;
+const COUNT: usize = Icon::Picture as usize + 1;
 
 /// The line's weight on the grid, a chevron's, and the thinnest a line gets on screen.
 const LINE: f32 = 1.75;
@@ -255,6 +256,11 @@ const fn drawing(icon: Icon) -> Drawing {
         Icon::Exit => lines("M10 4H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h3M15.5 8l4 4-4 4M19.2 12H10"),
         Icon::Download => lines(
             "M12 4v10.6M7.6 10.4l4.4 4.4 4.4-4.4M4.6 16.4v1.4a2 2 0 0 0 2 2h10.8a2 2 0 0 0 2-2v-1.4",
+        ),
+        Icon::Picture => with_dots(
+            "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM4.4 16.6l4.6-4.6 4 4 2.4-2.4 \
+             4.2 4.2",
+            &[(14.7, 8.5, 1.1)],
         ),
     }
 }
@@ -621,6 +627,7 @@ mod tests {
         Icon::Touch,
         Icon::Exit,
         Icon::Download,
+        Icon::Picture,
     ];
 
     #[test]

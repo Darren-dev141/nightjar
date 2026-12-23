@@ -177,6 +177,12 @@ pub struct Launcher {
     pub game_shortcuts: bool,
     /// Whether links to a game can be copied here: a system clipboard, and links that open Nightjar.
     pub play_links: bool,
+    /// What "Choose picture" gets covers with; None hides it.
+    pub covers: Option<crate::cover_choice::CoverService>,
+    /// The last such dialog's number.
+    picture_asks: u64,
+    /// The page and the game of one that sent its player to Settings for a key.
+    picture_waits: Option<(Screen, crate::cover_choice::PictureOf)>,
     /// The games hidden on this device (hidden-games.json).
     pub hidden_games: Vec<crate::config::Favourite>,
     /// A PC's library page lists its hidden games too.
@@ -463,6 +469,9 @@ impl Launcher {
             sign_in: None,
             game_shortcuts: false,
             play_links: false,
+            covers: None,
+            picture_asks: 0,
+            picture_waits: None,
             hidden_games: Vec::new(),
             show_hidden_apps: false,
             logo: None,

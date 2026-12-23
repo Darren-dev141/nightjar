@@ -28,6 +28,7 @@ use nightjar_core::http::{
 #[cfg(test)]
 use nightjar_core::http::{PairResult, PcPowerOffer, PowerError, PowerReply};
 use nightjar_core::internet::InternetPath;
+use nightjar_policy::console::pictures::{Chosen, OWN_TILE, is_chosen};
 
 use rubylight_protocol::invite_uri::InviteUri;
 use rubylight_protocol::pairing_uri::PairingUri;
@@ -36,6 +37,7 @@ use crate::config::{HostRecord, Store};
 use crate::strings::{en, tr, trf};
 
 mod away;
+mod chosen;
 mod covers;
 mod events;
 mod found;
@@ -51,6 +53,7 @@ mod power;
 pub(crate) mod wake_relay;
 pub(crate) mod wake_relay_worker;
 
+use chosen::AutomaticArt;
 pub use covers::*;
 use events::move_to;
 pub use host::{Host, NativeRead};
@@ -71,8 +74,8 @@ pub use nightjar_desktop_ui::hosts_model::{
     INVITE_KNOWN_PC, LINK_INVALID, NO_CAMERA, Native, PAIR_DECLINED, PAIR_IN_GAME,
     PAIR_IN_PROGRESS, PAIR_LINK_MISMATCH, PAIR_NETWORK, PAIR_OFFLINE, PAIR_OTP_PIN_WRONG,
     PAIR_PIN_WRONG, PAIR_UNVERIFIED, PC_POWER_BUSY, QUIT_OTHER_DEVICE, Reach, SLEEP_BUSY,
-    SLEEP_NOT_ALLOWED, SLEEP_UNSUPPORTED, UNPAIR_FAILED, UNPAIR_NOT_PAIRED, invite_error,
-    pair_failure_text, parse_entry, quit_failure, scanned_code_refusal,
+    SLEEP_NOT_ALLOWED, SLEEP_UNSUPPORTED, UNPAIR_FAILED, UNPAIR_NOT_PAIRED, chosen_art,
+    invite_error, pair_failure_text, parse_entry, quit_failure, scanned_code_refusal,
 };
 
 /// A request a PC's own worker runs; what it returns is queued for the UI thread.
@@ -158,6 +161,10 @@ pub struct Hosts {
     art_frame: u64,
     /// A cover landed since the textures were last added up.
     art_landed: bool,
+    /// The pictures chosen on this device, which a cover shows before anything its PC has.
+    chosen: Arc<Vec<Chosen>>,
+    /// What an app with a chosen picture would show without it, for the dialog that offers both.
+    automatic: Option<AutomaticArt>,
     /// STUN for the remote address of PCs found on the LAN; off in tests, which stay offline.
     stun: bool,
     /// What STUN said last and when; None in it for no answer.
@@ -358,6 +365,8 @@ impl Hosts {
             art_used: HashMap::new(),
             art_frame: 0,
             art_landed: false,
+            chosen: Arc::default(),
+            automatic: None,
             stun: false,
             wan: None,
             wan_waiting: None,
@@ -1063,6 +1072,10 @@ impl Hosts {
         out.has_identity = self.identity.is_some();
         out.facts = Arc::clone(&self.facts);
         out.facts_asked = Arc::clone(&self.facts_asked);
+        out.automatic_art = self
+            .automatic
+            .as_ref()
+            .map(|a| (a.host, a.app, a.art.clone()));
         out.set_facts_source(Some(Arc::new(HostFactsSource {
             facts: self.facts_offered(),
             art: self.art_offered(),
@@ -1072,6 +1085,7 @@ impl Hosts {
             .iter()
             .map(|host| {
                 let mut view = host.ui_view();
+                view.chosen = Arc::clone(&self.chosen);
                 let workspaces = self.offers_workstation_workspaces(host.id);
                 view.native.work_offered = workspaces || self.offers_workstation_control(host.id);
                 if !workspaces {

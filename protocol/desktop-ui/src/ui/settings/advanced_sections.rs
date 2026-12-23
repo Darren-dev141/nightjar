@@ -257,7 +257,11 @@ pub(super) fn draw_advanced_sections(
             &[],
             "SteamGridDB API key",
             "Fetch missing cover art from SteamGridDB (sends game names). Leave empty to use only covers from your PC.",
-            |ui, _| key_field(ui, &mut game_info_keys.steamgriddb),
+            |ui, _| {
+                let field = key_field(ui, &mut game_info_keys.steamgriddb);
+                links.push((COVER_KEY_LINK, field.clone()));
+                field
+            },
         );
         rows.action("igdb_client_id");
         setting_row(

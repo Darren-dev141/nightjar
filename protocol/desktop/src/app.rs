@@ -804,7 +804,7 @@ pub(crate) fn rename_host(
     Ok(())
 }
 
-/// Forgets a PC: its saved library, covers, recent games and favourites go with it.
+/// Forgets a PC: its saved library, covers, chosen pictures, recent games and favourites go with it.
 pub(crate) fn remove_host(
     hosts: &mut Hosts,
     store: &config::Store,
@@ -819,6 +819,10 @@ pub(crate) fn remove_host(
         .filter(|id| !id.is_empty())
     {
         crate::hosts::hub_cache::clear_host_cache(store.dir(), &unique_id);
+        let forget = |pictures: &ChosenPictures| pictures.forget_host(&unique_id);
+        if let Err(e) = crate::pictures::change(hosts, store, forget) {
+            eprintln!("nightjar: a removed PC's chosen pictures stay: {e}");
+        }
         (*recents, *favourites) = store.forget_host(&unique_id, recents, favourites);
         *open_game = store.open_play().game;
     }
@@ -827,8 +831,8 @@ pub(crate) fn remove_host(
 }
 
 /// Puts PC `new` in the place of `old`, which was set up again: the name given here, the settings,
-/// the recent games and the favourites go on there, and the old card goes. With another name of
-/// its own, `new` may be another PC, and both stay.
+/// the chosen pictures, the recent games and the favourites go on there, and the old card goes. With
+/// another name of its own, `new` may be another PC, and both stay.
 pub(crate) fn replace_host(
     hosts: &mut Hosts,
     store: &config::Store,
@@ -840,6 +844,10 @@ pub(crate) fn replace_host(
     let Some((from, to)) = hosts.take_over(old, new) else {
         return Ok(());
     };
+    let move_over = |pictures: &ChosenPictures| pictures.move_host(&from, &to);
+    if let Err(e) = crate::pictures::change(hosts, store, move_over) {
+        eprintln!("nightjar: chosen pictures did not move to the PC's new card: {e}");
+    }
     let moved = store.move_games(&from, &to, recents, favourites);
     remove_host(hosts, store, recents, favourites, open_game, old).and(moved)
 }
