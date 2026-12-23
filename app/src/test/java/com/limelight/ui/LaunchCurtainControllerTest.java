@@ -287,9 +287,9 @@ public class LaunchCurtainControllerTest {
         assertEquals(0, hostDismissals.get());
     }
 
-    /** A reconnect under its last picture has no connecting screen: it gets one for a curtain that is down, and only then. */
+    /** A reconnect under its last picture has no connecting screen: it gets one once the PC says that a game starts. */
     @Test
-    public void withoutAConnectingScreenOnlyACurtainThatIsDownMakesOne() {
+    public void withoutAConnectingScreenOnlyAGamesStartMakesOne() {
         AtomicInteger made = new AtomicInteger();
         java.util.function.Supplier<ConnectingScreen> connecting = () -> {
             made.incrementAndGet();
@@ -307,11 +307,44 @@ public class LaunchCurtainControllerTest {
         assertEquals(0, made.get());
         assertEquals(List.of(string(R.string.launch_curtain_failed) + " The game closed right after it started."), notices);
 
-        engine.state = down("opening", null, true, false, 10_000);
+        String unheard = down(null, null, false, false, 10_000);
+        engine.state = unheard;
         curtain.hold(connecting);
+        assertEquals("the PC has not spoken", 0, made.get());
+        engine.state = lifted("ready", null, null);
+        curtain.changed();
+        ShadowLooper.idleMainLooper();
+        engine.state = down("opening", null, true, false, 10_000);
+        curtain.changed();
+        ShadowLooper.idleMainLooper();
+        assertEquals("a plain resume, settled for good", 0, made.get());
+        assertFalse(curtain.isDown());
+
+        engine.state = unheard;
+        curtain.hold(connecting);
+        engine.state = down("opening", null, true, false, 10_000);
+        curtain.changed();
+        ShadowLooper.idleMainLooper();
         assertEquals(1, made.get());
         assertTrue(curtain.isDown());
         assertEquals(string(R.string.launch_curtain_opening), text(R.id.conn_word));
+    }
+
+    /** A PC that never speaks, or a stream that ends, leaves nothing behind that could cover a running game later. */
+    @Test
+    public void waitingForThePCsWordEnds() {
+        String opening = down("opening", null, true, false, 10_000);
+        for (Runnable end : new Runnable[] {() -> ShadowLooper.idleMainLooper(10, TimeUnit.SECONDS), curtain::end}) {
+            engine.state = down(null, null, false, false, 10_000);
+            engine.afterTick = lifted("quiet", null, null);
+            curtain.hold(() -> { throw new AssertionError("no connecting screen"); });
+            end.run();
+            engine.state = opening;
+            curtain.changed();
+            ShadowLooper.idleMainLooper();
+            assertFalse(curtain.isDown());
+        }
+        assertEquals("by its deadline, once", 1, engine.ticks);
     }
 
     @Test

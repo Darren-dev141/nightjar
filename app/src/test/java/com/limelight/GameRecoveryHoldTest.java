@@ -445,43 +445,49 @@ public class GameRecoveryHoldTest {
         }
     }
 
-    private static LaunchCurtainController.Engine curtain(String state) {
-        return new LaunchCurtainController.Engine() {
-            @Override public String state() { return state; }
-            @Override public String tick() { return state; }
-            @Override public String dismiss() { return state; }
-            @Override public void end() { }
-        };
-    }
-
     /** The PC starts the game again for this reconnect: its launch curtain goes over the stream, not under the picture. */
     @Test
     @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void theLaunchCurtainTakesThePicturesPlace() throws Exception {
-        for (boolean down : new boolean[] {true, false}) {
+        String unheard = "{\"down\":true,\"stage\":null,\"due_ms\":10000}";
+        String opening = "{\"down\":true,\"stage\":\"opening\",\"due_ms\":10000}";
+        String ready = "{\"down\":false,\"stage\":null,\"due_ms\":null}";
+        // What the curtain says as the connection stands, and then.
+        for (String[] words : new String[][] {{opening, opening}, {unheard, opening}, {unheard, ready}, {ready, ready}}) {
+            String condition = String.join(", then ", words);
             Game first = establishedGame();
             showPicture(first, PixelCopy.SUCCESS);
             Game second = establishedGame();
-            ReflectionHelpers.setField(second.streamConnection.launchCurtain, "engine",
-                    curtain("{\"down\":" + down + ",\"stage\":\"opening\",\"due_ms\":10000}"));
+            String[] state = {words[0]};
+            LaunchCurtainController curtain = second.streamConnection.launchCurtain;
+            ReflectionHelpers.setField(curtain, "engine", new LaunchCurtainController.Engine() {
+                @Override public String state() { return state[0]; }
+                @Override public String tick() { return state[0]; }
+                @Override public String dismiss() { return state[0]; }
+                @Override public void end() { }
+            });
             try {
                 nextScreen(second, dropped(first));
-                assertHolds("connecting", second);
                 try {
                     second.streamConnection.connectionStarted();
                 } catch (NullPointerException later) {
                     // Past the curtain the start goes on to parts of a stream screen this one has none of.
                 }
                 assertTrue(second.connected);
-                assertEquals(down, second.streamConnection.launchCurtain.isDown());
-                if (down) {
-                    assertReconnectScreen("the game starts", second);
+                if (!words[0].equals(opening)) assertHolds(condition, second);
+                state[0] = words[1];
+                curtain.changed();
+                ShadowLooper.idleMainLooper();
+                assertEquals(condition, words[1].equals(opening), curtain.isDown());
+                if (curtain.isDown()) {
+                    assertReconnectScreen(condition, second);
                     assertEquals(second.getString(R.string.launch_curtain_opening), second.spinner.dialog()
                             .<android.widget.TextView>findViewById(R.id.conn_word).getText().toString());
                 } else {
-                    assertHolds("no curtain", second);
+                    assertHolds(condition, second);
                 }
             } finally {
+                curtain.end();
                 second.connected = false;
                 cleanupRecovery(second);
                 cleanupRecovery(first);
