@@ -796,6 +796,7 @@
     <string name="ws_err_upload_reservation_missing">El host no reservó un destino de subida.</string>
     <string name="ws_msg_accepted_offer">%1$s aceptado</string>
     <string name="ws_msg_connection_lost_resume">Conexión perdida. Reanuda para reconectar.</string>
+    <string name="ws_msg_pc_locked">Se bloqueó el PC.</string>
     <string name="ws_msg_disconnected">Desconectado; el trabajo sigue ejecutándose.</string>
     <string name="ws_msg_display_applied">Disposición de pantalla aplicada.</string>
     <string name="ws_msg_display_matched">Ajustado a la pantalla del cliente.</string>

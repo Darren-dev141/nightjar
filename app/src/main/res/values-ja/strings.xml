@@ -796,6 +796,7 @@
     <string name="ws_err_upload_reservation_missing">ホストがアップロード先を予約しませんでした。</string>
     <string name="ws_msg_accepted_offer">%1$s を受け入れました</string>
     <string name="ws_msg_connection_lost_resume">接続が切れました。再開して再接続してください。</string>
+    <string name="ws_msg_pc_locked">PC がロックされました。</string>
     <string name="ws_msg_disconnected">切断しました。作業は PC で続いています。</string>
     <string name="ws_msg_display_applied">ディスプレイ配置を適用しました。</string>
     <string name="ws_msg_display_matched">クライアントディスプレイに合わせました。</string>

@@ -74,6 +74,7 @@ impl Host for Fake {
             peripherals_attached: 0,
             telemetry: None,
             capabilities: Default::default(),
+            disconnected: None,
         })
     }
     fn workstation_session(

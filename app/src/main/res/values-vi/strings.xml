@@ -796,6 +796,7 @@
     <string name="ws_err_upload_reservation_missing">Máy chủ chưa đặt trước đích tải lên.</string>
     <string name="ws_msg_accepted_offer">Đã chấp nhận %1$s</string>
     <string name="ws_msg_connection_lost_resume">Mất kết nối. Chọn Tiếp tục để kết nối lại.</string>
+    <string name="ws_msg_pc_locked">PC đã bị khóa.</string>
     <string name="ws_msg_disconnected">Đã ngắt kết nối; công việc vẫn tiếp tục chạy.</string>
     <string name="ws_msg_display_applied">Đã áp dụng bố cục màn hình.</string>
     <string name="ws_msg_display_matched">Đã khớp với màn hình thiết bị khách.</string>

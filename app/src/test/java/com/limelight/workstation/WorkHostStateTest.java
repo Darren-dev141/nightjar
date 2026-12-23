@@ -1742,6 +1742,17 @@ public class WorkHostStateTest {
     }
 
     @Test
+    public void aLockedPcIsTheReasonForTheEndOfTheVisit() {
+        WorkHostState state = state();
+        String away = STATUS_JSON.replace("\"phase\":\"active\"", "\"phase\":\"detached\"");
+        state.applyStatusJson(Json.parseObject(away));
+        assertFalse("The PC was locked.".equals(state.lastMessage()));
+        state.applyStatusJson(Json.parseObject(away.replace("\"revision\":7",
+                "\"revision\":8,\"disconnected\":\"pc_locked\"")));
+        assertEquals("The PC was locked.", state.lastMessage());
+    }
+
+    @Test
     public void handoffEndBlockedAndStaleAttachReplyNeverCarryRetainedAuthority() {
         String binding = "fee1471200c4413891d90e8c64980b17";
         // Detached blocked/ended status discards retained state.

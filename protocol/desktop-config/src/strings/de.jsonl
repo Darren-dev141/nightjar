@@ -2480,6 +2480,7 @@
 ["Workstation priority", "Arbeitsstation priorisieren"]
 ["Workstation ready to start", "Arbeitsstation startbereit"]
 ["Workstation running in background", "Arbeitsstation läuft im Hintergrund"]
+["The PC was locked.", "Der PC wurde gesperrt."]
 ["Workstation session active", "Arbeitssitzung aktiv"]
 ["Workstation session scope", "Nur diese Arbeitssitzung"]
 ["Workstation worker (PID {})", "Arbeitsstationsprozess (PID {})"]

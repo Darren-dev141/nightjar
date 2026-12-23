@@ -796,6 +796,7 @@
     <string name="ws_err_upload_reservation_missing">Хост не зарезервировал место для отправляемого файла.</string>
     <string name="ws_msg_accepted_offer">Принято: %1$s</string>
     <string name="ws_msg_connection_lost_resume">Соединение потеряно. Возобновите для переподключения.</string>
+    <string name="ws_msg_pc_locked">ПК был заблокирован.</string>
     <string name="ws_msg_disconnected">Отключено; работа продолжается.</string>
     <string name="ws_msg_display_applied">Схема дисплеев применена.</string>
     <string name="ws_msg_display_matched">Подогнано под экран клиента.</string>

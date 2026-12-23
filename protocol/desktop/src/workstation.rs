@@ -4243,7 +4243,9 @@ impl WorkCoordinator {
                 }) {
                     // Resume only from the post-disconnect status. The host refuses
                     // Resume while another controller or viewer keeps it active.
+                    // Nobody comes back by itself after somebody locked the PC.
                     let can_resume = status_is_newer
+                        && status.disconnected.is_none()
                         && status.revision > reset.revision
                         && status.phase
                             == nightjar_core::http::native_api::workstation::WorkPhase::Detached

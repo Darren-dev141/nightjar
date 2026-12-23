@@ -2480,6 +2480,7 @@
 ["Workstation priority", "Приоритет рабочей станции"]
 ["Workstation ready to start", "Рабочая станция готова к запуску"]
 ["Workstation running in background", "Рабочая станция работает в фоне"]
+["The PC was locked.", "ПК был заблокирован."]
 ["Workstation session active", "Сеанс рабочей станции активен"]
 ["Workstation session scope", "Только сеанс рабочей станции"]
 ["Workstation worker (PID {})", "Процесс рабочей станции (PID {})"]

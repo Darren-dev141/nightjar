@@ -324,6 +324,22 @@ pub struct Status {
     /// older fixtures and hosts stay byte-for-byte compatible.
     #[serde(default, skip_serializing_if = "WorkstationCapabilities::is_empty")]
     pub capabilities: WorkstationCapabilities,
+    /// Why the host disconnected the caller's last visit to this workstation. Omitted while
+    /// the caller is attached, and by hosts that don't say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disconnected: Option<Disconnected>,
+}
+
+/// Something at the PC that ended a visit. The workstation goes on, and the device may come
+/// back when its user asks for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Disconnected {
+    /// Somebody locked the PC, and the console's setting disconnects devices then.
+    PcLocked,
+    /// A newer host's reason.
+    #[serde(other)]
+    Unknown,
 }
 
 // ---------------------------------------------------------------------------

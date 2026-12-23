@@ -796,6 +796,7 @@
     <string name="ws_err_upload_reservation_missing">L\'hôte n\'a réservé aucune destination pour l\'envoi.</string>
     <string name="ws_msg_accepted_offer">%1$s accepté</string>
     <string name="ws_msg_connection_lost_resume">Connexion perdue. Reprenez pour vous reconnecter.</string>
+    <string name="ws_msg_pc_locked">Le PC a été verrouillé.</string>
     <string name="ws_msg_disconnected">Déconnecté ; votre travail continue.</string>
     <string name="ws_msg_display_applied">Disposition de l\'écran appliquée.</string>
     <string name="ws_msg_display_matched">Adapté à l\'écran du client.</string>

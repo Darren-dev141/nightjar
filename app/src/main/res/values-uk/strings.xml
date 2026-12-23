@@ -796,6 +796,7 @@
     <string name="ws_err_upload_reservation_missing">Хост не підготував місця для надісланого файлу.</string>
     <string name="ws_msg_accepted_offer">Прийнято: %1$s</string>
     <string name="ws_msg_connection_lost_resume">З\'єднання втрачено. Відновіть для повторного підключення.</string>
+    <string name="ws_msg_pc_locked">ПК було заблоковано.</string>
     <string name="ws_msg_disconnected">Відключено; робота триває.</string>
     <string name="ws_msg_display_applied">Розташування дисплея застосовано.</string>
     <string name="ws_msg_display_matched">Підлаштовано під дисплей клієнта.</string>

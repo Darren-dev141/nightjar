@@ -2480,6 +2480,7 @@
 ["Workstation priority", "İş istasyonu önceliği"]
 ["Workstation ready to start", "İş istasyonu başlamaya hazır"]
 ["Workstation running in background", "İş istasyonu arka planda çalışıyor"]
+["The PC was locked.", "Bilgisayar kilitlendi."]
 ["Workstation session active", "İş istasyonu oturumu etkin"]
 ["Workstation session scope", "İş istasyonu oturumu kapsamı"]
 ["Workstation worker (PID {})", "İş istasyonu işlemi (PID {})"]

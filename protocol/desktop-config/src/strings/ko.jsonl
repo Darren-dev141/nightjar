@@ -2480,6 +2480,7 @@
 ["Workstation priority", "워크스테이션 우선"]
 ["Workstation ready to start", "워크스테이션 시작 준비 완료"]
 ["Workstation running in background", "워크스테이션 백그라운드 실행 중"]
+["The PC was locked.", "PC가 잠겼습니다."]
 ["Workstation session active", "워크스테이션 세션 활성"]
 ["Workstation session scope", "워크스테이션 세션 범위"]
 ["Workstation worker (PID {})", "워크스테이션 작업 프로세스(PID {})"]

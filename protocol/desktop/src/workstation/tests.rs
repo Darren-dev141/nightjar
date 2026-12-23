@@ -40,6 +40,7 @@ fn work_status(phase: WorkPhase, ready: bool) -> Status {
         peripherals_attached: 0,
         telemetry: None,
         capabilities: WorkstationCapabilities::default(),
+        disconnected: None,
     }
 }
 
@@ -5032,8 +5033,15 @@ fn h4_reset_aborts_on_generation_mismatch_and_fresh_offer_ids_match_by_wire_tupl
         requires_fresh_host_offer: false,
     });
     // A reset revision, a generation gap, or withdrawn control each retire
-    // saved state even when the pending operation still has a file grant.
-    for (generation, revision, control) in [(8, 1, true), (9, 11, true), (8, 11, false)] {
+    // saved state even when the pending operation still has a file grant. A lock of the PC
+    // keeps it for the person who opens Work again, but nothing comes back by itself.
+    let locked = Some(nightjar_core::http::native_api::workstation::Disconnected::PcLocked);
+    for (generation, revision, control, disconnected) in [
+        (8, 1, true, None),
+        (9, 11, true, None),
+        (8, 11, false, None),
+        (8, 11, true, locked),
+    ] {
         pc.coord.hosts.get_mut(&pc.id).unwrap().latest_status = Some((7, 10));
         let mut rt = WorkSessionRuntime::open_from_ticket(
             pc.id,
@@ -5059,9 +5067,13 @@ fn h4_reset_aborts_on_generation_mismatch_and_fresh_offer_ids_match_by_wire_tupl
         status.revision = revision;
         status.caller.control = control;
         status.caller.files_read = true;
+        status.disconnected = disconnected;
         pc.event(WorkstationEvent::Status(Ok(status)));
         assert!(pc.coord.pending_file_transport_reset.is_none());
-        assert!(!pc.coord.detached_sessions.contains_key(&pc.id));
+        assert_eq!(
+            pc.coord.detached_sessions.remove(&pc.id).is_some(),
+            disconnected.is_some()
+        );
         assert!(pc.coord.hosts[&pc.id].pending_session_requests.is_empty());
     }
 

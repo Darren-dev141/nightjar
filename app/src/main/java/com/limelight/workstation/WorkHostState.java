@@ -4186,6 +4186,10 @@ public final class WorkHostState {
                 rawTelemetry.optInt("bitrate_kbps", 0),
                 rawTelemetry.optLong("sample_age_ms", 0));
         reconcileRetainedContinuityAfterStatus();
+        // Nobody comes back by itself then. The offer to resume stays.
+        if (!hasAttachment() && "pc_locked".equals(json.optString("disconnected", ""))) {
+            lastMessage = text("ws_msg_pc_locked", "The PC was locked.");
+        }
     }
 
     /**

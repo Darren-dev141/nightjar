@@ -2480,6 +2480,7 @@
 ["Workstation priority", "ワークステーション優先"]
 ["Workstation ready to start", "ワークステーション開始可能"]
 ["Workstation running in background", "ワークステーションはバックグラウンドで実行中"]
+["The PC was locked.", "PC がロックされました。"]
 ["Workstation session active", "ワークステーションセッション稼働中"]
 ["Workstation session scope", "ワークステーションセッション範囲"]
 ["Workstation worker (PID {})", "ワークステーションワーカー (PID {})"]

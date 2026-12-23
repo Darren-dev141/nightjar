@@ -796,6 +796,7 @@
     <string name="ws_err_upload_reservation_missing">主机未预留上传目标。</string>
     <string name="ws_msg_accepted_offer">已接受 %1$s</string>
     <string name="ws_msg_connection_lost_resume">连接已断开，请恢复以重新连接。</string>
+    <string name="ws_msg_pc_locked">电脑已锁定。</string>
     <string name="ws_msg_disconnected">已断开连接，工作仍在继续运行。</string>
     <string name="ws_msg_display_applied">已应用显示器布局。</string>
     <string name="ws_msg_display_matched">已匹配客户端显示器。</string>

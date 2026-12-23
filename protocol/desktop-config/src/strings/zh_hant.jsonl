@@ -2480,6 +2480,7 @@
 ["Workstation priority", "工作站優先"]
 ["Workstation ready to start", "工作站已準備好啟動"]
 ["Workstation running in background", "工作站正在背景執行"]
+["The PC was locked.", "電腦已鎖定。"]
 ["Workstation session active", "工作站工作階段使用中"]
 ["Workstation session scope", "工作站工作階段範圍"]
 ["Workstation worker (PID {})", "工作站處理程序 (PID {})"]

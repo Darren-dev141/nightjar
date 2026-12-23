@@ -796,6 +796,7 @@
     <string name="ws_err_upload_reservation_missing">L\'host non ha riservato una destinazione di caricamento.</string>
     <string name="ws_msg_accepted_offer">%1$s accettato</string>
     <string name="ws_msg_connection_lost_resume">Connessione persa. Riprendi per riconnetterti.</string>
+    <string name="ws_msg_pc_locked">Il PC è stato bloccato.</string>
     <string name="ws_msg_disconnected">Disconnesso; il lavoro continua.</string>
     <string name="ws_msg_display_applied">Layout dello schermo applicato.</string>
     <string name="ws_msg_display_matched">Adattato allo schermo del client.</string>

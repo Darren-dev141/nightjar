@@ -852,6 +852,7 @@
     <string name="ws_err_upload_reservation_missing">The host did not reserve an upload destination.</string>
     <string name="ws_msg_accepted_offer">Accepted %1$s</string>
     <string name="ws_msg_connection_lost_resume">Connection lost. Resume to reconnect.</string>
+    <string name="ws_msg_pc_locked">The PC was locked.</string>
     <string name="ws_msg_disconnected">Disconnected; work keeps running.</string>
     <string name="ws_msg_display_applied">Display layout applied.</string>
     <string name="ws_msg_display_matched">Matched the client display.</string>

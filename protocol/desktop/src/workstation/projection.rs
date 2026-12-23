@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use nightjar_core::http::native_api::{
     workspace::{Display as WorkspaceDisplay, Orientation as WorkspaceOrientation},
     workstation::{
-        AppState, Apps, CallerStatus, Displays, FilesReply, Manage, MemberSummary,
+        AppState, Apps, CallerStatus, Disconnected, Displays, FilesReply, Manage, MemberSummary,
         PeripheralClass as WirePeripheral, ProcessKind, RefusalReason, Status,
         Telemetry as WireTelemetry, Viewers, WorkDisplay, WorkOrientation, WorkPhase,
         WorkRole as WireRole, WorkstationCapabilities,
@@ -208,11 +208,18 @@ pub fn project_work_host_state(
         same_session.is_some_and(|p| p.readiness.webauthn_channel_bound);
     let diagnostics = project_diagnostics(status, phase, extras.path_label.as_deref(), previous);
 
-    let status_notice = extras.status_notice.clone().or_else(|| {
-        previous
-            .filter(|prev| prev.revision == status.revision && prev.generation == status.generation)
-            .and_then(|prev| prev.status_notice.clone())
-    });
+    let locked = status.disconnected == Some(Disconnected::PcLocked);
+    let status_notice = extras
+        .status_notice
+        .clone()
+        .or_else(|| locked.then(|| en("The PC was locked.").to_owned()))
+        .or_else(|| {
+            previous
+                .filter(|prev| {
+                    prev.revision == status.revision && prev.generation == status.generation
+                })
+                .and_then(|prev| prev.status_notice.clone())
+        });
 
     let recording_active = peripherals.iter().any(|p| {
         p.attached
@@ -939,6 +946,7 @@ mod tests {
                 sample_age_ms: 15,
             }),
             capabilities: WorkstationCapabilities::default(),
+            disconnected: None,
         }
     }
 
@@ -962,6 +970,24 @@ mod tests {
             projected.input_release_shortcut,
             WORK_RELEASE_INPUT_SHORTCUT
         );
+    }
+
+    #[test]
+    fn a_locked_pc_is_the_reason_until_the_device_is_back() {
+        let extras = WorkExtras::default();
+        let mut status = sample_status(WorkPhase::Detached, true, true);
+        status.disconnected = Some(Disconnected::PcLocked);
+        let away = project_work_host_state(None, &status, &extras);
+        assert_eq!(away.status_notice.as_deref(), Some("The PC was locked."));
+
+        status.disconnected = Some(Disconnected::Unknown);
+        let other = project_work_host_state(None, &status, &extras);
+        assert_eq!(other.status_notice, None);
+
+        let mut back = sample_status(WorkPhase::Active, true, true);
+        back.revision += 1;
+        let back = project_work_host_state(Some(&away), &back, &extras);
+        assert_eq!(back.status_notice, None);
     }
 
     #[test]

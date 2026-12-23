@@ -796,6 +796,7 @@
     <string name="ws_err_upload_reservation_missing">호스트가 업로드 대상을 예약하지 않았습니다.</string>
     <string name="ws_msg_accepted_offer">%1$s 수락됨</string>
     <string name="ws_msg_connection_lost_resume">연결이 끊어졌습니다. 재개하여 다시 연결하세요.</string>
+    <string name="ws_msg_pc_locked">PC가 잠겼습니다.</string>
     <string name="ws_msg_disconnected">연결을 끊었습니다. 작업은 계속 실행됩니다.</string>
     <string name="ws_msg_display_applied">디스플레이 배치가 적용되었습니다.</string>
     <string name="ws_msg_display_matched">클라이언트 디스플레이에 맞췄습니다.</string>

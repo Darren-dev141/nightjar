@@ -796,6 +796,7 @@
     <string name="ws_err_upload_reservation_missing">Ana bilgisayar bir yükleme hedefi ayırmadı.</string>
     <string name="ws_msg_accepted_offer">%1$s kabul edildi</string>
     <string name="ws_msg_connection_lost_resume">Bağlantı kesildi. Yeniden bağlanmak için sürdürün.</string>
+    <string name="ws_msg_pc_locked">Bilgisayar kilitlendi.</string>
     <string name="ws_msg_disconnected">Bağlantı kesildi; çalışma devam ediyor.</string>
     <string name="ws_msg_display_applied">Ekran düzeni uygulandı.</string>
     <string name="ws_msg_display_matched">İstemci ekranıyla eşleştirildi.</string>

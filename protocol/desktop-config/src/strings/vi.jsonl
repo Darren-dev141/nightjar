@@ -2480,6 +2480,7 @@
 ["Workstation priority", "Ưu tiên máy trạm"]
 ["Workstation ready to start", "Máy trạm sẵn sàng bắt đầu"]
 ["Workstation running in background", "Máy trạm đang chạy nền"]
+["The PC was locked.", "PC đã bị khóa."]
 ["Workstation session active", "Phiên máy trạm đang hoạt động"]
 ["Workstation session scope", "Phạm vi phiên máy trạm"]
 ["Workstation worker (PID {})", "Tiến trình máy trạm (PID {})"]

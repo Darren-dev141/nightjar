@@ -796,6 +796,7 @@
     <string name="ws_err_upload_reservation_missing">Komputer nie zarezerwował miejsca docelowego dla wysyłanego pliku.</string>
     <string name="ws_msg_accepted_offer">Zaakceptowano %1$s</string>
     <string name="ws_msg_connection_lost_resume">Utracono połączenie. Wznów, aby połączyć ponownie.</string>
+    <string name="ws_msg_pc_locked">Komputer został zablokowany.</string>
     <string name="ws_msg_disconnected">Rozłączono; praca nadal trwa.</string>
     <string name="ws_msg_display_applied">Zastosowano układ ekranu.</string>
     <string name="ws_msg_display_matched">Dopasowano do ekranu klienta.</string>

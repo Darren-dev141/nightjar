@@ -796,6 +796,7 @@
     <string name="ws_err_upload_reservation_missing">Der Host hat kein Ziel für den Upload reserviert.</string>
     <string name="ws_msg_accepted_offer">%1$s angenommen</string>
     <string name="ws_msg_connection_lost_resume">Verbindung verloren. Wähle „Fortsetzen“, um dich neu zu verbinden.</string>
+    <string name="ws_msg_pc_locked">Der PC wurde gesperrt.</string>
     <string name="ws_msg_disconnected">Getrennt; die Arbeit läuft weiter.</string>
     <string name="ws_msg_display_applied">Display-Anordnung angewendet.</string>
     <string name="ws_msg_display_matched">An das Client-Display angepasst.</string>
