@@ -721,4 +721,28 @@ public class GameInfoModelTest {
         assertNull("queued item after cancelPrefetch must not run", lookups.get("Two"));
         assertEquals("cancelled callback must not fire", 0, canceledCallbacks.get());
     }
+
+    @Test
+    public void theGameOfASteamNumberNeedsNoSearch() throws Exception {
+        GameInfoModel.Keys keys = new GameInfoModel.Keys("abc", "", "");
+        List<String> urls = new ArrayList<>();
+        GameInfoModel.Answer<GameInfoModel.FoundGames> found = GameInfoModel.findGames(request -> {
+            urls.add(request.optString("url"));
+            return new GameInfoModel.Reply(200, "{\"success\":true,\"data\":{\"id\":5,\"name\":\"Hades\",\"release_date\":1600300800}}", null);
+        }, keys, "Hades", 1145360L);
+        assertEquals(1, urls.size());
+        assertTrue(urls.get(0), urls.get(0).endsWith("/games/steam/1145360"));
+        assertEquals("Hades (2020)", found.got.first.label());
+
+        // Unknown there: the words find it, the game of that very name first.
+        urls.clear();
+        found = GameInfoModel.findGames(request -> {
+            urls.add(request.optString("url"));
+            return urls.size() == 1 ? new GameInfoModel.Reply(404, "", null) : new GameInfoModel.Reply(200,
+                    "{\"success\":true,\"data\":[{\"id\":2,\"name\":\"Hades II\"},{\"id\":1,\"name\":\"Hades\"}]}", null);
+        }, keys, "Hades", 1145360L);
+        assertEquals(2, urls.size());
+        assertEquals(2, found.got.games.size());
+        assertEquals("Hades", found.got.first.label());
+    }
 }

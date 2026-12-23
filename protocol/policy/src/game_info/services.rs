@@ -50,6 +50,17 @@ pub fn sgdb_covers(key: &str, game: u64) -> Request {
     )
 }
 
+/// One page of a game's upright covers for a person to choose from, the first page being 0. More
+/// sizes than [`sgdb_covers`]: the list shows them all at one size.
+pub fn sgdb_cover_page(key: &str, game: u64, page: u64, limit: u64) -> Request {
+    sgdb(
+        key,
+        format!(
+            "/grids/game/{game}?dimensions=600x900,660x930,342x482&mimes=image/png,image/jpeg&{ART_FILTERS}&limit={limit}&page={page}"
+        ),
+    )
+}
+
 /// A game's wide heroes.
 pub fn sgdb_heroes(key: &str, game: u64) -> Request {
     sgdb(
@@ -218,7 +229,7 @@ pub fn igdb_time_to_beat(client_id: &str, token: &str, id: u64) -> Request {
 }
 
 /// Converts a Unix timestamp (seconds, UTC) to its calendar year (1970..=2200).
-fn unix_year(secs: i64) -> Option<u16> {
+pub(super) fn unix_year(secs: i64) -> Option<u16> {
     if secs < 0 {
         return None;
     }

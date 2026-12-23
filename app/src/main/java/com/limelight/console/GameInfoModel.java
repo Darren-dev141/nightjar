@@ -210,9 +210,7 @@ public final class GameInfoModel {
                 } else if (what.has("wait")) {
                     sleeper.sleep(what.getLong("wait"));
                 } else if (what.has("send")) {
-                    Reply answer = transport.send(what.getJSONObject("send"));
-                    reply = new JSONObject().put("status", answer.status).put("body", answer.body == null ? "" : answer.body)
-                            .put("retry_after", answer.retryAfter == null ? JSONObject.NULL : answer.retryAfter);
+                    reply = json(transport.send(what.getJSONObject("send")));
                 } else {
                     return null;
                 }
@@ -410,5 +408,135 @@ public final class GameInfoModel {
             out.add(new Count(c.getString("value"), c.getInt("count")));
         }
         return out;
+    }
+
+    // Choosing a cover at SteamGridDB: nightjar-policy's game_info::choices says what to ask and reads the answers.
+
+    /** Why SteamGridDB shows nothing: no key it accepts, no way to it, or no answer now. */
+    public enum Trouble { KEY, OFFLINE, BUSY }
+
+    /** What a question came to: {@link #got}, or the {@link #trouble} in its way. */
+    public static final class Answer<T> {
+        public final T got;
+        public final Trouble trouble;
+        /** After trouble, how long a list asks nothing more by itself. */
+        public final long waitMs;
+
+        Answer(T got) {
+            this(got, null, 0);
+        }
+
+        Answer(T got, Trouble trouble, long waitMs) {
+            this.got = got;
+            this.trouble = trouble;
+            this.waitMs = waitMs;
+        }
+    }
+
+    /** A game to show covers of; the year is null when SteamGridDB has none. */
+    public static final class FoundGame {
+        public final long id;
+        public final String name;
+        public final Integer year;
+
+        FoundGame(long id, String name, Integer year) {
+            this.id = id;
+            this.name = name;
+            this.year = year;
+        }
+
+        /** Two games of one name are told apart by their year. */
+        public String label() {
+            return year == null ? name : name + " (" + year + ")";
+        }
+    }
+
+    /** The games a name found; {@link #first} is the one whose covers show at first, null when there is none. */
+    public static final class FoundGames {
+        public final List<FoundGame> games;
+        public final FoundGame first;
+
+        FoundGames(List<FoundGame> games, FoundGame first) {
+            this.games = games;
+            this.first = first;
+        }
+    }
+
+    /** A cover to choose: the picture, a small copy for the list, and who made it (null when not named). */
+    public static final class Cover {
+        public final long id;
+        public final String url;
+        public final String thumb;
+        public final String author;
+
+        Cover(long id, String url, String thumb, String author) {
+            this.id = id;
+            this.url = url;
+            this.thumb = thumb;
+            this.author = author;
+        }
+    }
+
+    /** One page of a game's covers, and whether another follows. */
+    public static final class Covers {
+        public final List<Cover> covers;
+        public final boolean more;
+
+        Covers(List<Cover> covers, boolean more) {
+            this.covers = covers;
+            this.more = more;
+        }
+    }
+
+    /** The games for {@code words}; {@code steam} is the game's Steam number while the words are its own name, else null. */
+    static Answer<FoundGames> findGames(Transport transport, Keys keys, String words, Long steam) throws JSONException {
+        JSONArray replies = new JSONArray();
+        JSONObject request = new JSONObject().put("op", "find_games").put("key", keys.steamgriddb).put("words", words)
+                .put("steam", steam == null ? JSONObject.NULL : steam).put("replies", replies);
+        JSONObject next = ask(request);
+        while (next.has("send")) {
+            replies.put(json(transport.send(next.getJSONObject("send"))));
+            next = ask(request);
+        }
+        if (next.has("trouble")) return trouble(next.getJSONObject("trouble"));
+        JSONObject got = next.getJSONObject("got");
+        JSONArray list = got.getJSONArray("games");
+        long firstId = got.optLong("first", -1);
+        List<FoundGame> games = new ArrayList<>(list.length());
+        FoundGame first = null;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject game = list.getJSONObject(i);
+            FoundGame found = new FoundGame(game.getLong("id"), game.getString("name"), optIntOrNull(game, "year"));
+            games.add(found);
+            if (found.id == firstId) first = found;
+        }
+        return new Answer<>(new FoundGames(games, first));
+    }
+
+    /** One page of the covers of a game, the first being 0. */
+    static Answer<Covers> findCovers(Transport transport, Keys keys, long game, int page) throws JSONException {
+        JSONObject request = new JSONObject().put("op", "find_covers").put("key", keys.steamgriddb).put("game", game).put("page", page);
+        JSONObject next = ask(request);
+        if (next.has("send")) next = ask(request.put("reply", json(transport.send(next.getJSONObject("send")))));
+        if (next.has("trouble")) return trouble(next.getJSONObject("trouble"));
+        JSONObject got = next.getJSONObject("got");
+        JSONArray list = got.getJSONArray("covers");
+        List<Cover> covers = new ArrayList<>(list.length());
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject cover = list.getJSONObject(i);
+            covers.add(new Cover(cover.getLong("id"), cover.getString("url"), cover.getString("thumb"), optStringOrNull(cover, "author")));
+        }
+        return new Answer<>(new Covers(covers, got.getBoolean("more")));
+    }
+
+    private static <T> Answer<T> trouble(JSONObject trouble) throws JSONException {
+        String why = trouble.getString("why");
+        return new Answer<>(null, "key".equals(why) ? Trouble.KEY : "offline".equals(why) ? Trouble.OFFLINE : Trouble.BUSY,
+                trouble.getLong("wait_ms"));
+    }
+
+    private static JSONObject json(Reply reply) throws JSONException {
+        return new JSONObject().put("status", reply.status).put("body", reply.body == null ? "" : reply.body)
+                .put("retry_after", reply.retryAfter == null ? JSONObject.NULL : reply.retryAfter);
     }
 }

@@ -76,5 +76,42 @@
     "name": "a log line without secrets",
     "request": {"op": "redact", "text": "Bearer abcd1234 and key5678x", "secrets": ["key5678x"]},
     "response": {"ok": {"text": "Bearer [redacted] and [redacted]"}}
+  },
+  {
+    "name": "the first question for a game's covers names it by its Steam number",
+    "request": {"op": "find_games", "key": "abc", "words": "Hades", "steam": 1145360, "replies": []},
+    "response": {"ok": {"send": {"service": "steam_grid_db", "method": "GET", "url": "https://www.steamgriddb.com/api/v2/games/steam/1145360",
+      "headers": [["Authorization", "Bearer abc"]], "body": null}}}
+  },
+  {
+    "name": "the games of a name, the one of that name first",
+    "request": {"op": "find_games", "key": "abc", "words": "Hades", "steam": null, "replies": [{"status": 200, "body":
+      "{\"success\":true,\"data\":[{\"id\":2,\"name\":\"Hades II\",\"release_date\":1714953600},{\"id\":1,\"name\":\"Hades\"}]}", "retry_after": null}]},
+    "response": {"ok": {"got": {"games": [{"id": 2, "name": "Hades II", "year": 2024}, {"id": 1, "name": "Hades", "year": null}], "first": 1}}}
+  },
+  {
+    "name": "a page of a game's covers is asked for",
+    "request": {"op": "find_covers", "key": "abc", "game": 1, "page": 2, "reply": null},
+    "response": {"ok": {"send": {"service": "steam_grid_db", "method": "GET",
+      "url": "https://www.steamgriddb.com/api/v2/grids/game/1?dimensions=600x900,660x930,342x482&mimes=image/png,image/jpeg&types=static&nsfw=false&humor=false&epilepsy=false&limit=50&page=2",
+      "headers": [["Authorization", "Bearer abc"]], "body": null}}}
+  },
+  {
+    "name": "the covers of a page, only from SteamGridDB's own servers",
+    "request": {"op": "find_covers", "key": "abc", "game": 1, "page": 0, "reply": {"status": 200, "body":
+      "{\"success\":true,\"page\":0,\"total\":60,\"limit\":50,\"data\":[{\"id\":7,\"url\":\"https://cdn2.steamgriddb.com/grid/a.png\",\"thumb\":\"https://cdn2.steamgriddb.com/thumb/a.jpg\",\"author\":{\"name\":\"Ada\"}},{\"id\":8,\"url\":\"https://example.com/b.png\",\"thumb\":\"https://example.com/b.jpg\"}]}",
+      "retry_after": null}},
+    "response": {"ok": {"got": {"covers": [{"id": 7, "url": "https://cdn2.steamgriddb.com/grid/a.png", "thumb": "https://cdn2.steamgriddb.com/thumb/a.jpg",
+      "author": "Ada"}], "more": true}}}
+  },
+  {
+    "name": "a key SteamGridDB refuses",
+    "request": {"op": "find_covers", "key": "abc", "game": 1, "page": 0, "reply": {"status": 401, "body": "", "retry_after": null}},
+    "response": {"ok": {"trouble": {"why": "key", "wait_ms": 5000}}}
+  },
+  {
+    "name": "too many questions, with the pause SteamGridDB asks for",
+    "request": {"op": "find_covers", "key": "abc", "game": 1, "page": 1, "reply": {"status": 429, "body": "", "retry_after": 30}},
+    "response": {"ok": {"trouble": {"why": "busy", "wait_ms": 30000}}}
   }
 ]

@@ -18,6 +18,11 @@
 //!   `{"genres": [{"value", "count"}], "lengths": [{"value", "count"}], "shown": [place]}`
 //! - `{"op": "facts", "facts": f}`: `{"length": l | null, "hastily": h | null, "normally": h | null,
 //!   "completely": h | null}` with hours as text
+//! - `{"op": "find_games", "key": k, "words": w, "steam": id | null, "replies": [reply]}` with the replies so far:
+//!   `{"send": request}`, `{"got": {"games": [{"id", "name", "year"}], "first": id | null}}` or
+//!   `{"trouble": {"why": "key" | "offline" | "busy", "wait_ms": before the list asks by itself again}}`
+//! - `{"op": "find_covers", "key": k, "game": id, "page": p, "reply": reply | null}`: `{"send": request}`,
+//!   `{"got": {"covers": [{"id", "url", "thumb", "author"}], "more": bool}}` or `{"trouble": ...}`
 //! - `{"op": "files", "key": k, "url": u | null}`: `{"record": name, "image": name | null}`
 //! - `{"op": "redact", "text": t, "secrets": [s]}`: `{"text": t}`
 
@@ -26,6 +31,7 @@ use serde_json::{Value, json};
 
 use super::built_in;
 use super::cache::{Facts, Record, image_file, record_file};
+use super::choices;
 use super::job::{Game, Job, Keys, Reply, Session, Wants};
 use super::library::{self, Length};
 use super::names;
@@ -83,6 +89,21 @@ enum Call {
         key: String,
         #[serde(default)]
         url: Option<String>,
+    },
+    FindGames {
+        key: String,
+        words: String,
+        #[serde(default)]
+        steam: Option<u64>,
+        #[serde(default)]
+        replies: Vec<Reply>,
+    },
+    FindCovers {
+        key: String,
+        game: u64,
+        page: u64,
+        #[serde(default)]
+        reply: Option<Reply>,
     },
     Redact {
         text: String,
@@ -188,6 +209,18 @@ fn answer(call: Call) -> Value {
         Call::Files { key, url } => {
             json!({"record": record_file(&key), "image": url.as_deref().map(image_file)})
         }
+        Call::FindGames {
+            key,
+            words,
+            steam,
+            replies,
+        } => json!(choices::games(&key, &words, steam, &replies)),
+        Call::FindCovers {
+            key,
+            game,
+            page,
+            reply,
+        } => json!(choices::covers(&key, game, page, reply.as_ref())),
         Call::Redact { text, secrets } => {
             let secrets: Vec<&str> = secrets.iter().map(String::as_str).collect();
             json!({"text": redact(&text, &secrets)})

@@ -1366,3 +1366,245 @@ fn a_built_in_picture_is_known_by_its_size_and_content() {
     // A cover of another size is never hashed.
     assert!(!is_built_in(123_456, || panic!("hashed")));
 }
+
+// --- Choosing a cover --------------------------------------------------------------------------
+
+mod choosing {
+    use super::super::choices::*;
+    use super::super::job::{Reply, Request, Service};
+    use serde_json::json;
+
+    const KEY: &str = "my-own-key";
+
+    fn reply(status: u16, body: impl ToString) -> Reply {
+        Reply {
+            status,
+            body: body.to_string(),
+            retry_after: None,
+        }
+    }
+
+    fn sent<T: std::fmt::Debug>(next: Next<T>) -> Request {
+        match next {
+            Next::Send(request) => request,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn got<T: std::fmt::Debug>(next: Next<T>) -> T {
+        match next {
+            Next::Got(answer) => answer,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_words_find_games_told_apart_by_their_year() {
+        let request = sent(games(KEY, " Prey ", None, &[]));
+        assert_eq!(
+            request.url,
+            "https://www.steamgriddb.com/api/v2/search/autocomplete/Prey"
+        );
+        assert_eq!(request.service, Service::SteamGridDb);
+        assert_eq!(
+            request.headers,
+            [("Authorization".to_owned(), format!("Bearer {KEY}"))]
+        );
+        // As SteamGridDB answered on 23 December 2026.
+        let answer = json!({"success": true, "data": [
+            {"id": 5277091, "name": "Prey 2", "verified": true, "types": []},
+            {"id": 8887, "name": "Prey", "verified": true, "types": ["steam"], "release_date": 1152514800},
+            {"id": 12133, "name": "Prey", "verified": true, "types": ["steam"], "release_date": 1493992800},
+        ]});
+        let found = got(games(KEY, " Prey ", None, &[reply(200, answer)]));
+        let shown: Vec<_> = found.games.iter().map(|g| (g.id, g.year)).collect();
+        assert_eq!(
+            shown,
+            [(5277091, None), (8887, Some(2006)), (12133, Some(2017))]
+        );
+        assert_eq!(found.first, Some(8887), "the first of that name");
+    }
+
+    #[test]
+    fn a_name_no_game_has_shows_the_first_of_a_handful() {
+        let many: Vec<_> = (1..=40)
+            .map(|id| json!({"id": id, "name": format!("Dungeon Something {id}")}))
+            .collect();
+        let answer = reply(200, json!({"success": true, "data": many}));
+        let found = got(games(KEY, "Dungeon", None, &[answer]));
+        assert_eq!((found.games.len(), found.first), (8, Some(1)));
+        for nothing in [
+            reply(200, json!({"success": true, "data": []})),
+            reply(404, json!({"success": false, "errors": ["Not found"]})),
+        ] {
+            assert_eq!(
+                got(games(KEY, "Dungeon", None, &[nothing])),
+                Games::default()
+            );
+        }
+        assert_eq!(got(games(KEY, "  ", None, &[])), Games::default());
+    }
+
+    #[test]
+    fn an_entry_that_is_no_game_shows_only_a_game_of_just_its_name() {
+        let found = |words: &str, names: &[&str]| {
+            let data: Vec<_> = (1..)
+                .zip(names)
+                .map(|(id, name)| json!({"id": id, "name": name}))
+                .collect();
+            let answer = reply(200, json!({"success": true, "data": data}));
+            let found = got(games(KEY, words, None, &[answer]));
+            (found.games.len(), found.first)
+        };
+        let desktops = ["Desktop Dungeons", "Desktop Goose"];
+        assert_eq!(found("Desktop", &desktops), (2, None), "a person may");
+        assert_eq!(found("Steam", &["Steam Marines"]), (1, None));
+        let pictures = ["Big Picture", "Steam Big Picture"];
+        assert_eq!(found("Steam Big Picture", &pictures), (2, Some(2)));
+        assert_eq!(found("Desktop Dungeons", &desktops), (2, Some(1)));
+    }
+
+    #[test]
+    fn a_steam_number_names_the_very_game_and_the_words_are_asked_without_it() {
+        let request = sent(games(KEY, "Elden Ring", Some(1245620), &[]));
+        assert_eq!(
+            request.url,
+            "https://www.steamgriddb.com/api/v2/games/steam/1245620"
+        );
+        let known = json!({"success": true, "data": {"id": 5277816, "name": "Elden Ring", "release_date": 1642723200}});
+        let found = got(games(
+            KEY,
+            "Elden Ring",
+            Some(1245620),
+            &[reply(200, known)],
+        ));
+        assert_eq!((found.games.len(), found.first), (1, Some(5277816)));
+        let unknown = reply(404, json!({"success": false, "errors": ["Game not found"]}));
+        let request = sent(games(
+            KEY,
+            "Elden Ring",
+            Some(1245620),
+            std::slice::from_ref(&unknown),
+        ));
+        assert!(
+            request.url.ends_with("/search/autocomplete/Elden%20Ring"),
+            "{}",
+            request.url
+        );
+        let by_name = json!({"success": true, "data": [{"id": 5277816, "name": "Elden Ring"}]});
+        let found = got(games(
+            KEY,
+            "Elden Ring",
+            Some(1245620),
+            &[unknown, reply(200, by_name)],
+        ));
+        assert_eq!(found.first, Some(5277816));
+    }
+
+    #[test]
+    fn a_page_holds_steamgriddbs_own_pictures_and_says_whether_more_follow() {
+        let request = sent(covers(KEY, 5277816, 3, None));
+        assert_eq!(
+            request.url,
+            "https://www.steamgriddb.com/api/v2/grids/game/5277816?dimensions=600x900,660x930,342x482&mimes=image/png,image/jpeg&types=static&nsfw=false&humor=false&epilepsy=false&limit=50&page=3"
+        );
+        let page = |at: u64, total: u64| {
+            let answer = json!({"success": true, "page": at, "total": total, "limit": 50, "data": [
+                {"id": 1, "url": "https://cdn2.steamgriddb.com/grid/a.png", "thumb": "https://cdn2.steamgriddb.com/thumb/a.jpg", "author": {"name": "excalibur"}},
+                {"id": 2, "url": "https://evil.example/grid/b.png", "thumb": "https://cdn2.steamgriddb.com/thumb/b.jpg"},
+                {"id": 3, "url": "https://cdn2.steamgriddb.com/grid/c.png", "thumb": "http://cdn2.steamgriddb.com/thumb/c.jpg"},
+                {"id": 4, "url": "https://cdn2.steamgriddb.com/grid/d.jpg", "thumb": "https://cdn2.steamgriddb.com/thumb/d.jpg", "author": {"name": " "}},
+            ]});
+            got(covers(KEY, 1, at, Some(&reply(200, answer))))
+        };
+        let first = page(0, 607);
+        let shown: Vec<_> = first
+            .covers
+            .iter()
+            .map(|c| (c.id, c.author.as_deref()))
+            .collect();
+        assert_eq!(shown, [(1, Some("excalibur")), (4, None)]);
+        assert!(first.more && page(11, 607).more, "seven are left");
+        assert!(!page(12, 607).more, "the last page");
+        assert!(!page(0, 50).more, "one full page");
+        let none = reply(404, "");
+        assert_eq!(got(covers(KEY, 1, 0, Some(&none))), Covers::default());
+    }
+
+    #[test]
+    fn no_answer_is_told_from_an_empty_one() {
+        fn why<T: std::fmt::Debug>(next: Next<T>) -> Why {
+            match next {
+                Next::Trouble(trouble) => trouble.why,
+                other => panic!("{other:?}"),
+            }
+        }
+        for (answer, expected) in [
+            (reply(0, ""), Why::Offline),
+            (reply(401, ""), Why::Key),
+            (reply(403, "<html>"), Why::Key),
+            (reply(429, ""), Why::Busy),
+            (reply(502, ""), Why::Busy),
+            (reply(200, "<html>"), Why::Busy),
+            (reply(200, json!({"success": false})), Why::Busy),
+        ] {
+            let one = std::slice::from_ref(&answer);
+            assert_eq!(why(covers(KEY, 1, 0, Some(&answer))), expected);
+            assert_eq!(why(games(KEY, "Hades", None, one)), expected);
+            assert_eq!(why(games(KEY, "Hades", Some(5), one)), expected);
+        }
+        // Without a key nothing is asked.
+        assert_eq!(why(games(" ", "Hades", Some(5), &[])), Why::Key);
+        assert_eq!(why(covers("", 1, 0, None)), Why::Key);
+    }
+
+    #[test]
+    fn a_list_waits_as_long_as_steamgriddb_says_before_it_asks_again() {
+        for (said, expected) in [
+            (None, 5_000),
+            (Some(0), 5_000),
+            (Some(30), 30_000),
+            (Some(86_400), 60_000),
+        ] {
+            let answer = Reply {
+                retry_after: said,
+                ..reply(429, "")
+            };
+            match covers(KEY, 1, 2, Some(&answer)) {
+                Next::Trouble(trouble) => assert_eq!(trouble.wait_ms, expected, "{said:?}"),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn only_its_own_servers_count() {
+        for good in [
+            "https://cdn2.steamgriddb.com/grid/a.png",
+            "https://steamgriddb.com/a.png",
+            "https://CDN2.STEAMGRIDDB.COM/grid/a.png",
+        ] {
+            assert!(own_picture(good), "{good}");
+        }
+        for evil in [
+            "http://cdn2.steamgriddb.com/a.png",
+            "https://evil.example/cdn2.steamgriddb.com/a.png",
+            "https://notsteamgriddb.com/a.png",
+            "https://cdn2.steamgriddb.com.evil.example/a.png",
+            "https://cdn2.steamgriddb.com@evil.example/a.png",
+            "https://user:pass@cdn2.steamgriddb.com/a.png",
+            "https://cdn2.steamgriddb.com:8443/a.png",
+            r"https://evil.example\.steamgriddb.com/a.png",
+            r"https://cdn2.steamgriddb.com\@evil.example/a.png",
+            r"https://cdn2.steamgriddb.com/a\b.png",
+            "https://.steamgriddb.com/a.png",
+            "https://cdn2..steamgriddb.com/a.png",
+            "https://steamgriddb.com./a.png",
+            "https://cdn2.steamgriddb.com/a.png\nX: y",
+            "file:///data/a.png",
+            "",
+        ] {
+            assert!(!own_picture(evil), "{evil}");
+        }
+    }
+}

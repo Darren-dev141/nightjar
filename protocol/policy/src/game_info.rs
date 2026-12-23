@@ -12,6 +12,7 @@
 
 pub mod built_in;
 pub mod cache;
+pub mod choices;
 pub mod job;
 pub mod json;
 pub mod library;
