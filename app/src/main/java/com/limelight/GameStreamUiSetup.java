@@ -145,6 +145,8 @@ final class GameStreamUiSetup {
         if (!holdingLastFrame) {
             game.spinner = conn.showConnecting(game.getString(recovering ? R.string.conn_stage_finding : R.string.conn_establishing_title),
                     recovering ? game.streamRecovery.attemptText(game.streamRecovery.isTripResume()) : null);
+        } else {
+            readCoverInto(game, conn, null);
         }
 
         StreamLayers.Network startNetwork = null;
@@ -658,9 +660,9 @@ final class GameStreamUiSetup {
         return true;
     }
 
+    /** Reads the game's cover for {@code screen}, and a small copy for the menu; without a screen only the copy. */
     static void readCoverInto(Game game, GameConnection conn, ConnectingScreen screen) {
-        if (screen == null) return;
-        if (conn.connectingCover != null) { screen.showCover(conn.connectingCover); return; }
+        if (screen != null && conn.connectingCover != null) { screen.showCover(conn.connectingCover); return; }
         Intent intent = game.getIntent();
         String uuid = intent.getStringExtra(Game.EXTRA_PC_UUID);
         String art = intent.getStringExtra(Game.EXTRA_APP_ART_KEY);
@@ -685,10 +687,11 @@ final class GameStreamUiSetup {
                 } else if (scaledMenu != null && scaledMenu != cover) {
                     scaledMenu.recycle();
                 }
-                if (!game.connected && !screen.isDismissed()) {
+                boolean shown = screen != null && !screen.isDismissed();
+                if (!game.connected && shown) {
                     conn.connectingCover = cover;
                 }
-                if (!screen.isDismissed()) {
+                if (shown) {
                     screen.showCover(cover);
                 } else if (conn.menuCover != cover && conn.connectingCover != cover) {
                     cover.recycle();

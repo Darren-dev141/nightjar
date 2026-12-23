@@ -3,6 +3,7 @@ package com.limelight;
 import android.app.Application;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.hardware.display.DisplayManager;
 import android.media.MediaCodecInfo.CodecCapabilities;
 import android.media.MediaCodecInfo.CodecProfileLevel;
@@ -16,6 +17,7 @@ import android.view.View;
 
 import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.binding.video.MediaCodecHelper;
+import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.nvstream.http.LaunchConfirmation;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.jni.NightjarJni;
@@ -37,6 +39,9 @@ import org.robolectric.shadows.ShadowLooper;
 import org.robolectric.shadows.ShadowMediaCodecList;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -507,6 +512,15 @@ public class GameRecoveryHoldTest {
         }
     }
 
+    private static File cover(Application app) throws IOException {
+        File file = new DiskAssetLoader(app).getFile("pc", "art");
+        file.getParentFile().mkdirs();
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            assertTrue(Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out));
+        }
+        return file;
+    }
+
     /** The real start of the next stream screen: under the picture, and without it for any other stream. */
     @Test
     @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
@@ -527,12 +541,14 @@ public class GameRecoveryHoldTest {
                 .putExtra(Game.EXTRA_HOST, "192.0.2.1")
                 .putExtra(Game.EXTRA_UNIQUEID, "device")
                 .putExtra(Game.EXTRA_PC_UUID, "pc")
+                .putExtra(Game.EXTRA_APP_ART_KEY, "art")
                 .putExtra(Game.EXTRA_APP_ID, 73);
         Game game = establishedGame();
         game.setIntent(new Intent(stream));
         Game.RouteProbe answers = (host, port) -> null;
         ReflectionHelpers.setField(game.streamRecovery, "routeProbe", answers);
         showPicture(game, PixelCopy.SUCCESS);
+        File cover = cover(app);
         ActivityController<Game> next = null;
         try {
             Intent retry = dropped(game);
@@ -541,6 +557,11 @@ public class GameRecoveryHoldTest {
             assertHolds("the next screen", next.get());
             assertEquals(app.getString(R.string.stream_recovery_hold),
                     next.get().notificationOverlayView.getText().toString());
+            for (int i = 0; i < 300 && next.get().streamConnection.menuCover == null; i++) {
+                Thread.sleep(10);
+                ShadowLooper.idleMainLooper();
+            }
+            assertNotNull("the stream menu shows the game's cover", next.get().streamConnection.menuCover);
             next.destroy();
             next = null;
 
@@ -552,6 +573,7 @@ public class GameRecoveryHoldTest {
             if (next != null) next.destroy();
             cleanupRecovery(game);
             MediaCodecHelper.forgetCodecList();
+            cover.delete();
         }
     }
 }
