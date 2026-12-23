@@ -7071,3 +7071,377 @@ fn clearing_the_clipboard_goes_on_after_work_was_left() {
     assert!(!coord.handle_sdl_event(&event));
     assert_eq!(calls.lock().unwrap().updates, 1);
 }
+
+/// A form of 624x441 points in a window of its own, on a screen that needs no display.
+#[cfg(not(target_vendor = "apple"))] // There SDL starts its video on the process's main thread only.
+struct Form {
+    coord: WorkCoordinator,
+    window: SDL_WindowID,
+}
+
+#[cfg(not(target_vendor = "apple"))]
+impl Form {
+    const FIRST_FIELD: egui::Pos2 = egui::pos2(300.0, 46.0);
+
+    fn new(presentation: PresentationMode) -> Self {
+        use nightjar_policy::workstation::windows::{
+            Incarnation, Rect, Surface, SurfaceFrame, SurfaceKind, SurfaceSnapshot, WindowId,
+        };
+        let pc = HostRecord {
+            unique_id: "pc-form".into(),
+            address: "127.0.0.1".into(),
+            http_port: 47989,
+            https_port: 47984,
+            server_certificate: Some(test_host_identity().certificate_pem().to_owned()),
+            ..Default::default()
+        };
+        let mut rt = WorkSessionRuntime::open_from_ticket(
+            1,
+            control_ticket("form", 7, "desktop", 47991),
+            &pc,
+            &test_host_identity(),
+            SdlWindowBackend::new(),
+        )
+        .unwrap();
+        let form = Surface {
+            key: SurfaceKey::new(WindowId::new(10), Incarnation::new(1)),
+            kind: SurfaceKind::Application,
+            parent: None,
+            modal: false,
+            bounds: Rect {
+                x: 100,
+                y: 100,
+                width: 624,
+                height: 441,
+            },
+            scale_pct: 100,
+        };
+        let mut coord = WorkCoordinator::new();
+        rt.reconcile_snapshot(
+            SurfaceSnapshot {
+                stamp: rt.stamp(),
+                revision: 1,
+                surfaces: vec![form],
+                focused: Some(form.key),
+            },
+            &mut coord.video_sink,
+        )
+        .unwrap();
+        rt.accept_surface_frame(SurfaceFrame {
+            stamp: rt.stamp(),
+            surface: form.key,
+            revision: 1,
+            snapshot_revision: 1,
+        })
+        .unwrap();
+        rt.handle_window_focus(form.key);
+        let handle = rt.windows().handle_for(form.key).unwrap();
+        let window = rt.windows().backend().raw_window(handle).unwrap();
+        // SAFETY: a live window of this test, on its thread.
+        let window = unsafe { SDL_GetWindowID(window) };
+        coord.active_identity = Some(AttachmentIdentity {
+            host_id: 1,
+            attachment_epoch: 1,
+            generation: 7,
+            role: WorkRole::Control,
+            token_digest: [0x11; 32],
+        });
+        coord.runtime = Some(rt);
+        coord.toolbar_state.presentation = presentation;
+        let mut form = Self { coord, window };
+        form.draw();
+        form
+    }
+
+    fn draw(&mut self) {
+        for _ in 0..3 {
+            assert_eq!(self.coord.render_surfaces(), 1);
+        }
+    }
+
+    fn mouse(&mut self, kind: SDL_EventType, at: egui::Pos2) {
+        self.mouse_again(kind, at, 1);
+    }
+
+    /// `clicks`: how many presses came at this place in quick succession, as SDL counts them.
+    fn mouse_again(&mut self, kind: SDL_EventType, at: egui::Pos2, clicks: u8) {
+        // SAFETY: `SDL_Event` is a plain C union; zeroed, with the member of `kind` filled in.
+        let mut event: SDL_Event = unsafe { std::mem::zeroed() };
+        if kind == SDL_EVENT_MOUSE_MOTION {
+            event.motion.r#type = kind;
+            event.motion.windowID = self.window;
+            (event.motion.x, event.motion.y) = (at.x, at.y);
+        } else {
+            event.button.r#type = kind;
+            event.button.windowID = self.window;
+            event.button.button = SDL_BUTTON_LEFT as u8;
+            event.button.down = kind == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            event.button.clicks = clicks;
+            (event.button.x, event.button.y) = (at.x, at.y);
+        }
+        assert!(self.coord.handle_sdl_event(&event));
+    }
+
+    /// Releases the input when the toolbar was asked to, as the next round of the app does.
+    fn released(&mut self) -> bool {
+        let asked = std::mem::take(&mut self.coord.pending_toolbar_intents);
+        let rt = self.coord.runtime.as_mut().unwrap();
+        for (_, intent) in asked {
+            assert_eq!(intent, WorkIntent::ReleaseInput);
+            let _ = rt.handle_release_input(&mut self.coord.video_sink);
+        }
+        rt.media_input().is_released_locally()
+    }
+
+    fn key(&mut self, scancode: SDL_Scancode, mods: SDL_Keymod, down: bool) {
+        // SAFETY: as in `mouse`.
+        let mut event: SDL_Event = unsafe { std::mem::zeroed() };
+        event.key.r#type = if down {
+            SDL_EVENT_KEY_DOWN
+        } else {
+            SDL_EVENT_KEY_UP
+        };
+        event.key.windowID = self.window;
+        event.key.scancode = scancode;
+        // SAFETY: only names the key in the layout of this device.
+        event.key.key = unsafe { SDL_GetKeyFromScancode(scancode, mods, false) };
+        event.key.r#mod = mods;
+        event.key.down = down;
+        assert!(self.coord.handle_sdl_event(&event));
+    }
+
+    fn focus_gained(&mut self) {
+        // SAFETY: as in `mouse`.
+        let mut event: SDL_Event = unsafe { std::mem::zeroed() };
+        event.window.r#type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+        event.window.windowID = self.window;
+        assert!(self.coord.handle_sdl_event(&event));
+    }
+
+    fn pen_down(&mut self, at: egui::Pos2) {
+        // SAFETY: as in `mouse`.
+        let mut event: SDL_Event = unsafe { std::mem::zeroed() };
+        event.ptouch.r#type = SDL_EVENT_PEN_DOWN;
+        event.ptouch.windowID = self.window;
+        event.ptouch.which = SDL_PenID(7);
+        event.ptouch.pen_state = SDL_PEN_INPUT_DOWN;
+        (event.ptouch.x, event.ptouch.y) = (at.x, at.y);
+        event.ptouch.down = true;
+        assert!(self.coord.handle_sdl_event(&event));
+        event.ptouch.r#type = SDL_EVENT_PEN_UP;
+        event.ptouch.down = false;
+        assert!(self.coord.handle_sdl_event(&event));
+        self.draw();
+    }
+
+    /// Whether the program has a key or button down.
+    fn program_holds(&self) -> bool {
+        let rt = self.coord.runtime.as_ref().unwrap();
+        !rt.controller().held_inputs().is_empty()
+    }
+
+    /// Presses and lifts at `at`. Answers whether the program got both.
+    fn click(&mut self, at: egui::Pos2) -> bool {
+        self.mouse(SDL_EVENT_MOUSE_MOTION, at);
+        self.mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, at);
+        let pressed = self.program_holds();
+        self.mouse(SDL_EVENT_MOUSE_BUTTON_UP, at);
+        assert!(!self.program_holds(), "the button comes up again");
+        self.draw();
+        pressed
+    }
+
+    fn type_a(&mut self) -> bool {
+        self.key(SDL_SCANCODE_A, SDL_KMOD_NONE, true);
+        let pressed = self.program_holds();
+        self.key(SDL_SCANCODE_A, SDL_KMOD_NONE, false);
+        self.draw();
+        pressed
+    }
+
+    fn place(&self, id: &str) -> egui::Pos2 {
+        let gui = self.coord.toolbar_gui.as_ref().unwrap();
+        let drawn = gui.ctx.read_response(egui::Id::unique(id));
+        drawn.unwrap_or_else(|| panic!("no {id}")).rect.center()
+    }
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn on_a_dummy_screen(test: impl FnOnce()) {
+    use nightjar_desktop_media::sdl;
+    let _guard = sdl::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: SDL's video starts and ends here, on one thread.
+    unsafe {
+        assert!(SDL_SetHintWithPriority(
+            SDL_HINT_VIDEO_DRIVER,
+            c"dummy".as_ptr(),
+            SDL_HINT_OVERRIDE
+        ));
+        assert!(SDL_InitSubSystem(SDL_INIT_VIDEO), "{}", sdl::error());
+        test();
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+    }
+}
+
+/// The toolbar lay over the first field of a small window and its title bar, and took their clicks.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn a_click_at_the_first_field_of_a_small_window_goes_to_the_program() {
+    use nightjar_desktop_ui::ui::work::toolbar::{TOOLBAR_RELEASE_INPUT_ID, TOOLBAR_REVEAL_ID};
+    on_a_dummy_screen(|| {
+        let mut form = Form::new(PresentationMode::AppWindows);
+        assert!(form.click(Form::FIRST_FIELD));
+        assert!(form.click(egui::pos2(60.0, 6.0)), "the title bar");
+        assert!(form.click(egui::pos2(612.0, 6.0)), "its close button");
+        assert!(form.coord.pending_toolbar_intents.is_empty());
+
+        // The arrow opens the toolbar. The keys stay with the program.
+        let arrow = form.place(TOOLBAR_REVEAL_ID);
+        assert!(!form.click(arrow));
+        let release = form.place(TOOLBAR_RELEASE_INPUT_ID);
+        assert!(form.type_a());
+        assert!(!form.click(release));
+        assert!(matches!(
+            form.coord.pending_toolbar_intents.as_slice(),
+            [(_, WorkIntent::ReleaseInput)]
+        ));
+
+        // A press in the program puts it away at once, also where it lay.
+        assert!(!form.click(arrow));
+        assert!(form.click(egui::pos2(300.0, 300.0)));
+        assert!(form.click(Form::FIRST_FIELD));
+        assert!(form.click(release));
+
+        // What went down in the program comes up there, also on the arrow.
+        form.mouse(SDL_EVENT_MOUSE_MOTION, Form::FIRST_FIELD);
+        form.mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, Form::FIRST_FIELD);
+        form.mouse(SDL_EVENT_MOUSE_MOTION, arrow);
+        form.draw();
+        form.mouse(SDL_EVENT_MOUSE_BUTTON_UP, arrow);
+        assert!(!form.program_holds());
+        form.draw();
+        assert!(form.click(Form::FIRST_FIELD));
+
+        // A finger is on the arrow and then at once on the field, with no picture in between.
+        form.mouse(SDL_EVENT_MOUSE_MOTION, arrow);
+        form.draw();
+        assert!(form.click(Form::FIRST_FIELD));
+
+        // So does a pen in the program.
+        assert!(!form.click(arrow));
+        assert!(form.coord.toolbar.hit_test_point(release));
+        form.pen_down(egui::pos2(300.0, 300.0));
+        assert!(!form.coord.toolbar.hit_test_point(release));
+        form.coord.shutdown();
+    });
+}
+
+/// The arrow reaches higher than the toolbar it opens. The second press there closed it again.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn a_double_click_on_the_arrow_of_a_single_window_leaves_the_toolbar_open() {
+    use nightjar_desktop_ui::ui::work::toolbar::{TOOLBAR_RELEASE_INPUT_ID, TOOLBAR_REVEAL_ID};
+    on_a_dummy_screen(|| {
+        let mut form = Form::new(PresentationMode::AppWindows);
+
+        // At the very top of the arrow, above the open toolbar.
+        let arrow = egui::pos2(form.place(TOOLBAR_REVEAL_ID).x, 2.0);
+        assert!(!form.click(arrow));
+        form.mouse_again(SDL_EVENT_MOUSE_BUTTON_DOWN, arrow, 2);
+        assert!(!form.program_holds());
+        form.mouse_again(SDL_EVENT_MOUSE_BUTTON_UP, arrow, 2);
+        form.draw();
+        let release = form.place(TOOLBAR_RELEASE_INPUT_ID);
+        assert!(form.coord.toolbar.hit_test_point(release), "it stays open");
+        form.coord.shutdown();
+    });
+}
+
+/// The first click closes the toolbar. The second went to the program and took the input up again.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn a_double_click_on_release_input_over_a_single_window_leaves_it_released() {
+    use nightjar_desktop_ui::ui::work::toolbar::{TOOLBAR_RELEASE_INPUT_ID, TOOLBAR_REVEAL_ID};
+    on_a_dummy_screen(|| {
+        let mut form = Form::new(PresentationMode::AppWindows);
+        let arrow = form.place(TOOLBAR_REVEAL_ID);
+        assert!(!form.click(arrow));
+        let release = form.place(TOOLBAR_RELEASE_INPUT_ID);
+        assert!(!form.click(release));
+        assert!(form.released());
+        form.draw();
+        assert!(!form.coord.toolbar.hit_test_point(release), "it was used");
+        form.mouse_again(SDL_EVENT_MOUSE_BUTTON_DOWN, release, 2);
+        assert!(!form.program_holds());
+        // Off the toolbar's place, with no picture in between.
+        form.mouse_again(SDL_EVENT_MOUSE_BUTTON_UP, Form::FIRST_FIELD, 2);
+        assert!(form.released(), "the second press doesn't take it up again");
+        form.draw();
+
+        // A click of its own does, also at the same place, and so does a double-click there.
+        form.mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, release);
+        assert!(!form.released());
+        form.mouse(SDL_EVENT_MOUSE_BUTTON_UP, release);
+        form.mouse_again(SDL_EVENT_MOUSE_BUTTON_DOWN, release, 2);
+        assert!(form.program_holds(), "the program gets its double-clicks");
+        form.mouse_again(SDL_EVENT_MOUSE_BUTTON_UP, release, 2);
+        assert!(!form.program_holds());
+
+        // What went down on the toolbar comes up there, also beside it with no picture in between.
+        assert!(!form.click(arrow));
+        form.mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, release);
+        form.mouse(SDL_EVENT_MOUSE_BUTTON_UP, egui::pos2(300.0, 300.0));
+        form.draw();
+        let gui = form.coord.toolbar_gui.as_ref().unwrap();
+        assert!(!gui.ctx.input(|i| i.pointer.any_down()));
+        form.coord.shutdown();
+    });
+}
+
+/// After the shortcut the keys are the toolbar's until the person goes on in the program.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn the_release_shortcut_gives_the_keys_to_the_toolbar_of_a_single_window() {
+    use nightjar_desktop_ui::ui::work::toolbar::TOOLBAR_RELEASE_INPUT_ID;
+    on_a_dummy_screen(|| {
+        for (presentation, opens) in [
+            (PresentationMode::AppWindows, true),
+            (PresentationMode::Desktop, false),
+        ] {
+            let mut form = Form::new(presentation);
+            assert!(form.type_a());
+            let all = SDL_KMOD_LCTRL | SDL_KMOD_LALT | SDL_KMOD_LSHIFT;
+            form.key(SDL_SCANCODE_R, all, true);
+            form.key(SDL_SCANCODE_R, all, false);
+            form.draw();
+            let focused = |form: &Form| {
+                let gui = form.coord.toolbar_gui.as_ref().unwrap();
+                gui.ctx.memory(|m| m.focused())
+            };
+            let release = egui::Id::unique(TOOLBAR_RELEASE_INPUT_ID);
+            assert_eq!(focused(&form), opens.then_some(release));
+            assert!(!form.type_a(), "the PC gets nothing");
+            form.key(SDL_SCANCODE_TAB, SDL_KMOD_NONE, true);
+            form.key(SDL_SCANCODE_TAB, SDL_KMOD_NONE, false);
+            form.draw();
+            assert_eq!(focused(&form).is_some_and(|at| at != release), opens);
+            // Another program was in front for a while, and the PC has the keys again.
+            form.focus_gained();
+            form.draw();
+            assert_eq!(focused(&form), None);
+            assert!(form.type_a());
+            form.key(SDL_SCANCODE_R, all, true);
+            form.key(SDL_SCANCODE_R, all, false);
+            form.draw();
+            assert_eq!(focused(&form), opens.then_some(release));
+            // The click that takes the input up again.
+            form.mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, egui::pos2(300.0, 300.0));
+            form.mouse(SDL_EVENT_MOUSE_BUTTON_UP, egui::pos2(300.0, 300.0));
+            form.draw();
+            assert_eq!(focused(&form), None);
+            assert!(!form.coord.toolbar.is_expanded(f64::MAX));
+            form.coord.shutdown();
+        }
+    });
+}

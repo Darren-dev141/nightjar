@@ -2519,6 +2519,307 @@ fn the_work_window_says_when_no_window_is_open_and_when_typing_does_not_arrive()
     }
 }
 
+/// The toolbar over a single window of a program.
+struct OneWindow {
+    ctx: egui::Context,
+    toolbar: WorkToolbar,
+    state: WorkToolbarState,
+    size: egui::Vec2,
+    now: f64,
+}
+
+impl OneWindow {
+    fn new(size: egui::Vec2) -> Self {
+        crate::theme::own_palette();
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let state = WorkToolbarState::from(&rich_work_preview_state());
+        assert_eq!(state.presentation, PresentationMode::AppWindows);
+        let mut one = Self {
+            ctx,
+            toolbar: WorkToolbar::default(),
+            state,
+            size,
+            now: 0.0,
+        };
+        for _ in 0..3 {
+            let _ = one.pass(Vec::new());
+        }
+        one
+    }
+
+    fn pass(&mut self, events: Vec<egui::Event>) -> Vec<WorkIntent> {
+        self.now += 0.1;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+            time: Some(self.now),
+            events,
+            focused: true,
+            ..Default::default()
+        };
+        let mut intents = Vec::new();
+        let mut output = self.ctx.run_ui(input, |_| {
+            intents = self.toolbar.show(&self.ctx, &self.state);
+        });
+        output.textures_delta.clear();
+        intents
+    }
+
+    fn wait(&mut self, secs: f64) {
+        for _ in 0..(secs * 10.0).round() as usize {
+            assert_eq!(self.pass(Vec::new()), []);
+        }
+    }
+
+    fn move_to(&mut self, pos: Pos2) {
+        assert_eq!(self.pass(vec![egui::Event::PointerMoved(pos)]), []);
+    }
+
+    fn click(&mut self, id: &str) -> Vec<WorkIntent> {
+        let pos = self.place(id).unwrap_or_else(|| panic!("no {id}")).center();
+        assert!(self.toolbar.takes_pointer(&self.ctx, pos), "{id}");
+        self.move_to(pos);
+        let mut intents = Vec::new();
+        for pressed in [true, false] {
+            intents.extend(self.pass(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]));
+        }
+        // What opens takes its size in one pass and its place in the next, and egui names the place a
+        // pass late.
+        self.wait(0.3);
+        intents
+    }
+
+    fn place(&self, id: &str) -> Option<Rect> {
+        let last = self.ctx.read_response(Id::unique(id))?;
+        let bar = self.toolbar.last_area_rect()?;
+        bar.contains_rect(last.rect).then_some(last.rect)
+    }
+
+    /// Only the arrow shows, and it has the keys of nobody.
+    fn is_arrow(&self) -> bool {
+        let area = self.toolbar.last_area_rect().expect("the toolbar is drawn");
+        area.height() <= 14.5
+            && area.width() <= 48.0
+            && area.top() == 0.0
+            && !self.toolbar.is_expanded(self.now)
+            && !self.ctx.egui_wants_keyboard_input()
+    }
+}
+
+#[test]
+fn a_single_window_keeps_everything_but_the_arrow_for_the_program() {
+    // A form (nightjar's own case), a message, small and large programs.
+    for (width, height) in [
+        (624.0, 441.0),
+        (320.0, 180.0),
+        (400.0, 300.0),
+        (1280.0, 720.0),
+        (1920.0, 1080.0),
+    ] {
+        let mut one = OneWindow::new(vec2(width, height));
+        // A note is only read. What lies under it still gets its press.
+        one.state.picture_note = Some(NO_WINDOW_OPEN);
+        one.state.agent_feedback = Some(("The PC refused it".to_owned(), true));
+        one.wait(0.3);
+        assert!(one.is_arrow(), "{width}x{height}");
+        let arrow = one.toolbar.last_area_rect().unwrap();
+        let mut taken = 0;
+        for y in 0..(height as usize) {
+            for x in (0..(width as usize)).step_by(4) {
+                let at = pos2(x as f32 + 0.5, y as f32 + 0.5);
+                if one.toolbar.takes_pointer(&one.ctx, at) {
+                    assert!(
+                        arrow.contains(at),
+                        "{width}x{height}: {at:?} is the program's"
+                    );
+                    taken += 1;
+                }
+            }
+        }
+        assert!(taken > 0, "the arrow takes a press");
+        // The title is on the left. A message has one button on the right, other windows three.
+        let buttons = if width < 477.0 { 47.0 } else { 141.0 };
+        assert!(
+            arrow.left() >= width * 0.4 && arrow.right() <= width - buttons,
+            "{width}x{height}: {arrow:?}"
+        );
+    }
+}
+
+#[test]
+fn the_arrow_opens_with_a_press_and_comes_back_after_use() {
+    let mut one = OneWindow::new(vec2(624.0, 441.0));
+    // Below the open toolbar.
+    let field = pos2(200.0, 200.0);
+
+    // The pointer on its way to the title bar opens nothing.
+    one.move_to(one.toolbar.last_area_rect().unwrap().center());
+    one.wait(5.0);
+    assert!(one.is_arrow(), "it opens with a press only");
+
+    // A press opens it and leaves the keys to the PC.
+    assert_eq!(one.click(TOOLBAR_REVEAL_ID), []);
+    assert!(one.toolbar.is_expanded(one.now));
+    assert!(!one.ctx.egui_wants_keyboard_input());
+    let bar = one.toolbar.last_area_rect().unwrap();
+    assert!(bar.left() >= 0.0 && bar.right() <= 624.0, "{bar:?}");
+    assert_eq!(
+        one.click(TOOLBAR_RELEASE_INPUT_ID),
+        [WorkIntent::ReleaseInput]
+    );
+    assert!(one.is_arrow(), "it was used");
+
+    // It stays while the pointer is on it, and a while longer.
+    let _ = one.click(TOOLBAR_REVEAL_ID);
+    one.move_to(
+        one.place(TOOLBAR_FILES_ID)
+            .expect("Files has room")
+            .center(),
+    );
+    one.wait(10.0);
+    assert!(one.toolbar.is_expanded(one.now));
+    one.move_to(field);
+    one.wait(3.0);
+    assert!(one.toolbar.is_expanded(one.now));
+    one.wait(1.0);
+    assert!(one.is_arrow());
+
+    // A finger is nowhere once it lifts.
+    let _ = one.click(TOOLBAR_REVEAL_ID);
+    let _ = one.pass(vec![egui::Event::PointerGone]);
+    one.wait(4.0);
+    assert!(one.is_arrow());
+
+    // The microphone's button shows what it did. A press in the program ends it at once.
+    let _ = one.click(TOOLBAR_REVEAL_ID);
+    if one.place(TOOLBAR_MIC_MUTE_ID).is_some() {
+        assert_eq!(
+            one.click(TOOLBAR_MIC_MUTE_ID),
+            [WorkIntent::ToggleMicrophoneMute]
+        );
+        assert!(one.toolbar.is_expanded(one.now));
+    }
+    one.move_to(field);
+    assert!(!one.toolbar.takes_pointer(&one.ctx, field));
+    assert!(one.toolbar.make_room(&one.ctx));
+    let _ = one.pass(Vec::new());
+    assert!(one.is_arrow());
+    assert!(!one.toolbar.make_room(&one.ctx), "nothing was open");
+
+    // Pinned it stays, whatever is used or pressed.
+    one.toolbar.toggle_pin();
+    let _ = one.pass(Vec::new());
+    let _ = one.pass(Vec::new());
+    let _ = one.click(TOOLBAR_RELEASE_INPUT_ID);
+    let _ = one.toolbar.make_room(&one.ctx);
+    one.move_to(field);
+    one.wait(10.0);
+    assert!(one.toolbar.is_expanded(one.now));
+    assert!(one.place(TOOLBAR_RELEASE_INPUT_ID).is_some());
+}
+
+#[test]
+fn who_watches_and_a_question_close_with_the_toolbar_over_a_single_window() {
+    let mut one = OneWindow::new(vec2(1280.0, 720.0));
+    let away = pos2(200.0, 600.0);
+    let _ = one.click(TOOLBAR_REVEAL_ID);
+    let line = one.toolbar.last_area_rect().unwrap().height();
+    let _ = one.click(TOOLBAR_VIEWERS_ID);
+    one.wait(0.3);
+    let list = one.toolbar.last_area_rect().unwrap().height();
+    assert!(list > line + 20.0, "{list} after {line}");
+    one.move_to(away);
+    one.wait(4.0);
+    assert!(one.is_arrow(), "the list goes with it");
+    let _ = one.click(TOOLBAR_REVEAL_ID);
+    one.wait(0.3);
+    assert_eq!(one.toolbar.last_area_rect().unwrap().height(), line);
+
+    let _ = one.click(TOOLBAR_END_ID);
+    one.move_to(away);
+    one.wait(10.0);
+    assert!(
+        one.toolbar.has_open_dialog(),
+        "a question waits for its answer"
+    );
+    assert!(!one.toolbar.make_room(&one.ctx));
+    one.toolbar.close_dialog();
+    one.wait(0.3);
+    assert!(one.is_arrow());
+}
+
+#[test]
+fn the_keyboard_reaches_everything_on_the_toolbar_of_a_single_window() {
+    let mut one = OneWindow::new(vec2(1280.0, 720.0));
+    one.wait(60.0);
+    one.toolbar.offer_keys();
+    one.wait(0.3);
+    let focused = |one: &OneWindow| one.ctx.memory(|m| m.focused());
+    assert_eq!(focused(&one), Some(Id::unique(TOOLBAR_RELEASE_INPUT_ID)));
+
+    let mut missing: std::collections::BTreeSet<&str> = [
+        TOOLBAR_RELEASE_INPUT_ID,
+        TOOLBAR_MODE_DESKTOP_ID,
+        TOOLBAR_MODE_APPS_ID,
+        TOOLBAR_MIC_MUTE_ID,
+        TOOLBAR_FILES_ID,
+        TOOLBAR_CLIPBOARD_ID,
+        TOOLBAR_VIEWERS_ID,
+        TOOLBAR_MORE_ID,
+        TOOLBAR_DISCONNECT_ID,
+        TOOLBAR_END_ID,
+    ]
+    .into();
+    for _ in 0..missing.len() {
+        let at = focused(&one).expect("the keys stay on the toolbar");
+        missing.retain(|id| Id::unique(id) != at);
+        // Slower than the toolbar closes by itself.
+        one.wait(4.0);
+        // What the right side of the pad and the stick send, too.
+        let _ = one.pass(tap_key(Key::ArrowRight).to_vec());
+        let _ = one.pass(Vec::new());
+    }
+    assert!(missing.is_empty(), "not reached: {missing:?}");
+
+    let _ = one.pass(tap_key(Key::Escape).to_vec());
+    let _ = one.pass(Vec::new());
+    assert!(one.is_arrow(), "Escape closes it");
+
+    // The keys are the PC's again once the person goes on there.
+    one.toolbar.offer_keys();
+    one.wait(0.3);
+    assert!(one.ctx.egui_wants_keyboard_input());
+    assert!(one.toolbar.make_room(&one.ctx));
+    let _ = one.pass(Vec::new());
+    assert!(one.is_arrow());
+}
+
+#[test]
+fn the_full_desktop_keeps_its_toolbar() {
+    let mut one = OneWindow::new(vec2(1280.0, 720.0));
+    one.state.presentation = PresentationMode::Desktop;
+    one.wait(4.0);
+    for id in [TOOLBAR_REVEAL_ID, TOOLBAR_RELEASE_INPUT_ID] {
+        assert!(one.place(id).is_some_and(|at| at.height() >= 47.9), "{id}");
+    }
+    let handle = one.toolbar.last_area_rect().unwrap();
+    assert_eq!(handle.top(), 8.0);
+    assert!((handle.center().x - 640.0).abs() <= 1.0);
+    assert!(one.toolbar.takes_pointer(&one.ctx, pos2(20.0, 5.0)));
+    one.toolbar.offer_keys();
+    assert!(!one.toolbar.make_room(&one.ctx));
+    one.wait(0.3);
+    assert!(!one.toolbar.is_expanded(one.now));
+    // The way to the upper edge opens it.
+    one.move_to(pos2(20.0, 5.0));
+    assert!(one.toolbar.is_expanded(one.now));
+}
+
 #[test]
 fn v2_toolbar_48dp_targets_progress_bar_contrast_and_h7_write_only_share_upload() {
     use crate::config::Theme;
@@ -3274,6 +3575,123 @@ fn work_screenshots() {
             });
         }
     });
+}
+
+/// A program's window as the PC sends it: its title bar, then a form or tabs and a menu.
+fn paint_program(painter: &egui::Painter, size: egui::Vec2, form: bool) {
+    let ink = egui::Color32::from_gray(40);
+    let fill = |rect: Rect, gray: u8| {
+        painter.rect_filled(rect, 0.0, egui::Color32::from_gray(gray));
+    };
+    let say = |at: Pos2, words: &str| {
+        let font = egui::FontId::proportional(13.0);
+        painter.text(at, egui::Align2::LEFT_CENTER, words, font, ink);
+    };
+    let field = |rect: Rect, words: &str| {
+        fill(rect, 255);
+        let line = egui::Stroke::new(1.0, egui::Color32::from_gray(150));
+        painter.rect_stroke(rect, 2.0, line, egui::StrokeKind::Inside);
+        say(pos2(rect.left() + 8.0, rect.center().y), words);
+    };
+    let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(x, y), vec2(w, h));
+    fill(Rect::from_min_size(Pos2::ZERO, size), 243);
+    fill(at(0.0, 0.0, size.x, 31.0), if form { 255 } else { 222 });
+    for (n, sign) in ["\u{2013}", "\u{25a1}", "\u{d7}"].iter().enumerate() {
+        say(pos2(size.x - 121.0 + 47.0 * n as f32, 15.0), sign);
+    }
+    if form {
+        say(pos2(12.0, 15.0), "New customer");
+        for (n, label) in ["Name", "Street", "City", "Phone", "Notes"]
+            .iter()
+            .enumerate()
+        {
+            let y = 41.0 + 56.0 * n as f32;
+            say(pos2(16.0, y + 13.0), label);
+            field(at(110.0, y, size.x - 130.0, 26.0), "");
+        }
+        field(at(size.x - 210.0, size.y - 44.0, 90.0, 28.0), "Save");
+        field(at(size.x - 110.0, size.y - 44.0, 90.0, 28.0), "Cancel");
+        return;
+    }
+    for (n, tab) in ["Offer 2027", "Orders", "Mail"].iter().enumerate() {
+        let x = 8.0 + 170.0 * n as f32;
+        fill(at(x, 5.0, 164.0, 26.0), if n == 0 { 243 } else { 205 });
+        say(pos2(x + 12.0, 18.0), tab);
+    }
+    field(at(size.x / 2.0 - 90.0, 4.0, 250.0, 23.0), "Search");
+    for (n, menu) in ["File", "Edit", "View", "Insert", "Help"]
+        .iter()
+        .enumerate()
+    {
+        say(pos2(16.0 + 62.0 * n as f32, 46.0), menu);
+    }
+    fill(at(90.0, 80.0, size.x - 180.0, size.y - 110.0), 255);
+    for n in 0..((size.y - 170.0) / 24.0) as usize {
+        fill(at(130.0, 110.0 + 24.0 * n as f32, size.x - 300.0, 6.0), 215);
+    }
+}
+
+/// The toolbar over single windows of programs, waiting and open.
+#[test]
+#[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
+fn work_window_screenshots() {
+    use crate::config::Theme;
+
+    let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).expect("the folder for the screenshots");
+    for (name, theme, form, open, recording) in [
+        ("form", Theme::Dark, true, false, false),
+        ("form-open", Theme::Dark, true, true, false),
+        ("form-day", Theme::Light, true, false, true),
+        ("program", Theme::Dark, false, false, false),
+        ("program-open", Theme::Dark, false, true, false),
+        ("program-recording", Theme::Dark, false, false, true),
+    ] {
+        let look = crate::theme::Look::of(theme, false, false);
+        crate::theme::own_look(look);
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        crate::theme::set_theme_look(&ctx, look, true);
+        let state = WorkToolbarState {
+            sharing_active: false,
+            recording_active: recording,
+            ..WorkToolbarState::from(&rich_work_preview_state())
+        };
+        let size = if form {
+            vec2(624.0, 441.0)
+        } else {
+            vec2(1280.0, 720.0)
+        };
+        let mut toolbar = WorkToolbar::default();
+        let mut textures = egui::TexturesDelta::default();
+        let mut shapes = Vec::new();
+        for n in 0..6 {
+            if open && n == 2 {
+                toolbar.toggle_pin();
+            }
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                time: Some(f64::from(n) * 0.1),
+                focused: true,
+                ..Default::default()
+            };
+            let output = ctx.run_ui(input, |ui| {
+                paint_program(ui.painter(), size, form);
+                let _ = toolbar.show(&ctx, &state);
+            });
+            textures.append(output.textures_delta);
+            shapes = output.shapes;
+        }
+        let primitives = ctx.tessellate(shapes, 1.0);
+        let mut canvas = crate::shot::Canvas::new(size.x as usize, size.y as usize);
+        canvas.update_textures(&textures);
+        textures.clear();
+        canvas.paint(&primitives, 1.0);
+        canvas.save(&dir.join(format!("window-{name}.png")));
+    }
+    crate::theme::own_palette();
 }
 
 /// The stream's toolbar over a neutral picture, with the question it asks, in every look.

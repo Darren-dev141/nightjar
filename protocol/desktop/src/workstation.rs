@@ -528,6 +528,14 @@ pub struct WorkCoordinator {
     toolbar_dialog_identity: Option<AttachmentIdentity>,
     toolbar_window: Option<NativeWindowId>,
     toolbar_hovered: bool,
+    /// The mouse buttons that went down in a program and are still held. Over a single window they and
+    /// the way of the mouse stay the program's, also across the toolbar.
+    program_buttons: u32,
+    /// The same for the buttons that went down on the toolbar.
+    toolbar_buttons: u32,
+    /// The buttons whose last press was the toolbar's. The next presses of a double-click are too, although
+    /// the first may have closed the toolbar.
+    toolbar_pressed: u32,
     toolbar_state: WorkToolbarState,
     /// What the page said last about a missing picture.
     told_picture_note: Option<&'static str>,
@@ -671,6 +679,9 @@ impl WorkCoordinator {
             toolbar_dialog_identity: None,
             toolbar_window: None,
             toolbar_hovered: false,
+            program_buttons: 0,
+            toolbar_buttons: 0,
+            toolbar_pressed: 0,
             toolbar_state: WorkToolbarState::default(),
             told_picture_note: None,
             local_agent_hud: None,
@@ -5788,6 +5799,11 @@ impl WorkCoordinator {
             }
             self.toolbar_hovered = false;
             self.toolbar_window = Some(handle);
+            self.program_buttons = 0;
+            self.toolbar_buttons = 0;
+            if let Some(gui) = self.toolbar_gui.as_ref() {
+                let _ = self.toolbar.make_room(&gui.ctx);
+            }
         }
         let gui = self.toolbar_gui.get_or_insert_with(toolbar_gui::new);
         // B2: If an open confirmation dialog does not belong to the live attachment identity,
@@ -5977,6 +5993,7 @@ impl WorkCoordinator {
                 }
                 if is_release_input_chord(scancode, mods) {
                     self.toolbar.close_dialog();
+                    self.toolbar.offer_keys();
                     self.toolbar_dialog_identity = None;
                     self.pen_contact = None;
                     self.pending_panic_modifiers.clear();
@@ -6058,28 +6075,51 @@ impl WorkCoordinator {
                         self.overlay_dirty = true;
                     }
                 } else {
+                    let (button, again) = match kind {
+                        SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP => {
+                            // SAFETY: `event.button` is the active union member for mouse button events.
+                            let button = unsafe { event.button };
+                            let bit = 1u32.checked_shl(u32::from(button.button)).unwrap_or(0);
+                            (bit, button.down && button.clicks > 1)
+                        }
+                        _ => (0, false),
+                    };
+                    let one_window = self.toolbar.over_one_window();
+                    let programs = one_window && self.program_buttons != 0;
+                    let toolbars = one_window
+                        && (self.toolbar_buttons != 0
+                            || (again && self.toolbar_pressed & button != 0));
+                    if kind == SDL_EVENT_MOUSE_BUTTON_UP {
+                        self.program_buttons &= !button;
+                        self.toolbar_buttons &= !button;
+                    }
                     let wants_input = self.toolbar.has_open_dialog()
                         || match kind {
+                            SDL_EVENT_MOUSE_MOTION
+                            | SDL_EVENT_MOUSE_BUTTON_DOWN
+                            | SDL_EVENT_MOUSE_BUTTON_UP
+                            | SDL_EVENT_MOUSE_WHEEL
+                                if programs || toolbars =>
+                            {
+                                !programs
+                            }
                             SDL_EVENT_MOUSE_MOTION => {
                                 // SAFETY: `event.motion` is the active union member for `SDL_EVENT_MOUSE_MOTION`.
                                 let (x, y) = unsafe { (event.motion.x, event.motion.y) };
                                 let pos = gui.sdl_point_to_egui(x, y, scale);
-                                self.toolbar.hit_test_point(pos)
-                                    || gui.ctx.egui_wants_pointer_input()
+                                self.toolbar.takes_pointer(&gui.ctx, pos)
                             }
                             SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP => {
                                 // SAFETY: `event.button` is the active union member for mouse button events.
                                 let (x, y) = unsafe { (event.button.x, event.button.y) };
                                 let pos = gui.sdl_point_to_egui(x, y, scale);
-                                self.toolbar.hit_test_point(pos)
-                                    || gui.ctx.egui_wants_pointer_input()
+                                self.toolbar.takes_pointer(&gui.ctx, pos)
                             }
                             SDL_EVENT_MOUSE_WHEEL => {
                                 // SAFETY: `event.wheel` is the active union member for `SDL_EVENT_MOUSE_WHEEL`.
                                 let (x, y) = unsafe { (event.wheel.mouse_x, event.wheel.mouse_y) };
                                 let pos = gui.sdl_point_to_egui(x, y, scale);
-                                self.toolbar.hit_test_point(pos)
-                                    || gui.ctx.egui_wants_pointer_input()
+                                self.toolbar.takes_pointer(&gui.ctx, pos)
                             }
                             SDL_EVENT_KEY_DOWN
                             | SDL_EVENT_KEY_UP
@@ -6090,6 +6130,10 @@ impl WorkCoordinator {
                     if wants_input {
                         if kind == SDL_EVENT_MOUSE_MOTION {
                             self.toolbar_hovered = true;
+                        }
+                        if kind == SDL_EVENT_MOUSE_BUTTON_DOWN {
+                            self.toolbar_buttons |= button;
+                            self.toolbar_pressed |= button;
                         }
                         let _ = gui.handle(event, scale);
                         self.overlay_dirty = true;
@@ -6107,6 +6151,10 @@ impl WorkCoordinator {
                         {
                             return true;
                         }
+                    } else if kind == SDL_EVENT_MOUSE_BUTTON_DOWN {
+                        self.program_buttons |= button;
+                        self.toolbar_pressed &= !button;
+                        self.overlay_dirty |= self.toolbar.make_room(&gui.ctx);
                     } else if kind == SDL_EVENT_MOUSE_MOTION && self.toolbar_hovered {
                         // Pointer left the top-edge/toolbar into remote content: forward the
                         // motion so egui clears hover state and auto-hide fires cleanly.
@@ -6217,6 +6265,9 @@ impl WorkCoordinator {
                         }
                         SDL_EVENT_WINDOW_FOCUS_GAINED => {
                             rt.handle_window_focus(surface);
+                            if let Some(gui) = self.toolbar_gui.as_ref() {
+                                let _ = self.toolbar.make_room(&gui.ctx);
+                            }
                         }
                         SDL_EVENT_WINDOW_FOCUS_LOST => {
                             let focus_now = SDL_GetKeyboardFocus();
@@ -6229,6 +6280,8 @@ impl WorkCoordinator {
                                 })
                                 .flatten();
                             self.toolbar_hovered = false;
+                            self.program_buttons = 0;
+                            self.toolbar_buttons = 0;
                             self.pen_contact = None;
                             self.pending_panic_modifiers.clear();
                             if focus_loss_leaves_work(handle, current_focus) {
@@ -6451,6 +6504,11 @@ impl WorkCoordinator {
                     true
                 } else {
                     self.pen_contact = Some(PenContactTarget::RemoteSurface { window: handle });
+                    if self.toolbar_window == Some(handle)
+                        && let Some(gui) = self.toolbar_gui.as_ref()
+                    {
+                        self.overlay_dirty |= self.toolbar.make_room(&gui.ctx);
+                    }
                     false
                 }
             }

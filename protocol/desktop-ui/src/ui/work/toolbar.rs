@@ -1,12 +1,13 @@
 //! Compact, auto-hiding opaque stream toolbar for Nightjar 8.0 Workstation Mode: one line over the work,
-//! with what is seldom used under More.
+//! with what is seldom used under More. Over a single window of a program it waits as a small arrow.
 //!
 //! Draws strictly on one neutral opaque surface with hairlines and one ruby action
 //! (**zero stream-time blur**). Remains reachable by keyboard, pointer, and controller at all
 //! times, including an always-usable local input release action.
 
 use egui::{
-    Align2, Area, Color32, Context, Frame, Id, Key, Margin, Order, RichText, Shape, Ui, Vec2, vec2,
+    Align2, Area, Color32, Context, CornerRadius, CursorIcon, Frame, Id, Key, Margin, Order, Pos2,
+    Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
 use crate::strings::{en, tr, trf};
@@ -14,11 +15,11 @@ use crate::theme::{
     ERROR, OK, ON_SURFACE, ON_SURFACE_VARIANT, OUTLINE, OUTLINE_VARIANT, SURFACE_LOW,
     SURFACE_LOWEST, WARN, high_contrast, regular, semibold, space, text,
 };
-use crate::ui::Icon;
 use crate::ui::design_tokens as t;
 use crate::ui::glass;
 use crate::ui::popover::{PopoverItem, PopoverLeading};
-use crate::ui::widgets::{Size, Tone, button_with};
+use crate::ui::widgets::{Size, Tone, button_with, focus_ring_inside, paint_lift};
+use crate::ui::{Icon, icons};
 
 use super::bar::{self, Button, Choice, Do, Mark, Part, State, step};
 use super::dialogs::{WorkDialog, WorkDialogState};
@@ -49,6 +50,17 @@ pub const TOOLBAR_PIN_ID: &str = "work-toolbar-pin";
 
 const TOP_EDGE_HOTZONE_PX: f32 = 14.0;
 const DEFAULT_AUTO_HIDE_SECS: f64 = 3.5;
+
+const ARROW_AREA_ID: &str = "work-stream-arrow";
+/// Lower than a title bar of Windows (31 pixels), also on a device that shows two pixels as one point.
+const ARROW_HEIGHT: f32 = 14.0;
+const ARROW_WIDTH: f32 = 36.0;
+/// The icon's box, and how wide the arrow in it is.
+const ARROW_ICON: f32 = 20.0;
+const ARROW_INK: f32 = 9.0;
+const ARROW_DOT: f32 = 6.0;
+/// Three of Windows' window buttons, half the arrow with a dot, and some air.
+const WINDOW_BUTTONS: f32 = 174.0;
 
 /// Which AI agent supervision bridge owns the projected [`WorkAgentHud`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -261,6 +273,10 @@ pub struct WorkToolbar {
     dialog: WorkDialogState,
     handoff_confirm_open: bool,
     focus_handoff_cancel: bool,
+    /// It lies over a single window of a program, where it waits as the arrow.
+    over_one_window: bool,
+    /// Something on it was used that it needn't stay open for.
+    used_up: bool,
 }
 
 impl Default for WorkToolbar {
@@ -282,6 +298,8 @@ impl Default for WorkToolbar {
             dialog: WorkDialogState::default(),
             handoff_confirm_open: false,
             focus_handoff_cancel: false,
+            over_one_window: false,
+            used_up: false,
         }
     }
 }
@@ -294,6 +312,46 @@ impl WorkToolbar {
         self.focus_first = true;
     }
 
+    /// The person let go of the PC with the keyboard. Over a single window the keys are the toolbar's now.
+    pub fn offer_keys(&mut self) {
+        self.focus_first |= self.over_one_window;
+    }
+
+    /// The person goes on in the program: over a single window the keys are the PC's again, and an open
+    /// toolbar becomes the arrow. Answers whether that changes anything.
+    pub fn make_room(&mut self, ctx: &Context) -> bool {
+        if !self.over_one_window || self.has_open_dialog() || self.more_open {
+            return false;
+        }
+        let asked = std::mem::take(&mut self.focus_first);
+        let focused = ctx.memory(|m| m.focused());
+        if let Some(focused) = focused {
+            ctx.memory_mut(|m| m.surrender_focus(focused));
+        }
+        let mut closed = false;
+        if !self.pinned {
+            closed = self.last_activity_secs.take().is_some();
+            self.viewers_open = false;
+        }
+        asked || focused.is_some() || closed
+    }
+
+    /// Whether the toolbar takes a move, a press or the wheel at `pos`, or the program does.
+    pub fn takes_pointer(&self, ctx: &Context, pos: Pos2) -> bool {
+        self.hit_test_point(pos)
+            || if self.over_one_window {
+                // Where the pointer was in the last frame says nothing about a finger's press now.
+                ctx.egui_is_using_pointer()
+            } else {
+                ctx.egui_wants_pointer_input()
+            }
+    }
+
+    /// Whether it lies over a single window of a program, as drawn last.
+    pub fn over_one_window(&self) -> bool {
+        self.over_one_window
+    }
+
     /// Toggles pinned visibility (disables auto-hide while pinned).
     pub fn toggle_pin(&mut self) {
         self.pinned = !self.pinned;
@@ -302,7 +360,7 @@ impl WorkToolbar {
     /// Returns whether the expanded toolbar is currently visible at `now_secs`.
     pub fn is_expanded(&self, now_secs: f64) -> bool {
         if self.pinned
-            || self.viewers_open
+            || (self.viewers_open && !self.over_one_window)
             || self.more_open
             || self.dialog.is_open()
             || self.handoff_confirm_open
@@ -386,13 +444,14 @@ impl WorkToolbar {
     /// Deterministic hit-test in egui logical points (H3): returns true if `pos` targets an
     /// open confirmation modal or menu, the last rendered toolbar/popover rect (collapsed or expanded),
     /// the clickable AI agent badge/feed (never the 2 px perimeter border), or the scaled
-    /// top-edge reveal hotzone. Never relies on previous-frame egui pointer state!
+    /// top-edge reveal hotzone, which a single window doesn't have. Never relies on
+    /// previous-frame egui pointer state!
     pub fn hit_test_point(&self, pos: egui::Pos2) -> bool {
         // A press beside the open menu closes it and goes no further.
         if self.dialog.is_open() || self.handoff_confirm_open || self.more_open {
             return true;
         }
-        if pos.y <= TOP_EDGE_HOTZONE_PX {
+        if pos.y <= TOP_EDGE_HOTZONE_PX && !self.over_one_window {
             return true;
         }
         self.last_area_rect.is_some_and(|rect| rect.contains(pos))
@@ -406,10 +465,12 @@ impl WorkToolbar {
     pub fn show(&mut self, ctx: &Context, state: &WorkToolbarState) -> Vec<WorkIntent> {
         let mut intents = Vec::new();
         let now = ctx.input(|i| i.time);
+        self.over_one_window = matches!(state.presentation, PresentationMode::AppWindows);
 
         // Pointer approaching the top edge wakes the auto-hiding toolbar.
         if let Some(pointer) = ctx.input(|i| i.pointer.hover_pos())
             && pointer.y <= TOP_EDGE_HOTZONE_PX
+            && !self.over_one_window
         {
             self.last_activity_secs = Some(now);
         }
@@ -425,13 +486,17 @@ impl WorkToolbar {
             && !self.handoff_confirm_open
             && !self.more_open
             && ctx.input(|i| i.key_pressed(Key::Escape))
-            && (self.viewers_open || (toolbar_focused && !self.pinned))
+            && (self.viewers_open || ((toolbar_focused || self.over_one_window) && !self.pinned))
         {
             if self.viewers_open {
                 self.viewers_open = false;
             } else {
                 self.last_activity_secs = None;
             }
+        }
+        if self.over_one_window && self.focus_first {
+            // The shortcut doesn't know the time of this frame.
+            self.last_activity_secs = Some(now);
         }
 
         if !self.more_open {
@@ -441,20 +506,47 @@ impl WorkToolbar {
         let expanded = self.is_expanded(now);
         let focus_first = std::mem::take(&mut self.focus_first);
 
-        let area_resp = Area::new(Id::unique(TOOLBAR_AREA_ID))
-            .order(Order::Foreground)
-            .fade_in(false)
-            .anchor(Align2::CENTER_TOP, vec2(0.0, 8.0))
-            .show(ctx, |ui| {
-                if expanded {
-                    self.show_expanded(ui, state, now, focus_first, &mut intents);
-                } else {
-                    self.show_collapsed_handle(ui, state, now, &mut intents);
-                }
-            });
+        let arrow = self.over_one_window && !expanded;
+        let area = Area::new(Id::unique(if arrow {
+            ARROW_AREA_ID
+        } else {
+            TOOLBAR_AREA_ID
+        }))
+        .order(Order::Foreground)
+        .fade_in(false);
+        let area = if arrow {
+            area.pivot(Align2::CENTER_TOP)
+                .fixed_pos(arrow_place(ctx.content_rect()))
+        } else {
+            area.anchor(Align2::CENTER_TOP, vec2(0.0, 8.0))
+        };
+        let area_resp = area.show(ctx, |ui| {
+            if arrow {
+                self.viewers_open = false;
+                self.show_arrow(ui, state, now);
+            } else if expanded {
+                self.show_expanded(ui, state, now, focus_first, &mut intents);
+            } else {
+                self.show_collapsed_handle(ui, state, now, &mut intents);
+            }
+        });
         self.last_area_rect = Some(area_resp.response.rect);
 
-        if area_resp.response.hovered() {
+        if self.over_one_window {
+            if std::mem::take(&mut self.used_up) {
+                self.make_room(ctx);
+                if !self.pinned {
+                    self.last_activity_secs = None;
+                }
+            } else if expanded
+                && !self.has_open_dialog()
+                && ctx
+                    .input(|i| i.pointer.hover_pos())
+                    .is_some_and(|pointer| area_resp.response.rect.contains(pointer))
+            {
+                self.last_activity_secs = Some(now);
+            }
+        } else if area_resp.response.hovered() {
             self.last_activity_secs = Some(now);
         }
 
@@ -602,6 +694,63 @@ impl WorkToolbar {
         }
     }
 
+    /// The toolbar over a single window until it is used: a small tab on the upper edge. It opens with a
+    /// press, never by itself.
+    fn show_arrow(&mut self, ui: &mut Ui, state: &WorkToolbarState, now: f64) {
+        let mut says = tr("Work toolbar").to_owned();
+        let dot = running_now(state);
+        if let Some((_, words)) = dot {
+            says = format!("{says}\n{words}");
+        }
+        let aside = if dot.is_some() {
+            ARROW_DOT + space::XS
+        } else {
+            0.0
+        };
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(ARROW_WIDTH + aside, ARROW_HEIGHT), Sense::hover());
+        let response = ui
+            .interact(rect, Id::unique(TOOLBAR_REVEAL_ID), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &says));
+
+        let (fill, width, edge) = bar_colors();
+        let round = CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: 6,
+            se: 6,
+        };
+        let mut shapes = vec![
+            Shape::rect_filled(rect, round, fill),
+            Shape::rect_stroke(rect, round, Stroke::new(width, edge), StrokeKind::Inside),
+        ];
+        let feel = glass::feel(ui.ctx(), &response, 1.0, 1.0);
+        paint_lift(&mut shapes, ui.ctx(), rect, 6.0, feel.lift);
+        let icon = Rect::from_center_size(
+            rect.center() + vec2(aside / 2.0, 0.0),
+            vec2(ARROW_ICON, ARROW_ICON),
+        );
+        if let Some((ink, _)) = dot {
+            let left = icon.center().x - ARROW_INK / 2.0 - space::XS - ARROW_DOT / 2.0;
+            let middle = pos2(left, rect.center().y);
+            shapes.push(Shape::circle_filled(middle, ARROW_DOT / 2.0, ink));
+        }
+        shapes.extend(icons::shapes(Icon::Down, icon, *ON_SURFACE));
+        ui.painter().extend(shapes);
+        if response.has_focus() {
+            focus_ring_inside(ui.painter(), rect, 6);
+        }
+
+        if response.clicked() {
+            self.last_activity_secs = Some(now);
+            // Opened with the pointer it leaves the keys to the PC.
+            self.focus_first = response.has_focus();
+        }
+        let release = release_words(state).unwrap_or_else(|| tr("Release input").to_owned());
+        let _ = response.on_hover_text(format!("{says}\n{release}"));
+    }
+
     fn show_collapsed_handle(
         &mut self,
         ui: &mut Ui,
@@ -611,16 +760,10 @@ impl WorkToolbar {
     ) {
         const MARGIN: i8 = 6;
         let release = release_words(state);
-        let mut states = Vec::new();
-        if state.recording_active {
-            states.push((*ERROR, tr("Recording active")));
-        } else if state.sharing_active {
-            states.push((*OK, tr("Sharing active")));
-        }
         // Always-usable local input release stays one action away even when collapsed.
         let line = [vec![
             Part::States(
-                states
+                running_now(state)
                     .into_iter()
                     .map(|(dot, words)| State {
                         dot,
@@ -932,6 +1075,11 @@ impl WorkToolbar {
     /// Does what was used on the line or picked from More.
     fn run(&mut self, what: Do, state: &WorkToolbarState, now: f64, intents: &mut Vec<WorkIntent>) {
         self.last_activity_secs = Some(now);
+        // The microphone's button shows what it did, and the others open something on the toolbar.
+        self.used_up = !matches!(
+            what,
+            Do::Reveal | Do::More | Do::Mic | Do::Audience | Do::Pin
+        );
         match what {
             Do::Reveal | Do::More => {}
             Do::Release => intents.push(WorkIntent::ReleaseInput),
@@ -1084,6 +1232,27 @@ impl WorkToolbar {
     }
 }
 
+/// The middle of the arrow's upper side in a single window. The PC sends the program's own title bar, and a
+/// program has nothing that is used less here, because this device moves the window by its own frame. The
+/// title or tabs start on the left, a search field is in the middle (Office, Teams, Visual Studio Code) and
+/// the window buttons are on the right. What lies between the last two is free.
+fn arrow_place(window: Rect) -> Pos2 {
+    let width = window.width();
+    let free = (width * 0.75).min(width - WINDOW_BUTTONS);
+    pos2(window.left() + free.max(width * 0.5), window.top())
+}
+
+/// What nobody may miss while the toolbar is closed.
+fn running_now(state: &WorkToolbarState) -> Option<(Color32, &'static str)> {
+    if state.recording_active {
+        Some((*ERROR, tr("Recording active")))
+    } else if state.sharing_active {
+        Some((*OK, tr("Sharing active")))
+    } else {
+        None
+    }
+}
+
 /// How wide the toolbar's line can be inside a surface with this margin.
 fn bar_room(ui: &Ui, margin: i8) -> f32 {
     ui.ctx().content_rect().width() - 24.0 - 2.0 * f32::from(margin)
@@ -1188,6 +1357,16 @@ fn states_now(state: &WorkToolbarState) -> Vec<State<'static>> {
     .collect()
 }
 
+/// The fill, the width of the edge and its ink. Opaque over the video, with a hairline: nothing is blurred
+/// while a stream runs.
+fn bar_colors() -> (Color32, f32, Color32) {
+    if high_contrast() {
+        (*SURFACE_LOWEST, 2.0, *OUTLINE)
+    } else {
+        (*SURFACE_LOW, 1.0, *OUTLINE_VARIANT)
+    }
+}
+
 fn opaque_bar_surface(ui: &mut Ui, margin: Margin, add: impl FnOnce(&mut Ui)) {
     let place = ui.painter().add(Shape::Noop);
     let rect = Frame::new()
@@ -1195,17 +1374,7 @@ fn opaque_bar_surface(ui: &mut Ui, margin: Margin, add: impl FnOnce(&mut Ui)) {
         .show(ui, add)
         .response
         .rect;
-    // Opaque over the video, with a hairline: nothing is blurred while a stream runs.
-    let fill = if high_contrast() {
-        *SURFACE_LOWEST
-    } else {
-        *SURFACE_LOW
-    };
-    let (width, ink) = if high_contrast() {
-        (2.0, *OUTLINE)
-    } else {
-        (1.0, *OUTLINE_VARIANT)
-    };
+    let (fill, width, ink) = bar_colors();
     let mut shapes = Vec::new();
     glass::solid(&mut shapes, ui.ctx(), rect, t::RADIUS_PANEL, fill);
     glass::rim(&mut shapes, ui.ctx(), rect, t::RADIUS_PANEL, width, &|_| {
