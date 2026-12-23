@@ -7,13 +7,15 @@
         <LinearLayout
             android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:clipChildren="false">
             <include android:id="@+id/gpu_driver_toolbar" layout="@layout/view_page_head" />
-            <com.limelight.ui.PageScroll android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-                android:clipToPadding="false">
-                <LinearLayout android:id="@+id/gpu_driver_content" android:orientation="vertical"
-                    android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:paddingStart="@dimen/screen_gutter" android:paddingEnd="@dimen/screen_gutter"
-                    android:paddingTop="@dimen/space_s" android:paddingBottom="@dimen/space_xl" />
-            </com.limelight.ui.PageScroll>
+            <!-- Cuts the scrolled page at the head, which the column around it does not. -->
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+                <com.limelight.ui.PageScroll android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false">
+                    <LinearLayout android:id="@+id/gpu_driver_content" android:orientation="vertical"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:paddingStart="@dimen/screen_gutter" android:paddingEnd="@dimen/screen_gutter"
+                        android:paddingTop="@dimen/space_s" android:paddingBottom="@dimen/space_xl" />
+                </com.limelight.ui.PageScroll>
+            </FrameLayout>
         </LinearLayout>
     </com.limelight.ui.ContentFrame>
 </com.limelight.ui.ShellFrame>

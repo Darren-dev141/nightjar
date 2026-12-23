@@ -3,7 +3,9 @@ package com.limelight.ui;
 import android.content.Context;
 import android.graphics.Rect;
 import android.util.AttributeSet;
+import android.view.FocusFinder;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ScrollView;
 
 import java.util.function.IntConsumer;
@@ -76,7 +78,12 @@ public final class PageScroll extends ScrollView {
         int[] page = new int[2], found = new int[2];
         getLocationInWindow(page);
         next.getLocationInWindow(found);
-        return found[1] + next.getHeight() > page[1] + over ? next : super.focusSearch(this, direction);
+        if (found[1] + next.getHeight() > page[1] + over) return next;
+        // On from what shows of the page: a bar over its foot ends where the page does and would not lie below the whole of it.
+        ViewGroup root = (ViewGroup) getRootView();
+        Rect shown = new Rect(getScrollX(), getScrollY() + over, getScrollX() + getWidth(), getScrollY() + getHeight() - under);
+        root.offsetDescendantRectToMyCoords(this, shown);
+        return FocusFinder.getInstance().findNextFocusFromRect(root, shown, direction);
     }
 
     @Override
