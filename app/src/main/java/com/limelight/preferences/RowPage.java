@@ -106,6 +106,13 @@ public final class RowPage {
         ViewGroup frame = row.findViewById(android.R.id.widget_frame);
         if (control == null) frame.setVisibility(View.GONE);
         else frame.addView(control);
+        // Buttons in it take the focus themselves, and their ring stands outside them.
+        if (control instanceof ViewGroup) {
+            for (ViewGroup around : new ViewGroup[] {(ViewGroup) control, frame, row}) {
+                around.setClipChildren(false);
+                around.setClipToPadding(false);
+            }
+        }
         group.addView(row);
         return row;
     }

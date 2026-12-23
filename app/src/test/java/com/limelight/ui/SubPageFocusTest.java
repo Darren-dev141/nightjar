@@ -160,6 +160,7 @@ public class SubPageFocusTest {
                     int out = (int) Math.ceil(new FocusRing(screen).outset());
                     ring.inset(-out, -out);
                     assertEquals("words the ring of " + focus + " lies on", Collections.emptyList(), wordsUnder(ring, content, focus));
+                    assertEquals("rings that are cut", Collections.emptyList(), cutRings(content, out));
                 }
             }
         }
@@ -179,6 +180,33 @@ public class SubPageFocusTest {
             if (Rect.intersects(box, ring)) words.add(((TextView) view).getText());
         }
         return words;
+    }
+
+    /** Every control whose ring something on the page cuts off: Cancel on a running transfer showed only its corners. */
+    private static java.util.List<String> cutRings(View view, int out) {
+        java.util.List<String> cut = new java.util.ArrayList<>();
+        if (view.getVisibility() != View.VISIBLE) return cut;
+        if (view.isFocusable() && view.isEnabled() && !(view instanceof ScrollView)) {
+            Rect ring = new Rect(-out, -out, view.getWidth() + out, view.getHeight() + out);
+            View inner = view;
+            while (inner.getParent() instanceof ViewGroup && !(inner.getParent() instanceof ScrollView)) {
+                ViewGroup outer = (ViewGroup) inner.getParent();
+                boolean whole = !outer.getClipChildren() || new Rect(0, 0, inner.getWidth(), inner.getHeight()).contains(ring);
+                ring.offset(inner.getLeft(), inner.getTop());
+                Rect room = new Rect(outer.getPaddingLeft(), outer.getPaddingTop(),
+                        outer.getWidth() - outer.getPaddingRight(), outer.getHeight() - outer.getPaddingBottom());
+                boolean padded = room.width() < outer.getWidth() || room.height() < outer.getHeight();
+                if (!whole || padded && outer.getClipToPadding() && !room.contains(ring)) {
+                    cut.add(view + " by " + outer);
+                    break;
+                }
+                inner = outer;
+            }
+        }
+        for (int i = 0; view instanceof ViewGroup && i < ((ViewGroup) view).getChildCount(); i++) {
+            cut.addAll(cutRings(((ViewGroup) view).getChildAt(i), out));
+        }
+        return cut;
     }
 
     /** While a clip is deleted no row can be pressed: the keys scroll the long list. Then a row in sight has the focus, not the list's first. */
