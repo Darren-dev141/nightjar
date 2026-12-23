@@ -178,15 +178,13 @@ fn picture_rects(
         w: layout.content_width * sx,
         h: layout.content_height * sy,
     };
-    let place = view.place(window)?;
-    Some((
-        frame.part(window).map(|part| rect(part, 1.0, 1.0)),
-        rect(
-            place,
-            output.0 as f32 / view.width as f32,
-            output.1 as f32 / view.height as f32,
-        ),
-    ))
+    let place = rect(
+        view.place(window)?,
+        output.0 as f32 / view.width as f32,
+        output.1 as f32 / view.height as f32,
+    );
+    let part = frame.part(window, (place.w, place.h));
+    Some((part.map(|part| rect(part, 1.0, 1.0)), place))
 }
 
 /// Converts remote physical pixel bounds to SDL logical window points using pixel density.
@@ -2666,15 +2664,12 @@ mod tests {
         }
     }
 
-    /// Draws the window again and compares each spot with what a click there would hit.
+    /// Draws the window again and reads its pixels, row by row.
     #[cfg(not(target_vendor = "apple"))]
-    fn what_shows_is_what_a_click_hits(
+    fn shown(
         manager: &mut MultiWindowManager<SdlWindowBackend>,
-        controller: &WindowController,
-        surface: SurfaceKey,
-        window: ViewSize,
-    ) {
-        let handle = manager.handle_for(surface).unwrap();
+        handle: NativeWindowId,
+    ) -> Vec<[u8; 3]> {
         let (_, _, w, h) = place(manager.backend(), handle);
         let mut shown = Vec::new();
         assert!(
@@ -2699,6 +2694,20 @@ mod tests {
                     }
                 })
         );
+        shown
+    }
+
+    /// Compares each spot with what a click there would hit.
+    #[cfg(not(target_vendor = "apple"))]
+    fn what_shows_is_what_a_click_hits(
+        manager: &mut MultiWindowManager<SdlWindowBackend>,
+        controller: &WindowController,
+        surface: SurfaceKey,
+        window: ViewSize,
+    ) {
+        let handle = manager.handle_for(surface).unwrap();
+        let (_, _, w, h) = place(manager.backend(), handle);
+        let shown = shown(manager, handle);
         let hits = |x: i32, y: i32| {
             let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
             match manager.map_pointer(controller, surface, x, y).unwrap() {
@@ -2787,6 +2796,40 @@ mod tests {
         });
     }
 
+    /// A window as high as the frame arrives pixel for pixel. Text would go soft if any were mixed.
+    #[cfg(not(target_vendor = "apple"))]
+    #[test]
+    fn lines_of_one_pixel_stay_sharp_in_a_window_as_high_as_the_frame() {
+        on_a_dummy_screen(|_| {
+            let (mut controller, stamp) = attached_controller();
+            let mut manager = MultiWindowManager::new(SdlWindowBackend::new());
+            manager.set_presentation_mode(PresentationMode::AppWindows);
+            let bounds = Rect {
+                x: 40,
+                y: 0,
+                width: 300,
+                height: 720,
+            };
+            next_list(&mut manager, &mut controller, stamp, 1, &[(10, bounds)]);
+            let mut frame = from_the_pc(key(10, 1), size(300, 720));
+            let DecodedWorkPixels::Rgba32 { bytes, .. } = &mut frame.pixels else {
+                unreachable!()
+            };
+            for (at, pixel) in bytes.chunks_exact_mut(4).enumerate() {
+                let x = at % 1280;
+                let light = (490..790).contains(&x) && x % 2 == 0;
+                pixel[..3].fill(if light { 255 } else { 0 });
+            }
+            assert!(manager.present_decoded_frame(key(10, 1), &frame));
+            let handle = manager.handle_for(key(10, 1)).unwrap();
+            assert_eq!(place(manager.backend(), handle), (40, 0, 300, 720));
+            for (at, pixel) in shown(&mut manager, handle).into_iter().enumerate() {
+                let light = if at % 300 % 2 == 0 { 255 } else { 0 };
+                assert_eq!(pixel, [light; 3], "column {}", at % 300);
+            }
+        });
+    }
+
     /// The old picture stays until the new one is there, and has to keep its shape so long.
     #[cfg(not(target_vendor = "apple"))]
     #[test]
@@ -2868,11 +2911,17 @@ mod tests {
         ] {
             let (part, place) = picture_rects(window, frame, view, output).unwrap();
             let part = part.expect("the frame has bars");
-            assert_eq!((part.x, part.y, part.w, part.h), (160.5, 0.0, 959.0, 720.0));
+            assert_eq!((part.x, part.y, part.w, part.h), (160.0, 0.0, 960.0, 720.0));
             assert_eq!(
                 (place.x, place.y, place.w, place.h),
                 (0.0, 0.0, 800.0, 600.0)
             );
+        }
+        // A maximised window, at 100, 125 and 200 %: each pixel of the PC's is one here.
+        for view in [size(1280, 640), size(1024, 512), size(640, 320)] {
+            let (part, _) = picture_rects(size(1280, 640), frame, view, (1280, 640)).unwrap();
+            let part = part.unwrap();
+            assert_eq!((part.x, part.y, part.w, part.h), (0.0, 40.0, 1280.0, 640.0));
         }
         // 125 %, and wider than the window on the PC.
         let (_, place) = picture_rects(window, frame, size(800, 480), (1000, 600)).unwrap();

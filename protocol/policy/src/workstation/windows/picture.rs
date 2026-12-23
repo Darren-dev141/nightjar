@@ -31,24 +31,33 @@ impl ViewSize {
     }
 
     /// The part of this frame to draw for a window of that size: the window without the PC's bars.
-    /// `None` is the whole frame. It begins and ends in the middle of the outermost pixels, or
-    /// smooth scaling would mix a dark line from the bars into the edge.
-    pub fn part(self, window: ViewSize) -> Option<ViewLayout> {
+    /// `None` is the whole frame. `drawn` is how many pixels it gets, width first. Pixel for pixel or
+    /// smaller, the part is exactly the window's pixels, so text stays sharp. Larger, it is less by up
+    /// to a pixel: the outermost pixels drawn hit the middle of the outermost ones here, or smooth
+    /// scaling would mix a dark line from the bars into the edge.
+    pub fn part(self, window: ViewSize, drawn: (f32, f32)) -> Option<ViewLayout> {
         let place = self.place(window)?;
         let bars = place.bars(self);
         // A side with bars has at least half a pixel of them. Less is a rounding error.
-        let inside = |bar: f32, length: f32| {
+        let inside = |bar: f32, length: f32, drawn: f32| {
             let first = (bar - 0.5).ceil();
             let last = (bar + length - 0.5).ceil() - 1.0;
-            (first + 0.5, (last - first).max(1.0))
+            let pixels = last - first + 1.0;
+            if drawn <= pixels || pixels < 2.0 {
+                return (first, pixels);
+            }
+            let length = (last - first) * drawn / (drawn - 1.0);
+            (first + 0.5 - length / (2.0 * drawn), length)
         };
         let (mut part, mut whole) = (place, true);
         if bars.left > 0.25 {
-            (part.content_x, part.content_width) = inside(place.content_x, place.content_width);
+            (part.content_x, part.content_width) =
+                inside(place.content_x, place.content_width, drawn.0);
             whole = false;
         }
         if bars.top > 0.25 {
-            (part.content_y, part.content_height) = inside(place.content_y, place.content_height);
+            (part.content_y, part.content_height) =
+                inside(place.content_y, place.content_height, drawn.1);
             whole = false;
         }
         (!whole).then_some(part)
@@ -125,21 +134,44 @@ mod tests {
     fn only_bars_are_cut_off_and_never_drawn_from() {
         let frame = size(1280, 720);
         for same in [size(1280, 720), size(1920, 1080), size(1281, 720)] {
-            assert_eq!(frame.part(same), None, "{same:?} fills the frame");
+            let part = frame.part(same, (1280.0, 720.0));
+            assert_eq!(part, None, "{same:?} fills the frame");
         }
-        assert_eq!(
-            frame.part(size(800, 600)),
-            Some(layout(160.5, 0.0, 959.0, 720.0))
-        );
-        assert_eq!(
-            frame.part(size(1280, 300)),
-            Some(layout(0.0, 210.5, 1280.0, 299.0))
-        );
-        // Bars of 130.6 pixels: the PC draws from pixel 131 to 1148.
-        assert_eq!(
-            frame.part(size(624, 441)),
-            Some(layout(131.5, 0.0, 1017.0, 720.0))
-        );
+        for (window, first, last) in [
+            (size(800, 600), 160.5, 1119.5),
+            // Bars of 130.6 pixels: the PC draws from pixel 131 to 1148.
+            (size(624, 441), 131.5, 1148.5),
+        ] {
+            for drawn in [100.0, 333.3, 624.0, 1018.0, 1019.5, 3000.0] {
+                let part = frame.part(window, (drawn, 700.0)).unwrap();
+                assert_eq!((part.content_y, part.content_height), (0.0, 720.0));
+                let from = |pixel: f32| part.content_x + part.content_width * pixel / drawn;
+                let (start, end) = (from(0.0), from(drawn));
+                assert!(
+                    start > first - 0.51 && end < last + 0.51,
+                    "{window:?} drawn {drawn} wide: {start} to {end}, a renderer may round that"
+                );
+                let outermost = (from(0.5), from(drawn - 0.5));
+                assert!(
+                    outermost.0 > first - 0.01 && outermost.1 < last + 0.01,
+                    "{window:?} drawn {drawn} wide: {outermost:?}"
+                );
+                assert!(start < first + 1.0 && end > last - 1.0);
+            }
+        }
+    }
+
+    /// The desktop is as wide as the frame, and so is each maximised window.
+    #[test]
+    fn a_window_drawn_pixel_for_pixel_is_taken_so() {
+        for (window, part) in [
+            (size(1280, 640), layout(0.0, 40.0, 1280.0, 640.0)),
+            (size(1280, 300), layout(0.0, 210.0, 1280.0, 300.0)),
+            (size(400, 720), layout(440.0, 0.0, 400.0, 720.0)),
+        ] {
+            let drawn = (window.width as f32, window.height as f32);
+            assert_eq!(size(1280, 720).part(window, drawn), Some(part));
+        }
     }
 
     /// Follows points of the window through the PC's frame into the window here, and clicks there.
@@ -156,13 +188,14 @@ mod tests {
             for frame in [size(1280, 720), size(1920, 1080), size(2560, 1600)] {
                 for view in [pc, size(1000, 1000), size(1536, 864), size(411, 900)] {
                     let sent = frame.place(pc).unwrap();
-                    let part = frame.part(pc).unwrap_or(layout(
+                    let shown = view.place(pc).unwrap();
+                    let drawn = (shown.content_width, shown.content_height);
+                    let part = frame.part(pc, drawn).unwrap_or(layout(
                         0.0,
                         0.0,
                         frame.width as f32,
                         frame.height as f32,
                     ));
-                    let shown = view.place(pc).unwrap();
                     let window = window(pc);
                     for (x, y) in [
                         (0.02, 0.02),
