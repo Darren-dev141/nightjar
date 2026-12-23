@@ -288,7 +288,7 @@ Nightjar speaks standard Moonlight discovery, PIN pairing, Wake-on-LAN, app list
 | --- | --- | --- |
 | Sunshine protocol extensions | [Sunshine](https://github.com/LizardByte/Sunshine) and forks | DualSense adaptive triggers &amp; lightbar, controller motion &amp; touchpads, native touch and pen |
 | Virtual displays &amp; permissions | [Apollo](https://github.com/ClassicOldSong/Apollo), [Vibepollo](https://github.com/Nonary/Vibepollo), Rubylight | One-time PIN pairing, per-device permissions, virtual display at client resolution &amp; fractional refresh, clipboard transfer and server commands |
-| Rubylight Native API (3.0+) | [Rubylight](https://ramazankara.github.io/Rubylight/) 3.0+ | Unified multi-store Home library, Session &amp; graphics page, QR pairing, clipboard sync, file transfers, shared folders &amp; USB forwarding, co-op sessions, HDR10+, HLG &amp; Dolby Vision, 7.1.4 &amp; audio passthrough, live bitrate/FPS changes, host telemetry |
+| Rubylight Native API (3.0+) | [Rubylight](https://rubylight.de/) 3.0+ | Unified multi-store Home library, Session &amp; graphics page, QR pairing, clipboard sync, file transfers, shared folders &amp; USB forwarding, co-op sessions, HDR10+, HLG &amp; Dolby Vision, 7.1.4 &amp; audio passthrough, live bitrate/FPS changes, host telemetry |
 | Rubylight 6.5+ extensions | Rubylight 6.5+ | Frame Warp 2, Quick Suspend, Instant Replay (Stream DVR) &amp; DVR Clips Browser, Launch Curtain, host-side Stream Doctor, away wake relay, video encoder load |
 | Rubylight 7.0 / 7.0.1 extensions | Rubylight 7.0+ | **Local cursor &amp; automatic mouse mode** (`0x5542`), **Direct-UDP input**, **GF(2<sup>16</sup>) FEC**, Couch Party Audio (`0x554C`), Host Hub Sync (covers, settings the PC has set), Frame Warp 2 3D rotational homography &amp; crosshair lock, per-game PC speaker routing &amp; emulated controller overrides, live monitor switching (`Ctrl+Alt+Shift+F1`–`F12`), Hibernate PC, one-tap host updates |
 | Rubylight 8.0 extensions | Rubylight 8.0+ | **Workstation Mode** (isolated Windows sessions over `rubylight-work/1` mutual TLS 1.3 on Windows Pro/Enterprise, per-device Work grants, detach/resume, emergency disconnect, `/work/` web client), **Live Privacy Curtain**, `Workstation` stream preset, bidirectional **Keep Wi-Fi awake**, and opt-in **MCP Remote Computer Use** via standalone `rubylight-mcp` |
@@ -312,7 +312,7 @@ Run the built-in decoder benchmark to measure your own hardware, or browse commu
 
 ## Documentation
 
-Explore the [Nightjar website](https://ramazankara.github.io/nightjar/) or jump straight to a guide in the [documentation index](docs/index.md):
+Explore the [Nightjar website](https://rubylight.de/nightjar/) or jump straight to a guide in the [documentation index](docs/index.md):
 
 | Topic | Guides |
 | --- | --- |
