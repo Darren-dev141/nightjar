@@ -29,11 +29,11 @@ use crate::ui::work::{
     performance::{APPLY_CAPS_ID, BATTERY_SAVER_ID, RUN_DIAGNOSTICS_ID},
     rows::{self, choice_id},
     toolbar::{
-        TOOLBAR_CLIPBOARD_ID, TOOLBAR_DISCONNECT_ID, TOOLBAR_END_ID, TOOLBAR_FILES_ID,
-        TOOLBAR_HANDOFF_CANCEL_ID, TOOLBAR_HANDOFF_CONFIRM_ID, TOOLBAR_HANDOFF_ID,
-        TOOLBAR_MIC_MUTE_ID, TOOLBAR_MODE_APPS_ID, TOOLBAR_MODE_DESKTOP_ID, TOOLBAR_MORE_ID,
-        TOOLBAR_PIN_ID, TOOLBAR_RELEASE_INPUT_ID, TOOLBAR_RESTART_ID, TOOLBAR_REVEAL_ID,
-        TOOLBAR_VIEWERS_ID, WorkToolbar, WorkToolbarState,
+        NO_WINDOW_OPEN, TOOLBAR_CLIPBOARD_ID, TOOLBAR_DISCONNECT_ID, TOOLBAR_END_ID,
+        TOOLBAR_FILES_ID, TOOLBAR_HANDOFF_CANCEL_ID, TOOLBAR_HANDOFF_CONFIRM_ID,
+        TOOLBAR_HANDOFF_ID, TOOLBAR_MIC_MUTE_ID, TOOLBAR_MODE_APPS_ID, TOOLBAR_MODE_DESKTOP_ID,
+        TOOLBAR_MORE_ID, TOOLBAR_PIN_ID, TOOLBAR_RELEASE_INPUT_ID, TOOLBAR_RESTART_ID,
+        TOOLBAR_REVEAL_ID, TOOLBAR_VIEWERS_ID, WorkToolbar, WorkToolbarState,
     },
 };
 use rubylight_native_api::workspace::Template;
@@ -2493,7 +2493,7 @@ fn the_work_window_says_when_no_window_is_open() {
     let mut toolbar = WorkToolbar::default();
     for no_window in [false, true, false] {
         let state = WorkToolbarState {
-            no_window,
+            picture_note: no_window.then_some(NO_WINDOW_OPEN),
             ..WorkToolbarState::from(&rich_work_preview_state())
         };
         let mut inks = Vec::new();

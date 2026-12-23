@@ -28,6 +28,8 @@ pub fn follow_launcher(ctx: &egui::Context, state: &WorkToolbarState) {
 mod tests {
     use super::*;
     use crate::strings::{self, Lang};
+    use crate::workstation::picture_note;
+    use nightjar_core::work_picture::NoPicture;
     use nightjar_desktop_ui::ui::work::{WorkMember, WorkRole, WorkToolbar};
     use std::time::{Duration, Instant};
 
@@ -58,7 +60,13 @@ mod tests {
     #[test]
     fn the_toolbar_draws_letters_and_no_boxes_in_every_language() {
         crate::startup::register_hooks();
-        let state = WorkToolbarState {
+        let notes = [
+            NoPicture::Refused,
+            NoPicture::UselessAnswer,
+            NoPicture::NotShown,
+            NoPicture::NoneCame,
+        ];
+        let mut state = WorkToolbarState {
             role: WorkRole::Control,
             can_control: true,
             can_handoff: true,
@@ -100,8 +108,17 @@ mod tests {
             // From here on a letter that no font has ends the test, and names itself.
             gui.ctx
                 .set_missing_glyph_policy(egui::MissingGlyphPolicy::Panic);
-            draw(&gui, &mut toolbar, &state);
-            draw(&gui, &mut toolbar, &state);
+            for note in notes {
+                state.picture_note = Some(picture_note::words(note));
+                draw(&gui, &mut toolbar, &state);
+                draw(&gui, &mut toolbar, &state);
+                let id = egui::Id::unique("work-no-picture");
+                let place = gui.ctx.memory(|memory| memory.area_rect(id)).unwrap();
+                assert!(
+                    WINDOW.shrink(8.0).contains_rect(place),
+                    "{lang:?}, {note:?}: {place:?}"
+                );
+            }
         }
     }
 }

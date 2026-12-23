@@ -8,6 +8,7 @@ use nightjar_core::http::native_api::workstation::{
     WorkRole as WireRole, WorkstationCapabilities,
 };
 use nightjar_core::http::{ClientIdentity, HostCapabilities, NativeCapabilities, ServerInfo};
+use nightjar_core::work_picture::NoPicture;
 use nightjar_desktop_ui::ui::work::{PresentationMode, WorkHostState, WorkIntent};
 
 use crate::config::HostRecord;
@@ -2400,7 +2401,11 @@ fn b1_display_geometry_change_renegotiates_video_and_rejected_video_preserves_de
     assert_eq!(rt.video_negotiation_error(), Some(VideoError::Denied));
     assert_eq!(
         pc.work().unwrap().status_notice.as_deref(),
-        Some("Workstation video negotiation was rejected by the host.")
+        Some(picture_note::words(NoPicture::Refused))
+    );
+    assert_eq!(
+        pc.coord.toolbar_state.picture_note, None,
+        "the picture from before goes on, so nothing may cover it"
     );
 
     pc.coord.shutdown();
@@ -2730,7 +2735,7 @@ fn h4_h8_pending_cancel_bound_cancel_auto_reset_queue_advance_and_offer_rejectio
             .coord
             .runtime
             .as_mut()
-            .is_some_and(|rt| !rt.has_in_flight_rwbn() && rt.no_window_open());
+            .is_some_and(|rt| !rt.has_in_flight_rwbn() && rt.no_picture().is_some());
         if settled {
             break;
         }
@@ -3840,6 +3845,67 @@ fn lists_that_arrive_before_the_pcs_video_answer_do_not_cancel_the_request() {
     pc.coord.shutdown();
     drop(answer);
     assert_eq!(host.join().unwrap(), [1], "one request is enough");
+}
+
+/// A PC always has a desktop, so its no is never "No window open in Work".
+#[test]
+fn a_pc_that_refuses_its_desktop_is_named_until_it_agrees() {
+    let mut pc = Pc::new();
+    pc.status(WorkPhase::Active, true);
+    let (port, answer, host) = slow_pc(&pc.identity, "refusing_tok");
+    let ticket = control_ticket("refusing_tok", 7, "desktop", port);
+    pc.ticket(1, SessionAction::Start {}, ticket);
+
+    for _ in 0..3 {
+        answer.send(false).unwrap();
+    }
+    work_until(&mut pc, |pc| pc.work().unwrap().status_notice.is_some());
+    let refused = Some(picture_note::words(NoPicture::Refused));
+    assert_eq!(pc.work().unwrap().status_notice.as_deref(), refused);
+    assert_eq!(pc.coord.toolbar_state.picture_note, refused);
+
+    // Nightjar asks again by itself.
+    answer.send(true).unwrap();
+    work_until(&mut pc, |pc| {
+        shows_the_pcs_window(pc) && pc.work().unwrap().status_notice.is_none()
+    });
+    assert!(shows_the_pcs_window(&pc));
+    assert_eq!(pc.work().unwrap().status_notice, None);
+    assert_eq!(pc.coord.toolbar_state.picture_note, None);
+
+    pc.coord.shutdown();
+    drop(answer);
+    assert_eq!(host.join().unwrap(), [1, 2, 3, 4]);
+}
+
+/// Work without a window asks for the next one every second. The lists must not end that.
+#[test]
+fn lists_that_arrive_while_work_has_no_window_do_not_hide_the_next_one() {
+    let mut pc = Pc::new();
+    pc.status(WorkPhase::Active, true);
+    let (port, answer, host) = slow_pc(&pc.identity, "empty_tok");
+    let ticket = control_ticket("empty_tok", 7, "apps", port);
+    pc.ticket(1, SessionAction::Start {}, ticket);
+
+    for _ in 0..3 {
+        answer.send(false).unwrap();
+    }
+    work_until(&mut pc, |pc| {
+        pc.coord
+            .runtime
+            .as_ref()
+            .is_some_and(WorkSessionRuntime::no_window_open)
+    });
+    assert!(pc.coord.runtime.as_ref().unwrap().no_window_open());
+
+    list_screen_and_program(&mut pc, 4);
+    answer.send(true).unwrap();
+    work_until(&mut pc, shows_the_pcs_window);
+    assert!(shows_the_pcs_window(&pc), "the next window shows by itself");
+
+    pc.coord.shutdown();
+    drop(answer);
+    assert_eq!(host.join().unwrap(), [1, 2, 3, 4]);
 }
 
 #[test]

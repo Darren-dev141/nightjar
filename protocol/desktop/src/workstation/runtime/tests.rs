@@ -5234,6 +5234,112 @@ fn a_refused_picture_requests_a_keyframe_at_most_once_a_second_and_only_for_a_vi
     assert!(requests[1] - requests[0] >= Duration::from_millis(900));
 }
 
+/// nightjar #443: Nightjar gave up for good after an answer it couldn't use.
+#[test]
+fn an_answer_of_no_use_is_asked_for_again_with_a_new_number() {
+    let (server, ticket, record, client_id) = loopback_pc();
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+    // Like a real PC, this one refuses a number it has already agreed to.
+    let host = std::thread::spawn(move || {
+        let mut transport = accept(server, &token, generation);
+        let mut agreed = 0;
+        while let Ok(raw) = transport.receive() {
+            if !raw.starts_with(b"RWBN") {
+                continue;
+            }
+            let number = u64::from_le_bytes(raw[56..64].try_into().unwrap());
+            let video = matches!(raw.get(5), Some(5 | 6));
+            assert!(!video || number > agreed, "{number} after {agreed}");
+            let _ = transport.respond(|srv, req_raw, send| -> Result<(), WireError> {
+                let verified = srv.receive(&token, generation, req_raw)?;
+                if !video {
+                    return Err(WireError::Denied);
+                }
+                agreed = number;
+                let track = sample_video_track(10, 1280, 720);
+                let (_, reply) = verified.video([0xD2; 16], &[track], &[], None)?;
+                send_reply(send, &reply)
+            });
+        }
+        agreed
+    });
+
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
+    let mut sink = NoopVideoSink::default();
+    for number in 1..=3 {
+        assert_eq!(rt.last_video_request, number);
+        // Another layout comes first, so the PC's answer belongs to nothing any more.
+        let surface = sample_surface(20, SurfaceKind::Application, None);
+        let layout = SurfaceSnapshot {
+            stamp: rt.stamp(),
+            revision: number,
+            surfaces: vec![surface],
+            focused: Some(surface.key),
+        };
+        rt.reconcile_snapshot(layout, &mut sink).unwrap();
+        poll_while(&mut rt, &mut sink, |rt| {
+            rt.last_video_request == number && rt.no_picture().is_none()
+        });
+    }
+    assert_eq!(rt.no_picture(), Some(NoPicture::UselessAnswer));
+    assert!(!rt.has_host_video_tracks());
+
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_host_video_tracks());
+    assert!(rt.has_host_video_tracks(), "the next answer is of use");
+    assert_eq!(rt.no_picture(), None);
+    drop(rt);
+    assert_eq!(host.join().unwrap(), 4);
+}
+
+#[test]
+fn a_picture_that_never_comes_or_never_shows_is_named() {
+    let (server, ticket, record, client_id) = loopback_pc();
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+    let (send_picture, picture_wanted) = std::sync::mpsc::channel::<()>();
+    let host = std::thread::spawn(move || {
+        let mut transport = accept(server, &token, generation);
+        let mut tracks = [sample_video_track(10, 1280, 720)];
+        let keys =
+            server_accept_video_bind_only(&mut transport, &token, generation, [0xD3; 16], &tracks);
+        picture_wanted.recv().unwrap();
+        let hevc: &[u8] = include_bytes!("../../../../desktop-media/tests/fixtures/hevc-420-8.bin");
+        for rec in test_aes_gcm::build_rwvd_idr_records(generation, 10, 1, &keys[0], 1, hevc) {
+            transport.send(&rec).unwrap();
+        }
+        // The lost picture is asked for again.
+        tracks[0].incarnation = 2;
+        server_accept_video_bind(&mut transport, &token, generation, [0xD4; 16], &tracks);
+        while transport.receive().is_ok() {}
+    });
+
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
+    let mut sink = RefusingSink {
+        inner: NoopVideoSink::default(),
+        refuse: 1,
+    };
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_host_video_tracks());
+    let wait = |rt: &mut WorkSessionRuntime<_>, seconds| {
+        let now = Instant::now();
+        for second in 0..=seconds {
+            rt.note_overdue_picture(now + Duration::from_secs(second));
+        }
+        rt.no_picture()
+    };
+    assert_eq!(wait(&mut rt, 5), None, "it is still early");
+    assert_eq!(wait(&mut rt, 20), Some(NoPicture::NoneCame));
+
+    send_picture.send(()).unwrap();
+    poll_while(&mut rt, &mut sink, |rt| rt.lost_pictures.is_empty());
+    assert_eq!(wait(&mut rt, 20), Some(NoPicture::NotShown));
+
+    poll_while(&mut rt, &mut sink, |rt| rt.no_picture().is_some());
+    assert_eq!((rt.no_picture(), sink.inner.presented_count), (None, 1));
+    drop(rt);
+    host.join().unwrap();
+}
+
 #[test]
 fn work_without_a_window_says_so_and_shows_the_next_one() {
     const HEVC_IDR: &[u8] =
@@ -5319,7 +5425,7 @@ fn work_without_a_window_says_so_and_shows_the_next_one() {
     while sink.presented_count < 2 && Instant::now() < deadline {
         rt.poll_channels_or_teardown(&mut sink)
             .unwrap_or_else(|_| panic!("the connection stays"));
-        notices.extend(rt.take_video_negotiation_notice());
+        notices.extend(rt.take_window_notice());
         if states.last() != Some(&rt.no_window_open()) {
             states.push(rt.no_window_open());
             assert_eq!(
@@ -5427,7 +5533,7 @@ fn a_window_the_host_stopped_is_asked_for_again_and_reported_if_it_keeps_failing
     let deadline = Instant::now() + Duration::from_secs(8);
     while sink.presented_count == 0 && Instant::now() < deadline {
         let _ = rt.poll_channels_or_teardown(&mut sink);
-        if let Some(notice) = rt.take_video_negotiation_notice() {
+        if let Some(notice) = rt.take_window_notice() {
             notices.push((rt.video_revision, notice));
         }
         std::thread::sleep(Duration::from_millis(5));

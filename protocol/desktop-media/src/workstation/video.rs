@@ -161,6 +161,31 @@ struct SurfaceDecoderSlot {
     using_hw: bool,
 }
 
+/// Names what stops decoding once in the log, not again for every picture that follows.
+#[derive(Default)]
+struct DecodeFaults {
+    failing: bool,
+}
+
+impl DecodeFaults {
+    /// Whether the picture was decoded.
+    fn note(&mut self, decoded: Result<(), String>) -> bool {
+        if let Some(why) = self.news(&decoded) {
+            eprintln!("nightjar: Work: a picture can't be decoded: {why}");
+        }
+        decoded.is_ok()
+    }
+
+    fn news<'a>(&mut self, decoded: &'a Result<(), String>) -> Option<&'a str> {
+        let was_failing = std::mem::replace(&mut self.failing, decoded.is_err());
+        decoded
+            .as_ref()
+            .err()
+            .filter(|_| !was_failing)
+            .map(String::as_str)
+    }
+}
+
 /// Outcome of one job processed by the background Work decode worker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DecodeOutcomeKind {
@@ -459,6 +484,7 @@ fn is_job_stale(state: &SharedDecodeState, job: &DecodeJob) -> bool {
 fn run_decode_worker(shared: Arc<DecodeWorkerShared>) {
     let mut decoders: BTreeMap<SurfaceKey, SurfaceDecoderSlot> = BTreeMap::new();
     let mut hw_fallback_surfaces: BTreeSet<SurfaceKey> = BTreeSet::new();
+    let mut faults = DecodeFaults::default();
     loop {
         let (shutdown, clear_all, clear_surfaces, next_job, mut reuse_frame) = {
             let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -522,7 +548,7 @@ fn run_decode_worker(shared: Arc<DecodeWorkerShared>) {
             continue;
         }
 
-        let ok = decode_bitstream_into(
+        let ok = faults.note(decode_bitstream_into(
             &mut decoders,
             &mut hw_fallback_surfaces,
             &mut reuse_frame,
@@ -531,7 +557,7 @@ fn run_decode_worker(shared: Arc<DecodeWorkerShared>) {
             job.frame_number,
             job.is_idr,
             &job.bitstream,
-        );
+        ));
         shared
             .active_decoders
             .store(decoders.len(), Ordering::Release);
@@ -655,7 +681,7 @@ fn decode_once(
     frame_number: u32,
     is_idr: bool,
     bitstream: &[u8],
-) -> Result<bool, ()> {
+) -> Result<bool, String> {
     let pts = i64::from(frame_number);
     let mut status = slot.decoder.send(bitstream, pts);
     if status == AGAIN {
@@ -664,21 +690,21 @@ fn decode_once(
         status = slot.decoder.send(bitstream, pts);
     }
     if status < 0 {
-        return Err(());
+        return Err(format!("the decoder refused it (error {status})"));
     }
     let mut latest: Option<DecodedMediaFrame> = None;
     loop {
         match slot.decoder.receive() {
             Received::Frame(pic) => latest = Some(pic),
             Received::None => break,
-            Received::Error => return Err(()),
+            Received::Error => return Err("the decoder failed".to_owned()),
         }
     }
     let Some(decoded_pic) = latest else {
-        return Err(());
+        return Err("the decoder gave no picture back".to_owned());
     };
     if !extract_decoded_frame_into(surface, track, frame_number, is_idr, &decoded_pic, target) {
-        return Err(());
+        return Err("the decoded picture has another size or format".to_owned());
     }
     Ok(slot.decoder.refused())
 }
@@ -693,16 +719,13 @@ fn decode_bitstream_into(
     frame_number: u32,
     is_idr: bool,
     bitstream: &[u8],
-) -> bool {
-    let Some(codec) = codec_for_work_format(track.format) else {
-        return false;
-    };
+) -> Result<(), String> {
+    let codec = codec_for_work_format(track.format)
+        .ok_or_else(|| format!("unknown video format {:#x}", track.format))?;
     if bitstream.is_empty() || track.video_width == 0 || track.video_height == 0 {
-        return false;
+        return Err("it is empty".to_owned());
     }
-    let Ok(slot) = ensure_surface_decoder(decoders, hw_fallback_surfaces, surface, codec) else {
-        return false;
-    };
+    let slot = ensure_surface_decoder(decoders, hw_fallback_surfaces, surface, codec)?;
     let was_hw = slot.using_hw;
     match decode_once(
         slot,
@@ -729,7 +752,7 @@ fn decode_bitstream_into(
                             },
                         );
                         let sw_slot = decoders.get_mut(&surface).expect("inserted sw slot");
-                        if decode_once(
+                        if let Err(why) = decode_once(
                             sw_slot,
                             target,
                             surface,
@@ -737,21 +760,19 @@ fn decode_bitstream_into(
                             frame_number,
                             is_idr,
                             bitstream,
-                        )
-                        .is_err()
-                        {
+                        ) {
                             decoders.remove(&surface);
                             if let Some(mut frame) = target.take() {
                                 frame.wipe();
                             }
-                            return false;
+                            return Err(why);
                         }
                     }
                 }
             }
-            true
+            Ok(())
         }
-        Err(()) => {
+        Err(why) => {
             decoders.remove(&surface);
             if was_hw {
                 hw_fallback_surfaces.insert(surface);
@@ -778,7 +799,7 @@ fn decode_bitstream_into(
                         )
                         .is_ok()
                         {
-                            return true;
+                            return Ok(());
                         }
                         decoders.remove(&surface);
                     }
@@ -787,7 +808,7 @@ fn decode_bitstream_into(
             if let Some(mut frame) = target.take() {
                 frame.wipe();
             }
-            false
+            Err(why)
         }
     }
 }
@@ -812,6 +833,7 @@ pub struct DecodingWorkVideoSink {
     presented_count: u64,
     decode_failure_count: u64,
     clear_count: u64,
+    faults: DecodeFaults,
 }
 
 impl DecodingWorkVideoSink {
@@ -887,7 +909,13 @@ impl DecodingWorkVideoSink {
             || bitstream.len() > MAX_SURFACE_FRAME_BYTES
         {
             self.decode_failure_count += 1;
-            return false;
+            return self.faults.note(Err(format!(
+                "format {:#x}, {}x{}, {} bytes",
+                track.format,
+                track.video_width,
+                track.video_height,
+                bitstream.len()
+            )));
         }
         if self.worker.is_none() && !self.worker_spawn_failed {
             match WorkDecodeWorker::spawn() {
@@ -1012,7 +1040,7 @@ impl DecodingWorkVideoSink {
         bitstream: &[u8],
     ) -> bool {
         let mut target = self.frames.remove(&surface);
-        let ok = decode_bitstream_into(
+        let ok = self.faults.note(decode_bitstream_into(
             &mut self.decoders,
             &mut self.hw_fallback_surfaces,
             &mut target,
@@ -1021,7 +1049,7 @@ impl DecodingWorkVideoSink {
             frame_number,
             is_idr,
             bitstream,
-        );
+        ));
         if ok && let Some(frame) = target {
             self.frames.insert(surface, frame);
             self.pending_clears.remove(&surface);
@@ -2293,6 +2321,39 @@ mod tests {
         assert_eq!(sink.decode_failure_count(), 3);
         assert!(sink.decoded_frame(surf).is_none());
         assert!(sink.take_dirty_surfaces().is_empty());
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_decoded_gets_its_reason_into_the_log_once() {
+        let surface = key(7, 1);
+        let mut decoders = BTreeMap::new();
+        let mut hw_fallback = BTreeSet::new();
+        let mut decode = |format, bytes: &[u8]| {
+            let track = test_track(surface, format, 256, 256);
+            let (decoders, hw_fallback) = (&mut decoders, &mut hw_fallback);
+            decode_bitstream_into(
+                decoders,
+                hw_fallback,
+                &mut None,
+                surface,
+                track,
+                1,
+                true,
+                bytes,
+            )
+        };
+        let mut faults = DecodeFaults::default();
+        let unknown = decode(0, &[0, 0, 1, 0x65]);
+        assert_eq!(faults.news(&unknown), Some("unknown video format 0x0"));
+        let garbage = decode(0x0001, &[0xDE, 0xAD, 0xBE, 0xEF, 1, 2]);
+        assert!(garbage.as_ref().is_err_and(|why| why.contains("decoder")));
+        assert_eq!(faults.news(&garbage), None, "one line until one works");
+        let good = decode(
+            0x0001,
+            include_bytes!("../../tests/fixtures/h264-444-8.bin"),
+        );
+        assert_eq!((faults.news(&good), &good), (None, &Ok(())));
+        assert!(faults.news(&garbage).is_some());
     }
 
     #[test]

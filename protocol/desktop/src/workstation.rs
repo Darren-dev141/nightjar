@@ -10,6 +10,7 @@ mod browser;
 mod clipboard_retry;
 pub mod dispatch;
 pub mod files;
+mod picture_note;
 pub mod present;
 pub mod projection;
 pub mod runtime;
@@ -528,6 +529,8 @@ pub struct WorkCoordinator {
     toolbar_window: Option<NativeWindowId>,
     toolbar_hovered: bool,
     toolbar_state: WorkToolbarState,
+    /// What the page said last about a missing picture.
+    told_picture_note: Option<&'static str>,
     /// Latest local Nightjar Desktop MCP bridge HUD snapshot projected into `WorkToolbarState`
     /// while a Work session is active.
     local_agent_hud: Option<nightjar_core::http::native_api::mcp_ipc::AgentHudSnapshot>,
@@ -669,6 +672,7 @@ impl WorkCoordinator {
             toolbar_window: None,
             toolbar_hovered: false,
             toolbar_state: WorkToolbarState::default(),
+            told_picture_note: None,
             local_agent_hud: None,
             remote_agent_status: None,
             remote_agent_hud: None,
@@ -1571,19 +1575,27 @@ impl WorkCoordinator {
                     changed = true;
                 }
                 if let Some(work) = host.native.work.as_mut()
-                    && work.status_notice.as_deref() == Some(NO_WINDOW_OPEN)
+                    && work
+                        .status_notice
+                        .as_deref()
+                        .is_some_and(picture_note::is_note)
                 {
                     work.status_notice = None;
                     changed = true;
                 }
             }
-            self.toolbar_state.no_window = false;
+            self.toolbar_state.picture_note = None;
+            self.told_picture_note = None;
             return changed;
         };
         let host_id = rt.host_id();
         let webauthn_bound = rt.has_webauthn_route();
-        let video_notice = rt.take_video_negotiation_notice();
-        let no_window = rt.no_window_open();
+        let window_notice = rt.take_window_notice();
+        let picture_note = rt
+            .no_picture()
+            .map(picture_note::words)
+            .or(rt.no_window_open().then_some(NO_WINDOW_OPEN));
+        let old_layout_goes_on = rt.old_layout_goes_on();
         let transfers = rt.file_transfer_snapshots();
         let offers: Vec<WorkFileOffer> = rt
             .media_clipboard()
@@ -1623,23 +1635,29 @@ impl WorkCoordinator {
                 work.readiness.webauthn_channel_bound = webauthn_bound;
                 changed = true;
             }
-            // B1: Surface explicit terminal video negotiation failure to user.
-            if let Some(notice) = video_notice {
+            if let Some(notice) = window_notice {
                 work.status_notice = Some(notice.to_owned());
                 launcher.toast(notice);
                 changed = true;
             }
-            if no_window != self.toolbar_state.no_window {
+            if picture_note != std::mem::replace(&mut self.told_picture_note, picture_note) {
                 // The page says it too, for a Work session that has no window here yet.
-                if no_window {
-                    work.status_notice = Some(NO_WINDOW_OPEN.to_owned());
-                } else if work.status_notice.as_deref() == Some(NO_WINDOW_OPEN) {
+                if let Some(note) = picture_note {
+                    work.status_notice = Some(note.to_owned());
+                    if note != NO_WINDOW_OPEN {
+                        launcher.toast(note);
+                    }
+                } else if work
+                    .status_notice
+                    .as_deref()
+                    .is_some_and(picture_note::is_note)
+                {
                     work.status_notice = None;
                 }
                 changed = true;
             }
             let mut next_toolbar_state = WorkToolbarState::from(&*work);
-            next_toolbar_state.no_window = no_window;
+            next_toolbar_state.picture_note = picture_note.filter(|_| !old_layout_goes_on);
             next_toolbar_state.agent_hud = self.effective_agent_hud();
             next_toolbar_state.agent_feedback = self
                 .remote_agent_feedback

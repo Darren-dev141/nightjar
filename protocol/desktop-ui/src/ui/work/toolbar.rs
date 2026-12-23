@@ -125,6 +125,7 @@ fn show_note(
         .fade_in(false)
         .anchor(anchor, offset)
         .show(ctx, |ui| {
+            ui.set_max_width((ctx.content_rect().width() - 64.0).clamp(160.0, 640.0));
             opaque_bar_surface(ui, Margin::symmetric(14, 8), |ui| {
                 ui.label(RichText::new(message).font(semibold(size)).color(ink));
             });
@@ -158,8 +159,8 @@ pub struct WorkToolbarState {
     pub agent_feed_open: bool,
     /// Optional status/error feedback from a remote host agent control action `(message, is_error)`.
     pub agent_feedback: Option<(String, bool)>,
-    /// Work goes on without a window and waits for the next one.
-    pub no_window: bool,
+    /// Why no picture shows, such as [`NO_WINDOW_OPEN`].
+    pub picture_note: Option<&'static str>,
 }
 
 impl Default for WorkToolbarState {
@@ -188,7 +189,7 @@ impl Default for WorkToolbarState {
             agent_hud: None,
             agent_feed_open: false,
             agent_feedback: None,
-            no_window: false,
+            picture_note: None,
         }
     }
 }
@@ -231,7 +232,7 @@ impl From<&WorkHostState> for WorkToolbarState {
             agent_hud: None,
             agent_feed_open: false,
             agent_feedback: None,
-            no_window: false,
+            picture_note: None,
         }
     }
 }
@@ -522,12 +523,12 @@ impl WorkToolbar {
             );
         }
 
-        if state.no_window {
+        if let Some(note) = state.picture_note {
             show_note(
                 ctx,
-                "work-no-window",
+                "work-no-picture",
                 (Align2::CENTER_CENTER, Vec2::ZERO),
-                (tr(NO_WINDOW_OPEN), text::BODY),
+                (tr(note), text::BODY),
                 *ON_SURFACE,
             );
         }

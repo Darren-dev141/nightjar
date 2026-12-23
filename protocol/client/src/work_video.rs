@@ -157,7 +157,8 @@ impl LayoutRenewal {
         true
     }
 
-    fn none_left(&self, controller: &WindowController) -> bool {
+    /// Whether no window of the current layout goes on.
+    pub fn none_left(&self, controller: &WindowController) -> bool {
         controller.snapshot().is_none_or(|layout| {
             layout
                 .surfaces
@@ -423,13 +424,18 @@ impl Negotiation {
     /// Recheck generation, workspace authorization, the exact current
     /// reservation, and transport ownership before consuming the matching TLS
     /// reply and installing the authenticated video subscription.
+    ///
+    /// Only the PC's own refusal is [`Error::Denied`]. Any other error is an answer that can't be
+    /// used here, although the PC may have said yes.
     pub fn accept(
         self,
         controller: &mut WindowController,
         tls: &mut rubylight_wire::work_bind::Client,
         response: &[u8],
     ) -> Result<(Video, ReleaseReport), Error> {
-        self.pending.check_tls(controller, tls, self.workspace)?;
+        self.pending
+            .check_tls(controller, tls, self.workspace)
+            .map_err(not_the_pcs)?;
         let Self {
             pending,
             wire,
@@ -444,6 +450,16 @@ impl Negotiation {
         } else {
             pending.accept(controller, tls.attachment(), invite)
         }
+        .map_err(not_the_pcs)
+    }
+}
+
+/// What this side's own checks deny belongs to an attachment that is no longer current.
+fn not_the_pcs(error: Error) -> Error {
+    if error == Error::Denied {
+        Error::Stale
+    } else {
+        error
     }
 }
 
