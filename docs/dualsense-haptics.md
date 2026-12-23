@@ -4,6 +4,45 @@
 
 Nightjar implements the DualSense waveform extension that [Vibepollo](https://github.com/Nonary/Vibepollo) and Rubylight hosts send. A USB-connected DualSense or DualSense Edge can receive the game's distinct left/right actuator samples alongside input, adaptive triggers and lights. On hosts that support it (Rubylight), controller speaker, headset and microphone audio are carried too. Older releases and Vibepollo's waveform-only extension do not provide these additional audio paths.
 
+## Which settings do I need?
+
+Ordinary vibration needs none, as long as **Settings → Controller → Vibration** isn't **Off**. **Controller test** on the same page shows whether your controller vibrates. The settings below are for games with their own DualSense haptics, and for games that send no vibration at all.
+
+### Games with their own DualSense haptics
+
+| Controller | Android | Windows, Linux and macOS |
+| --- | --- | --- |
+| DualSense or DualSense Edge, by USB | **USB DualSense driver** and **USB DualSense audio and haptics** | **USB DualSense audio and haptics** |
+| DualSense or DualSense Edge, by Bluetooth | **Waveform-to-rumble fallback**, felt as ordinary vibration | **USB DualSense audio and haptics** |
+| Razer Kishi Ultra, Kishi V2 (USB-C) and Kishi V2 Pro | **Emulated controller → PlayStation**, then [allow USB access](#razer-kishi-on-android) | Ordinary vibration only |
+| GameSir G8+ MFi and other controllers with ordinary vibration | **Emulated controller → PlayStation** and **Waveform-to-rumble fallback**, felt as ordinary vibration | Ordinary vibration only |
+
+- **Where they are:** **Waveform-to-rumble fallback** is under **Settings → Audio**, the others under **Settings → Controller**. Open **More settings** at the end of the page (**More … settings** on Windows, Linux and macOS).
+- **On the PC:** Rubylight needs **Steam Deck and DualSense USB audio and haptics** from its installer. **Virtual controller type** can stay on **Automatic**.
+- **Why PlayStation:** a game sends these haptics only to a DualSense. On **Automatic**, the PC gives you one if yours is a PlayStation controller or has motion sensors or a touchpad. Most others become an Xbox controller. With **PlayStation**, games may show PlayStation buttons.
+- **Does it work?** On Android, **Waveform haptics** in the Control Center shows whether a DualSense or Kishi connected by USB is ready, and plays a test pulse. No game is needed.
+- Start a new stream after changing any of these settings.
+- iPhone, iPad and Apple TV get ordinary vibration only.
+
+### Razer Kishi on Android
+
+1. Set **Emulated controller** to **PlayStation**, connect the Kishi and start a stream. **Desktop** is enough.
+2. Open **Waveform haptics** in the Control Center and choose **Grant USB access**.
+3. When the Kishi's line says **Ready**, choose **Test pulse (L → R)**. If you feel it on the left and then on the right, the Kishi can play a game's haptics.
+
+If you feel nothing, or the line says **Unsupported USB layout or Android version** or **Could not open USB haptics interface**, these haptics don't work with your Kishi and device.
+
+### Games that send no vibration
+
+Nightjar or Rubylight can make vibration from the game's sound. Use one of these two, not both:
+
+| What you want to feel it on | Setting |
+| --- | --- |
+| The phone or tablet itself, or a controller with ordinary vibration | Nightjar's **Settings → Audio → Audio-to-haptics**. Choose where with **Audio-to-haptics output** on Android and **Haptics output** on iPhone and iPad |
+| A DualSense or Kishi set up as above | Rubylight's **Settings → Sound & controls → Controllers → Host audio-to-haptics** |
+
+With **Waveform-to-rumble fallback** on, a controller with ordinary vibration plays **Host audio-to-haptics**, too. While it does, Nightjar's own **Audio-to-haptics** stays silent on that controller.
+
 ## Setup
 
 1. Enable **Settings → Controller → USB DualSense driver** and **USB DualSense audio and haptics** on Android. Both are off by default. Nightjar for Windows, Linux and macOS has one switch, **Settings → Controller → USB DualSense audio and haptics** (off by default); the Android permission steps below do not apply there.
