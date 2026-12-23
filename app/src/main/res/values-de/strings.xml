@@ -568,13 +568,6 @@
     <string name="hevc_low_latency_auto_disabled_notice">HEVC-Flags für niedrige Latenz wurden für diesen Decoder automatisch ausgeschaltet, damit das Bild nicht einfriert. Ändern unter Einstellungen → Erweitert.</string>
     <string name="hub_sync_sheet_title">Auf diesem PC festgelegt</string>
     <string name="hub_sync_sheet_summary">Auf dem PC gespeicherte Einstellungen für dieses Gerät oder ein Spiel</string>
-    <string name="hub_sync_conflict_title">Profil auf einem anderen Gerät geändert</string>
-    <string name="hub_sync_conflict_body">Dieses Profil wurde auf einem anderen Gerät geändert. Wähle, welche Version behalten werden soll.</string>
-    <string name="hub_sync_keep_mine">Meine behalten</string>
-    <string name="hub_sync_use_pc">PC-Version nutzen</string>
-    <string name="hub_sync_save_copy">Als neu speichern</string>
-    <string name="hub_sync_permission_denied">Dieses Gerät kann Profile von diesem PC ansehen, braucht zum Speichern von Änderungen aber in der Web-UI des PCs die Berechtigung „Apps starten“.</string>
-    <string name="hub_sync_offline_saved">Der PC ist offline. Änderungen sind auf diesem Gerät gespeichert und werden automatisch synchronisiert, sobald der PC wieder verbunden ist.</string>
     <string name="hub_override_explain">Ausnahmen auf dem Host gelten in dieser Reihenfolge: Spiel auf diesem Gerät, Spiel, Gerät, dann PC-Standards (%1$s).</string>
     <string name="party_audio_title">Party-Audio</string>
     <string name="party_audio_loading">Party-Audio wird geladen…</string>

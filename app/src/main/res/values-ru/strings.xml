@@ -568,13 +568,6 @@
     <string name="hevc_low_latency_auto_disabled_notice">Флаги низкой задержки HEVC автоматически отключены для этого декодера, чтобы избежать зависаний. Изменить можно в разделе «Настройки › Дополнительно».</string>
     <string name="hub_sync_sheet_title">Задано на этом ПК</string>
     <string name="hub_sync_sheet_summary">Настройки для этого устройства или игры, сохранённые на ПК</string>
-    <string name="hub_sync_conflict_title">Профиль изменён на другом устройстве</string>
-    <string name="hub_sync_conflict_body">Этот профиль изменён на другом устройстве. Выберите версию для сохранения.</string>
-    <string name="hub_sync_keep_mine">Оставить мою</string>
-    <string name="hub_sync_use_pc">Использовать с ПК</string>
-    <string name="hub_sync_save_copy">Сохранить как новый</string>
-    <string name="hub_sync_permission_denied">Это устройство может просматривать профили этого ПК, но для сохранения изменений ему нужно разрешение «Запуск приложений» в веб-интерфейсе ПК.</string>
-    <string name="hub_sync_offline_saved">ПК не в сети. Изменения сохранены на этом устройстве и будут автоматически синхронизированы при подключении ПК.</string>
     <string name="hub_override_explain">Приоритет переопределений хоста: игра на этом устройстве, игра, устройство, затем настройки ПК (%1$s).</string>
     <string name="party_audio_title">Групповой звук</string>
     <string name="party_audio_loading">Загрузка группового звука…</string>

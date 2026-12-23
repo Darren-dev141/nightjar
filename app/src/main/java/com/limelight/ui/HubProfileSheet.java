@@ -20,8 +20,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * What a PC has set itself for this device and for its games, and the choice when a profile was edited on two devices, in
- * Nightjar's zero-blur Material {@link ActionSheet} with full D-pad/TV and TalkBack support.
+ * What a PC has set itself for this device and for its games, in Nightjar's zero-blur Material {@link ActionSheet} with full
+ * D-pad/TV and TalkBack support.
  */
 public final class HubProfileSheet {
     /** Where the PC keeps what it sets for this device in every game. */
@@ -31,8 +31,7 @@ public final class HubProfileSheet {
 
     /** Whether there is something to open the sheet for: a PC that has set nothing gets no row leading to an empty sheet. */
     public static boolean hasContent(Context context, String hostUuid) {
-        HubSyncController.HostState state = HubSyncController.lastState(context, hostUuid);
-        return state.pendingConflict != null || !state.outbox.isEmpty() || !setOnPc(state.snapshot).isEmpty();
+        return !setOnPc(HubSyncController.lastState(context, hostUuid).snapshot).isEmpty();
     }
 
     /** Opens the sheet of what {@code computer} has set for this device and its games. */
@@ -45,25 +44,10 @@ public final class HubProfileSheet {
 
     static ActionSheet buildSheet(Activity activity, ComputerDetails computer) {
         if (activity == null || computer == null || computer.uuid == null) return null;
-        HubSyncController.HostState state = HubSyncController.stateFor(activity, computer.uuid);
         ActionSheet sheet = new ActionSheet(activity, activity.getString(R.string.hub_sync_sheet_title));
-        sheet.setSubtitle(state.pendingConflict != null ? activity.getString(R.string.hub_sync_conflict_title) : computer.displayName());
+        sheet.setSubtitle(computer.displayName());
         LinearLayout group = sheet.addGroup();
-
-        // Both speak of changes on this device that the PC does not have yet.
-        if (!state.outbox.isEmpty()) {
-            if (state.status == HubSyncController.SyncStatus.PERMISSION_DENIED) {
-                sheet.addNote(group, activity.getString(R.string.hub_sync_permission_denied), true);
-            } else if (state.status == HubSyncController.SyncStatus.OFFLINE_DEGRADED) {
-                sheet.addNote(group, activity.getString(R.string.hub_sync_offline_saved), false);
-            }
-        }
-
-        if (state.pendingConflict != null) {
-            addConflictSection(activity, sheet, group, computer.uuid, HubSyncController.backendFor(activity, computer));
-        }
-
-        addSetOnPc(activity, sheet, group, computer, setOnPc(state.snapshot));
+        addSetOnPc(activity, sheet, group, computer, setOnPc(HubSyncController.stateFor(activity, computer.uuid).snapshot));
         for (int i = 0; i < group.getChildCount(); i++) {
             android.view.View child = group.getChildAt(i);
             if (child instanceof com.google.android.material.button.MaterialButton
@@ -73,27 +57,6 @@ public final class HubProfileSheet {
             }
         }
         return sheet;
-    }
-
-    private static void addConflictSection(Activity activity, ActionSheet sheet, LinearLayout group,
-                                           String hostUuid, HubSyncController.HubBackend backend) {
-        sheet.addSection(group, R.string.hub_sync_conflict_title);
-        sheet.addNote(group, activity.getString(R.string.hub_sync_conflict_body), true);
-        sheet.addAction(group, R.drawable.ic_arrow_back, activity.getString(R.string.hub_sync_keep_mine))
-                .setOnClickListener(v -> {
-                    HubSyncController.resolveConflictAsync(activity, hostUuid, "keep_mine", backend);
-                    sheet.dismiss();
-                });
-        sheet.addAction(group, R.drawable.ic_monitor, activity.getString(R.string.hub_sync_use_pc))
-                .setOnClickListener(v -> {
-                    HubSyncController.resolveConflictAsync(activity, hostUuid, "use_host", backend);
-                    sheet.dismiss();
-                });
-        sheet.addAction(group, R.drawable.ic_copy, activity.getString(R.string.hub_sync_save_copy))
-                .setOnClickListener(v -> {
-                    HubSyncController.resolveConflictAsync(activity, hostUuid, "save_copy", backend);
-                    sheet.dismiss();
-                });
     }
 
     /** The settings the PC has set, by the id of the game they count for, or {@link #ALL_GAMES}. */

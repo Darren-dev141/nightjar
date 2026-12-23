@@ -568,13 +568,6 @@
     <string name="hevc_low_latency_auto_disabled_notice">Flagi niskiego opóźnienia HEVC zostały automatycznie wyłączone dla tego dekodera, aby zapobiec zawieszaniu. Możesz to zmienić w Ustawieniach → Zaawansowane.</string>
     <string name="hub_sync_sheet_title">Ustawione na tym komputerze</string>
     <string name="hub_sync_sheet_summary">Ustawienia zapisane na komputerze dla tego urządzenia lub gry</string>
-    <string name="hub_sync_conflict_title">Profil zmieniono na innym urządzeniu</string>
-    <string name="hub_sync_conflict_body">Ten profil został zmieniony na innym urządzeniu. Wybierz wersję do zachowania.</string>
-    <string name="hub_sync_keep_mine">Zachowaj moje</string>
-    <string name="hub_sync_use_pc">Użyj wersji z komputera</string>
-    <string name="hub_sync_save_copy">Zapisz jako nowy</string>
-    <string name="hub_sync_permission_denied">To urządzenie może przeglądać profile tego komputera, ale do zapisania zmian potrzebuje uprawnienia „Uruchamianie aplikacji” w interfejsie WWW komputera.</string>
-    <string name="hub_sync_offline_saved">Komputer jest offline. Zmiany są zapisane na tym urządzeniu i zostaną automatycznie zsynchronizowane po ponownym połączeniu.</string>
     <string name="hub_override_explain">Nadpisania hosta działają w kolejności: gra na tym urządzeniu, gra, urządzenie, domyślne ustawienia PC (%1$s).</string>
     <string name="party_audio_title">Dźwięk grupy</string>
     <string name="party_audio_loading">Wczytywanie dźwięku grupy…</string>

@@ -135,25 +135,17 @@ public class HubProfileSheetTest {
         }
     }
 
-    /** A PC that stops this device from reading its list is not one that waits for this device's changes. */
     @Test
-    public void aRefusedSyncSpeaksOfNoChangesToSave() {
+    public void aRefusedSyncLeavesWhatWasReadBefore() {
         try (var controller = Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup().visible()) {
             Activity activity = controller.get();
             sync(HOST_UUID, overrides(0, "max_bitrate"));
             sync(HOST_UUID, null);
             assertEquals(HubSyncController.SyncStatus.PERMISSION_DENIED, HubSyncController.stateFor(activity, HOST_UUID).status);
+            assertTrue(HubProfileSheet.hasContent(activity, HOST_UUID));
             ActionSheet sheet = HubProfileSheet.buildSheet(activity, pc());
             sheet.show();
-            assertFalse(containsText(sheet.getWindow().getDecorView(), activity.getString(R.string.hub_sync_permission_denied)));
-            assertTrue("what was read before stays", containsText(sheet.getWindow().getDecorView(), "max_bitrate"));
-            sheet.dismiss();
-
-            HubSyncController.queueProfilePut(activity, HOST_UUID, "couch", 0L, null, Json.obj().put("name", "Couch"), null);
-            sync(HOST_UUID, null);
-            sheet = HubProfileSheet.buildSheet(activity, pc());
-            sheet.show();
-            assertTrue(containsText(sheet.getWindow().getDecorView(), activity.getString(R.string.hub_sync_permission_denied)));
+            assertTrue(containsText(sheet.getWindow().getDecorView(), "max_bitrate"));
             sheet.dismiss();
         }
     }

@@ -226,7 +226,7 @@ public class HubSyncControllerTest {
         HubSyncController.HostState denied = HubSyncController.syncOnce(app, HOST_UUID, deniedBackend, Collections.emptyMap());
         assertEquals(HubSyncController.SyncStatus.PERMISSION_DENIED, denied.status);
         assertEquals(1, denied.outbox.size());
-        // stateFor reloads persisted status and must preserve PERMISSION_DENIED for HubProfileSheet.
+        // stateFor reloads persisted status and must preserve PERMISSION_DENIED.
         assertEquals(HubSyncController.SyncStatus.PERMISSION_DENIED, HubSyncController.stateFor(app, HOST_UUID).status);
     }
 

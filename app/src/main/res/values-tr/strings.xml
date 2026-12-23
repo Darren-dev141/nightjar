@@ -568,13 +568,6 @@
     <string name="hevc_low_latency_auto_disabled_notice">Donmaları önlemek için bu kod çözücüde HEVC düşük gecikme bayrakları otomatik kapatıldı. Ayarlar → Gelişmiş bölümünden değiştirebilirsiniz.</string>
     <string name="hub_sync_sheet_title">Bu bilgisayarda ayarlananlar</string>
     <string name="hub_sync_sheet_summary">Bu cihaz veya bir oyun için bilgisayara kaydedilen ayarlar</string>
-    <string name="hub_sync_conflict_title">Profil başka bir cihazda değiştirildi</string>
-    <string name="hub_sync_conflict_body">Bu profil başka bir cihazda değiştirildi. Hangi sürümün tutulacağını seçin.</string>
-    <string name="hub_sync_keep_mine">Benimkini koru</string>
-    <string name="hub_sync_use_pc">Bilgisayardakini kullan</string>
-    <string name="hub_sync_save_copy">Yeni olarak kaydet</string>
-    <string name="hub_sync_permission_denied">Bu cihaz bu bilgisayardaki profilleri görebilir, ancak değişiklikleri kaydetmek için bilgisayarın web arayüzünde “Uygulama başlatma” izni gerekir.</string>
-    <string name="hub_sync_offline_saved">Bilgisayar çevrimdışı. Değişiklikler bu cihaza kaydedildi ve bilgisayar yeniden bağlandığında otomatik olarak eşitlenecek.</string>
     <string name="hub_override_explain">Bilgisayardaki özel ayarlar şu sırayla geçerli olur: bu cihazda bu oyun, oyun, cihaz, ardından bilgisayar varsayılanları (%1$s).</string>
     <string name="party_audio_title">Parti Sesi</string>
     <string name="party_audio_loading">Parti sesi yükleniyor…</string>

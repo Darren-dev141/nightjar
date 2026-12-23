@@ -568,13 +568,6 @@
     <string name="hevc_low_latency_auto_disabled_notice">Las opciones de baja latencia HEVC se desactivaron automáticamente en este decodificador para evitar bloqueos. Cámbialo en Ajustes → Avanzado.</string>
     <string name="hub_sync_sheet_title">Definido en este PC</string>
     <string name="hub_sync_sheet_summary">Ajustes guardados en el PC para este dispositivo o un juego</string>
-    <string name="hub_sync_conflict_title">Perfil modificado en otro dispositivo</string>
-    <string name="hub_sync_conflict_body">Este perfil cambió en otro dispositivo. Elige qué versión conservar.</string>
-    <string name="hub_sync_keep_mine">Conservar la mía</string>
-    <string name="hub_sync_use_pc">Usar la del PC</string>
-    <string name="hub_sync_save_copy">Guardar como nuevo</string>
-    <string name="hub_sync_permission_denied">Este dispositivo puede ver perfiles de este PC, pero necesita el permiso «Abrir aplicaciones» en la interfaz web del PC para guardar cambios.</string>
-    <string name="hub_sync_offline_saved">El PC está desconectado. Los cambios se guardan en este dispositivo y se sincronizarán automáticamente cuando el PC vuelva a conectarse.</string>
     <string name="hub_override_explain">Las excepciones del PC tienen prioridad en este orden: juego en este dispositivo, juego, dispositivo y valores predeterminados del PC (%1$s).</string>
     <string name="party_audio_title">Audio de grupo</string>
     <string name="party_audio_loading">Cargando audio de grupo…</string>

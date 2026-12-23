@@ -568,13 +568,6 @@
     <string name="hevc_low_latency_auto_disabled_notice">Cờ độ trễ thấp HEVC đã tự động tắt cho bộ giải mã này để tránh đứng hình. Có thể đổi trong Cài đặt → Nâng cao.</string>
     <string name="hub_sync_sheet_title">Đã đặt trên PC này</string>
     <string name="hub_sync_sheet_summary">Cài đặt lưu trên PC cho thiết bị này hoặc một trò chơi</string>
-    <string name="hub_sync_conflict_title">Hồ sơ đã được thay đổi trên thiết bị khác</string>
-    <string name="hub_sync_conflict_body">Hồ sơ này đã thay đổi trên thiết bị khác. Chọn phiên bản bạn muốn giữ.</string>
-    <string name="hub_sync_keep_mine">Giữ bản của tôi</string>
-    <string name="hub_sync_use_pc">Dùng bản trên PC</string>
-    <string name="hub_sync_save_copy">Lưu thành bản mới</string>
-    <string name="hub_sync_permission_denied">Thiết bị này xem được hồ sơ từ PC nhưng cần quyền “Khởi chạy ứng dụng” trong giao diện web của PC để lưu thay đổi.</string>
-    <string name="hub_sync_offline_saved">PC đang ngoại tuyến. Thay đổi được lưu trên thiết bị này và sẽ tự động đồng bộ khi PC kết nối lại.</string>
     <string name="hub_override_explain">Ghi đè của máy chủ ưu tiên theo thứ tự: trò chơi trên thiết bị này, trò chơi, thiết bị, rồi mặc định PC (%1$s).</string>
     <string name="party_audio_title">Âm thanh nhóm</string>
     <string name="party_audio_loading">Đang tải âm thanh nhóm…</string>

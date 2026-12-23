@@ -212,12 +212,10 @@ public final class HubSyncController {
         return id;
     }
 
-    /** Builds a {@link NativeApiClient} using the application context (never capturing an Activity or Service). */
-    public static NativeApiClient nativeClientFor(Context context, ComputerDetails details) {
-        return nativeClientFor(context, details, null);
-    }
-
-    /** Builds a {@link NativeApiClient} with an optional already-resolved client {@code uniqueId}. */
+    /**
+     * Builds a {@link NativeApiClient} using the application context (never capturing an Activity or Service), with an optional
+     * already-resolved client {@code uniqueId}.
+     */
     public static NativeApiClient nativeClientFor(Context context, ComputerDetails details, String uniqueId) {
         if (context == null || details == null) return null;
         Context appCtx = context.getApplicationContext();
@@ -225,12 +223,6 @@ public final class HubSyncController {
         String resolvedId = (uniqueId != null && !uniqueId.isEmpty()) ? uniqueId : uniqueIdFor(appCtx);
         HostEndpoint endpoint = HostEndpoint.of(details, resolvedId, PlatformBinding.getCryptoProvider(appCtx));
         return endpoint == null ? null : new NativeApiClient(new JniNativeApiTransport(), endpoint);
-    }
-
-    /** Builds a live {@link HubBackend} for {@code details}, or returns {@code null} if unpaired/offline. */
-    public static HubBackend backendFor(Context context, ComputerDetails details) {
-        NativeApiClient client = nativeClientFor(context, details);
-        return client == null ? null : nativeBackend(client);
     }
 
     /** Resolves cached {@link NvApp} entries keyed by app ID so covers match {@link NvApp#getAssetCacheKey}. */
@@ -251,13 +243,6 @@ public final class HubSyncController {
         stub.uuid = hostUuid;
         stub.caps = HostCapabilityCache.load(context, hostUuid);
         return loadKnownApps(context, stub);
-    }
-
-    /** Resolves a conflict off the UI thread so network writes never block Android's main looper. */
-    public static void resolveConflictAsync(Context context, String hostUuid, String choice, HubBackend backend) {
-        if (context == null || hostUuid == null) return;
-        final Context appCtx = context.getApplicationContext();
-        EXECUTOR.execute(() -> resolveConflict(appCtx, hostUuid, choice, backend));
     }
 
     /** Processes a host-manager event snapshot: cleans up unpair/cert changes and syncs online PCs. */
