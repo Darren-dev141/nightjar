@@ -5340,6 +5340,87 @@ fn a_picture_that_never_comes_or_never_shows_is_named() {
     host.join().unwrap();
 }
 
+/// The PC stops the old windows without a word when it refuses at the subscription itself.
+#[test]
+fn an_old_picture_counts_as_going_on_only_for_a_few_seconds() {
+    let (server, ticket, record, client_id) = loopback_pc();
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+    let host = std::thread::spawn(move || {
+        let mut transport = accept(server, &token, generation);
+        let track = sample_video_track(10, 1280, 720);
+        server_accept_video_bind(&mut transport, &token, generation, [0xD7; 16], &[track]);
+        while let Ok(raw) = transport.receive() {
+            if raw.starts_with(b"RWBN") {
+                let _ = transport.respond(|srv, req_raw, _| -> Result<(), WireError> {
+                    let _ = srv.receive(&token, generation, req_raw)?;
+                    Err(WireError::Denied)
+                });
+            }
+        }
+    });
+
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
+    let mut sink = NoopVideoSink::default();
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_presented_frame());
+    assert!(rt.has_presented_frame());
+    assert!(!rt.old_layout_goes_on(Instant::now()), "nothing failed");
+
+    rt.request_video_renegotiation();
+    poll_while(&mut rt, &mut sink, |rt| rt.no_picture().is_none());
+    assert_eq!(rt.no_picture(), Some(NoPicture::Refused));
+    let now = Instant::now();
+    assert!(rt.old_layout_goes_on(now));
+    assert!(!rt.old_layout_goes_on(now + Duration::from_secs(5)));
+    drop(rt);
+    host.join().unwrap();
+}
+
+/// Nobody told the person: without a window there was nothing to watch.
+#[test]
+fn a_window_that_cannot_open_here_is_named_until_one_does() {
+    let (server, ticket, record, client_id) = loopback_pc();
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+    let host = std::thread::spawn(move || {
+        let mut transport = accept(server, &token, generation);
+        for (id, incarnation) in [([0xD5; 16], 1), ([0xD6; 16], 2)] {
+            let mut track = sample_video_track(10, 1280, 720);
+            track.incarnation = incarnation;
+            server_accept_video_bind(&mut transport, &token, generation, id, &[track]);
+        }
+        while transport.receive().is_ok() {}
+    });
+
+    let backend = FakeWindowBackend {
+        refuse: Some("out of windows".to_owned()),
+        ..Default::default()
+    };
+    let mut rt =
+        WorkSessionRuntime::connect_from_ticket(1, ticket, &record, &client_id, backend).unwrap();
+    let mut sink = NoopVideoSink::default();
+    poll_while(&mut rt, &mut sink, |rt| !rt.has_host_video_tracks());
+    assert!(rt.windows.surface_keys().is_empty());
+    assert_eq!(rt.window_did_not_open.as_deref(), Some("out of windows"));
+    let wait = |rt: &mut WorkSessionRuntime<_>| {
+        let now = Instant::now();
+        for second in 0..20 {
+            rt.note_overdue_picture(now + Duration::from_secs(second));
+        }
+        rt.no_picture()
+    };
+    assert!(wait(&mut rt).is_some(), "a missing window shows nothing");
+
+    rt.windows.backend_mut().refuse = None;
+    rt.request_video_renegotiation();
+    poll_while(&mut rt, &mut sink, |rt| {
+        rt.windows.surface_keys().is_empty()
+    });
+    assert_eq!(rt.window_did_not_open, None);
+    drop(rt);
+    host.join().unwrap();
+}
+
 #[test]
 fn work_without_a_window_says_so_and_shows_the_next_one() {
     const HEVC_IDR: &[u8] =

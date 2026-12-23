@@ -516,14 +516,18 @@ impl NativeWindowBackend for SdlWindowBackend {
             if r.is_null() {
                 r = SDL_CreateRenderer(win, c"software".as_ptr());
             }
-            if !r.is_null() {
-                // Disable per-window V-Sync on auxiliary Work surface renderers to avoid N×V-Sync stalls.
-                let _ = SDL_SetRenderVSync(r, 0);
-                // Present opaque black immediately so zero uninitialized pixels ever appear.
-                let _ = SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
-                let _ = SDL_RenderClear(r);
-                let _ = SDL_RenderPresent(r);
+            if r.is_null() {
+                // Nothing could ever show in it, not even why.
+                let why = nightjar_desktop_media::sdl::error();
+                SDL_DestroyWindow(win);
+                return Err(why);
             }
+            // Disable per-window V-Sync on auxiliary Work surface renderers to avoid N×V-Sync stalls.
+            let _ = SDL_SetRenderVSync(r, 0);
+            // Present opaque black immediately so zero uninitialized pixels ever appear.
+            let _ = SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+            let _ = SDL_RenderClear(r);
+            let _ = SDL_RenderPresent(r);
             (r, (place.w, place.h))
         };
         // SAFETY: `win` is a live main-thread `SDL_Window` just created above.
@@ -571,6 +575,10 @@ impl NativeWindowBackend for SdlWindowBackend {
                     let (mut x, mut y) = (0, 0);
                     SDL_GetWindowPosition(win, &mut x, &mut y);
                     let place = window_place::on_screen(win, window_place::Rect { x, y, w, h });
+                    // One that grows makes room first. One that shrinks stays where the person has it.
+                    if (place.w > cur_w || place.h > cur_h) && (place.x, place.y) != (x, y) {
+                        let _ = SDL_SetWindowPosition(win, place.x, place.y);
+                    }
                     let _ = SDL_SetWindowSize(win, place.w, place.h);
                     Some((place.w, place.h))
                 } else {
@@ -1449,6 +1457,8 @@ pub(crate) mod test_backend {
     #[derive(Default, Debug)]
     pub struct FakeWindowBackend {
         next: u64,
+        /// Why no window can open.
+        pub refuse: Option<String>,
         pub windows: BTreeMap<NativeWindowId, FakeWindow>,
         pub destroyed: Vec<NativeWindowId>,
     }
@@ -1459,6 +1469,9 @@ pub(crate) mod test_backend {
             desc: &SurfaceWindowDescriptor,
             parent: Option<NativeWindowId>,
         ) -> Result<NativeWindowId, String> {
+            if let Some(why) = &self.refuse {
+                return Err(why.clone());
+            }
             self.next += 1;
             let id = NativeWindowId(self.next);
             self.windows.insert(
@@ -2071,7 +2084,7 @@ mod tests {
             let mut desc = window_at(small);
             desc.bounds = huge;
             backend.update_window(grown, &desc);
-            assert_eq!(place(&backend, grown), (60, 40, whole.2, whole.3));
+            assert_eq!(place(&backend, grown), whole);
             // Shown smaller than on the PC, it still follows the PC's next size.
             desc.view_size = ViewSize {
                 width: whole.2 as u32,
@@ -2079,7 +2092,21 @@ mod tests {
             };
             desc.bounds = small;
             backend.update_window(grown, &desc);
-            assert_eq!(place(&backend, grown), own);
+            assert_eq!(place(&backend, grown), (0, 0, own.2, own.3));
+
+            // One that the person pushed over the edge is not pulled back when it shrinks.
+            let window = backend.raw_window(grown).unwrap();
+            assert!(SDL_SetWindowPosition(window, screen.w - 50, 40));
+            desc.view_size = ViewSize {
+                width: own.2 as u32,
+                height: own.3 as u32,
+            };
+            desc.bounds.width = w / 4;
+            backend.update_window(grown, &desc);
+            assert_eq!(
+                place(&backend, grown),
+                (screen.w - 50, 40, screen.w / 4, own.3)
+            );
 
             drop(backend);
             SDL_QuitSubSystem(SDL_INIT_VIDEO);

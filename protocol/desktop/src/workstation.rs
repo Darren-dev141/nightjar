@@ -1595,7 +1595,7 @@ impl WorkCoordinator {
             .no_picture()
             .map(picture_note::words)
             .or(rt.no_window_open().then_some(NO_WINDOW_OPEN));
-        let old_layout_goes_on = rt.old_layout_goes_on();
+        let old_layout_goes_on = rt.old_layout_goes_on(Instant::now());
         let transfers = rt.file_transfer_snapshots();
         let offers: Vec<WorkFileOffer> = rt
             .media_clipboard()

@@ -8,6 +8,9 @@ use std::time::{Duration, Instant};
 const PICTURE_DUE: Duration = Duration::from_secs(10);
 /// How long a picture that arrived may take to show.
 const SHOW_DUE: Duration = Duration::from_secs(2);
+/// After an answer that failed, a last picture this old no longer counts as going on: the PC doesn't
+/// say when it stops the layout before.
+const GOES_ON: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -41,6 +44,8 @@ pub struct PictureWatch {
     due: Option<Instant>,
     /// When the first one arrived that nothing on the screen followed yet.
     arrived: Option<Instant>,
+    /// When the last one showed.
+    shown: Option<Instant>,
     why: Option<NoPicture>,
     /// The last picture came as it should, so the next layouts are no news.
     settled: bool,
@@ -61,6 +66,14 @@ impl PictureWatch {
             self.why,
             Some(NoPicture::Refused | NoPicture::UselessAnswer)
         )
+    }
+
+    /// Whether the picture of the layout before an answer that failed still goes on.
+    pub fn old_one_goes_on(&self, now: Instant) -> bool {
+        self.answer_failed()
+            && self
+                .shown
+                .is_some_and(|at| now.saturating_duration_since(at) < GOES_ON)
     }
 
     pub fn is_due(&self) -> bool {
@@ -103,6 +116,7 @@ impl PictureWatch {
     pub fn shown(&mut self, now: Instant) -> Option<Duration> {
         let due = self.due.take();
         self.arrived = None;
+        self.shown = Some(now);
         if !self.answer_failed() {
             self.why = None;
         }
@@ -240,6 +254,9 @@ mod tests {
         // The picture from before goes on. That is no yes to the new layout.
         assert_eq!(watch.shown(start), None);
         assert_eq!(watch.why(), Some(NoPicture::Refused));
+        assert!(watch.old_one_goes_on(start + GOES_ON / 2));
+        // Then it stands still. Nobody says whether the PC still sends it.
+        assert!(!watch.old_one_goes_on(start + GOES_ON));
         assert!(!watch.failed(NoPicture::Refused), "said once");
         assert!(watch.agreed(start));
         watch.no_window();

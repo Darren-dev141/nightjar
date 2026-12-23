@@ -2404,6 +2404,13 @@ fn b1_display_geometry_change_renegotiates_video_and_rejected_video_preserves_de
         Some(picture_note::words(NoPicture::Refused))
     );
     assert_eq!(
+        pc.coord.toolbar_state.picture_note,
+        Some(picture_note::words(NoPicture::Refused)),
+        "nothing shows"
+    );
+    pc.coord.runtime.as_mut().unwrap().note_shown_picture();
+    let _ = pc.drain();
+    assert_eq!(
         pc.coord.toolbar_state.picture_note, None,
         "the picture from before goes on, so nothing may cover it"
     );

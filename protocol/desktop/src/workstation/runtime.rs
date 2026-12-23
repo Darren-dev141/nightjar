@@ -500,6 +500,8 @@ pub struct WorkSessionRuntime<B: NativeWindowBackend = SdlWindowBackend> {
     /// When to ask for them again, and whether any window is left.
     layout_renewal: LayoutRenewal,
     window_notice: Option<&'static str>,
+    /// Why a window of the current layout is missing here.
+    window_did_not_open: Option<String>,
     has_presented_frame: bool,
     confirmed_clipboard_access: Option<ClipboardAccess>,
     pending_clipboard_bind: Option<(ClipboardAccess, bool)>,
@@ -637,6 +639,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             lost_pictures: BTreeSet::new(),
             layout_renewal: LayoutRenewal::default(),
             window_notice: None,
+            window_did_not_open: None,
             has_presented_frame: false,
             confirmed_clipboard_access: None,
             pending_clipboard_bind: None,
@@ -1028,8 +1031,8 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     }
 
     /// Whether [`Self::no_picture`] is only about a new layout. The one before goes on.
-    pub fn old_layout_goes_on(&self) -> bool {
-        self.picture.answer_failed() && !self.layout_renewal.none_left(&self.controller)
+    pub fn old_layout_goes_on(&self, now: Instant) -> bool {
+        self.picture.old_one_goes_on(now) && !self.layout_renewal.none_left(&self.controller)
     }
 
     #[cfg(test)]
@@ -1597,17 +1600,29 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             return;
         }
         let visible = !self.soft_suspended
-            && self
-                .windows
-                .surface_keys()
-                .into_iter()
-                .any(|surface| self.is_visible(surface));
+            && (self.window_did_not_open.is_some()
+                || self
+                    .windows
+                    .surface_keys()
+                    .into_iter()
+                    .any(|surface| self.is_visible(surface)));
         if let Some(why) = self.picture.overdue(now, visible) {
             eprintln!("nightjar: Work: {}", why.line());
         }
     }
 
-    fn note_shown_picture(&mut self) {
+    /// The next layout tries them again. Until then their pictures count as not shown.
+    fn note_windows_that_did_not_open(&mut self, failed: Vec<(SurfaceKey, String)>) {
+        let why = failed.into_iter().next().map(|(_, why)| why);
+        if let Some(why) = &why
+            && self.window_did_not_open.as_ref() != Some(why)
+        {
+            eprintln!("nightjar: Work: a window can't open here ({why})");
+        }
+        self.window_did_not_open = why;
+    }
+
+    pub(super) fn note_shown_picture(&mut self) {
         self.has_presented_frame = true;
         if let Some(took) = self.picture.shown(Instant::now()) {
             eprintln!(
@@ -1675,9 +1690,10 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 self.authenticated_apps_video_revision = None;
                 self.authenticated_apps_track_count = 0;
                 self.pending_decode_pictures.clear();
-                let _ = self
+                let windows = self
                     .windows
                     .sync_from_controller_with_hook(&self.controller, before_destroy);
+                self.note_windows_that_did_not_open(windows.failed_creations);
                 if self.picture.agreed(Instant::now())
                     && let Some(layout) = self.controller.snapshot()
                 {
@@ -1733,8 +1749,9 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             }
             Err(err) => {
                 // B1: Preserve `self.desired.video = true`; ask again at once up to
-                // MAX_VIDEO_NEGOTIATION_RETRIES times, then say why nothing shows and ask less
-                // and less often without starving other channels.
+                // MAX_VIDEO_NEGOTIATION_RETRIES times, then say why nothing shows and leave the
+                // other channels time between two requests: less and less often while a layout goes
+                // on, once a second while there is none.
                 self.desired.video = true;
                 if self.video_retry_attempts < MAX_VIDEO_NEGOTIATION_RETRIES {
                     self.video_retry_attempts = self.video_retry_attempts.saturating_add(1);
