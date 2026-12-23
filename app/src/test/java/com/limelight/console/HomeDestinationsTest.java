@@ -360,6 +360,30 @@ public class HomeDestinationsTest extends HomeShellCase {
         }
     }
 
+    /** Home was open on another PC's games. The PC asked for goes off right away and comes back later. */
+    @Test public void anOpenHomeForgetsAnAskedPcThatGoesOffAlsoAfterShowingOnlyAnother() throws Exception {
+        ComputerDetails first = nativeHost("tower", "Tower", true), asked = nativeHost("studio", "Studio", true);
+        capabilities(first, true, true);
+        capabilities(asked, true, true);
+        HomeHostFilter.set(context, first.uuid);
+        try (ActivityController<HomeShellTest.Home> controller = home()) {
+            HomeShellTest.Home screen = controller.get();
+            HostFeed feed = WorkDestinationTest.showHostsOnHome(screen, temporary.newFolder(), new ArrayList<>(), first, asked);
+            controller.pause();
+            controller.newIntent(workOf(context, asked));
+            controller.resume();
+            assertEquals(asked.uuid, HomeHostFilter.chosen(context));
+            assertEquals("Home still knows whose Work it was asked for", asked.uuid,
+                    ReflectionHelpers.getField(screen, "workPc"));
+            ComputerDetails off = new ComputerDetails(asked);
+            off.state = ComputerDetails.State.OFFLINE;
+            feed.update(off);
+            assertFalse(screen.findViewById(R.id.home_work_area).isShown());
+            feed.update(asked);
+            assertFalse(screen.findViewById(R.id.home_work_area).isShown());
+        }
+    }
+
     /** Off, it makes way for a PC that answers. Back again, it takes nobody away from what they do now. */
     @Test public void homeDoesNotJumpBackToAPcThatWasOff() throws Exception {
         ComputerDetails first = nativeHost("tower", "Tower", true), asked = nativeHost("studio", "Studio", true);

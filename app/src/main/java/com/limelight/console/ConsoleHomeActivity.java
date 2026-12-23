@@ -485,10 +485,11 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     private void askWorkOf(String uuid) {
         if (uuid == null) return;
         workPc = uuid;
-        // Home's own record may be from before another page woke the PC.
-        feed.takeCurrent(uuid);
+        // Before the report below, which would drop a PC that Home doesn't show.
         String filter = HomeHostFilter.chosen(this);
         if (filter != null && !filter.equals(uuid)) HomeHostFilter.set(this, uuid);
+        // Home's own record may be from before another page woke the PC.
+        feed.takeCurrent(uuid);
     }
 
     /** The PC Work was opened for, or null once another one was chosen, or it is gone or off. */
