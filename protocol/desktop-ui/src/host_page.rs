@@ -10,6 +10,7 @@ use nightjar_policy::http::{
     Error, Family, Feature, HostApiError, HostCapabilities, NetworkPath, RemoteCheck,
     RemoteOutcome, DEFAULT_HTTP_PORT,
 };
+use nightjar_policy::internet_path::InternetPath;
 
 use crate::hosts::{Host, Reach, Waker};
 use crate::strings::{en, tr, trf};
@@ -28,8 +29,12 @@ pub fn software_label(caps: &HostCapabilities) -> String {
 }
 
 /// Where the PC's web UI is, when the PC answers and offers one; `Err` says why its saved
-/// address makes no link a browser opens.
+/// address makes no link a browser opens. A direct path does not carry it: its address belongs to
+/// this device, where a Rubylight of its own would answer with its own console.
 pub fn web_ui_url(host: &Host) -> Option<Result<String, String>> {
+    if host.path() == Some(InternetPath::Punched) {
+        return None;
+    }
     let info = host.info.as_ref().filter(|i| host.reach == Reach::Online && i.capabilities.has(Feature::WebUi))?;
     let https_port = if info.https_port != 0 { info.https_port } else { host.record.https_port };
     let http_port = if host.record.http_port == 0 { DEFAULT_HTTP_PORT } else { host.record.http_port };

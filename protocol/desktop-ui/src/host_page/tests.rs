@@ -102,6 +102,32 @@ fn the_web_ui_is_offered_only_by_a_pc_that_answers_and_has_one() {
     assert_eq!(web_ui_at("pc", 47989, 65533), None, "past the last port");
 }
 
+/// The path's address is this device's own. On a PC that runs Rubylight, that one's console answers
+/// there, under the other PC's name.
+#[test]
+fn a_pc_reached_over_a_direct_path_has_no_web_ui_link() {
+    let answer = info(
+        "SUNSHINE_SERVER_FREE",
+        "<RustHostVersion>3.0.0</RustHostVersion>",
+    );
+    // 127.0.0.1 is every path's address on Apple's systems.
+    for address in ["127.78.12.34", "127.0.0.1"] {
+        let mut pc = host(Some(answer.clone()), Reach::Online, address);
+        pc.path_override = Some(InternetPath::Punched);
+        assert_eq!(web_ui_url(&pc), None, "{address}");
+    }
+    for path in [
+        InternetPath::Lan,
+        InternetPath::Ipv6,
+        InternetPath::MappedIpv4,
+    ] {
+        let mut pc = host(Some(answer.clone()), Reach::Online, "192.0.2.7");
+        pc.path_override = Some(path);
+        let link = web_ui_url(&pc);
+        assert_eq!(link, Some(Ok("https://192.0.2.7:47990".into())), "{path:?}");
+    }
+}
+
 #[test]
 fn the_web_ui_link_is_made_only_from_an_ip_address_or_a_host_name() {
     let url = |address: &str| web_ui_at(address, 47989, 47984).expect("a port");
