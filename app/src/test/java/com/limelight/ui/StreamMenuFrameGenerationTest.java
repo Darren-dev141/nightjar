@@ -280,6 +280,6 @@ public class StreamMenuFrameGenerationTest {
             assertTrue("no string for " + words.group(1), id != 0);
             assertEquals(words.group(2), context.getResources().getText(id).toString().replaceAll("%1\\$[sd]", "{}"));
         }
-        assertEquals(10, seen);
+        assertEquals(11, seen);
     }
 }
