@@ -39,6 +39,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * With direct submit a frame is submitted on the thread that reads the video socket. A decoder with
@@ -56,7 +57,10 @@ public class ReceiveThreadSubmitTest {
     @Implements(MediaCodec.class)
     public static class StallingCodec extends ShadowMediaCodec {
         static volatile boolean free;
+        /** Each try of the worker takes a second of the simulated clock: the 5 s hang limit passes in a few. */
+        static volatile boolean hung;
         static final AtomicInteger receiveThreadTries = new AtomicInteger();
+        static final AtomicInteger workerTries = new AtomicInteger();
         static final List<Integer> queuedSizes = new CopyOnWriteArrayList<>();
         static final List<String> queueThreads = new CopyOnWriteArrayList<>();
 
@@ -65,8 +69,11 @@ public class ReceiveThreadSubmitTest {
         @Implementation public int dequeueInputBuffer(long timeoutUs) {
             if (free) return 0;
             if (Thread.currentThread().getName().equals(WORKER)) {
-                // Each try takes a second of the simulated clock: the 5 s hang limit passes in a few.
-                ShadowSystemClock.advanceBy(Duration.ofMillis(1000));
+                workerTries.incrementAndGet();
+                // Unless a test wants the hang, the simulated clock stands still here: however late a
+                // busy machine lets the test free a buffer, the hang limit has not passed.
+                if (hung) ShadowSystemClock.advanceBy(Duration.ofMillis(1000));
+                else LockSupport.parkNanos(1_000_000);
             } else {
                 receiveThreadTries.incrementAndGet();
                 ShadowSystemClock.advanceBy(Duration.ofMillis(timeoutUs / 1000));
@@ -95,7 +102,9 @@ public class ReceiveThreadSubmitTest {
     public void setUp() {
         ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
         StallingCodec.free = false;
+        StallingCodec.hung = false;
         StallingCodec.receiveThreadTries.set(0);
+        StallingCodec.workerTries.set(0);
         StallingCodec.queuedSizes.clear();
         StallingCodec.queueThreads.clear();
         activity = Robolectric.buildActivity(Activity.class).create();
@@ -168,6 +177,8 @@ public class ReceiveThreadSubmitTest {
         assertTrue("took " + tookMs + " ms", tookMs < 1000);
         assertTrue(StallingCodec.queuedSizes.isEmpty());
 
+        // The worker goes on trying for as long as it takes this thread to come back.
+        await(() -> StallingCodec.workerTries.get() > 10, "the worker keeps trying");
         // A second frame behind it returns at once too, and the buffer's coming frees both, in order.
         assertEquals(MoonBridge.DR_OK, submitPFrame());
         StallingCodec.free = true;
@@ -208,6 +219,7 @@ public class ReceiveThreadSubmitTest {
 
     @Test
     public void aReallyHungDecoderStillEndsInTheHangDetectionOnTheWorker() throws Exception {
+        StallingCodec.hung = true;
         assertEquals(MoonBridge.DR_OK, submitPFrame());
         // The worker waits out the hang limit counted from the receive thread's first try: its reset
         // is requested as the detection did on the receive thread, which is back reading packets.

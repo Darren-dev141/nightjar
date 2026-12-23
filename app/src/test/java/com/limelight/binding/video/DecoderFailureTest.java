@@ -35,7 +35,9 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -532,19 +534,21 @@ public class DecoderFailureTest {
         ReflectionHelpers.setField(renderer.asyncMode, "drainThread", drain);
         drain.start();
         // Robolectric's shadow clock may not advance in real time; jump it past the join
-        // deadline so the bounded join expires instead of re-waiting a frozen remainder.
+        // deadline so the bounded join expires instead of re-waiting a frozen remainder. Again until
+        // the stop returned: a busy machine sets that deadline only after the first jump.
+        AtomicBoolean stopped = new AtomicBoolean();
         Thread clockJump = new Thread(() -> {
-            try {
-                Thread.sleep(50);
-            } catch (InterruptedException ignored) {
+            while (!stopped.get()) {
+                LockSupport.parkNanos(50_000_000);
+                ShadowSystemClock.advanceBy(Duration.ofSeconds(10));
             }
-            ShadowSystemClock.advanceBy(Duration.ofSeconds(10));
         });
         clockJump.setDaemon(true);
         clockJump.start();
         try {
             assertTrue(drain.isAlive());
             renderer.stop();
+            stopped.set(true);
             clockJump.join(5000);
             assertTrue(drain.isAlive());
             if (exitBeforeCleanup) {
@@ -556,6 +560,7 @@ public class DecoderFailureTest {
             assertEquals("only a still-live drain prevents release", !exitBeforeCleanup, renderer.decoderAbandoned);
             assertNull(renderer.videoDecoder);
         } finally {
+            stopped.set(true);
             releaseDrain.countDown();
             drain.join(5000);
         }
