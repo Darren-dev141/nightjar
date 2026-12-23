@@ -502,37 +502,20 @@ impl App {
         }
     }
 
-    /// An input event's age for the latency benchmark while its test runs: SDL stamps events in
-    /// `SDL_GetTicksNS` time.
+    /// An input event's wait for the latency benchmark while its test runs.
     pub(crate) fn latency_input(&mut self, event: &SDL_Event) {
         if !self.latency_bench.timing() {
             return;
         }
-        // SAFETY: every event starts with its type and timestamp.
-        let (kind, stamp) = unsafe { (SDL_EventType(event.r#type), event.common.timestamp) };
-        let input = matches!(
-            kind,
-            SDL_EVENT_KEY_DOWN
-                | SDL_EVENT_KEY_UP
-                | SDL_EVENT_MOUSE_MOTION
-                | SDL_EVENT_MOUSE_BUTTON_DOWN
-                | SDL_EVENT_MOUSE_BUTTON_UP
-                | SDL_EVENT_MOUSE_WHEEL
-                | SDL_EVENT_GAMEPAD_AXIS_MOTION
-                | SDL_EVENT_GAMEPAD_BUTTON_DOWN
-                | SDL_EVENT_GAMEPAD_BUTTON_UP
-                | SDL_EVENT_FINGER_DOWN
-                | SDL_EVENT_FINGER_UP
-                | SDL_EVENT_FINGER_MOTION
-                | SDL_EVENT_PEN_DOWN
-                | SDL_EVENT_PEN_UP
-                | SDL_EVENT_PEN_MOTION
-        );
-        if input && stamp > 0 {
-            // SAFETY: SDL is up.
-            let age = unsafe { SDL_GetTicksNS() }.saturating_sub(stamp);
-            self.latency_bench.input(age.min(i64::MAX as u64) as i64);
-        }
+        // SAFETY: every event starts with its type and timestamp; SDL is up.
+        let (kind, at, now) = unsafe {
+            (
+                SDL_EventType(event.r#type),
+                event.common.timestamp,
+                SDL_GetTicksNS(),
+            )
+        };
+        self.latency_bench.input_event(kind, at, now);
     }
 
     pub(super) fn drain_screenshot_results(&mut self) -> bool {

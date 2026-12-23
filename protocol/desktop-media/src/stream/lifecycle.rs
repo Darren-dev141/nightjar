@@ -509,6 +509,7 @@ impl Streaming {
             muted_before_lock,
             guide_menu: false,
             guide_waiting: false,
+            lateness: late_input::Lateness::default(),
             host_audio: Default::default(),
             spatial_sound,
             guests: Default::default(),

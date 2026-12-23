@@ -19,6 +19,7 @@ pub mod finger_taps;
 mod gateway;
 mod hlg;
 pub mod host_abr;
+pub mod late_input;
 mod mic_dsp;
 mod microphone;
 mod mouse_mode;
@@ -613,6 +614,8 @@ pub struct Streaming {
     guide_menu: bool,
     /// A Guide press waits on the loop's tick, so the loop wakes often.
     guide_waiting: bool,
+    /// Tells input that waited from a clock that drifts, for the log.
+    lateness: late_input::Lateness,
     /// The PC's night mode and headphone surround switches in the stream controls.
     pub host_audio: menu_extras::HostAudio,
     /// The output this device plays on now, for Spatial sound.

@@ -1,36 +1,12 @@
 //! Keyboard, mouse, touch and controller events while streaming.
 
 use super::*;
-use nightjar_core::input::queue::{InputKind, LATE_INPUT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct KeyInput {
     pub(super) code: u16,
     pub(super) modifiers: u8,
     pub(super) flags: u8,
-}
-
-/// What a player did with an event, and its age, when it waited long enough to be felt: for the
-/// log a problem report carries. An event without a time of its own has none.
-pub(super) fn late_event(
-    kind: SDL_EventType,
-    at_ns: u64,
-    now_ns: u64,
-) -> Option<(InputKind, Duration)> {
-    let kind = match kind {
-        SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP => InputKind::Key,
-        SDL_EVENT_TEXT_INPUT => InputKind::Text,
-        SDL_EVENT_MOUSE_MOTION => InputKind::MouseMove,
-        SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP => InputKind::MouseButton,
-        SDL_EVENT_MOUSE_WHEEL => InputKind::Wheel,
-        SDL_EVENT_GAMEPAD_AXIS_MOTION
-        | SDL_EVENT_GAMEPAD_BUTTON_DOWN
-        | SDL_EVENT_GAMEPAD_BUTTON_UP => InputKind::Controller,
-        SDL_EVENT_FINGER_DOWN | SDL_EVENT_FINGER_UP | SDL_EVENT_FINGER_MOTION => InputKind::Touch,
-        _ => return None,
-    };
-    let age = Duration::from_nanos(now_ns.saturating_sub(at_ns));
-    (at_ns != 0 && age >= LATE_INPUT).then_some((kind, age))
 }
 
 /// Swaps macOS Command (`LGUI`/`RGUI`) and Option (`LALT`/`RALT`) scancodes and held modifier
@@ -352,8 +328,14 @@ impl Streaming {
                 SDL_GetTicksNS(),
             )
         };
-        if let Some((kind, age)) = late_event(kind, at, now) {
-            self.session.input(|q| q.note_arrival(kind, age));
+        let pointer = pointer_goes_out(self.captured, self.focused) && !self.menu_visible;
+        let pads_out = !self.menu_visible
+            && (self.pads_focused() || self.settings.background_controllers)
+            && self.sends_controllers();
+        if late_input::waited_for_the_pc(kind, direct_motion::sent(event), pointer, pads_out)
+            && let Some((kind, waited)) = self.lateness.late(kind, at, now)
+        {
+            self.session.input(|q| q.note_arrival(kind, waited));
         }
         self.handle_event(event, window, renderer, pads);
         // Automatic mouse mode: motion queued behind this click as relative input started.

@@ -84,6 +84,7 @@ pub struct Bench {
     /// A timing test has run: the results text carries its values.
     measured: bool,
     last_present_ns: Option<i64>,
+    lateness: crate::stream::late_input::Lateness,
     shown: [Option<Summary>; 4],
     shown_at: Option<Instant>,
     pub device: Option<Device>,
@@ -272,7 +273,20 @@ impl Bench {
         }
     }
 
-    /// An input event was handled `age_ns` after SDL stamped it.
+    /// An SDL event of the type `kind`, stamped `at_ns`, was handled at `now_ns`: input counts,
+    /// without how far the clock it was stamped with has drifted from SDL's.
+    pub fn input_event(
+        &mut self,
+        kind: sdl3_sys::everything::SDL_EventType,
+        at_ns: u64,
+        now_ns: u64,
+    ) {
+        if let Some((_, waited)) = self.lateness.waited(kind, at_ns, now_ns) {
+            self.input(i64::try_from(waited.as_nanos()).unwrap_or(i64::MAX));
+        }
+    }
+
+    /// An input event waited `age_ns` until it was handled.
     pub fn input(&mut self, age_ns: i64) {
         if self.timing() {
             self.stats.lock().unwrap_or_else(|e| e.into_inner()).add(Metric::InputAge, age_ns);

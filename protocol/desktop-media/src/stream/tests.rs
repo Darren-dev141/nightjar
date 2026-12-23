@@ -1280,17 +1280,3 @@ fn passive_overlay_updates_ride_incoming_pictures_with_idle_fallback() {
     assert!(schedule_overlay_redraw(true, true, start, &mut pending));
     assert_eq!(pending, None);
 }
-
-/// nightjar#346: input that waited for a busy window is told by its kind and age.
-#[test]
-fn an_event_that_waited_for_the_window_is_late_input() {
-    use nightjar_core::input::queue::InputKind;
-    let ms = |ms: u64| ms * 1_000_000;
-    assert_eq!(
-        late_event(SDL_EVENT_GAMEPAD_BUTTON_DOWN, ms(100), ms(190)),
-        Some((InputKind::Controller, Duration::from_millis(90)))
-    );
-    assert_eq!(late_event(SDL_EVENT_KEY_DOWN, ms(100), ms(116)), None);
-    assert_eq!(late_event(SDL_EVENT_KEY_DOWN, 0, ms(5000)), None);
-    assert_eq!(late_event(SDL_EVENT_WINDOW_EXPOSED, ms(1), ms(900)), None);
-}
