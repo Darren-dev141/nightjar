@@ -704,4 +704,45 @@ public class AppViewGridUiTest {
             controller.pause().stop().destroy();
         }
     }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    public void onATelevisionDownFromTheHeadsToolsReturnsToTheGameUpLeft() {
+        downReturnsToTheGameUpLeft(R.id.library_refresh, R.id.library_options);
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h400dp-land-xhdpi")
+    public void onAHandheldDownFromResumeReturnsToTheGameUpLeft() {
+        downReturnsToTheGameUpLeft(R.id.library_resume_button, R.id.library_resume_button);
+    }
+
+    /** Up from the second game of the first row to {@code over}, and Down again; then the same Down from {@code beside}. */
+    private static void downReturnsToTheGameUpLeft(int over, int beside) {
+        ActivityController<Library> controller = runningLibrary();
+        try {
+            Library screen = controller.get();
+            android.widget.GridView grid = libraryWithRunningGame(screen, "sunshine-serverinfo.xml");
+            com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(screen);
+            idle();
+            assertTrue("two games share the first row", grid.getNumColumns() > 1);
+            assertTrue(grid.requestFocus());
+            grid.setSelection(1);
+            idle();
+            com.limelight.ui.TvScreensPreviewTest.key(screen, android.view.KeyEvent.KEYCODE_DPAD_UP);
+            assertTrue("Up reaches the head", screen.findViewById(over).isFocused());
+            com.limelight.ui.TvScreensPreviewTest.key(screen, android.view.KeyEvent.KEYCODE_DPAD_DOWN);
+            idle();
+            assertTrue(grid.isFocused());
+            assertEquals("Down comes back to the game Up left", 1, grid.getSelectedItemPosition());
+
+            assertTrue(screen.findViewById(beside).requestFocus());
+            com.limelight.ui.TvScreensPreviewTest.key(screen, android.view.KeyEvent.KEYCODE_DPAD_DOWN);
+            idle();
+            assertTrue(grid.isFocused());
+            assertEquals(1, grid.getSelectedItemPosition());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
 }

@@ -590,6 +590,30 @@ public class PcViewFocusAndTvTest {
         }
     }
 
+    /** Add PC stands in the page's head, over the cards: Down from it comes back to the PC that was selected. */
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    public void onATelevisionDownFromAddPcReturnsToTheSelectedPc() {
+        ActivityController<Library> controller = support.pairingScreen(new CountDownLatch(0), 47989);
+        try {
+            Library screen = controller.get();
+            support.report(pc("b", "Beta", ComputerDetails.State.ONLINE, PairingManager.PairState.PAIRED));
+            support.report(pc("c", "Gamma", ComputerDetails.State.ONLINE, PairingManager.PairState.PAIRED));
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            com.limelight.ui.TvScreensPreviewTest.leaveTouchMode(screen);
+            GridView grid = screen.findViewById(R.id.fragmentView);
+            assertTrue("both PCs share a row", grid.getNumColumns() > 1);
+            grid.setSelection(1);
+            assertTrue(screen.findViewById(R.id.manuallyAddPc).requestFocus());
+
+            com.limelight.ui.TvScreensPreviewTest.key(screen, android.view.KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue(grid.hasFocus());
+            assertEquals("Down comes back to the selected PC", 1, grid.getSelectedItemPosition());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
     public void pcSelectionHintReadsQuickResumeWithoutTriggeringFullPreferenceMigrations() {

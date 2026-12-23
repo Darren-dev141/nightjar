@@ -282,9 +282,10 @@ final class AppViewChrome {
         AbsListView grid = view.findViewById(R.id.fragmentView);
         // From the bar straight to the running game or the first cover; Up from there passes the head's tools.
         if (ShellFocus.downFromTopRow(event, topRow, resume, grid, recovery.firstAction())) return true;
-        if (ShellFocus.downFromTopRow(event, tools, banner, resume, grid, recovery.firstAction())) return true;
-        if (ShellFocus.downFromTopRow(event, banner, resume, grid)) return true;
-        if (ShellFocus.downFromTopRow(event, resume, grid)) return true;
+        // From the head back to the cover that Up left.
+        if (ShellFocus.downFromHead(event, tools, banner, resume, grid, recovery.firstAction())) return true;
+        if (ShellFocus.downFromHead(event, banner, resume, grid)) return true;
+        if (ShellFocus.downFromHead(event, resume, grid)) return true;
         if (event.getAction() == KeyEvent.ACTION_DOWN && event.hasNoModifiers() && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP
                 && grid != null && grid.hasFocus()) {
             int columns = grid instanceof android.widget.GridView ? ((android.widget.GridView) grid).getNumColumns() : 1;

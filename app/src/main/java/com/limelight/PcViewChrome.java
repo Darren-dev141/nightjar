@@ -524,7 +524,7 @@ final class PcViewChrome {
         if (!noPcFoundLayout.canScrollVertically(-1) && ShellFocus.upToCurrentTab(view, event, noPcFoundLayout, bar)) return true;
         if (page != Page.LIST) return ShellFocus.downFromTopRow(event, bar, discoveryAdd);
         return ShellFocus.upToCurrentTab(view, event, list, bar) || ShellFocus.upToCurrentTab(view, event, head, bar)
-                || ShellFocus.downFromTopRow(event, bar, list) || ShellFocus.downFromTopRow(event, head, list);
+                || ShellFocus.downFromTopRow(event, bar, list) || ShellFocus.downFromHead(event, head, list);
     }
 
     /** Up and Down between the first run's words and the PCs under them; the focus search can't tell, since the list has the whole page. */

@@ -11,7 +11,8 @@ import com.limelight.R;
 /**
  * D-pad and controller focus between a screen's content and its shell bar. Up from the top of the content lands on the
  * bar's current tab (the focus search alone picks the tab nearest across, which can be another one), and Down from the
- * top row lands on the first visible content target (selecting item 0 on grids/lists).
+ * top row lands on the first visible content target (selecting item 0 on grids/lists). Down from the page's own head
+ * comes back to the card Up left.
  */
 public final class ShellFocus {
     private ShellFocus() {
@@ -57,11 +58,23 @@ public final class ShellFocus {
      * (nightjar#7). Call from {@code dispatchKeyEvent}; true when it moved focus and consumed the event.
      */
     public static boolean downFromTopRow(KeyEvent event, View topRow, View... targets) {
-        if (topRow == null || targets == null || event.getAction() != KeyEvent.ACTION_DOWN
+        return down(event, topRow, false, targets);
+    }
+
+    /**
+     * The same from the page's own head ({@code head}: its tools, a notice, Resume), but a list keeps its selected card there.
+     * Up from the first row only visits the head, so Down comes back to the card it left.
+     */
+    public static boolean downFromHead(KeyEvent event, View head, View... targets) {
+        return down(event, head, true, targets);
+    }
+
+    private static boolean down(KeyEvent event, View from, boolean keepsCard, View... targets) {
+        if (from == null || targets == null || event.getAction() != KeyEvent.ACTION_DOWN
                 || event.getKeyCode() != KeyEvent.KEYCODE_DPAD_DOWN || !event.hasNoModifiers()) {
             return false;
         }
-        if (!topRow.hasFocus()) {
+        if (!from.hasFocus()) {
             return false;
         }
         for (View target : targets) {
@@ -70,7 +83,9 @@ public final class ShellFocus {
                 android.widget.AbsListView list = (android.widget.AbsListView) target;
                 if (list.getCount() == 0) continue;
                 if (list.requestFocus()) {
-                    list.setSelection(0);
+                    // Asked with the focus there: a list scrolled by finger has nothing selected until it takes a card in view for it.
+                    int card = keepsCard ? list.getSelectedItemPosition() : 0;
+                    list.setSelection(Math.max(0, card));
                     return true;
                 }
                 continue;
