@@ -102,14 +102,19 @@ opus_lib="$opus_dir/build/libopus.so.0"
 fetch_opus() {
     if [ ! -f "$opus_lib" ]; then
         mkdir -p "$opus_dir"
-        if [ ! -f "$opus_dir/$opus_archive" ]; then
-            echo "Downloading $opus_archive from downloads.xiph.org"
-            curl -fsSL --retry 5 -o "$opus_dir/$opus_archive.part" \
-                "https://downloads.xiph.org/releases/opus/$opus_archive"
-            mv "$opus_dir/$opus_archive.part" "$opus_dir/$opus_archive"
-        fi
+        # Two addresses of Opus's own, so that no release waits for one server.
+        for from in "https://github.com/xiph/opus/releases/download/v$opus_version" \
+            https://downloads.xiph.org/releases/opus; do
+            [ ! -f "$opus_dir/$opus_archive" ] || break
+            echo "Downloading $opus_archive from $from"
+            if curl -fsSL --retry 5 --connect-timeout 20 -o "$opus_dir/$opus_archive.part" \
+                "$from/$opus_archive" &&
+                echo "$opus_sha256  $opus_dir/$opus_archive.part" | sha256sum -c --quiet -; then
+                mv "$opus_dir/$opus_archive.part" "$opus_dir/$opus_archive"
+            fi
+        done
         echo "$opus_sha256  $opus_dir/$opus_archive" | sha256sum -c --quiet - || {
-            echo "$opus_archive does not match its pinned SHA-256; delete $opus_dir and retry" >&2
+            echo "$opus_archive is missing or does not match its pinned SHA-256; delete $opus_dir and retry" >&2
             exit 1
         }
         tar --no-same-owner -xzf "$opus_dir/$opus_archive" -C "$opus_dir" --strip-components=1
