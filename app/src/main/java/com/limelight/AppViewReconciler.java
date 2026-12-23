@@ -8,7 +8,6 @@ import com.limelight.nativeapi.ConsoleSnapshot;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
-import com.limelight.ui.ShellBar;
 import com.limelight.utils.CacheHelper;
 
 import org.xmlpull.v1.XmlPullParserException;
@@ -140,7 +139,7 @@ final class AppViewReconciler {
             }
             view.lastAppListEmpty = appList.isEmpty();
             // The first saved list of a PC without the native API makes Home available.
-            ShellBar.refresh(view);
+            view.viewChrome.refreshBar();
             boolean updated = false;
             List<AppView.AppObject> removedApps = view.appGridAdapter.getAllApps();
             Map<NvApp, AppView.AppObject> matches = matchApps(appList, removedApps);

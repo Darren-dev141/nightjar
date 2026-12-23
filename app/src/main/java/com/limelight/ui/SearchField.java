@@ -55,7 +55,7 @@ public final class SearchField {
         if (focused) showKeyboard();
     };
     private View opener;
-    private boolean open, covered;
+    private boolean open;
     private int from;
     private Runnable onMoved = () -> { };
 
@@ -130,19 +130,10 @@ public final class SearchField {
         return open;
     }
 
-    /** Work has the page's place for now: the field waits with what it found. */
-    public void setCovered(boolean covered) {
-        if (this.covered == covered) return;
-        this.covered = covered;
-        if (covered && open) hideKeyboard();
-        show();
-    }
-
     private void show() {
-        boolean shown = open && !covered;
-        bar.setVisibility(shown ? View.VISIBLE : View.GONE);
-        if (topRow != null) topRow.setVisibility(shown ? View.INVISIBLE : View.VISIBLE);
-        back.setEnabled(shown);
+        bar.setVisibility(open ? View.VISIBLE : View.GONE);
+        if (topRow != null) topRow.setVisibility(open ? View.INVISIBLE : View.VISIBLE);
+        back.setEnabled(open);
     }
 
     public String query() {

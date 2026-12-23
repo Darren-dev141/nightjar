@@ -96,7 +96,7 @@ public class AppViewRecoveryPreviewTest {
     }
 
     @Test @Config(qualifiers = "w1280dp-h800dp-land-night-mdpi")
-    public void largeLibraryAndWork() throws Exception {
+    public void largeLibraryAndSearch() throws Exception {
         PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication())
                 .edit().putString(AppTheme.THEME, AppTheme.THEME_OLED_BLACK).commit();
         try (var controller = library()) {
@@ -105,8 +105,6 @@ public class AppViewRecoveryPreviewTest {
             loadCovers(feed);
             feed.offerWork();
             capture(screen, "large-oled-games");
-            assertTrue(screen.findViewById(R.id.shell_work).performClick());
-            capture(screen, "large-oled-work");
             feed.answer(catalogue(10));
             screen.openLibrarySearch();
             capture(screen, "large-oled-search");

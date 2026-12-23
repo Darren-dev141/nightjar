@@ -218,36 +218,166 @@ public class HomeDestinationsTest extends HomeShellCase {
         }
     }
 
-    @Test public void aPcLibraryUsesHomesChoiceAndDropsItOnAFailedRefresh() throws Exception {
+    /** Only Home can start a session: a library's own Work page said that this version of Nightjar can't. */
+    @Test public void aPcLibrarysWorkTabOpensHomesWorkForThatPc() throws Exception {
         ComputerDetails pc = nativeHost("tower", "Tower", true);
         capabilities(pc, true, true);
-        try (ActivityController<HomeShellTest.Home> controller = home()) {
-            show(controller.get(), pc);
-            controller.get().findViewById(R.id.shell_work).performClick();
-            check(controller.get(), true, true);
-        }
+        context.getSharedPreferences("home_destinations", Context.MODE_PRIVATE).edit().putBoolean(pc.uuid, true).commit();
         Intent intent = new Intent(context, Library.class)
                 .putExtra(AppView.UUID_EXTRA, pc.uuid).putExtra(AppView.NAME_EXTRA, pc.name);
         try (ActivityController<Library> controller = Robolectric.buildActivity(Library.class, intent).setup().visible()) {
             Library screen = controller.get();
             ReflectionHelpers.setField(screen, "computer", pc);
             ReflectionHelpers.setField(screen, "managerBinder", binder(renamed, removed));
-            Object chrome = ReflectionHelpers.getField(screen, "viewChrome");
-            ReflectionHelpers.callInstanceMethod(chrome, "updateDestinations");
-            assertTrue(screen.findViewById(R.id.home_work_area).isShown());
-            assertFalse(screen.findViewById(R.id.library_games_header).isShown());
-            NativeApiFixtures.FakeTransport offline = new NativeApiFixtures.FakeTransport();
-            offline.unreachable(pc.uuid);
-            try {
-                new NativeApiClient(offline, HostEndpoint.of(pc, "unique", NativeApiFixtures.crypto())).capabilities();
-                org.junit.Assert.fail("expected the offline capability read to fail");
-            } catch (NativeApiException expected) {
-                assertTrue(expected.isUnreachable());
-            }
-            assertFalse(screen.findViewById(R.id.shell_work).isShown());
+            ReflectionHelpers.callInstanceMethod(ReflectionHelpers.getField(screen, "viewChrome"), "updateWorkTab");
+            assertTrue("a remembered Work leaves a library on its games", screen.findViewById(R.id.library_games_header).isShown());
+            assertNull(screen.findViewById(R.id.home_work_area));
+            assertTrue(screen.findViewById(R.id.shell_work).isShown());
+            capabilities(pc, false, true);
+            assertFalse("the PC offers it no more", screen.findViewById(R.id.shell_work).isShown());
+            capabilities(pc, true, true);
+            assertTrue(screen.findViewById(R.id.shell_work).isShown());
+            assertNull(nextStarted(screen));
+
+            screen.findViewById(R.id.shell_work).performClick();
+            Intent opened = nextStarted(screen);
+            assertEquals(ConsoleHomeActivity.class.getName(), opened.getComponent().getClassName());
+            assertTrue(opened.getBooleanExtra(ConsoleHomeActivity.EXTRA_OPEN_WORK, false));
+            assertEquals(pc.uuid, opened.getStringExtra(ConsoleHomeActivity.EXTRA_WORK_PC));
+            assertTrue(screen.isFinishing());
+        }
+    }
+
+    private static Intent workOf(Context context, ComputerDetails pc) {
+        return new Intent(context, HomeShellTest.Home.class).putExtra(ConsoleHomeActivity.EXTRA_OPEN_WORK, true)
+                .putExtra(ConsoleHomeActivity.EXTRA_WORK_PC, pc.uuid);
+    }
+
+    private static void checkWorkOf(HomeShellTest.Home screen, ComputerDetails pc) {
+        assertTrue(screen.findViewById(R.id.home_work_area).isShown());
+        assertEquals(pc.name, WorkDestinationTest.destinationsOf(screen).workView().titleView().getText().toString());
+        assertEquals(pc.name, ((android.widget.TextView) screen.findViewById(R.id.home_pc_name)).getText().toString());
+    }
+
+    /** The first PC that answers has Work, too, and was left on it. */
+    @Test public void workOpensOnThePcItWasAskedForAlsoAfterHomeIsRecreated() throws Exception {
+        ComputerDetails first = nativeHost("tower", "Tower", true), asked = nativeHost("studio", "Studio", true);
+        agentCapabilities(first, false, true, true);
+        agentCapabilities(asked, false, true, true);
+        context.getSharedPreferences("home_destinations", Context.MODE_PRIVATE).edit().putBoolean(first.uuid, true).commit();
+        try (ActivityController<HomeShellTest.Home> controller =
+                     Robolectric.buildActivity(HomeShellTest.Home.class, workOf(context, asked)).setup().visible()) {
+            List<WorkSessionController> opened = new ArrayList<>();
+            HomeDestinations pages = workPages(controller.get(), opened);
+            WorkDestinationTest.showHostsOnHome(controller.get(), temporary.newFolder(), new ArrayList<>(), first, asked);
+            checkWorkOf(controller.get(), asked);
+            assertNull("Home still shows every PC's games", HomeHostFilter.chosen(context));
+            assertEquals("no session of the other PC was made on the way", 1, opened.size());
+            WorkSessionController session = pages.sessionController();
+            session.start();
+            assertTrue(session.isConnected());
+
+            controller.recreate();
+            HomeDestinations next = workPages(controller.get(), opened);
+            WorkDestinationTest.showHostsOnHome(controller.get(), temporary.newFolder(), new ArrayList<>(), first, asked);
+            checkWorkOf(controller.get(), asked);
+            assertSame("the session goes on", session, next.sessionController());
+        }
+    }
+
+    /** What a new Home hears first: every saved PC in turn, before any of them has answered. */
+    private static void reportSaved(HomeShellTest.Home screen, ComputerDetails... pcs) {
+        ComputerDetails[] saved = new ComputerDetails[pcs.length];
+        for (int i = 0; i < pcs.length; i++) {
+            saved[i] = new ComputerDetails(pcs[i]);
+            saved[i].state = ComputerDetails.State.UNKNOWN;
+            saved[i].pairState = null;
+        }
+        HostFeed feed = ReflectionHelpers.getField(screen, "feed");
+        ReflectionHelpers.setField(feed, "binder", WorkDestinationTest.trackingBinder(new ArrayList<>(), saved));
+        for (ComputerDetails pc : saved) feed.update(pc);
+        assertTrue(feed.waiting());
+    }
+
+    @Test public void aNewHomeWaitsForThePcWorkWasAskedForAndKeepsItsSession() throws Exception {
+        ComputerDetails first = nativeHost("tower", "Tower", true), asked = nativeHost("studio", "Studio", true);
+        agentCapabilities(first, false, true, true);
+        agentCapabilities(asked, false, true, true);
+        context.getSharedPreferences("home_destinations", Context.MODE_PRIVATE).edit().putBoolean(first.uuid, true).commit();
+        List<WorkSessionController> opened = new ArrayList<>();
+        try (ActivityController<HomeShellTest.Home> controller =
+                     Robolectric.buildActivity(HomeShellTest.Home.class, workOf(context, asked)).setup().visible()) {
+            HomeDestinations pages = workPages(controller.get(), opened);
+            reportSaved(controller.get(), first, asked);
+            WorkDestinationTest.showHostsOnHome(controller.get(), temporary.newFolder(), new ArrayList<>(), first, asked);
+            checkWorkOf(controller.get(), asked);
+            WorkSessionController session = pages.sessionController();
+            session.start();
+            assertTrue(session.isConnected());
+
+            controller.recreate();
+            HomeDestinations next = workPages(controller.get(), opened);
+            reportSaved(controller.get(), first, asked);
+            assertTrue("it waits for its PC", session.isConnected());
+            WorkDestinationTest.showHostsOnHome(controller.get(), temporary.newFolder(), new ArrayList<>(), first, asked);
+            checkWorkOf(controller.get(), asked);
+            assertSame(session, next.sessionController());
+            assertTrue(session.isConnected());
+            assertEquals("no session of the other PC was made on the way", 1, opened.size());
+        }
+    }
+
+    /** Woken from its own page while Home was away, which still has it as off. */
+    @Test public void workOpensOnAPcThatWasOffWhenHomeWasLastInFront() throws Exception {
+        ComputerDetails first = nativeHost("tower", "Tower", true), asked = nativeHost("studio", "Studio", true);
+        ComputerDetails off = new ComputerDetails(asked);
+        off.state = ComputerDetails.State.OFFLINE;
+        capabilities(first, true, true);
+        capabilities(asked, true, true);
+        try (ActivityController<HomeShellTest.Home> controller = home()) {
+            HomeShellTest.Home screen = controller.get();
+            HostFeed feed = WorkDestinationTest.showHostsOnHome(screen, temporary.newFolder(), new ArrayList<>(), first, off);
+            controller.pause();
+            ReflectionHelpers.setField(feed, "binder", WorkDestinationTest.trackingBinder(new ArrayList<>(), first, asked));
+            controller.newIntent(workOf(context, asked));
+            controller.resume();
+            feed.update(first);
+            WorkDestinationTest.showHostsOnHome(screen, temporary.newFolder(), new ArrayList<>(), first, asked);
+            checkWorkOf(screen, asked);
+        }
+    }
+
+    @Test public void aHomeThatShowedOnlyAnotherPcShowsTheOneWorkWasAskedFor() throws Exception {
+        ComputerDetails first = nativeHost("tower", "Tower", true), asked = nativeHost("studio", "Studio", true);
+        capabilities(first, true, true);
+        capabilities(asked, true, true);
+        HomeHostFilter.set(context, first.uuid);
+        try (ActivityController<HomeShellTest.Home> controller =
+                     Robolectric.buildActivity(HomeShellTest.Home.class, workOf(context, asked)).setup().visible()) {
+            WorkDestinationTest.showHostsOnHome(controller.get(), temporary.newFolder(), new ArrayList<>(), first, asked);
+            checkWorkOf(controller.get(), asked);
+            assertEquals(asked.uuid, HomeHostFilter.chosen(context));
+        }
+    }
+
+    /** Off, it makes way for a PC that answers. Back again, it takes nobody away from what they do now. */
+    @Test public void homeDoesNotJumpBackToAPcThatWasOff() throws Exception {
+        ComputerDetails first = nativeHost("tower", "Tower", true), asked = nativeHost("studio", "Studio", true);
+        capabilities(first, true, true);
+        capabilities(asked, true, true);
+        try (ActivityController<HomeShellTest.Home> controller =
+                     Robolectric.buildActivity(HomeShellTest.Home.class, workOf(context, asked)).setup().visible()) {
+            HomeShellTest.Home screen = controller.get();
+            HostFeed feed = WorkDestinationTest.showHostsOnHome(screen, temporary.newFolder(), new ArrayList<>(), first, asked);
+            checkWorkOf(screen, asked);
+            ComputerDetails off = new ComputerDetails(asked);
+            off.state = ComputerDetails.State.OFFLINE;
+            feed.update(off);
             assertFalse(screen.findViewById(R.id.home_work_area).isShown());
-            assertTrue(screen.findViewById(R.id.library_games_header).isShown());
-            assertNull(shadowOf(screen).getNextStartedActivity());
+            feed.update(asked);
+            assertFalse(screen.findViewById(R.id.home_work_area).isShown());
+            screen.findViewById(R.id.shell_work).performClick();
+            assertEquals(first.name, WorkDestinationTest.destinationsOf(screen).workView().titleView().getText().toString());
         }
     }
 
@@ -780,7 +910,7 @@ public class HomeDestinationsTest extends HomeShellCase {
                 pc.state = ComputerDetails.State.OFFLINE;
                 show(screen, other, pc);
                 if (end.equals("Games")) {
-                    pages.resume(true);
+                    pages.resume(true, false, null);
                     assertFalse(screen.findViewById(R.id.home_work_area).isShown());
                 } else if (end.equals("the offer is over")) {
                     // The other PC remembers Work too, so the page stays and only its PC changes.

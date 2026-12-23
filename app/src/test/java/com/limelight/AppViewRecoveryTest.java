@@ -24,6 +24,7 @@ import android.widget.TextView;
 
 import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
+import com.limelight.console.ConsoleHomeActivity;
 import com.limelight.console.HomeSettings;
 import com.limelight.grid.AppGridAdapter;
 import com.limelight.grid.assets.CachedAppAssetLoader;
@@ -260,11 +261,7 @@ public class AppViewRecoveryTest {
             assertTrue(menu.isShowing());
             menu.dismiss();
             assertTrue(screen.findViewById(R.id.shell_work).performClick());
-            assertTrue(screen.findViewById(R.id.home_work_area).isShown());
-            assertFalse(screen.findViewById(R.id.home_search_field).isShown());
-            assertTrue(screen.findViewById(R.id.shell_home).performClick());
-            assertTrue(screen.findViewById(R.id.home_search_field).isShown());
-            assertNull(shadowOf(screen).getNextStartedActivity());
+            assertEquals("studio", shadowOf(screen).getNextStartedActivity().getStringExtra(ConsoleHomeActivity.EXTRA_WORK_PC));
         } finally {
             KnownCapabilities.forget("studio");
         }

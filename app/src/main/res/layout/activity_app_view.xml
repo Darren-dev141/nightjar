@@ -57,7 +57,6 @@
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>
-    <include layout="@layout/view_home_work" />
     <ProgressBar android:id="@+id/library_loading" style="@style/Widget.Nightjar.LoadingLine"
         android:layout_width="match_parent" android:layout_height="2dp" />
     <include layout="@layout/view_home_search_bar" />

@@ -16,7 +16,6 @@ import static org.junit.Assert.assertTrue;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
-import android.content.Intent;
 import android.graphics.Rect;
 import android.preference.PreferenceManager;
 import android.util.DisplayMetrics;
@@ -29,8 +28,6 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
-import com.limelight.AppView;
-import com.limelight.AppViewLifecycleTest.Library;
 import com.limelight.PcViewLifecycleTest;
 import com.limelight.R;
 import com.limelight.nativeapi.HostEndpoint;
@@ -52,12 +49,10 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
-import org.robolectric.util.ReflectionHelpers;
 
 import java.io.File;
 import java.io.IOException;
@@ -173,7 +168,6 @@ public class WorkDestinationPreviewTest extends HomeShellCase {
         gaming.runningGameUuid = "g7";
         context.getSharedPreferences("home_destinations", Context.MODE_PRIVATE).edit()
                 .putBoolean(gaming.uuid, true).commit();
-        Intent switched;
         try (var controller = home()) {
             HomeShellTest.Home screen = controller.get();
             WorkDestinationView work = open(screen, studio, gaming).workView();
@@ -194,30 +188,19 @@ public class WorkDestinationPreviewTest extends HomeShellCase {
                 }
             }
             assertFalse(sheet.isOpen());
-            switched = nextStarted(screen);
-            assertNotNull(switched);
-            assertEquals(AppView.class.getName(), switched.getComponent().getClassName());
-            assertEquals(gaming.uuid, switched.getStringExtra(AppView.UUID_EXTRA));
+            assertNull(nextStarted(screen));
             assertTrue(screen.woken.isEmpty());
-        }
-        try (var controller = Robolectric.buildActivity(Library.class, switched.setClass(context, Library.class))
-                .setup().visible()) {
-            Library screen = controller.get();
-            ReflectionHelpers.setField(screen, "computer", gaming);
-            ReflectionHelpers.setField(screen, "managerBinder", WorkDestinationTest.trackingBinder(invalidated, gaming));
-            Object chrome = ReflectionHelpers.getField(screen, "viewChrome");
-            ReflectionHelpers.callInstanceMethod(chrome, "updateDestinations");
-            assertTrue(destinationsOf(chrome).showingWork());
-            assertEquals(gaming.name, destinationsOf(chrome).workView().titleView().getText().toString());
-            capture(screen, "phone-switched-library");
-            HomeDestinations library = destinationsOf(chrome);
-            library.setBindingFactory((activity, handle) ->
+            assertTrue(destinationsOf(screen).showingWork());
+            assertEquals(gaming.name, work.titleView().getText().toString());
+            capture(screen, "phone-switched-pc");
+            HomeDestinations switched = destinationsOf(screen);
+            switched.setBindingFactory((activity, handle) ->
                     WorkspaceBindings.fake(activity, handle, action -> SAVED_WORKSPACE));
-            library.workspaceChanged(gaming.uuid, 82);
+            switched.workspaceChanged(gaming.uuid, 82);
             capture(screen, "phone-fixture-workspace");
-            WorkDestinationTest.panelButton(library.workView(), R.string.ws_rename).performClick();
+            WorkDestinationTest.panelButton(switched.workView(), R.string.ws_rename).performClick();
             capture(screen, "phone-fixture-rename");
-            WorkDestinationTest.panelButton(library.workView(), R.string.ws_cancel).performClick();
+            WorkDestinationTest.panelButton(switched.workView(), R.string.ws_cancel).performClick();
             assertNull(nextStarted(screen));
         }
     }

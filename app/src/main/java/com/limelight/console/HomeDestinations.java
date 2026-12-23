@@ -1,4 +1,4 @@
-/** Per-PC Games and Work, the bar's first two destinations, shared by Home and the PC library. */
+/** Per-PC Games and Work, the bar's first two destinations, on Home. */
 package com.limelight.console;
 
 import android.app.Activity;
@@ -111,6 +111,8 @@ public final class HomeDestinations {
     private boolean preferGames;
     /** The bar's Work was pressed on another page: open it as soon as the PC offers it. */
     private boolean preferWork;
+    /** The PC that Work was asked for; null for the one in the selector. */
+    private String preferredPc;
     private WorkspaceBinding binding;
     private long panelHandle;
 
@@ -197,18 +199,29 @@ public final class HomeDestinations {
         return controller;
     }
 
-    public void resume(boolean explicitGames) {
-        resume(explicitGames, false);
-    }
-
-    public void resume(boolean explicitGames, boolean explicitWork) {
+    /** {@code workPc} is the PC that Work was asked for, or null for the one in the selector. */
+    public void resume(boolean explicitGames, boolean explicitWork, String workPc) {
         preferGames = explicitGames;
         preferWork = explicitWork && !explicitGames;
+        preferredPc = workPc;
         listening = true;
         KnownCapabilities.observe(observer);
         kept.screenResumed();
         refresh();
         if (controller != null && showingWork) controller.onResume();
+    }
+
+    /** Another PC was chosen on Work's page: that PC's Work, and the session of the one before ends. */
+    void switchWork(String pc) {
+        preferGames = false;
+        preferWork = true;
+        preferredPc = pc;
+        refresh();
+    }
+
+    /** The PC whose Work was asked for is off: when it comes back, nobody waits for that any more. */
+    void stopAsking() {
+        preferWork = false;
     }
 
     public void pause() {
@@ -253,7 +266,7 @@ public final class HomeDestinations {
         unbindWork();
     }
 
-    static boolean offered(ComputerDetails pc) {
+    public static boolean offered(ComputerDetails pc) {
         if (pc == null || pc.uuid == null || pc.uuid.isEmpty() || pc.caps == null
                 || pc.state != ComputerDetails.State.ONLINE || pc.pairState != PairingManager.PairState.PAIRED
                 || pc.activeAddress == null || pc.serverCert == null
@@ -340,7 +353,7 @@ public final class HomeDestinations {
         uuid = next;
         boolean eligible = offered(pc);
         if (!workspacesOffered(pc)) retirePanel();
-        if (preferWork && eligible) {
+        if (preferWork && eligible && (preferredPc == null || preferredPc.equals(uuid))) {
             preferWork = false;
             choices.edit().putBoolean(uuid, true).apply();
         }
@@ -543,9 +556,7 @@ public final class HomeDestinations {
         area.setVisibility(selected ? View.VISIBLE : View.GONE);
         changed.run();
         if (switching) {
-            View content = activity.findViewById(R.id.home_content);
-            if (content == null) content = activity.findViewById(R.id.library_content);
-            View incoming = selected ? area : content;
+            View incoming = selected ? area : activity.findViewById(R.id.home_content);
             if (incoming != null) Motion.arrive(incoming);
         }
         if (eligible && (selected || restoreFocus) && usingController) {

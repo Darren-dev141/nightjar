@@ -9,6 +9,7 @@ import android.widget.AbsListView;
 import android.widget.TextView;
 
 import com.limelight.computers.GameAction;
+import com.limelight.console.ConsoleHomeActivity;
 import com.limelight.console.HomeDestinations;
 import com.limelight.console.HomeHints;
 import com.limelight.console.HomeSettings;
@@ -16,13 +17,16 @@ import com.limelight.console.HomeView;
 import com.limelight.console.HomeViewSheet;
 import com.limelight.console.LibraryRecovery;
 import com.limelight.console.PcPicker;
+import com.limelight.console.ShellPc;
 import com.limelight.grid.AppGridAdapter;
+import com.limelight.nativeapi.KnownCapabilities;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.ui.ActionSheet;
 import com.limelight.ui.AdaptiveGridView;
 import com.limelight.ui.GlassButton;
 import com.limelight.ui.GlassForm;
+import com.limelight.ui.Haptics;
 import com.limelight.ui.InputSource;
 import com.limelight.ui.LibraryAmbience;
 import com.limelight.ui.PageHead;
@@ -47,7 +51,7 @@ final class AppViewChrome {
     private SearchField search;
     private ActionSheet libraryMenu;
     private LibraryRecovery recovery;
-    private HomeDestinations destinations;
+    private final KnownCapabilities.Listener offers = this::onOffers;
     private ShellFrame frame;
     private PageHead head;
     private InputSource hintSource;
@@ -70,29 +74,33 @@ final class AppViewChrome {
     }
 
     void onResume() {
+        KnownCapabilities.observe(offers);
+        refreshBar();
+    }
+
+    /** The bar follows the PC that Home names; Work here follows this page's. */
+    void refreshBar() {
         ShellBar.refresh(view);
-        destinations.resume(view.getIntent().getBooleanExtra(AppView.SHOW_HIDDEN_APPS_EXTRA, false) || search.isOpen());
+        updateWorkTab();
     }
 
-    void updateDestinations() {
-        destinations.refresh();
+    private void onOffers(String uuid) {
+        view.runOnUiThread(() -> {
+            if (view.computer != null && uuid.equals(view.computer.uuid)) updateWorkTab();
+        });
     }
 
-    private void destinationChanged() {
-        boolean work = destinations.showingWork();
-        if (search != null) search.setCovered(work);
-        view.findViewById(R.id.library_content).setVisibility(work ? View.INVISIBLE : View.VISIBLE);
-        updateLibraryState();
-    }
-
-    void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        if (destinations != null) {
-            destinations.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        }
+    /** Work stands in the bar while this PC offers it. Its page is Home's, the only one that can start a session. */
+    void updateWorkTab() {
+        View work = view.findViewById(R.id.shell_work);
+        boolean offered = view.managerBinder != null && HomeDestinations.offered(view.computer);
+        if (!offered && work.isFocused() && !work.isInTouchMode()) view.findViewById(R.id.shell_home).requestFocus();
+        work.setVisibility(offered ? View.VISIBLE : View.GONE);
+        if (view.computer != null) ShellPc.publishWork(view.computer.uuid, offered);
     }
 
     void onPause() {
-        destinations.pause();
+        KnownCapabilities.removeObserver(offers);
         if (libraryMenu != null) libraryMenu.dismiss();
     }
 
@@ -110,28 +118,10 @@ final class AppViewChrome {
         recovery = view.findViewById(R.id.library_recovery);
         // Its games stand under Games. That one goes up to every PC's, and PCs to the list this page is usually opened from.
         ShellBar.install(view, ShellBar.Destination.HOME);
-        destinations = new HomeDestinations(view, () -> view.managerBinder == null ? null : view.computer,
-                this::destinationChanged, new HomeDestinations.Actions() {
-            @Override public boolean canOpenDetails(ComputerDetails pc) {
-                return pc != null;
-            }
-            @Override public void openDetails(ComputerDetails pc) {
-                showLibraryOptions();
-            }
-            @Override public void recheck(ComputerDetails pc) {
-                if (view.managerBinder != null && pc != null) {
-                    view.managerBinder.invalidateStateForComputer(pc.uuid);
-                }
-                view.pollLibraryNow();
-            }
-            @Override public boolean canOpenPcs() {
-                return true;
-            }
-            @Override public void openPcs(ComputerDetails pc) {
-                openPcList();
-            }
+        view.findViewById(R.id.shell_work).setOnClickListener(v -> {
+            Haptics.perform(v, Haptics.Kind.NAVIGATION);
+            if (view.computer != null) ConsoleHomeActivity.openWork(view, view.computer.uuid);
         });
-        destinations.setToTop(() -> ShellBar.up(view));
         view.findViewById(R.id.shell_pcs).setOnClickListener(v -> openPcList());
         view.findViewById(R.id.home_search).setOnClickListener(v -> openLibrarySearch());
         View refresh = view.findViewById(R.id.library_refresh);
@@ -237,7 +227,6 @@ final class AppViewChrome {
         recovery.place(left, foot, right, bottom);
         ((ViewGroup.MarginLayoutParams) view.findViewById(R.id.library_loading).getLayoutParams()).topMargin = frame.windowTop();
         HomeHints.place(view.findViewById(R.id.library_focus_status), metrics, left, right, bottom);
-        destinations.place(gridStart, top, gridEnd, bottom);
         applyGridPadding();
     }
 
@@ -280,7 +269,7 @@ final class AppViewChrome {
 
     /** The keys' line, in the page's bottom margin; a phone's page says what its covers do. */
     private void updateHints() {
-        boolean hints = !metrics.phone() && hintSource != InputSource.NONE && view.libraryStatus == 0 && !destinations.showingWork()
+        boolean hints = !metrics.phone() && hintSource != InputSource.NONE && view.libraryStatus == 0
                 && view.appGridAdapter != null && view.appGridAdapter.getCount() > 0;
         view.findViewById(R.id.library_focus_status).setVisibility(hints ? View.VISIBLE : View.GONE);
     }
@@ -288,8 +277,6 @@ final class AppViewChrome {
     boolean onKeyEvent(KeyEvent event) {
         if (event.getAction() == KeyEvent.ACTION_DOWN) onInput(InputSource.of(event), InputSource.vendorOf(event));
         View topRow = frame.topRow();
-        if (destinations.downFromHeader(event, topRow)) return true;
-        if (destinations.showingWork()) return false;
         View banner = view.findViewById(R.id.library_retry_banner), resume = view.findViewById(R.id.library_resume_button);
         View tools = (View) view.findViewById(R.id.library_refresh).getParent();
         AbsListView grid = view.findViewById(R.id.fragmentView);
@@ -315,7 +302,7 @@ final class AppViewChrome {
 
     /** What the game in focus is, then what the keys do on it. What OK does is what a tap does: the word promises nothing else. */
     private CharSequence focusLine(AppView.AppObject app) {
-        if (destinations.showingWork() || view.computer == null || view.computer.state != ComputerDetails.State.ONLINE) return "";
+        if (view.computer == null || view.computer.state != ComputerDetails.State.ONLINE) return "";
         AdaptiveGridView grid = view.findViewById(R.id.fragmentView);
         String options = view.getString(R.string.console_hint_options);
         if (grid != null && grid.isActionMarked()) {
@@ -362,11 +349,6 @@ final class AppViewChrome {
 
     void updateLibraryState() {
         if (search == null) return;
-        if (destinations.showingWork()) {
-            view.findViewById(R.id.library_loading).setVisibility(View.GONE);
-            view.findViewById(R.id.library_focus_status).setVisibility(View.GONE);
-            return;
-        }
         int visible = view.appGridAdapter == null ? 0 : view.appGridAdapter.getCount();
         GlassForm form = metrics.form;
         head.setCount(visible == 0 ? null : java.text.NumberFormat.getIntegerInstance().format(visible));
@@ -477,7 +459,6 @@ final class AppViewChrome {
     }
 
     void openLibrarySearch() {
-        destinations.searchGames();
         search.open(view.findViewById(R.id.home_search), "");
     }
 

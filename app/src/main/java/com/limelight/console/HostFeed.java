@@ -209,6 +209,12 @@ public final class HostFeed {
         }
     }
 
+    /** What the manager knows of this PC now, ahead of its next report. */
+    void takeCurrent(String uuid) {
+        ComputerDetails now = binder == null ? null : binder.getComputer(uuid);
+        if (now != null) update(new ComputerDetails(now));
+    }
+
     void update(ComputerDetails details) {
         if (waitsForFirstAnswer(details) && !doneWaiting) {
             unanswered.put(details.uuid, details);

@@ -50,6 +50,9 @@ final class HostCapsule {
         /** Shows only this PC's games on the screen ({@code uuid}), or every PC's (null), and saves the choice. */
         void setHostFilter(String uuid);
 
+        /** Shows this PC's Work in place. */
+        default void switchWork(String uuid) { }
+
         /** The PC to name whichever else answers, or null. */
         default ComputerDetails openWorkPc() { return null; }
 
@@ -140,8 +143,8 @@ final class HostCapsule {
     }
 
     /**
-     * PC switcher opened from Work: lists all known paired PCs and opens another online PC's
-     * destination remembering its own Games/Work choice, never auto-resuming a running game.
+     * PC switcher opened from Work: lists all known paired PCs and shows the Work of the one picked, or its
+     * library when it offers none. Never auto-resumes a running game.
      */
     void showWorkSwitcher(String activeUuid) {
         if (menu != null) return;
@@ -176,6 +179,10 @@ final class HostCapsule {
         boolean onlinePaired = details != null
                 ? details.state == ComputerDetails.State.ONLINE && details.pairState == PairingManager.PairState.PAIRED
                 : picked.online;
+        if (!picked.uuid.equals(activeUuid) && HomeDestinations.offered(details)) {
+            screen.switchWork(picked.uuid);
+            return;
+        }
         if (!picked.uuid.equals(activeUuid) && onlinePaired) {
             openLibrary(activity, picked.uuid, details != null ? details.displayName() : picked.name);
             return;

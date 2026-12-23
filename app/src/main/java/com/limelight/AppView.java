@@ -214,7 +214,7 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
                         appGridAdapter.setSearchQuery(searchQuery);
                         managerBinder = localBinder;
                         viewChrome.showPcState(pc.state == ComputerDetails.State.ONLINE);
-                        viewChrome.updateDestinations();
+                        viewChrome.updateWorkTab();
                         applyLibrarySort();
                         populateAppGridWithCache();
                         startComputerUpdates();
@@ -243,7 +243,7 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
             serviceWaitThread = null;
             managerBinder = null;
             wake.cancel();
-            viewChrome.updateDestinations();
+            viewChrome.updateWorkTab();
             viewChrome.showPcState(false);
             runningPolling = false;
             pollingGeneration++;
@@ -357,7 +357,7 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
                     }
                     computer = updated;
                     viewChrome.showPcState(details.state == ComputerDetails.State.ONLINE);
-                    viewChrome.updateDestinations();
+                    viewChrome.updateWorkTab();
                     AppGridAdapter adapter = appGridAdapter;
                     if (adapter != null) {
                         adapter.updateComputer(updated);
@@ -754,12 +754,6 @@ public class AppView extends NightjarActivity implements AdapterFragmentCallback
         HomeView chosen = librarySort();
         appGridAdapter.setSort(chosen.sort, chosen.order);
         AppViewReconciler.readPlayed(this);
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        viewChrome.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     @Override

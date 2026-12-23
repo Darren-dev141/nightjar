@@ -114,10 +114,14 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     public static final String EXTRA_OPEN_GAMES = "open_games";
     /** Opens on the PC's Work, once it offers that. */
     public static final String EXTRA_OPEN_WORK = "open_work";
+    /** With {@link #EXTRA_OPEN_WORK}: the UUID of the PC whose Work it is; without it, the one in the selector. */
+    public static final String EXTRA_WORK_PC = "work_pc";
     /** Opens with the search over the games. */
     public static final String EXTRA_SEARCH = "search";
     private HomeChrome chrome;
     private HomeDestinations destinations;
+    /** The PC Work was opened for. The selector names it until another one is chosen or it stops answering. */
+    private String workPc;
     private HomeHints hints;
     private HostCapsule capsule;
     private HomeSearch search;
@@ -301,6 +305,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) workPc = state.getString(EXTRA_WORK_PC);
         if (state == null) {
             com.limelight.files.FileShareIntents.releaseStaleGrants(this, com.limelight.files.RunningTransfers.activeGrantUris());
         }
@@ -355,6 +360,8 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         }
         destinations = new HomeDestinations(this, this::activeHost, this::destinationChanged, new HomeDestinations.Actions() {
             @Override public ComputerDetails hostUnlessOtherChosen(String uuid) {
+                ComputerDetails asked = askedWorkPc();
+                if (asked != null && !asked.uuid.equals(uuid)) return null;
                 String filter = HomeHostFilter.chosen(ConsoleHomeActivity.this);
                 return feed == null || feed.binder() == null
                         || filter != null && feed.host(filter) != null && !filter.equals(uuid)
@@ -400,11 +407,21 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         chrome = new HomeChrome(this, list, view.layout == HomeView.Layout.ROWS, focus, destinations);
         capsule = new HostCapsule(this, findViewById(R.id.glass_host), findViewById(R.id.home_pc), new HostCapsule.Screen() {
             @Override public HomeModel model() { return model; }
-            @Override public ComputerDetails openWorkPc() { return destinations.openWorkPc(); }
+            @Override public ComputerDetails openWorkPc() {
+                ComputerDetails open = destinations.openWorkPc();
+                return open != null ? open : askedWorkPc();
+            }
+            @Override public void switchWork(String uuid) {
+                askWorkOf(uuid);
+                destinations.switchWork(uuid);
+                capsule.show(model);
+                scheduleReload();
+            }
             @Override public ComputerDetails host(String uuid) { return feed.host(uuid); }
             @Override public ComputerManagerService.ComputerManagerBinder binder() { return feed.binder(); }
             @Override public HostActions actions() { return hostActions; }
             @Override public void setHostFilter(String uuid) {
+                workPc = null;
                 HomeHostFilter.set(ConsoleHomeActivity.this, uuid);
                 destinations.refresh();
                 scheduleReload();
@@ -430,6 +447,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
     protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle out) {
         super.onSaveInstanceState(out);
         if (search != null) search.save(out);
+        out.putString(EXTRA_WORK_PC, workPc);
     }
 
     /** The frame on another page opens Home that is there already: on Games, on Work or with the search. */
@@ -456,8 +474,44 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         return seen.size();
     }
 
+    /** Opens Home on this PC's Work from a page below it, which makes way. */
+    public static void openWork(Activity from, String uuid) {
+        from.startActivity(ShellBar.intentFor(from, ShellBar.Destination.WORK).putExtra(EXTRA_WORK_PC, uuid)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        from.finish();
+    }
+
+    /** Home shows this PC's Work from now on; one that showed only another PC's games shows this one's. */
+    private void askWorkOf(String uuid) {
+        if (uuid == null) return;
+        workPc = uuid;
+        // Home's own record may be from before another page woke the PC.
+        feed.takeCurrent(uuid);
+        String filter = HomeHostFilter.chosen(this);
+        if (filter != null && !filter.equals(uuid)) HomeHostFilter.set(this, uuid);
+    }
+
+    /** The PC Work was opened for, or null once another one was chosen, or it is gone or off. */
+    private ComputerDetails askedWorkPc() {
+        ComputerManagerService.ComputerManagerBinder binder = workPc == null || feed == null ? null : feed.binder();
+        if (binder == null) return null;
+        ComputerDetails pc = feed.host(workPc);
+        if (pc == null) {
+            // A new Home hears of its PCs one after the other: until its turn this one is only waited for.
+            ComputerDetails saved = binder.getComputer(workPc);
+            pc = saved == null ? null : HostFeed.asPaired(saved);
+            if (pc == null) return null;
+        } else if (pc.state == ComputerDetails.State.OFFLINE && !feed.checking(workPc)) {
+            return null;
+        }
+        String filter = HomeHostFilter.chosen(this);
+        return filter == null || filter.equals(workPc) || feed.host(filter) == null ? pc : null;
+    }
+
     /** Work belongs to the PC actually named in the selector, never another PC in the merged library. */
     private ComputerDetails activeHost() {
+        ComputerDetails asked = askedWorkPc();
+        if (asked != null) return asked.state == ComputerDetails.State.ONLINE ? asked : null;
         HomeModel.HostCard selected = HostCapsule.shownHost(model);
         String filter = HomeHostFilter.chosen(this);
         if (selected == null || !selected.online || feed.binder() == null
@@ -670,10 +724,12 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         feed.resume();
         Intent asked = getIntent();
         boolean find = asked.getBooleanExtra(EXTRA_SEARCH, false) && search != null;
+        boolean openWork = asked.getBooleanExtra(EXTRA_OPEN_WORK, false);
+        if (openWork) askWorkOf(asked.getStringExtra(EXTRA_WORK_PC));
         destinations.resume(asked.getBooleanExtra(EXTRA_OPEN_GAMES, false) || find || search != null && search.isOpen(),
-                asked.getBooleanExtra(EXTRA_OPEN_WORK, false));
+                openWork, workPc);
         if (find) search.open(findViewById(R.id.home_search));
-        for (String once : new String[] {EXTRA_OPEN_GAMES, EXTRA_OPEN_WORK, EXTRA_SEARCH}) asked.removeExtra(once);
+        for (String once : new String[] {EXTRA_OPEN_GAMES, EXTRA_OPEN_WORK, EXTRA_WORK_PC, EXTRA_SEARCH}) asked.removeExtra(once);
         // A game may have started or ended while another screen was in front.
         refreshedSignature = null;
         handler.removeCallbacks(followUpRefresh);
@@ -779,6 +835,11 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
 
     @Override
     public void onHostsChanged() {
+        // Off: Home goes on with a PC that answers, and doesn't jump back when this one does.
+        if (workPc != null && feed.binder() != null && askedWorkPc() == null && destinations.openWorkPc() == null) {
+            workPc = null;
+            destinations.stopAsking();
+        }
         destinations.refresh();
         // Every poll reports its PC, changed or not; only news is worth reading the library and binding the cards for.
         if (feed.binder() == null || drawn.changed(feed.hosts(), feed.waiting())) {

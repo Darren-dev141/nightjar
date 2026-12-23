@@ -56,13 +56,18 @@ public final class ShellPc {
         edit.apply();
     }
 
-    static void publishWork(String uuid, boolean offered) {
+    public static void publishWork(String uuid, boolean offered) {
         if (offered) workOn = uuid;
         else if (Objects.equals(workOn, uuid)) workOn = null;
     }
 
     public static boolean offersWork() {
-        return workOn != null && shown != null && shown.online && workOn.equals(shown.uuid);
+        return workPc() != null;
+    }
+
+    /** The PC whose Work the bar leads to, or null while the one named offers none. */
+    public static String workPc() {
+        return workOn != null && shown != null && shown.online && workOn.equals(shown.uuid) ? workOn : null;
     }
 
     /** For tests: a process that has just started. */
