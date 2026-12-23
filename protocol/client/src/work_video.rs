@@ -112,13 +112,10 @@ impl LayoutRenewal {
         let windows = controller
             .snapshot()
             .map_or(0, |layout| layout.surfaces.len());
-        if self
-            .last_end
-            .as_ref()
-            .is_some_and(|last| last.windows != windows)
-        {
+        let last_end = self.last_end.take_if(|last| last.windows != windows);
+        if last_end.is_some() {
             // One came or went, as with a dialog. Nothing fails, so the next one is asked for
-            // at once.
+            // at once. Only this once: pictures that get lost later aren't about the dialog.
             self.asked = None;
         }
         self.ended.clear();
@@ -935,6 +932,31 @@ mod tests {
             let _main = accept_tracks(&mut controller, stamp, revision + 1, &main);
             assert!(!renewal.accepted(&controller));
         }
+    }
+
+    #[test]
+    fn pictures_lost_after_a_dialog_are_asked_for_less_and_less_often() {
+        let start = Instant::now();
+        let (mut controller, stamp) = attached_windows(7, Role::Control, 11);
+        let mut renewal = LayoutRenewal::default();
+        let _main = accept_tracks(&mut controller, stamp, 1, &[track_in(1, 10)]);
+        assert!(!renewal.window_ended(shown(10, 1), &controller, start));
+        let mut now = start + LAST_WINDOW_SETTLE;
+        assert!(renewal.ask(now));
+        let mut waits = vec![];
+        for revision in 2..6 {
+            let both = [track_in(revision, 10), track_in(revision, 20)];
+            let _both = accept_tracks(&mut controller, stamp, revision, &both);
+            assert!(!renewal.accepted(&controller));
+            // The network loses the next picture right away.
+            let lost = now;
+            while !renewal.ask(now) {
+                now += Duration::from_millis(100);
+            }
+            waits.push(now - lost);
+        }
+        let seconds = |n| Duration::from_secs(n);
+        assert_eq!(waits, [seconds(0), seconds(1), seconds(2), seconds(4)]);
     }
 
     #[test]
