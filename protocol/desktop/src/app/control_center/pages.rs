@@ -573,7 +573,7 @@ impl Host<'_> {
                     !s.adaptive_bitrate,
                 )
             {
-                s.set_bitrate();
+                s.set_bitrate(s.bitrate_kbps);
             }
             if let Some(rates) = s.rate_change.as_mut().filter(|_| rate_change) {
                 let locked = rates.bitrate_locked();

@@ -440,7 +440,12 @@ impl Streaming {
                             self.doctor_v2.hear(snapshot, Instant::now());
                             if kbps > 0 {
                                 self.facts.bitrate_kbps = i32::try_from(kbps).unwrap_or(i32::MAX);
-                                self.bitrate_kbps = kbps;
+                                super::adaptation::show_doctors_bitrate(
+                                    &mut self.bitrate_kbps,
+                                    self.bitrate_again,
+                                    self.adaptive_bitrate,
+                                    kbps,
+                                );
                                 let now = self.started.elapsed().as_millis() as u64;
                                 if let Some(rates) = &mut self.rate_change {
                                     rates.bitrate_set(kbps, now);

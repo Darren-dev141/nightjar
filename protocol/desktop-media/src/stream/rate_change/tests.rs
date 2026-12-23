@@ -118,15 +118,12 @@ fn the_rate_change_entry_replaces_the_other_bitrate_and_rate_controls() {
 #[test]
 fn an_older_answer_does_not_move_the_slider_back() {
     let mut rates = RateChange::new(20_000, 60_000, false, 0, 0);
-    let mut ask = |rates: &mut RateChange, kbps| {
+    let ask = |rates: &mut RateChange, kbps| {
         rates.menu_kbps = kbps;
         rates.menu_request(0).unwrap()
     };
     let first = ask(&mut rates, 200_000);
     let second = ask(&mut rates, 350_000);
-    let applied = |request: &RateChangeRequest, kbps| {
-        result(request, kbps, 60_000, Outcome::APPLIED, Outcome::UNCHANGED)
-    };
     rates.result(&applied(&first, 200_000), 10);
     assert_eq!(rates.menu_kbps, 350_000);
     rates.result(&applied(&second, 349_999), 20);
@@ -136,6 +133,79 @@ fn an_older_answer_does_not_move_the_slider_back() {
     rates.menu_kbps = 90_000;
     rates.result(&applied(&third, 100_000), 30);
     assert_eq!(rates.menu_kbps, 90_000);
+}
+
+/// The answer to `request`, which the PC took.
+fn applied(request: &RateChangeRequest, kbps: u32) -> RateChangeResult {
+    result(request, kbps, 60_000, Outcome::APPLIED, Outcome::UNCHANGED)
+}
+
+/// Away and back again before the PC answered: the way back goes out too.
+#[test]
+fn back_to_the_old_bitrate_before_the_answer_is_asked_for() {
+    let mut rates = RateChange::new(20_000, 60_000, false, 0, 0);
+    rates.menu_kbps = 50_000;
+    let away = rates.menu_request(0).unwrap();
+    assert!(rates.menu_request(5).is_err(), "asked for already");
+    rates.menu_kbps = 20_000;
+    let back = rates.menu_request(10).expect("the PC is going to 50 Mbps");
+    assert_eq!(back.bitrate_kbps, 20_000);
+    rates.result(&applied(&away, 50_000), 20);
+    assert_eq!(rates.menu_kbps, 20_000);
+    assert_eq!(
+        rates.result(&applied(&back, 20_000), 30).bitrate_kbps,
+        Some(20_000)
+    );
+    assert_eq!(rates.menu_kbps, 20_000);
+    assert!(rates.menu_request(40).is_err(), "it runs at that now");
+    // A frame rate asked for in between carries no bitrate: the one before it still counts.
+    rates.menu_kbps = 50_000;
+    rates.menu_request(50).unwrap();
+    rates.menu_fps = 120.0;
+    assert_eq!(rates.menu_request(60).unwrap().bitrate_kbps, 0);
+    rates.menu_kbps = 20_000;
+    assert_eq!(rates.menu_request(70).unwrap().bitrate_kbps, 20_000);
+}
+
+/// "Lower it sooner" and the Stream Doctor leave the slider alone while the player's own number is
+/// on its way: the slider ends where the PC does.
+#[test]
+fn another_answer_leaves_the_slider_to_the_players_request() {
+    let mut rates = RateChange::new(20_000, 60_000, true, 0, 0);
+    let sooner = rates.request(Origin::Hint, 15_000, 0, 0);
+    rates.menu_kbps = 30_000;
+    let own = rates.menu_request(10).unwrap();
+    rates.result(&applied(&sooner, 15_000), 20);
+    assert_eq!(rates.menu_kbps, 30_000);
+    rates.bitrate_set(12_000, 25);
+    assert_eq!(rates.menu_kbps, 30_000);
+    rates.result(&applied(&own, 29_999), 30);
+    assert_eq!(rates.menu_kbps, 29_999, "the PC's own number");
+    // With nothing on its way the slider follows every change.
+    rates.bitrate_set(12_000, 40);
+    assert_eq!(rates.menu_kbps, 12_000);
+    let sooner = rates.request(Origin::Hint, 10_000, 0, 50);
+    rates.result(&applied(&sooner, 10_000), 60);
+    assert_eq!(rates.menu_kbps, 10_000);
+}
+
+/// A frame rate switch is answered late: "Keep my bitrate", asked for after it, is answered first
+/// and is what the PC runs at.
+#[test]
+fn a_later_request_answered_first_moves_the_slider() {
+    let mut rates = RateChange::new(20_000, 60_000, false, 0, 0);
+    rates.menu_kbps = 30_000;
+    rates.menu_fps = 120.0;
+    let own = rates.menu_request(0).unwrap();
+    let keep = rates.keep_now(10).unwrap();
+    assert_eq!(keep.bitrate_kbps, 20_000);
+    rates.result(&applied(&keep, 20_000), 20);
+    assert_eq!(rates.menu_kbps, 20_000);
+    rates.result(
+        &result(&own, 30_000, 120_000, Outcome::APPLIED, Outcome::APPLIED),
+        30,
+    );
+    assert_eq!(rates.menu_kbps, 20_000);
 }
 
 #[test]

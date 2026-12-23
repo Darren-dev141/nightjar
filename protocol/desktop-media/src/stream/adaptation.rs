@@ -284,12 +284,13 @@ impl Streaming {
         }
     }
 
-    pub fn set_bitrate(&mut self) {
+    /// Asks the PC for `kbps` over HTTP, after its answer to the request before.
+    pub fn set_bitrate(&mut self, kbps: u32) {
         if !self.facts.runtime_bitrate {
             return;
         }
         if self.bitrate_busy {
-            self.bitrate_again = Some(self.bitrate_kbps);
+            self.bitrate_again = Some(kbps);
             return;
         }
         self.bitrate_again = None;
@@ -297,8 +298,7 @@ impl Streaming {
             .clone()
             .expect("connected HTTP client");
         let shared = self.shared.clone();
-        self.bitrate_kbps = capped_bitrate(self.bitrate_kbps, self.plan.bitrate_limit_kbps);
-        let bitrate = self.bitrate_kbps;
+        let bitrate = bitrate_to_send(&mut self.bitrate_kbps, kbps, self.plan.bitrate_limit_kbps);
         self.bitrate_busy = true;
         std::thread::spawn(move || {
             let result = client
@@ -746,6 +746,29 @@ impl Streaming {
     }
 }
 
+/// The bitrate to ask the PC for, within this device's limit. The slider follows it there, unless
+/// it has moved on from `kbps` since: those steps go out by themselves.
+fn bitrate_to_send(slider: &mut u32, kbps: u32, limit: u32) -> u32 {
+    let capped = capped_bitrate(kbps, limit);
+    if *slider == kbps {
+        *slider = capped;
+    }
+    capped
+}
+
+/// The PC changed the bitrate for the Stream Doctor. The slider shows it, unless a number of the
+/// player's still waits to go out and automatic bitrate has not taken over.
+pub(super) fn show_doctors_bitrate(
+    slider: &mut u32,
+    waiting: Option<u32>,
+    automatic: bool,
+    kbps: u32,
+) {
+    if waiting.is_none() || automatic {
+        *slider = kbps;
+    }
+}
+
 /// The bitrate that waited for the answer to another request, to send now: once, and not when the
 /// PC was just asked for that very number or automatic bitrate has taken over.
 pub(super) fn waiting_bitrate(
@@ -828,6 +851,25 @@ mod tests {
         waiting = Some(30_000);
         assert_eq!(waiting_bitrate(&mut waiting, false, true, None), None);
         assert_eq!(waiting, None, "nor later");
+    }
+
+    /// The answer took so long that the slider moved on from the number that waited for it.
+    #[test]
+    fn a_waiting_bitrate_does_not_pull_the_slider_back() {
+        let mut slider = 45_000;
+        assert_eq!(bitrate_to_send(&mut slider, 40_000, 0), 40_000);
+        assert_eq!(slider, 45_000, "steps not sent yet stay");
+        assert_eq!(bitrate_to_send(&mut slider, 45_000, 42_000), 42_000);
+        assert_eq!(slider, 42_000, "this device's limit");
+        // The doctor's trial ends while the player's 30 Mbps wait: the slider shows what goes out.
+        slider = 30_000;
+        show_doctors_bitrate(&mut slider, Some(30_000), false, 15_000);
+        assert_eq!(slider, 30_000);
+        show_doctors_bitrate(&mut slider, Some(30_000), true, 15_000);
+        assert_eq!(slider, 15_000, "automatic bitrate: nothing goes out");
+        slider = 30_000;
+        show_doctors_bitrate(&mut slider, None, false, 15_000);
+        assert_eq!(slider, 15_000);
     }
 
     /// Disabling adaptive bitrate (including from `set_bitrate_kept(true)`) must succeed even

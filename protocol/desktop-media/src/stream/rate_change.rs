@@ -79,8 +79,9 @@ pub struct Answer {
 
 pub struct RateChange {
     next_serial: u32,
-    /// Requests waiting for their result, with when they were sent.
-    pending: Vec<(u32, Origin, u64)>,
+    /// Requests waiting for their result, with when they were sent and the bitrate they ask for (0
+    /// for none).
+    pending: Vec<(u32, Origin, u64, u32)>,
     /// The serial of the newest request whose result set the bitrate; 0 for none yet.
     bitrate_serial: u32,
     hint: Option<client_hint::Bitrate>,
@@ -114,8 +115,8 @@ pub struct RateChange {
     fps_millihz: u32,
     /// The menu's fields.
     pub menu_kbps: u32,
-    /// The menu's last request, its serial, bitrate and rate: only its answer moves the slider, and
-    /// only if the slider still stands there.
+    /// The menu's last request, its serial, bitrate and rate: of the menu's answers only this one's
+    /// moves the slider, and only if the slider still stands there.
     asked: (u32, u32, u32),
     pub menu_fps: f64,
 }
@@ -349,7 +350,24 @@ impl RateChange {
     pub fn menu_busy(&self) -> bool {
         self.pending
             .iter()
-            .any(|(_, origin, _)| *origin == Origin::Menu)
+            .any(|(_, origin, ..)| *origin == Origin::Menu)
+    }
+
+    /// The bitrate the menu asked for last while the PC has not answered it, nor anything asked
+    /// after it: what the stream will run at.
+    fn unanswered_kbps(&self) -> Option<u32> {
+        self.pending
+            .iter()
+            .rev()
+            .find(|(serial, origin, _, kbps)| {
+                *origin == Origin::Menu && *kbps > 0 && self.newest(*serial)
+            })
+            .map(|(.., kbps)| *kbps)
+    }
+
+    /// Whether no answer to a later request than `serial` has set the bitrate.
+    fn newest(&self, serial: u32) -> bool {
+        self.bitrate_serial == 0 || (serial.wrapping_sub(self.bitrate_serial) as i32) > 0
     }
 
     fn request(
@@ -361,7 +379,7 @@ impl RateChange {
     ) -> RateChangeRequest {
         let serial = self.next_serial;
         self.next_serial = self.next_serial.wrapping_add(1).max(1);
-        self.pending.push((serial, origin, now_ms));
+        self.pending.push((serial, origin, now_ms, bitrate_kbps));
         RateChangeRequest {
             serial,
             bitrate_kbps,
@@ -369,7 +387,8 @@ impl RateChange {
         }
     }
 
-    /// The menu's request: only the fields that differ from the stream's. `Err` is a toast.
+    /// The menu's request: only the fields that differ from the stream's, or from what the PC was
+    /// just asked for. `Err` is a toast.
     pub fn menu_request(&mut self, now_ms: u64) -> Result<RateChangeRequest, String> {
         let fps_millihz = (self.menu_fps * 1000.0).round() as u32;
         if self.asking && self.menu_kbps != self.bitrate_kbps {
@@ -379,7 +398,7 @@ impl RateChange {
             );
             self.menu_kbps = self.bitrate_kbps;
         }
-        let bitrate = if self.menu_kbps != self.bitrate_kbps {
+        let bitrate = if self.menu_kbps != self.unanswered_kbps().unwrap_or(self.bitrate_kbps) {
             self.menu_kbps
         } else {
             0
@@ -434,9 +453,9 @@ impl RateChange {
         while let Some(at) = self
             .pending
             .iter()
-            .position(|(_, _, sent)| now_ms >= sent + ANSWER_MS)
+            .position(|(_, _, sent, _)| now_ms >= sent + ANSWER_MS)
         {
-            let (serial, origin, _) = self.pending.remove(at);
+            let (serial, origin, ..) = self.pending.remove(at);
             eprintln!("nightjar: rate change {serial} got no answer in {ANSWER_MS} ms");
             toast = Some(match origin {
                 Origin::Menu => tr("The PC did not answer the rate change.").to_owned(),
@@ -494,7 +513,7 @@ impl RateChange {
     }
 
     fn take(&mut self, serial: u32) -> Option<Origin> {
-        let at = self.pending.iter().position(|(s, _, _)| *s == serial)?;
+        let at = self.pending.iter().position(|(s, ..)| *s == serial)?;
         Some(self.pending.remove(at).1)
     }
 
@@ -529,13 +548,16 @@ impl RateChange {
         // The host answers a request with a rate once its switch ran, with the bitrate it set
         // then, so a bitrate-only request sent after it is answered first: an older result keeps
         // the newer bitrate.
-        let newest = self.bitrate_serial == 0
-            || (result.serial.wrapping_sub(self.bitrate_serial) as i32) > 0;
-        if result.bitrate_kbps > 0 && newest {
+        if result.bitrate_kbps > 0 && self.newest(result.serial) {
             self.bitrate_serial = result.serial;
             self.bitrate_kbps = result.bitrate_kbps;
             let (serial, asked_kbps, _) = self.asked;
-            if origin != Origin::Menu || (serial, asked_kbps) == (result.serial, self.menu_kbps) {
+            let slider_follows = if origin == Origin::Menu {
+                (serial, asked_kbps) == (result.serial, self.menu_kbps)
+            } else {
+                self.unanswered_kbps().is_none()
+            };
+            if slider_follows {
                 self.menu_kbps = result.bitrate_kbps;
             }
             answer.bitrate_kbps = Some(result.bitrate_kbps);
@@ -634,10 +656,13 @@ impl RateChange {
         answer
     }
 
-    /// The bitrate changed another way (by hand over HTTP): the controller's range follows.
+    /// The bitrate changed another way (by hand over HTTP): the controller's range follows, and the
+    /// slider unless the PC still owes the menu an answer.
     pub fn bitrate_set(&mut self, kbps: u32, now_ms: u64) {
         self.bitrate_kbps = kbps;
-        self.menu_kbps = kbps;
+        if self.unanswered_kbps().is_none() {
+            self.menu_kbps = kbps;
+        }
         if let Some(hint) = &mut self.hint {
             hint.overridden(kbps, now_ms);
         }

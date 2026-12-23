@@ -881,7 +881,7 @@ impl Streaming {
                 });
                 if let Some(target) = target {
                     self.bitrate_kbps = target;
-                    self.set_bitrate();
+                    self.set_bitrate(target);
                 }
             }
         }

@@ -270,7 +270,12 @@ impl Streaming {
                     if let Some(kbps) = kbps.filter(|kbps| *kbps > 0) {
                         self.client_took_bitrate = true;
                         self.facts.bitrate_kbps = i32::try_from(kbps).unwrap_or(i32::MAX);
-                        self.bitrate_kbps = kbps;
+                        super::adaptation::show_doctors_bitrate(
+                            &mut self.bitrate_kbps,
+                            self.bitrate_again,
+                            self.adaptive_bitrate,
+                            kbps,
+                        );
                         if let Some(rates) = &mut self.rate_change {
                             rates.bitrate_set(kbps, self.started.elapsed().as_millis() as u64);
                         }
@@ -312,8 +317,7 @@ impl Streaming {
             self.adaptive_bitrate,
             just_set,
         ) {
-            self.bitrate_kbps = kbps;
-            self.set_bitrate();
+            self.set_bitrate(kbps);
         }
         self.poll_guests();
         self.poll_party_audio();

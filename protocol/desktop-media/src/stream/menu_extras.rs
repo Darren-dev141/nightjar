@@ -314,7 +314,7 @@ impl Streaming {
                     self.bitrate_kbps
                 );
             } else {
-                self.set_bitrate();
+                self.set_bitrate(self.bitrate_kbps);
             }
         }
     }

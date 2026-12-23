@@ -667,7 +667,7 @@ fn the_stream_menu_keeps_every_action() {
         "s.clipboard_image(false)",
         "s.send_shortcut(",
         "s.enable_adaptive_bitrate(",
-        "s.set_bitrate()",
+        "s.set_bitrate(s.bitrate_kbps)",
         "s.set_bitrate_kept(",
         "s.change_rates()",
         // The doctor's trial and its undo (the classic `health_trial` on a host without Stream
