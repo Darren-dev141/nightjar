@@ -275,7 +275,7 @@ impl WorkSessionState {
     pub(super) fn picture_ended(&mut self, surface: SurfaceKey, now: Instant) {
         if self.in_use() == Some(surface) {
             self.typing.blocked = Some(surface);
-            self.typing.gap.picture_ended(surface.window, now);
+            self.typing.gap.picture_ended(surface, now);
         }
     }
 

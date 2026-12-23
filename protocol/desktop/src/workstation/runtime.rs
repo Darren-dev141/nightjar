@@ -1597,7 +1597,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         if self.desired.input == Some(surface) {
             // The PC stops its keyboard right after. The request for a new layout can overtake that.
             self.input_blocked_surface = Some(surface);
-            self.gap.picture_ended(surface.window, now);
+            self.gap.picture_ended(surface, now);
         }
         if self
             .layout_renewal

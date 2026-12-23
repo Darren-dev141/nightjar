@@ -504,6 +504,29 @@ fn a_window_that_changes_twice_goes_on_without_a_tap() {
     phone.done();
 }
 
+/// The PC may not have taken the last letters, except when the window only changed its size.
+#[test]
+fn whoever_types_while_the_window_changes_hears_of_it_unless_it_has_another_size() {
+    for input_first in [true, false] {
+        for (width, note) in [(1280, Some(TypingNote::Lost)), (900, None)] {
+            let mut phone = Phone::new(&[(LETTER, 1280)]);
+            for code in [A, B, C] {
+                phone.types(code);
+            }
+            phone.until("the letters", |phone| phone.got().len() == 6);
+            let lists = phone.lists;
+            let mut desk = lock(&phone.desk);
+            desk.windows = vec![(LETTER, width)];
+            desk.changes = Some(input_first);
+            drop(desk);
+            phone.until("the next list", |phone| phone.lists > lists);
+            phone.until("the input", Phone::has_input);
+            assert_eq!(phone.note, note, "{input_first} {width}");
+            phone.done();
+        }
+    }
+}
+
 #[test]
 fn an_input_that_comes_after_a_lost_tap_is_given_back_until_the_next_one() {
     let mut phone = Phone::new(&[(LETTER, 1280)]);

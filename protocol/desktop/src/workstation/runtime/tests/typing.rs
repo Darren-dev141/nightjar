@@ -366,6 +366,34 @@ fn a_dialog_over_the_window_in_use_is_neither_a_loss_nor_a_fault() {
     work.end();
 }
 
+/// The PC may not have taken the last letters, except when the window only changed its size.
+#[test]
+fn whoever_types_while_the_window_changes_hears_of_it_unless_it_has_another_size() {
+    // Nightjar can ask for the next list before it hears that the input ended.
+    for ends_first in [true, false] {
+        for (width, note) in [(1280, Some(LostInput::Some)), (1000, None)] {
+            let mut lists = [1, 2].map(|list| tracks_of(&[10, 20], list));
+            for window in &mut lists[1] {
+                window.width = width;
+            }
+            let mut work = Work::of(lists.into_iter());
+            work.types(&[A, B, C]);
+            work.got(&typed(20, &[A, B, C]));
+            if ends_first {
+                work.tell.send(Tell::EndInput).unwrap();
+                work.until(|rt| !rt.has_input_route());
+            }
+            work.rt.note_ended_window(work.window(20), Instant::now());
+            assert_eq!(work.hears(), None);
+            work.next_list();
+            work.has_input(20);
+            work.got(&[Got::Asked(20)]);
+            assert_eq!(work.hears(), note, "{ends_first} {width}");
+            work.end();
+        }
+    }
+}
+
 /// A click that waited too long is lost, and letters after it could go into the field before. Only
 /// the next click brings the input back, also if the PC's answer was on its way.
 #[test]

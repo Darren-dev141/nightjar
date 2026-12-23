@@ -116,8 +116,18 @@ struct Loss {
     from: Instant,
     /// Only a guess, and of no use in another window.
     only_in: Option<WindowId>,
-    /// A dialog that the person opened makes the guess wrong. Text opens none.
-    text: bool,
+}
+
+/// Text that went to a window right before its input ended. That is a guess too, but a dialog seldom
+/// makes it wrong. Another size does: the PC ended the input over that, and the text arrived, as in a
+/// search box that grows while somebody types.
+struct LostText {
+    window: WindowId,
+    size: ViewSize,
+    /// Its picture ended too, and only the next list tells its size.
+    gone: Option<SurfaceKey>,
+    /// The person hears of it from then on, but not before the window is in use again.
+    from: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -125,18 +135,23 @@ pub struct InputGap {
     back: Option<(WindowId, Back)>,
     /// The last window whose input ended, and the last one whose picture did.
     ended: Option<(WindowId, Instant)>,
-    changed: Option<(WindowId, Instant)>,
+    changed: Option<(SurfaceKey, Instant)>,
     /// Meant for this window.
     window: Option<WindowId>,
     waiting: Vec<LocalInput>,
     /// When the first key or click of it was pressed.
     since: Option<Instant>,
-    /// When the last letter and the last click went to the PC.
+    /// The window that keys and clicks went to last, and its size then.
+    there: Option<(WindowId, ViewSize)>,
+    /// When the last letter and the last click went there.
     typed: Option<Instant>,
     clicked: Option<Instant>,
     /// How many letters went there since the last other key or click.
     letters: u32,
+    /// The key that went down last, until it comes up. Held down, it comes again and again.
+    held: Option<u32>,
     loss: Option<Loss>,
+    lost_text: Option<LostText>,
 }
 
 fn size(surface: &Surface) -> ViewSize {
@@ -161,25 +176,24 @@ impl InputGap {
     /// The PC ended a running input by itself. What was just sent can be lost with it.
     pub fn ended(&mut self, window: WindowId, now: Instant) {
         let lately = |at, span| now.saturating_duration_since(at) < span;
-        let typed = self.typed.take();
-        let text = std::mem::take(&mut self.letters) >= TEXT
-            && typed.is_some_and(|at| lately(at, STANDS_STILL));
-        let typed = typed.is_some_and(|at| lately(at, ANSWERS));
+        let changed = self.changed.and_then(|(surface, at)| {
+            (surface.window == window && lately(at, ASKS_AGAIN)).then_some(surface)
+        });
+        let told = self.lost(Some(window), now).is_some();
+        let text = self.lose_text(window, changed, now);
+        let typed = self.typed.take().is_some_and(|at| lately(at, ANSWERS));
         let clicked = self.clicked.take().is_some_and(|at| lately(at, ANSWERS));
-        let this = |span| move |(which, at)| which == window && lately(at, span);
-        let changed = self.changed.is_some_and(this(ASKS_AGAIN));
-        if (text || typed && !changed) && self.lost(Some(window), now).is_none() {
+        if typed && !text && !told && changed.is_none() {
             self.loss = Some(Loss {
                 from: now + ASKS_AGAIN,
                 only_in: Some(window),
-                text,
             });
         }
-        if changed {
+        if changed.is_some() {
             return;
         }
         let again = self.ended.replace((window, now));
-        let again = again.is_some_and(this(ENDS_AGAIN));
+        let again = again.is_some_and(|(which, at)| which == window && lately(at, ENDS_AGAIN));
         if again || clicked {
             self.wait_for_a_click(window, now);
         } else {
@@ -189,15 +203,57 @@ impl InputGap {
 
     /// The window's picture ended too, so the window changed on the PC, as when a dialog opens over
     /// it. Both come back with the next list, and at most text was lost.
-    pub fn picture_ended(&mut self, window: WindowId, now: Instant) {
-        self.changed = Some((window, now));
+    pub fn picture_ended(&mut self, surface: SurfaceKey, now: Instant) {
+        let window = surface.window;
+        self.changed = Some((surface, now));
         let with_it = |&mut (before, at): &mut (WindowId, Instant)| {
             before == window && now.saturating_duration_since(at) < ASKS_AGAIN
         };
         if self.ended.take_if(with_it).is_some() {
             self.back = None;
-            self.loss
-                .take_if(|loss| loss.only_in == Some(window) && !loss.text);
+            self.loss.take_if(|loss| loss.only_in == Some(window));
+        }
+        // Whoever asks for the next list gives the input back first, and never hears that it ended.
+        self.lose_text(window, Some(surface), now);
+        if let Some(text) = &mut self.lost_text
+            && text.window == window
+            && text.from.is_none_or(|from| now < from)
+        {
+            text.gone = Some(surface);
+            text.from = None;
+        }
+    }
+
+    /// Text that just went to this window can be lost with its input. Returns whether it was text.
+    /// What follows counts anew.
+    fn lose_text(&mut self, window: WindowId, gone: Option<SurfaceKey>, now: Instant) -> bool {
+        self.goes_to(window);
+        let lately = |at| now.saturating_duration_since(at) < STANDS_STILL;
+        self.held = None;
+        let letters = std::mem::take(&mut self.letters);
+        let text = letters >= TEXT && self.typed.is_some_and(lately);
+        let Some((_, size)) = self.there.filter(|_| text) else {
+            return false;
+        };
+        if self.lost(Some(window), now).is_none() {
+            self.lost_text = Some(LostText {
+                window,
+                size,
+                gone,
+                from: gone.is_none().then_some(now + ASKS_AGAIN),
+            });
+        }
+        true
+    }
+
+    /// What went to another window before says nothing about this one.
+    fn goes_to(&mut self, window: WindowId) {
+        if self.there.is_some_and(|(before, _)| before != window) {
+            self.there = None;
+            self.typed = None;
+            self.clicked = None;
+            self.letters = 0;
+            self.held = None;
         }
     }
 
@@ -231,7 +287,9 @@ impl InputGap {
     pub fn chosen(&mut self, window: WindowId, now: Instant) {
         if self.waits_for_a_click(window) {
             self.loss = None;
+            self.lost_text.take_if(|text| text.window == window);
         }
+        self.goes_to(window);
         if self.window.is_some_and(|before| before != window) {
             self.drop_waiting(now);
         }
@@ -244,6 +302,7 @@ impl InputGap {
         self.drop_waiting(now);
         *self = Self {
             loss: self.loss.take(),
+            lost_text: self.lost_text.take(),
             ..Self::default()
         };
     }
@@ -317,6 +376,17 @@ impl InputGap {
         if goes_on {
             self.loss.take_if(|loss| late(loss.from, TELLS));
         }
+        self.lost_text.take_if(|text| {
+            let Some(surface) = in_use.filter(|surface| surface.key.window == text.window) else {
+                text.from = None;
+                return false;
+            };
+            if text.gone == Some(surface.key) {
+                return false;
+            }
+            let from = *text.from.get_or_insert(now);
+            size(surface) != text.size || goes_on && late(from, TELLS)
+        });
         goes_on
     }
 
@@ -339,6 +409,10 @@ impl InputGap {
 
     /// This went to the PC. Everybody sees that a shortcut did nothing, so only letters count.
     pub fn sent(&mut self, controller: &WindowController, input: LocalInput, now: Instant) {
+        if let Some(surface) = controller.in_use() {
+            self.goes_to(surface.key.window);
+            self.there = Some((surface.key.window, size(surface)));
+        }
         let shortcut = SHORTCUTS.iter().any(|&code| controller.holds_key(code));
         let press = input.press();
         match press {
@@ -346,9 +420,19 @@ impl InputGap {
             Some(Press::Key) if !shortcut => self.typed = Some(now),
             _ => {}
         }
+        let again = match input {
+            LocalInput::Key { code, down: false } => {
+                self.held.take_if(|held| *held == code);
+                false
+            }
+            LocalInput::Key { code, .. } if press.is_some() => {
+                self.held.replace(code) == Some(code)
+            }
+            _ => false,
+        };
         if shortcut || press.is_some() && !input.is_letter() {
             self.letters = 0;
-        } else if press.is_some() {
+        } else if press.is_some() && !again {
             self.letters += 1;
         }
     }
@@ -364,7 +448,6 @@ impl InputGap {
         self.loss = Some(Loss {
             from: now,
             only_in: None,
-            text: false,
         });
     }
 
@@ -386,11 +469,20 @@ impl InputGap {
 
     /// What the person has to hear in this window now.
     pub fn lost(&self, window: Option<WindowId>, now: Instant) -> Option<LostInput> {
-        let loss = self.loss.as_ref()?;
-        let told = now.checked_duration_since(loss.from)?;
-        if loss.only_in.is_some() && loss.only_in != window {
-            None
-        } else if window.is_some_and(|window| self.waits_for_a_click(window)) {
+        let loss = self
+            .loss
+            .as_ref()
+            .filter(|loss| loss.only_in.is_none() || loss.only_in == window)
+            .map(|loss| loss.from);
+        let text = self
+            .lost_text
+            .as_ref()
+            .filter(|text| Some(text.window) == window)
+            .and_then(|text| text.from);
+        let told = [loss, text].into_iter().flatten();
+        let told = told.filter_map(|from| now.checked_duration_since(from));
+        let told = told.min()?;
+        if window.is_some_and(|window| self.waits_for_a_click(window)) {
             Some(LostInput::UntilClick)
         } else {
             (told < TELLS).then_some(LostInput::Some)
@@ -677,13 +769,13 @@ mod tests {
         // A dialog opened over the window, which ends its picture too, before or after it.
         for input in [A, CLICK] {
             let (mut gap, work) = ended(input, false, end);
-            gap.picture_ended(WINDOW, after(now, 400));
+            gap.picture_ended(key(7, 1), after(now, 400));
             assert_eq!(gap.lost(Some(WINDOW), told), None);
             assert!(gap.settle(&work, told));
 
             let mut gap = InputGap::default();
             gap.sent(&work, input, now);
-            gap.picture_ended(WINDOW, now);
+            gap.picture_ended(key(7, 1), now);
             gap.ended(WINDOW, end);
             assert_eq!(gap.lost(Some(WINDOW), told), None);
             assert!(gap.settle(&work, told));
@@ -693,65 +785,278 @@ mod tests {
         for _ in 0..2 {
             gap.refused(WINDOW, end);
         }
-        gap.picture_ended(WINDOW, after(now, 400));
+        gap.picture_ended(key(7, 1), after(now, 400));
         assert!(!gap.settle(&work, told));
     }
 
+    const CTRL: u32 = 0xE0;
+    const SHIFT: u32 = 0xE1;
+    const ALT: u32 = 0xE2;
+    const ENTER: u32 = 0x28;
+    const TEXT: [u32; 3] = [0x04, 0x05, 0x06];
+    const LOST: Option<LostInput> = Some(LostInput::Some);
+    const DIALOG: WindowId = WindowId::new(8);
+
+    /// These keys go down and up in the window in use. Only Ctrl stays down.
+    fn types(gap: &mut InputGap, work: &mut WindowController, codes: &[u32], now: Instant) {
+        for &code in codes {
+            let ups: &[bool] = if code == CTRL {
+                &[true]
+            } else {
+                &[true, false]
+            };
+            for &down in ups {
+                let id = work.queue_key(code, down).unwrap();
+                work.dispatch(id).unwrap();
+                gap.sent(work, letter(code, down), now);
+            }
+        }
+    }
+
+    fn typed(codes: &[u32], now: Instant) -> InputGap {
+        let mut gap = InputGap::default();
+        types(&mut gap, &mut work(7, 1920), codes, now);
+        gap
+    }
+
+    /// How a window's input ends on the PC, at the earliest after so many milliseconds.
+    type End = fn(&mut InputGap, Instant, u64);
+
+    const INPUT_ENDS: End = |gap, now, at| gap.ended(WINDOW, after(now, at));
+    /// The window changed, so its picture ends too. When Nightjar asks for the next list before the
+    /// PC has ended the input, it never hears of that.
+    const WINDOW_CHANGES: [End; 3] = [
+        |gap, now, at| {
+            gap.ended(WINDOW, after(now, at));
+            gap.picture_ended(key(7, 1), after(now, at + 100));
+        },
+        |gap, now, at| {
+            gap.picture_ended(key(7, 1), after(now, at));
+            gap.ended(WINDOW, after(now, at + 100));
+        },
+        |gap, now, at| gap.picture_ended(key(7, 1), after(now, at)),
+    ];
+
     /// A program that starts holds the PC up, so its end comes long after the last letter.
     #[test]
-    fn text_counts_as_lost_longer_than_a_single_key_and_also_under_a_dialog() {
-        const CTRL: u32 = 0xE0;
-        const ALT: u32 = 0xE2;
-        const ENTER: u32 = 0x28;
+    fn text_counts_as_lost_longer_than_a_single_key_and_also_when_the_window_changes() {
         let now = Instant::now();
-        // The keys go down in this order. Ctrl stays down, Alt comes up at once.
-        let sent = |codes: &[u32], click: bool| {
-            let (mut work, mut gap) = (work(7, 1920), InputGap::default());
-            for &code in codes {
-                let ups: &[bool] = if code == CTRL {
-                    &[true]
-                } else {
-                    &[true, false]
-                };
-                for &down in ups {
-                    let id = work.queue_key(code, down).unwrap();
-                    work.dispatch(id).unwrap();
-                    gap.sent(&work, letter(code, down), now);
-                }
-            }
-            if click {
-                gap.sent(&work, CLICK, now);
-            }
-            gap
-        };
-        let hears = |gap: &InputGap, end| gap.lost(Some(WINDOW), after(now, end + 500));
-        let some = Some(LostInput::Some);
         for (codes, click, end, note) in [
-            (&[0x04, 0x05, 0x06][..], false, 600, some),
-            (&[0x04, 0x05, 0x06], false, 999, some),
-            (&[0x04, 0x05, 0x06], false, 1000, None),
-            (&[0x04, 0x05, 0x06], true, 600, None),
+            (&TEXT[..], false, 600, LOST),
+            (&TEXT, false, 999, LOST),
+            (&TEXT, false, 1000, None),
+            (&TEXT, true, 600, None),
+            (&[0x04, SHIFT, 0x05, 0x06], false, 600, LOST),
             (&[0x04, 0x05, 0x06, ENTER], false, 600, None),
             (&[0x04, 0x05, 0x06, CTRL, 0x06], false, 600, None),
             // An N answers a message, and Alt, F, O opens a file.
             (&[0x11], false, 600, None),
             (&[0x04, 0x05, 0x06, ALT, 0x09, 0x12], false, 600, None),
         ] {
-            let mut gap = sent(codes, click);
-            gap.ended(WINDOW, after(now, end));
-            assert_eq!(hears(&gap, end), note, "{codes:x?} {click} {end}");
-            assert_eq!(
-                gap.lost(Some(WindowId::new(8)), after(now, end + 500)),
-                None
-            );
+            let sent = || {
+                let mut gap = typed(codes, now);
+                if click {
+                    gap.sent(&work(7, 1920), CLICK, now);
+                }
+                gap
+            };
+            let what = format!("{codes:x?} {click} {end}");
+            let mut gap = sent();
+            INPUT_ENDS(&mut gap, now, end);
+            let told = after(now, end + 500);
+            assert_eq!(gap.lost(Some(WINDOW), told), note, "{what}");
+            assert_eq!(gap.lost(Some(DIALOG), told), None, "{what}");
 
-            // A dialog came, which ends the picture too, after or before the input.
-            gap.picture_ended(WINDOW, after(now, end + 100));
-            assert_eq!(hears(&gap, end), note, "{codes:x?} {click} {end}");
-            let mut gap = sent(codes, click);
-            gap.picture_ended(WINDOW, after(now, end - 100));
-            gap.ended(WINDOW, after(now, end));
-            assert_eq!(hears(&gap, end), note, "{codes:x?} {click} {end}");
+            for (way, ends) in WINDOW_CHANGES.iter().enumerate() {
+                let mut gap = sent();
+                ends(&mut gap, now, end);
+                let told = after(now, end + 900);
+                gap.settle(&work(7, 1920), told);
+                assert_eq!(gap.lost(Some(WINDOW), told), None, "still the old list");
+                gap.settle(&listed(7, 2, 1920), told);
+                assert_eq!(gap.lost(Some(WINDOW), told), note, "{what} {way}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_key_that_writes_or_deletes_a_character_is_text_and_no_other() {
+        let now = Instant::now();
+        for (note, codes) in [
+            // A and Z, 1 and 0, Backspace, Space, minus and slash, then the keypad with its first
+            // and last ones, the key beside the left Shift, and two of Japanese keyboards.
+            (
+                LOST,
+                &[
+                    0x04, 0x1D, 0x1E, 0x27, 0x2A, 0x2C, 0x2D, 0x38, 0x54, 0x57, 0x59, 0x63, 0x64,
+                    0x87, 0x89,
+                ][..],
+            ),
+            // Enter, Escape, Tab, Caps Lock, Num Lock, the keypad's Enter, Menu and Kana.
+            (None, &[ENTER, 0x29, 0x2B, 0x39, 0x53, 0x58, 0x65, 0x88]),
+        ] {
+            for &code in codes {
+                let mut gap = typed(&[code; 3], now);
+                INPUT_ENDS(&mut gap, now, 600);
+                assert_eq!(gap.lost(Some(WINDOW), after(now, 1100)), note, "{code:x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_key_that_stays_down_is_one_letter_however_often_it_comes() {
+        let now = Instant::now();
+        let (down, up) = (true, false);
+        let lost = |keys: &[(u32, bool)], end| {
+            let mut gap = InputGap::default();
+            for &(code, down) in keys {
+                gap.sent(&work(7, 1920), letter(code, down), now);
+            }
+            INPUT_ENDS(&mut gap, now, end);
+            gap.lost(Some(WINDOW), after(now, end + 500))
+        };
+        let held = [(0x04, down); 5];
+        assert_eq!(lost(&held, 600), None);
+        assert_eq!(lost(&held, 199), LOST, "as any key right before the end");
+        let two = [(0x04, down), (0x04, down), (0x05, down), (0x05, down)];
+        assert_eq!(lost(&two, 600), None);
+        let thrice = [(0x04, down), (0x04, up)].repeat(3);
+        assert_eq!(lost(&thrice, 600), LOST);
+        // Whoever types fast has the next key down before the last one is up.
+        let fast = [(0x04, down), (0x05, down), (0x04, up), (0x04, down)];
+        assert_eq!(lost(&fast, 600), LOST);
+    }
+
+    #[test]
+    fn what_went_to_one_window_says_nothing_about_another() {
+        let now = Instant::now();
+        let lost = |gap: &InputGap, window| gap.lost(Some(window), after(now, 1100));
+        // The person goes to the other window, or the PC brings it to the front.
+        for goes in [true, false] {
+            let mut gap = typed(&TEXT, now);
+            if goes {
+                gap.chosen(DIALOG, now);
+            }
+            gap.ended(DIALOG, after(now, 600));
+            assert_eq!(lost(&gap, DIALOG), None);
+
+            // Nor does a letter or a click from right before the end.
+            let mut gap = typed(&TEXT[..1], now);
+            gap.sent(&work(7, 1920), CLICK, now);
+            gap.sent(&work(7, 1920), A, now);
+            if goes {
+                gap.chosen(DIALOG, now);
+            }
+            gap.ended(DIALOG, after(now, 100));
+            assert_eq!(lost(&gap, DIALOG), None);
+            assert!(gap.settle(&work(8, 1920), after(now, 100)));
+        }
+        // A letter there makes no text of two from here.
+        let mut gap = typed(&TEXT[..2], now);
+        types(&mut gap, &mut work(8, 1920), &TEXT[..1], now);
+        gap.ended(DIALOG, after(now, 600));
+        assert_eq!(lost(&gap, DIALOG), None);
+        // Nightjar itself gave the input back in between.
+        let mut gap = typed(&TEXT, now);
+        gap.chosen(DIALOG, now);
+        gap.chosen(WINDOW, now);
+        gap.ended(WINDOW, after(now, 600));
+        assert_eq!(lost(&gap, WINDOW), None);
+        // A click into the same window leaves it at that.
+        let mut gap = typed(&TEXT, now);
+        gap.chosen(WINDOW, now);
+        gap.ended(WINDOW, after(now, 600));
+        assert_eq!(lost(&gap, WINDOW), LOST);
+    }
+
+    #[test]
+    fn letters_from_before_an_end_make_no_text_of_the_next_one() {
+        let now = Instant::now();
+        for ends in WINDOW_CHANGES.into_iter().chain([INPUT_ENDS]) {
+            for before in [2, 3] {
+                let mut gap = typed(&TEXT[..before], now);
+                ends(&mut gap, now, 600);
+                // Any note about them is over by then.
+                let mut work = listed(7, 2, 1920);
+                for at in [1100, 10_000] {
+                    gap.settle(&work, after(now, at));
+                }
+                let later = after(now, 20_000);
+                types(&mut gap, &mut work, &TEXT[..1], later);
+                INPUT_ENDS(&mut gap, later, 600);
+                let told = after(later, 1100);
+                gap.settle(&work, told);
+                assert_eq!(gap.lost(Some(WINDOW), told), None, "{before}");
+            }
+        }
+    }
+
+    /// The PC ends the input of a window that changes its size, and all that was typed arrived.
+    #[test]
+    fn a_window_that_comes_back_with_another_size_has_lost_no_text() {
+        let now = Instant::now();
+        for ends in WINDOW_CHANGES.into_iter().chain([INPUT_ENDS]) {
+            for (width, note) in [(1920, LOST), (1000, None)] {
+                let mut gap = typed(&TEXT, now);
+                ends(&mut gap, now, 600);
+                // The list after that changes nothing.
+                for list in [2, 3] {
+                    let at = after(now, 1100 * list);
+                    gap.settle(&listed(7, list, width), at);
+                    assert_eq!(gap.lost(Some(WINDOW), at), note, "{width}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn whoever_closes_a_dialog_after_a_while_still_hears_of_the_text_below_it() {
+        let now = Instant::now();
+        let lost = |gap: &InputGap, window, at| gap.lost(Some(window), after(now, at));
+        // The dialog comes at once, or when the note already shows for a moment.
+        for ends in WINDOW_CHANGES.into_iter().chain([INPUT_ENDS]) {
+            let mut gap = typed(&TEXT, now);
+            ends(&mut gap, now, 600);
+            gap.settle(&work(7, 1920), after(now, 1200));
+            // Enter closes it, which ends its input and its picture.
+            let mut dialog = work(8, 1920);
+            for at in [1300, 30_000] {
+                gap.settle(&dialog, after(now, at));
+                assert_eq!(lost(&gap, DIALOG, at), None);
+            }
+            types(&mut gap, &mut dialog, &[ENTER], after(now, 30_000));
+            gap.ended(DIALOG, after(now, 30_100));
+            gap.picture_ended(key(8, 1), after(now, 30_200));
+            // The person can leave Work in between, too.
+            gap.left(after(now, 30_300));
+
+            let back = listed(7, 3, 1920);
+            for (at, note) in [(31_000, LOST), (36_999, LOST), (37_000, None)] {
+                gap.settle(&back, after(now, at));
+                assert_eq!(lost(&gap, WINDOW, at), note, "{at}");
+            }
+            // That was all of it.
+            gap.settle(&dialog, after(now, 40_000));
+            gap.settle(&back, after(now, 41_000));
+            assert_eq!(lost(&gap, WINDOW, 41_000), None);
+        }
+    }
+
+    #[test]
+    fn lost_text_shows_until_the_click_that_the_window_waits_for() {
+        let now = Instant::now();
+        for clicks in [1100, 60_000] {
+            let mut gap = InputGap::default();
+            gap.ended(WINDOW, now);
+            let work = &mut work(7, 1920);
+            types(&mut gap, work, &TEXT, now);
+            gap.ended(WINDOW, after(now, 600));
+            let hears = |gap: &InputGap| gap.lost(Some(WINDOW), after(now, clicks));
+            assert!(!gap.settle(work, after(now, clicks)));
+            assert_eq!(hears(&gap), Some(LostInput::UntilClick));
+            gap.chosen(WINDOW, after(now, clicks));
+            assert_eq!(hears(&gap), None);
+            assert!(gap.settle(work, after(now, clicks)));
         }
     }
 }
