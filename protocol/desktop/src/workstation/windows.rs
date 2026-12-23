@@ -110,7 +110,6 @@ struct SdlManagedWindow {
     /// used to distinguish ordinary remote resizes from genuine local user resizes.
     last_remote_logical: (i32, i32),
     last_modal: bool,
-    last_minimized: bool,
 }
 
 /// Converts remote physical pixel bounds to SDL logical window points using pixel density.
@@ -128,7 +127,7 @@ fn logical_window_size(bounds: Rect, density: f32) -> (i32, i32) {
 }
 
 /// Decides whether `update_window` should resize the native SDL window:
-/// decoupled from `modal`/`scale_pct`/`minimized` changes and skipped when the user
+/// decoupled from `modal`/`scale_pct` changes and skipped when the user
 /// resized locally (comparing the current viewport and window size against the **previous**
 /// remote logical dimensions, never against the newly arriving remote bounds).
 fn should_resize_on_update(
@@ -546,7 +545,6 @@ impl NativeWindowBackend for SdlWindowBackend {
                 last_remote_bounds: desc.bounds,
                 last_remote_logical: initial_logical,
                 last_modal: desc.modal,
-                last_minimized: desc.minimized,
             },
         );
         if sdl_id != 0 {
@@ -563,7 +561,6 @@ impl NativeWindowBackend for SdlWindowBackend {
         let prev_bounds = managed.last_remote_bounds;
         let prev_remote_logical = managed.last_remote_logical;
         let prev_modal = managed.last_modal;
-        let prev_minimized = managed.last_minimized;
         // SAFETY: live main-thread SDL_Window owned by this backend.
         let resized_logical = unsafe {
             let density = SDL_GetWindowPixelDensity(win);
@@ -587,11 +584,7 @@ impl NativeWindowBackend for SdlWindowBackend {
             if desc.modal != prev_modal {
                 let _ = SDL_SetWindowModal(win, desc.modal);
             }
-            if desc.minimized && !prev_minimized {
-                let _ = SDL_MinimizeWindow(win);
-            } else if !desc.minimized && prev_minimized {
-                let _ = SDL_RestoreWindow(win);
-            }
+            // Only the person minimizes or maximizes a window, and the window is that already.
             next_logical
         };
         managed.last_remote_bounds = desc.bounds;
@@ -599,7 +592,6 @@ impl NativeWindowBackend for SdlWindowBackend {
             managed.last_remote_logical = logical;
         }
         managed.last_modal = desc.modal;
-        managed.last_minimized = desc.minimized;
     }
 
     fn set_parent(&mut self, handle: NativeWindowId, parent: Option<NativeWindowId>) {
@@ -931,8 +923,27 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         let focused = controller.focused();
         let mut report = ReconcileReport::default();
 
+        // With every list the PC starts new pictures for all windows and gives each a new
+        // incarnation. A window it still has stays open here: in its place and size, with its last
+        // picture until the next one.
+        for surface in &applied.surfaces {
+            let before = self
+                .surfaces
+                .keys()
+                .copied()
+                .find(|key| key.window == surface.key.window && *key != surface.key);
+            if let Some(before) = before
+                && let Some(mut managed) = self.surfaces.remove(&before)
+            {
+                managed.desc.key = surface.key;
+                managed.desc.presented_revision = None;
+                self.handle_to_surface.insert(managed.handle, surface.key);
+                self.surfaces.insert(surface.key, managed);
+            }
+        }
+
         let live_keys: BTreeSet<SurfaceKey> = applied.surfaces.iter().map(|s| s.key).collect();
-        // H1: destroy removed or re-incarnated surfaces in strict children-before-parents order,
+        // H1: destroy surfaces the PC no longer has in strict children-before-parents order,
         // releasing any renderer-owned overlay GUI textures BEFORE `SDL_DestroyRenderer`!
         let stale: Vec<SurfaceKey> = self
             .surfaces
@@ -1045,7 +1056,10 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
             }
         }
 
+        // One that was open before is not pulled to the front: a dialog may just have opened over
+        // it, or the person is in another program.
         if let Some(focus_key) = focused
+            && report.created.contains(&focus_key)
             && let Some(managed) = self.surfaces.get(&focus_key)
             && managed.desc.visible
         {
@@ -1935,6 +1949,147 @@ mod tests {
         assert_eq!(title(&manager), "Nightjar Work · Notepad");
     }
 
+    /// The PC's next list: with every list each of these windows has a new incarnation.
+    fn next_list<B: NativeWindowBackend>(
+        manager: &mut MultiWindowManager<B>,
+        controller: &mut WindowController,
+        stamp: FrameStamp,
+        revision: u64,
+        windows: &[(u64, Rect)],
+    ) -> ReconcileReport {
+        let surfaces: Vec<Surface> = windows
+            .iter()
+            .map(|&(window, bounds)| Surface {
+                key: key(window, revision),
+                kind: SurfaceKind::Application,
+                parent: None,
+                modal: false,
+                bounds,
+                scale_pct: 100,
+            })
+            .collect();
+        let focused = controller
+            .focused()
+            .and_then(|old| surfaces.iter().find(|s| s.key.window == old.window))
+            .map(|surface| surface.key);
+        let snapshot = SurfaceSnapshot {
+            stamp,
+            revision,
+            surfaces,
+            focused,
+        };
+        manager.reconcile_snapshot(controller, snapshot).unwrap()
+    }
+
+    const EDITOR: Rect = Rect {
+        x: 60,
+        y: 40,
+        width: 640,
+        height: 400,
+    };
+    const BROWSER: Rect = Rect {
+        x: 200,
+        y: 100,
+        width: 800,
+        height: 480,
+    };
+    const DIALOG: Rect = Rect {
+        x: 120,
+        y: 90,
+        width: 320,
+        height: 200,
+    };
+
+    #[test]
+    fn windows_the_pc_still_has_stay_open_while_others_come_and_go() {
+        let (mut controller, stamp) = attached_controller();
+        let mut manager = MultiWindowManager::new(FakeWindowBackend::default());
+        manager.set_presentation_mode(PresentationMode::AppWindows);
+        let mut list = |manager: &mut MultiWindowManager<_>,
+                        controller: &mut WindowController,
+                        revision,
+                        windows: &[(u64, Rect)]| {
+            next_list(manager, controller, stamp, revision, windows)
+        };
+
+        let two = [(10, EDITOR), (20, BROWSER)];
+        assert_eq!(
+            list(&mut manager, &mut controller, 1, &two).created,
+            [key(10, 1), key(20, 1)]
+        );
+        let [editor, browser] = [10, 20].map(|n| manager.handle_for(key(n, 1)).unwrap());
+        manager.focus_surface(&mut controller, key(10, 1)).unwrap();
+        manager.set_surface_title(key(10, 1), "Nightjar Work · Notepad".to_owned());
+        manager.handle_move(key(10, 1), 700, 50);
+        manager.update_local_viewport(key(10, 1), 900, 600);
+        let picture = |surface| DecodedWorkFrame {
+            surface,
+            width: 640,
+            height: 400,
+            format: 0,
+            hdr: false,
+            full_range: false,
+            colorspace: 0,
+            frame_number: 7,
+            is_idr: true,
+            pixels: DecodedWorkPixels::Rgba32 {
+                bytes: Vec::new(),
+                pitch: 0,
+            },
+        };
+        for window in [10, 20] {
+            let surface = key(window, 1);
+            assert!(manager.present_decoded_frame(surface, &picture(surface)));
+        }
+        manager.mark_presented_revision(key(10, 1), 7);
+        let raised = manager.backend().windows[&editor].focus_count;
+
+        // A dialog, or another app, opens beside them.
+        let three = [(10, EDITOR), (20, BROWSER), (30, DIALOG)];
+        let opened = list(&mut manager, &mut controller, 2, &three);
+        assert_eq!(opened.created, [key(30, 2)]);
+        assert_eq!(opened.destroyed, []);
+        assert_eq!(manager.handle_for(key(10, 2)), Some(editor));
+        assert_eq!(manager.handle_for(key(20, 2)), Some(browser));
+        assert_eq!(manager.surface_for_handle(editor), Some(key(10, 2)));
+        assert_eq!(manager.handle_for(key(10, 1)), None);
+        let window = &manager.backend().windows[&editor];
+        assert_eq!(window.presented_frames, [(640, 400, 7)], "its last picture");
+        assert_eq!(window.focus_count, raised, "not over the new window");
+        let desc = manager.descriptor(key(10, 2)).unwrap();
+        let own = ViewSize {
+            width: 900,
+            height: 600,
+        };
+        assert_eq!((desc.key, desc.view_size), (key(10, 2), own));
+        assert!(desc.focused && desc.presented_revision.is_none());
+        assert_eq!(desc.title, "Nightjar Work · Notepad");
+
+        // It closes, then the browser does.
+        let dialog = manager.handle_for(key(30, 2)).unwrap();
+        let closed = list(&mut manager, &mut controller, 3, &two);
+        assert_eq!(closed.destroyed, [key(30, 2)]);
+        let one = [(10, EDITOR)];
+        let closed = list(&mut manager, &mut controller, 4, &one);
+        assert_eq!(closed.destroyed, [key(20, 3)]);
+        assert_eq!(manager.backend().destroyed, [dialog, browser]);
+        assert_eq!(manager.handle_for(key(10, 4)), Some(editor));
+
+        // The browser is started again: the PC gives its new window another number.
+        let again = [(10, EDITOR), (21, BROWSER)];
+        let opened = list(&mut manager, &mut controller, 5, &again);
+        assert_eq!(opened.created, [key(21, 5)]);
+        assert_ne!(manager.handle_for(key(21, 5)), Some(browser));
+        assert_eq!(manager.handle_for(key(10, 5)), Some(editor));
+
+        // A PC with 8.1.0 or older numbers all windows anew with every list.
+        let anew = [(110, EDITOR), (121, BROWSER)];
+        let replaced = list(&mut manager, &mut controller, 6, &anew);
+        assert_eq!(replaced.created, [key(110, 6), key(121, 6)]);
+        assert_eq!(replaced.destroyed, [key(10, 5), key(21, 5)]);
+        assert_eq!(manager.surface_count(), 2);
+    }
+
     #[test]
     fn remote_geom_update_preserves_locally_resized_view_size() {
         let (mut controller, stamp) = attached_controller();
@@ -2162,6 +2317,37 @@ mod tests {
                 backend.update_window(window, &desc);
                 assert_eq!(place(&backend, window), (grown, 40, screen.w, 300));
             }
+        });
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    #[test]
+    fn a_window_that_was_moved_and_resized_stays_so_when_another_one_opens() {
+        on_a_dummy_screen(|_| {
+            let (mut controller, stamp) = attached_controller();
+            let mut manager = MultiWindowManager::new(SdlWindowBackend::new());
+            manager.set_presentation_mode(PresentationMode::AppWindows);
+            let two = [(10, EDITOR), (20, BROWSER)];
+            next_list(&mut manager, &mut controller, stamp, 1, &two);
+            let [editor, browser] = [10, 20].map(|n| manager.handle_for(key(n, 1)).unwrap());
+            let theirs = place(manager.backend(), browser);
+            let mine = (300, 200, 500, 300);
+            put(manager.backend(), editor, mine);
+            manager.handle_move(key(10, 1), mine.0, mine.1);
+            manager.update_local_viewport(key(10, 1), mine.2 as u32, mine.3 as u32);
+
+            // A dialog opens, and the editor's window on the PC grows meanwhile.
+            let grown = Rect {
+                width: EDITOR.width + 100,
+                ..EDITOR
+            };
+            let three = [(10, grown), (20, BROWSER), (30, DIALOG)];
+            next_list(&mut manager, &mut controller, stamp, 2, &three);
+            assert_eq!(manager.handle_for(key(10, 2)), Some(editor));
+            assert_eq!(place(manager.backend(), editor), mine);
+            assert_eq!(place(manager.backend(), browser), theirs);
+            next_list(&mut manager, &mut controller, stamp, 3, &two);
+            assert_eq!(place(manager.backend(), editor), mine);
         });
     }
 

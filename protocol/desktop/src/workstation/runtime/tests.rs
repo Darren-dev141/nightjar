@@ -1452,6 +1452,80 @@ fn loopback_multi_window_a_to_b_focus_switch_rebinds_input() {
     server_thread.join().unwrap();
 }
 
+/// Every list of the PC gives its windows a new incarnation. A PC with 8.1.0 or older gives them new
+/// numbers too, so its windows can't be told from others.
+#[test]
+fn the_window_in_use_keeps_the_input_when_another_one_opens() {
+    let (server, ticket, record, client_id) = loopback_pc();
+    let token = ticket.attachment_token.clone();
+    let generation = ticket.generation;
+    let host = std::thread::spawn(move || {
+        let is_input = |raw: &[u8]| raw.starts_with(b"RWBN") && raw.get(5) == Some(&4);
+        let mut transport = accept(server, &token, generation);
+        let lists: [&[u64]; 3] = [&[10, 20], &[10, 20, 30], &[110, 120, 130]];
+        for (list, windows) in (1..).zip(lists) {
+            let tracks: Vec<Track> = windows
+                .iter()
+                .map(|&window| Track {
+                    incarnation: list,
+                    ..sample_video_track(window, 1280, 720)
+                })
+                .collect();
+            let id = [0x40 + list as u8; 16];
+            server_accept_video_bind(&mut transport, &token, generation, id, &tracks);
+            if list < 3 {
+                assert!(is_input(&transport.receive().unwrap()));
+                accept_input(&mut transport, &token, generation, [0x50 + list as u8; 16]).unwrap();
+                assert!(transport.receive().unwrap().starts_with(b"RWST"));
+            }
+        }
+        while let Ok(raw) = transport.receive() {
+            assert!(!is_input(&raw), "input for a window nobody chose");
+        }
+    });
+
+    let mut rt = connect(ticket, &record, &client_id).unwrap();
+    let mut sink = NoopVideoSink::default();
+    let key = |window, list| SurfaceKey::new(WindowId::new(window), Incarnation::new(list));
+    let shows = |rt: &WorkSessionRuntime<_>, surface| {
+        rt.windows()
+            .descriptor(surface)
+            .is_some_and(|window| window.presented_revision.is_some())
+    };
+    drain_video_bind(&mut rt, &mut sink);
+    assert_eq!(rt.controller().focused(), None, "a choice of the person");
+    rt.handle_window_focus(key(20, 1));
+    poll_while(&mut rt, &mut sink, |rt| rt.input_surface().is_none());
+    assert_eq!(rt.input_surface(), Some(key(20, 1)));
+    let open = [10, 20].map(|window| rt.windows().handle_for(key(window, 1)));
+
+    rt.request_video_renegotiation();
+    poll_while(&mut rt, &mut sink, |rt| {
+        rt.input_surface() != Some(key(20, 2)) || !shows(rt, key(30, 2))
+    });
+    assert_eq!(rt.input_surface(), Some(key(20, 2)), "without a gesture");
+    assert!(shows(&rt, key(30, 2)));
+    assert_eq!(
+        [10, 20].map(|window| rt.windows().handle_for(key(window, 2))),
+        open
+    );
+
+    rt.request_video_renegotiation();
+    poll_while(&mut rt, &mut sink, |rt| !shows(rt, key(120, 3)));
+    for _ in 0..20 {
+        let _ = rt.poll_channels_or_teardown(&mut sink);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!([110, 120, 130].into_iter().all(|w| shows(&rt, key(w, 3))));
+    assert_eq!(rt.windows().surface_count(), 3);
+    assert_eq!(
+        (rt.controller().focused(), rt.input_surface()),
+        (None, None)
+    );
+    drop(rt);
+    host.join().unwrap();
+}
+
 #[test]
 fn host_stopped_input_waits_for_explicit_refocus_and_never_loops_on_presented_frames() {
     use std::time::Duration;

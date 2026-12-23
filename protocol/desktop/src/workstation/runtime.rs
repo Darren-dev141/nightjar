@@ -1650,6 +1650,21 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         }
     }
 
+    /// In a new layout every window has a new incarnation, and with several windows none has the
+    /// focus. The one in use before keeps it: its window here stays open, so no gesture follows.
+    fn keep_focus(&mut self, in_use: Option<SurfaceKey>) {
+        let Some(layout) = self.controller.snapshot() else {
+            return;
+        };
+        let same = in_use
+            .filter(|_| self.controller.focused().is_none())
+            .and_then(|old| layout.surfaces.iter().find(|s| s.key.window == old.window))
+            .map(|surface| surface.key);
+        if let Some(same) = same {
+            let _ = self.controller.focus_surface(same);
+        }
+    }
+
     /// Consumes a host `RWBN` kind 5/6 video reply, installs the authenticated
     /// tracks into `WindowController`, reconciles native windows (releasing overlay GUI
     /// textures BEFORE any renderer destruction, H1, and clearing all surfaces if empty),
@@ -1663,6 +1678,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         let Some(pending) = self.pending_video.take() else {
             return false;
         };
+        let in_use = self.controller.focused();
         let accept_result = {
             let Some(channels) = self.channels.as_mut() else {
                 return false;
@@ -1674,6 +1690,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         };
         match accept_result {
             Ok((video, _release_report)) => {
+                self.keep_focus(in_use);
                 self.video = Some(video);
                 self.video_revision = pending.revision;
                 self.video_retry_attempts = 0;
@@ -1733,7 +1750,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                             .input
                             .is_none_or(|key| !applied.surfaces.iter().any(|s| s.key == key))
                     {
-                        self.desired.input = applied.focused;
+                        self.desired.input = self.controller.focused();
                     }
                 } else {
                     self.media_video.clear_all(sink);
