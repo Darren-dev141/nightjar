@@ -184,6 +184,7 @@ fn run() -> i32 {
         // Legacy TVs start NDL v1 per stream, in the decoder; stereo only.
         ndl::MediaPath::Legacy => {
             logf!("legacy NDL v1 TV: H.264 up to the decoder's limit, stereo audio");
+            decoder_limit::ask_the_tv();
             false
         }
         ndl::MediaPath::Unavailable => {
@@ -193,7 +194,6 @@ fn run() -> i32 {
             false
         }
     };
-    decoder_limit::ask_the_tv();
     let mut gfx = match gfx::Gfx::new(&sdl) {
         Ok(gfx) => gfx,
         Err(e) => {

@@ -9,24 +9,25 @@
 //! LG documents H.264 at 1920x1080 and 60 fps for every model of webOS 4.0 and 4.5.
 //!
 //! The table speaks of LG's own player, not of a game stream, so above 1080p60 [`PictureWatch`]
-//! looks whether the TV really shows pictures. If it doesn't, the stream ends with the reason and
-//! the TV gets a smaller picture from then on ([`REFUSED_FILE`]).
+//! looks whether the TV really takes and shows pictures. If it doesn't, the stream ends with the
+//! reason and the TV gets a smaller picture from then on ([`REFUSED_FILE`]).
 
 use std::ffi::c_int;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use libloading::Library;
 use nightjar_core::session::VideoSetup;
 
 use crate::logf;
 
-/// `kVideoH264` and `kVideoH265` of the calculator's `resource_calculator_c.h` (LG, Apache-2.0).
+/// `kVideoH264` of the calculator's `resource_calculator_c.h` (LG, Apache-2.0).
 const H264: c_int = 1 << 1;
-const H265: c_int = 1 << 2;
 
 /// The modes this TV showed no picture in, one `3840x2160@60` per line.
 const REFUSED_FILE: &str = "decoder-refused.txt";
+/// The same since Nightjar started: a full disk takes no file.
+static REFUSED: Mutex<Vec<Mode>> = Mutex::new(Vec::new());
 
 /// The rate LG documents for 4K H.264 on every 4K model of webOS 4.5 and later, for a table that
 /// names no rate.
@@ -110,6 +111,8 @@ pub struct Limit {
     /// The table names a rate for its largest picture only; smaller ones may be faster within
     /// the same pixels per second.
     pixel_rate: u64,
+    /// The TV showed nothing at this many pixels per second in a picture above [`SAFE`].
+    black_from: u64,
 }
 
 impl Limit {
@@ -130,16 +133,28 @@ impl Limit {
             height: largest.height.max(SAFE.height),
             fps: stated.max(SAFE.fps),
             pixel_rate: budget.pixel_rate().max(SAFE.pixel_rate()),
+            black_from: u64::MAX,
         }
     }
 
-    /// Without the modes the TV showed no picture in, nor anything as demanding.
+    /// Without the modes the TV showed no picture in, nor any above [`SAFE`] that is as demanding.
+    /// A refusal above 60 fps speaks against the rate first: 1080p120 has the pixels per second
+    /// of 4K30, which the TV may well show.
     fn without(mut self, refused: &[Mode]) -> Self {
         for mode in refused.iter().filter(|mode| mode.above_safe()) {
-            let below = mode.pixel_rate().saturating_sub(1);
-            self.pixel_rate = self.pixel_rate.min(below).max(SAFE.pixel_rate());
+            if mode.fps > SAFE.fps {
+                self.fps = SAFE.fps;
+            } else {
+                self.black_from = self.black_from.min(mode.pixel_rate());
+            }
         }
         self
+    }
+
+    /// Whether the decoder has the speed for `mode`, whose size and rate are within the limit.
+    fn keeps_up_with(&self, mode: Mode) -> bool {
+        let rate = mode.pixel_rate();
+        !mode.above_safe() || (rate <= self.pixel_rate && rate < self.black_from)
     }
 
     /// Whether the decoder takes this picture size at all.
@@ -156,12 +171,12 @@ impl Limit {
         };
         for (width, height) in [(self.width, self.height), (2560, 1440)] {
             let mode = asked.shrunk_into(width.min(self.width), height.min(self.height));
-            if mode.pixel_rate() <= self.pixel_rate {
+            if self.keeps_up_with(mode) {
                 return mode;
             }
         }
         let mut mode = asked.shrunk_into(SAFE.width, SAFE.height);
-        if mode.pixel_rate() > self.pixel_rate {
+        if !self.keeps_up_with(mode) {
             mode.fps = mode.fps.min(SAFE.fps);
         }
         mode
@@ -201,17 +216,17 @@ fn calculator() -> Result<GetMaxVideoResolution, String> {
         .map_err(Clone::clone)
 }
 
-fn ask(name: &str, codec: c_int) -> Option<Mode> {
+fn ask() -> Option<Mode> {
     let get = calculator()
         .inspect_err(|e| logf!("decoder: the TV can't be asked for its limit: {e}"))
         .ok()?;
     let (mut width, mut height, mut fps) = (-1, -1, -1);
     // SAFETY: three writable ints; called from the main thread only, as the calculator sets
     // itself up without a lock.
-    let rc = unsafe { get(codec, &mut width, &mut height, &mut fps) };
+    let rc = unsafe { get(H264, &mut width, &mut height, &mut fps) };
     let answer = believable(width, height, fps);
     logf!(
-        "decoder: the TV's {name} limit is {width}x{height}@{fps} (rc={rc}){}",
+        "decoder: the TV's H.264 limit is {width}x{height}@{fps} (rc={rc}){}",
         if answer.is_some() { "" } else { ", not used" }
     );
     answer
@@ -219,10 +234,10 @@ fn ask(name: &str, codec: c_int) -> Option<Mode> {
 
 static H264_LIMIT: OnceLock<Limit> = OnceLock::new();
 
-/// Asks the TV once, at the start, and logs its answers. Newer TVs are asked for the log alone.
+/// Asks a TV on the older path once, at the start, and logs its answer. Newer TVs aren't asked:
+/// nothing there depends on it, and they needn't load one more of LG's libraries.
 pub fn ask_the_tv() {
-    H264_LIMIT.get_or_init(|| Limit::from_answer(ask("H.264", H264)));
-    ask("HEVC", H265);
+    H264_LIMIT.get_or_init(|| Limit::from_answer(ask()));
 }
 
 /// What a stream on the older path may use now. Without a way to see whether pictures appear
@@ -232,6 +247,7 @@ pub fn older_path(tells_shown_pictures: bool) -> Limit {
     answered
         .unwrap_or_else(|| Limit::from_answer(None))
         .without(&refused_in(&crate::paths::data_dir()))
+        .without(&REFUSED.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 fn refused_in(dir: &Path) -> Vec<Mode> {
@@ -242,6 +258,10 @@ fn refused_in(dir: &Path) -> Vec<Mode> {
 
 /// Remembers that the TV showed no picture in `mode`.
 pub fn refuse(mode: Mode) {
+    REFUSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(mode);
     if let Err(e) = refuse_in(&crate::paths::data_dir(), mode) {
         logf!("decoder: {REFUSED_FILE} could not be written: {e}");
     }
@@ -256,31 +276,52 @@ fn refuse_in(dir: &Path, mode: Mode) -> std::io::Result<()> {
     std::fs::write(dir.join(REFUSED_FILE), text)
 }
 
-/// Pictures the TV took over this long without showing one: the screen is black. A decoder's
+/// Pictures the TV was given over this long without showing one: the screen is black. A decoder's
 /// start takes well under a second.
 const NO_PICTURE_US: u64 = 5_000_000;
 /// A still desktop sends few pictures; too few to judge by.
 const ENOUGH_PICTURES: u32 = 30;
 
-/// Whether the TV shows the pictures it takes.
+/// What a picture given to the TV says about its screen.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Screen {
+    /// Nothing new, or too early to tell.
+    Unchanged,
+    /// The TV has reported a picture, so many microseconds after it was given the first one.
+    Lit(u64),
+    /// It has stayed black for too long.
+    Black,
+}
+
+/// Whether the TV shows the pictures it is given.
 #[derive(Default)]
 pub struct PictureWatch {
     since_us: Option<u64>,
-    taken: u32,
-    seen: bool,
+    given: u32,
+    any_taken: bool,
+    settled: bool,
 }
 
 impl PictureWatch {
-    /// The TV took a picture at `now_us`; `shows` says whether it has shown one yet. True once
-    /// the screen has stayed black for too long.
-    pub fn stays_black(&mut self, shows: bool, now_us: u64) -> bool {
-        self.seen |= shows;
-        if self.seen {
-            return false;
+    /// The TV was given a picture at `now_us` and took or refused it. `shows` says whether it has
+    /// reported one yet, `None` where it can't: then every picture it takes counts as shown.
+    pub fn given(&mut self, taken: bool, shows: Option<bool>, now_us: u64) -> Screen {
+        if self.settled {
+            return Screen::Unchanged;
         }
-        self.taken = self.taken.saturating_add(1);
-        let since = *self.since_us.get_or_insert(now_us);
-        self.taken >= ENOUGH_PICTURES && now_us.saturating_sub(since) >= NO_PICTURE_US
+        self.any_taken |= taken;
+        self.given = self.given.saturating_add(1);
+        let waited = now_us.saturating_sub(*self.since_us.get_or_insert(now_us));
+        if self.any_taken && shows != Some(false) {
+            self.settled = true;
+            return shows.map_or(Screen::Unchanged, |_| Screen::Lit(waited));
+        }
+        let enough = !self.any_taken || self.given >= ENOUGH_PICTURES;
+        if enough && waited >= NO_PICTURE_US {
+            Screen::Black
+        } else {
+            Screen::Unchanged
+        }
     }
 }
 
@@ -381,20 +422,118 @@ mod tests {
         std::fs::remove_dir_all(&dir).expect("removed");
     }
 
+    /// Whatever somebody chose, starting again after each black picture ends at 1080p60 or below.
+    #[test]
+    fn a_tv_that_shows_nothing_large_soon_gets_a_picture_every_tv_shows() {
+        let answers = [
+            Some(mode(3840, 2160, 60)),
+            Some(mode(3840, 2160, 30)),
+            Some(mode(4096, 2304, 0)),
+            Some(mode(3840, 2160, 120)),
+            Some(mode(1920, 1080, 120)),
+            Some(mode(2560, 1440, 60)),
+            None,
+        ];
+        let sizes = [
+            (7680, 4320),
+            (3840, 2160),
+            (3840, 1600),
+            (3440, 1440),
+            (2560, 1440),
+            (2560, 1080),
+            (1920, 1200),
+            (1080, 1920),
+            (1920, 1080),
+            (1280, 720),
+        ];
+        for answer in answers {
+            for (width, height) in sizes {
+                for fps in [24, 30, 60, 90, 120] {
+                    let asked = mode(width, height, fps);
+                    let mut refused = Vec::new();
+                    loop {
+                        let limit = Limit::from_answer(answer).without(&refused);
+                        let next = limit.fit(asked);
+                        assert_eq!(limit.fit(next), next, "a second pass changes nothing");
+                        if !next.above_safe() {
+                            break;
+                        }
+                        assert!(!refused.contains(&next), "{next} again after {refused:?}");
+                        refused.push(next);
+                        assert!(refused.len() <= 3, "{asked} with {answer:?}: {refused:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_mode_rules_out_what_is_as_demanding_and_nothing_else() {
+        let uhd60 = Limit::from_answer(Some(mode(3840, 2160, 60)));
+        let slow = uhd60.without(&[mode(2560, 1440, 30)]);
+        assert_eq!(fitted(slow, 2560, 1440, 30), (1920, 1080, 30));
+        assert_eq!(fitted(slow, 3840, 2160, 30), (1920, 1080, 30));
+        assert_eq!(fitted(slow, 3840, 2160, 24), (2560, 1440, 24));
+        assert_eq!(fitted(slow, 1920, 1080, 60), (1920, 1080, 60));
+        // Black at 120 fps: the size may still do at 60.
+        let fast = Limit::from_answer(Some(mode(3840, 2160, 120)));
+        let fast = fast.without(&[mode(1920, 1080, 120)]);
+        assert_eq!(fitted(fast, 1920, 1080, 120), (1920, 1080, 60));
+        assert_eq!(fitted(fast, 3840, 2160, 60), (3840, 2160, 60));
+    }
+
     #[test]
     fn a_black_screen_is_noticed_and_a_slow_start_is_not() {
-        let mut black = PictureWatch::default();
         let at = |frame: u64| 1_000 + frame * 16_667;
-        assert!((0..300).all(|frame| !black.stays_black(false, at(frame))));
-        assert!(black.stays_black(false, at(301)));
+        let mut black = PictureWatch::default();
+        for frame in 0..300 {
+            assert_eq!(black.given(true, Some(false), at(frame)), Screen::Unchanged);
+        }
+        assert_eq!(black.given(true, Some(false), at(301)), Screen::Black);
         // The first picture after a second settles it for the whole stream.
         let mut slow = PictureWatch::default();
-        assert!((0..60).all(|frame| !slow.stays_black(false, at(frame))));
-        assert!(!slow.stays_black(true, at(60)));
-        assert!((61..2_000).all(|frame| !slow.stays_black(false, at(frame))));
+        for frame in 0..60 {
+            assert_eq!(slow.given(true, Some(false), at(frame)), Screen::Unchanged);
+        }
+        assert_eq!(
+            slow.given(true, Some(true), at(60)),
+            Screen::Lit(60 * 16_667)
+        );
+        for frame in 61..2_000 {
+            assert_eq!(slow.given(false, Some(false), at(frame)), Screen::Unchanged);
+        }
         // Few pictures of a still desktop prove nothing yet.
         let mut still = PictureWatch::default();
-        assert!((0..29).all(|frame| !still.stays_black(false, frame * 1_000_000)));
-        assert!(still.stays_black(false, 29_000_000));
+        for second in 0..29 {
+            let now = second * 1_000_000;
+            assert_eq!(still.given(true, Some(false), now), Screen::Unchanged);
+        }
+        assert_eq!(still.given(true, Some(false), 29_000_000), Screen::Black);
+    }
+
+    #[test]
+    fn a_tv_that_refuses_every_picture_has_a_black_screen_too() {
+        // Whether it could report a picture or not.
+        for shows in [Some(false), None] {
+            let mut watch = PictureWatch::default();
+            assert_eq!(watch.given(false, shows, 0), Screen::Unchanged);
+            assert_eq!(watch.given(false, shows, 4_900_000), Screen::Unchanged);
+            assert_eq!(watch.given(false, shows, 5_000_000), Screen::Black);
+        }
+        // One it takes counts where nothing can be reported, and says nothing where it can.
+        let mut silent = PictureWatch::default();
+        assert_eq!(silent.given(false, None, 0), Screen::Unchanged);
+        assert_eq!(silent.given(true, None, 4_000_000), Screen::Unchanged);
+        assert_eq!(silent.given(false, None, 9_000_000), Screen::Unchanged);
+        let mut one_taken = PictureWatch::default();
+        assert_eq!(one_taken.given(true, Some(false), 0), Screen::Unchanged);
+        for picture in 1..29 {
+            let now = 5_000_000 + picture;
+            assert_eq!(one_taken.given(false, Some(false), now), Screen::Unchanged);
+        }
+        assert_eq!(
+            one_taken.given(false, Some(false), 6_000_000),
+            Screen::Black
+        );
     }
 }

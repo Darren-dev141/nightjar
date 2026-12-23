@@ -32,7 +32,7 @@ LG's 4K TVs from 2018 and 2019 differ in what their decoder takes: 4K at 60 fps 
 - **Native and Automatic** stay at up to 1080p and 60 fps, which every one of these TVs plays.
 - **For 4K**, choose the resolution and frame rate in **Settings**. If the TV can't have both, Nightjar keeps the frame rate and makes the picture smaller: 4K at 60 fps then becomes 1440p at 60 fps. A message at the start says what the stream uses. A picture above 1080p gets at most 50 Mbps, the most LG names for these TVs.
 - **If the TV doesn't answer**, 1080p at 60 fps is the limit.
-- **If the screen stays black** above 1080p at 60 fps, Nightjar ends the stream after about five seconds and says so. From then on it uses a smaller picture on this TV. To try the larger one again, delete `decoder-refused.txt` in [Nightjar's data folder](#troubleshooting).
+- **If the TV shows no picture** above 1080p at 60 fps, Nightjar ends the stream after about five seconds and says so. From then on it uses a smaller picture on this TV. To try the larger one again, close Nightjar and delete `decoder-refused.txt` in [Nightjar's data folder](#troubleshooting).
 - **If 4K stutters**, go back to 1080p: a TV can take more pictures than it shows in time.
 - HEVC, AV1, HDR and surround sound need webOS 5 or later.
 

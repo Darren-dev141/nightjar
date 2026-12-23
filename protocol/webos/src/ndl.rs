@@ -11,7 +11,7 @@
 //! TV with v2 never takes the legacy path.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use libloading::Library;
@@ -952,11 +952,12 @@ extern "C" fn resource_released(_: *const c_char) {
     RESOURCE_RELEASED.store(true, Ordering::Release);
 }
 
-/// The last stream (its ownership token) the TV reported a picture of.
-static SHOWN_OWNER: AtomicU64 = AtomicU64::new(0);
+/// The last stream (its ownership token) the TV reported a picture of. Only the number's lower half
+/// counts, as in SS4S's callback.
+static SHOWN_OWNER: AtomicU32 = AtomicU32::new(0);
 
 extern "C" fn picture_shown(owner: u64) {
-    SHOWN_OWNER.store(owner, Ordering::Release);
+    SHOWN_OWNER.store(owner as u32, Ordering::Release);
 }
 
 impl LegacyNdl {
@@ -1022,9 +1023,19 @@ impl LegacyNdl {
         self.reports.is_some()
     }
 
-    /// Whether the TV has reported a picture of `owner`'s stream, opened with `report`.
-    pub fn shows_pictures(&self, owner: u64) -> bool {
-        SHOWN_OWNER.load(Ordering::Acquire) == owner
+    /// Whether the TV has reported a picture of `owner`'s stream; `None` if the stream was opened
+    /// without `report` or the TV refused to report.
+    pub fn shows_pictures(&self, owner: u64) -> Option<bool> {
+        let reporting = self.lock().reporting;
+        reporting.then(|| SHOWN_OWNER.load(Ordering::Acquire) == owner as u32)
+    }
+
+    /// Whether the TV opens a 1080p picture. Asked after it refused a larger one: if it opens
+    /// neither, the size was not the reason.
+    pub fn opens_1080p(&self, app_id: &str) -> bool {
+        self.open_video(app_id, 1920, 1080, (0, 0, 1920, 1080), false)
+            .inspect(|&owner| self.close_video_if_owner(owner))
+            .is_ok()
     }
 
     /// Starts NDL v1 and opens the video plane for a picture of this size, drawn in `area`
@@ -1073,9 +1084,10 @@ impl LegacyNdl {
             // SAFETY: a plain callback that only stores a number; NDL v1 wants it after the open.
             state.reporting = unsafe { (reports.set_callback)(Some(picture_shown)) } == 0;
             if !state.reporting {
-                logf!("ndl v1: DirectVideoSetCallback: {}", self.error());
-                // Without reports nothing speaks against the picture.
-                picture_shown(owner);
+                logf!(
+                    "ndl v1: DirectVideoSetCallback: {}; the TV can't say what it shows",
+                    self.error()
+                );
             }
         }
         let (x, y, w, h) = area;
@@ -1140,7 +1152,7 @@ impl LegacyNdl {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 
     pub static LOAD_CALLS: AtomicUsize = AtomicUsize::new(0);
     pub static LAST_AUDIO_TYPE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
@@ -1234,6 +1246,59 @@ pub(crate) mod test_support {
         // SAFETY: `out` points to a valid `c_int`.
         unsafe { *out = 2 };
         0
+    }
+
+    /// The widest picture the fake older TV opens; 0 opens none.
+    pub static LEGACY_OPENS: AtomicI32 = AtomicI32::new(0);
+    pub static LEGACY_PLAY_FAIL: AtomicBool = AtomicBool::new(false);
+
+    unsafe extern "C" fn legacy_init(
+        _: *const c_char,
+        _: Option<extern "C" fn(*const c_char)>,
+    ) -> c_int {
+        0
+    }
+    unsafe extern "C" fn legacy_open(info: *mut LegacyVideoInfo) -> c_int {
+        // SAFETY: `info` is a live `LegacyVideoInfo` passed by `LegacyNdl::open_video`.
+        let width = unsafe { (*info).width };
+        -c_int::from(width > LEGACY_OPENS.load(Ordering::SeqCst))
+    }
+    unsafe extern "C" fn legacy_close() -> c_int {
+        0
+    }
+    unsafe extern "C" fn legacy_area(_: c_int, _: c_int, _: c_int, _: c_int) -> c_int {
+        0
+    }
+    unsafe extern "C" fn legacy_play(_: *mut c_void, _: u32) -> c_int {
+        -c_int::from(LEGACY_PLAY_FAIL.load(Ordering::SeqCst))
+    }
+    unsafe extern "C" fn legacy_set_callback(_: Option<extern "C" fn(u64)>) -> c_int {
+        0
+    }
+    unsafe extern "C" fn legacy_reported_play(_: *const c_void, _: u32, _: u64) -> c_int {
+        -c_int::from(LEGACY_PLAY_FAIL.load(Ordering::SeqCst))
+    }
+
+    /// An older TV that opens pictures up to [`LEGACY_OPENS`] wide and reports none of them.
+    pub fn fake_legacy(opens: i32) -> LegacyNdl {
+        LEGACY_OPENS.store(opens, Ordering::SeqCst);
+        LEGACY_PLAY_FAIL.store(false, Ordering::SeqCst);
+        LegacyNdl {
+            _lib: None,
+            init: legacy_init,
+            quit: fake_quit,
+            get_error: fake_get_error,
+            set_app_state: None,
+            video_open: legacy_open,
+            video_close: legacy_close,
+            video_set_area: legacy_area,
+            video_play: legacy_play,
+            reports: Some(PictureReports {
+                set_callback: legacy_set_callback,
+                play: legacy_reported_play,
+            }),
+            state: Mutex::new(LegacyState::default()),
+        }
     }
 
     pub fn fake_ndl() -> Ndl {
@@ -1776,22 +1841,25 @@ mod tests {
         let third = legacy
             .open_video("app", 3840, 2160, (0, 0, 1920, 1080), true)
             .unwrap();
-        assert!(!legacy.shows_pictures(third));
+        assert_eq!(legacy.shows_pictures(third), Some(false));
         assert!(legacy.play_video(third, &[1]).is_ok());
-        assert!(legacy.shows_pictures(third));
+        assert_eq!(legacy.shows_pictures(third), Some(true));
         assert_eq!(PLAY_CALLS.load(Ordering::SeqCst), 1);
         assert_eq!(REPORTED_PLAY_CALLS.load(Ordering::SeqCst), 1);
         let fourth = legacy
             .open_video("app", 3840, 2160, (0, 0, 1920, 1080), true)
             .unwrap();
-        assert!(!legacy.shows_pictures(fourth));
+        assert_eq!(legacy.shows_pictures(fourth), Some(false));
+        // Only the lower half of the number that comes back counts.
+        picture_shown(0xFFFF_FFFF_0000_0000 | fourth);
+        assert_eq!(legacy.shows_pictures(fourth), Some(true));
 
-        // A TV that refuses the callback says nothing against the picture, and plays it plainly.
+        // A TV that refuses the callback can't say what it shows, and plays the picture plainly.
         legacy.reports.as_mut().unwrap().set_callback = no_set_callback;
         let fifth = legacy
             .open_video("app", 3840, 2160, (0, 0, 1920, 1080), true)
             .unwrap();
-        assert!(legacy.shows_pictures(fifth));
+        assert_eq!(legacy.shows_pictures(fifth), None);
         assert!(legacy.play_video(fifth, &[1]).is_ok());
         assert_eq!(PLAY_CALLS.load(Ordering::SeqCst), 2);
         legacy.close_video();
