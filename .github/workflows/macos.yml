@@ -95,7 +95,7 @@ jobs:
         id: media-cache
         with:
           path: &media-path protocol/target/macos-native/${{ env.MEDIA_ARCH }}-*/prefix
-          key: macos-media-${{ env.MEDIA_ARCH }}-regular-${{ hashFiles('protocol/desktop-media/macos-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/event-wakeup-race.patch', 'protocol/vendor/sdl3-src/patches/display-hdr-state.patch', 'protocol/vendor/sdl3-src/patches/texture-headroom.patch') }}
+          key: macos-media-${{ env.MEDIA_ARCH }}-regular-${{ hashFiles('protocol/desktop-media/macos-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/event-wakeup-race.patch', 'protocol/vendor/sdl3-src/patches/display-hdr-state.patch', 'protocol/vendor/sdl3-src/patches/texture-headroom.patch', 'protocol/vendor/sdl3-src/patches/gamesir-hid.patch') }}
       # On Apple silicon the Universal job does this, next to the bundle it builds anyway: tests unwind and
       # an app aborts on a panic, so here it compiled all 235 dependencies a second time, for 6 minutes.
       - name: Build the application and verify a relocated copy
@@ -165,7 +165,7 @@ jobs:
         id: metal-cache
         with:
           path: &metal-path protocol/target/macos-native/arm64-*/prefix
-          key: macos-media-arm64-metal-${{ hashFiles('protocol/desktop-media/macos-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/event-wakeup-race.patch', 'protocol/vendor/sdl3-src/patches/display-hdr-state.patch', 'protocol/vendor/sdl3-src/patches/texture-headroom.patch', 'protocol/vendor/sdl3-src/patches/metal-gpu-textures.patch', 'protocol/desktop-media/pyrowave-sdk.pin') }}
+          key: macos-media-arm64-metal-${{ hashFiles('protocol/desktop-media/macos-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/event-wakeup-race.patch', 'protocol/vendor/sdl3-src/patches/display-hdr-state.patch', 'protocol/vendor/sdl3-src/patches/texture-headroom.patch', 'protocol/vendor/sdl3-src/patches/gamesir-hid.patch', 'protocol/vendor/sdl3-src/patches/metal-gpu-textures.patch', 'protocol/desktop-media/pyrowave-sdk.pin') }}
       - name: Package the native Metal PyroWave decoder
         run: |
           python3 desktop/package-macos.py --debug --pyrowave-metal
@@ -201,7 +201,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *metal-path
-          key: macos-media-arm64-regular-${{ hashFiles('protocol/desktop-media/macos-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/event-wakeup-race.patch', 'protocol/vendor/sdl3-src/patches/display-hdr-state.patch', 'protocol/vendor/sdl3-src/patches/texture-headroom.patch') }}
+          key: macos-media-arm64-regular-${{ hashFiles('protocol/desktop-media/macos-deps.sh', 'protocol/desktop-media/ffmpeg-patches/macos/*.patch', 'protocol/vendor/sdl3-src/patches/metal-command-queue.patch', 'protocol/vendor/sdl3-src/patches/event-wakeup-race.patch', 'protocol/vendor/sdl3-src/patches/display-hdr-state.patch', 'protocol/vendor/sdl3-src/patches/texture-headroom.patch', 'protocol/vendor/sdl3-src/patches/gamesir-hid.patch') }}
       - name: Build the application and verify a relocated copy
         run: |
           python3 desktop/package-macos.py --debug

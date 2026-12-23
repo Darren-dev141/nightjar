@@ -4,3 +4,5 @@
 KERNEL=="hidraw*", ATTRS{idVendor}=="28de", ATTRS{idProduct}=="1302", MODE="0660", GROUP="input", TAG+="uaccess"
 KERNEL=="hidraw*", KERNELS=="*:28DE:1303.*", MODE="0660", GROUP="input", TAG+="uaccess"
 KERNEL=="hidraw*", ATTRS{idVendor}=="28de", ATTRS{idProduct}=="1304", MODE="0660", GROUP="input", TAG+="uaccess"
+# The GameSir G7 Pro 8K in its HID mode: SDL's driver reads its gyro and extra buttons there.
+KERNEL=="hidraw*", ATTRS{idVendor}=="3537", ATTRS{idProduct}=="10b8", MODE="0660", GROUP="input", TAG+="uaccess"

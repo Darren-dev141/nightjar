@@ -58,16 +58,27 @@ fn copy_tree(from: &Path, to: &Path, top: bool) {
     }
 }
 
-/// Applies the unified diff `patch` to the tree at `root` (paths after `a/` and `b/`) and returns
-/// how many files and hunks it changed. A patch that changes nothing is an error.
+/// Applies the unified diff `patch` to the tree at `root` (paths after `a/` and `b/`; `--- /dev/null`
+/// makes a new file) and returns how many files and hunks it changed. A patch that changes nothing
+/// is an error, and so is a new file that is there already.
 fn apply(root: &Path, patch: &str) -> Result<(usize, usize), String> {
     let (mut files, mut hunks) = (0, 0);
     let mut lines = patch.lines().peekable();
+    let mut new_file = false;
     while let Some(line) = lines.next() {
+        if let Some(source) = line.strip_prefix("--- ") {
+            new_file = source.trim_end() == "/dev/null";
+        }
         let Some(target) = line.strip_prefix("+++ ") else { continue };
         let path = target.strip_prefix("b/").ok_or_else(|| format!("`{line}`: the paths need the a/ and b/ prefixes (diff -u with a/ and b/, not --no-prefix)"))?;
         let file = root.join(path.trim_end());
-        let text = fs::read_to_string(&file).map_err(|e| format!("{path}: {e}"))?;
+        let text = if !new_file {
+            fs::read_to_string(&file).map_err(|e| format!("{path}: {e}"))?
+        } else if file.exists() {
+            return Err(format!("{path}: the patch makes this file, but it is there already"));
+        } else {
+            String::new()
+        };
         let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
         let mut content: Vec<String> = text.lines().map(str::to_owned).collect();
         let (mut cursor, mut file_hunks) = (0, 0);
@@ -126,6 +137,17 @@ mod tests {
         let patch = "--- a/src/a.c\n+++ b/src/a.c\n@@ -1,3 +1,3 @@\n one\n-two\n+2\n three\n";
         assert_eq!(apply(&root, patch), Ok((1, 1)));
         assert_eq!(fs::read_to_string(root.join("src/a.c")).unwrap(), "one\n2\nthree\n");
+    }
+
+    #[test]
+    fn a_patch_makes_a_new_file_once() {
+        let root = tree("new");
+        let patch = "--- /dev/null\n+++ b/src/b.c\n@@ -0,0 +1,2 @@\n+one\n+two\n--- a/src/a.c\n+++ b/src/a.c\n@@ -1,3 +1,3 @@\n one\n-two\n+2\n three\n";
+        assert_eq!(apply(&root, patch), Ok((2, 2)));
+        assert_eq!(fs::read_to_string(root.join("src/b.c")).unwrap(), "one\ntwo\n");
+        assert_eq!(fs::read_to_string(root.join("src/a.c")).unwrap(), "one\n2\nthree\n");
+        let error = apply(&root, patch).unwrap_err();
+        assert!(error.contains("there already"), "{error}");
     }
 
     #[test]

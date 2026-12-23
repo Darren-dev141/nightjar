@@ -144,6 +144,14 @@ KERNEL=="hidraw*", ATTRS{idVendor}=="28de", ATTRS{idProduct}=="1304", MODE="0660
 
 Then run `sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw --action=change` (or replug the controller or puck). Without access, Nightjar shows a notice naming the `/dev/hidraw*` device instead of silently leaving the controller in lizard mode.
 
+Nightjar for Linux and macOS also reads the **GameSir G7 Pro 8K** in its HID mode (`3537:10b8`), with gyro, back buttons and share button. On Linux this needs the same permission. The `.deb` and `.rpm` packages bring the rule along. For the AppImage, tarball or Flatpak, add this line to the same file and run the command above:
+
+```udev
+KERNEL=="hidraw*", ATTRS{idVendor}=="3537", ATTRS{idProduct}=="10b8", MODE="0660", GROUP="input", TAG+="uaccess"
+```
+
+Without the permission, Nightjar's log says `No access to controller 3537:10b8`. For each controller that connects, the log also has a line with its name, USB number and type, and whether it comes through Steam Input.
+
 ### Switch Pro over USB
 
 Android reads a Switch Pro Controller through its own input path; what that path offers for motion, rumble and the Capture button depends on the device and Android version. Nightjar's USB driver provides all of them on every device:

@@ -123,6 +123,15 @@ either (libsdl-org/SDL issue 10876; pull request 14157 adds no Vulkan path).
   there) and about 2.5 times too bright on Mesa's scRGB swapchain, where 1.0 already is the
   reference white. `handheld::renderer_sdr_white` says which output gets which. Check it again
   when upstream SDL changes what the Wayland backend reports (its `main` sets 1.0 there).
+- `patches/gamesir-hid.patch` (Linux via `build.rs` and macOS via `desktop-media/macos-deps.sh`;
+  dated 2026-12-24) is SDL's own driver for the GameSir G7 Pro 8K in its HID mode (`3537:10b8`),
+  `src/joystick/hidapi/SDL_hidapi_gamesir.c` of SDL's `main` at commit `1c9049e0e`, by Sam Lantinga,
+  chenzw, walle and XRenWu. It reads the buttons, the four back buttons, the share button, the
+  sticks and triggers and the gyro, and sends rumble. SDL 3.4.20 has no gamepad layout for that mode
+  on Linux. Unlike `main`, `SDL_IsJoystickGameSirController` names this one controller only, so the
+  G7 Pro over Bluetooth and the Tarantula 8K keep what SDL 3.4.20 does with them. The driver needs
+  the controller's `/dev/hidraw*` node; the patch also logs, for every controller with a driver of
+  SDL's, when that node cannot be opened. Drop the patch with SDL 3.6, whose driver this is.
 - `patches/texture-headroom.patch` (Linux via `build.rs` and macOS via `desktop-media/macos-deps.sh`)
   makes a draw read the texture's `SDL_PROP_TEXTURE_HDR_HEADROOM_FLOAT` again, so SDL's own tone map
   follows the peak of each HDR10+ picture. SDL 3.4.20 reads the headroom once, as it makes the
