@@ -3,6 +3,7 @@ package com.limelight.ui;
 import android.content.Context;
 import android.graphics.Rect;
 import android.util.AttributeSet;
+import android.view.View;
 import android.widget.ScrollView;
 
 import java.util.function.IntConsumer;
@@ -62,6 +63,20 @@ public final class PageScroll extends ScrollView {
     protected void onScrollChanged(int l, int t, int oldl, int oldt) {
         super.onScrollChanged(l, t, oldl, oldt);
         if (listener != null) listener.accept(Math.max(0, t));
+    }
+
+    /**
+     * Down leads to what lies below. While the page scrolls on to its foot, the last control keeps the focus and goes out at the top. It
+     * then stands higher than the page's head, and Android took the way back up there for what comes next: Down jumped to the top.
+     */
+    @Override
+    public View focusSearch(View focused, int direction) {
+        View next = super.focusSearch(focused, direction);
+        if (direction != FOCUS_DOWN || focused == this || next == null || SubPageFocus.within(this, next)) return next;
+        int[] page = new int[2], found = new int[2];
+        getLocationInWindow(page);
+        next.getLocationInWindow(found);
+        return found[1] + next.getHeight() > page[1] + over ? next : super.focusSearch(this, direction);
     }
 
     @Override

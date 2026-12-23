@@ -58,7 +58,7 @@ public final class SubPageFocus {
         }
     }
 
-    private static boolean within(View ancestor, View view) {
+    static boolean within(View ancestor, View view) {
         for (View v = view; v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
             if (v == ancestor) return true;
         }
