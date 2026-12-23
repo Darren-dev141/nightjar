@@ -34,6 +34,9 @@ pub enum LocalInput {
     },
     Pointer {
         surface: SurfaceKey,
+        /// The window's size on the PC in the picture that the person sees. When the window changes
+        /// its size, the picture before stays until the first new one comes.
+        seen: ViewSize,
         view: ViewSize,
         x: f32,
         y: f32,
@@ -59,6 +62,13 @@ impl LocalInput {
             } => Some(Press::Click),
             _ => None,
         }
+    }
+
+    /// Whether this is a click on a picture of another size than the window has now. Everything in
+    /// it can be elsewhere.
+    fn is_misplaced(&self, now: Option<ViewSize>) -> bool {
+        let clicks = self.press() == Some(Press::Click);
+        matches!(self, Self::Pointer { seen, .. } if clicks && Some(*seen) != now)
     }
 
     fn is_move(&self) -> bool {
@@ -104,16 +114,17 @@ pub struct InputGap {
     waiting: Vec<LocalInput>,
     /// When the first key or click of it was pressed.
     since: Option<Instant>,
-    /// How large the window was at the clicks.
-    clicked_on: Option<(u32, u32)>,
     /// When the last letter and the last click went to the PC.
     typed: Option<Instant>,
     clicked: Option<Instant>,
     loss: Option<Loss>,
 }
 
-fn size(surface: &Surface) -> (u32, u32) {
-    (surface.bounds.width, surface.bounds.height)
+fn size(surface: &Surface) -> ViewSize {
+    ViewSize {
+        width: surface.bounds.width,
+        height: surface.bounds.height,
+    }
 }
 
 impl InputGap {
@@ -223,13 +234,7 @@ impl InputGap {
         let window = surface.key.window;
         let press = input.press();
         let clicks = press == Some(Press::Click);
-        if self.window.is_some_and(|before| before != window)
-            || self.waiting.len() == MOST
-            || clicks
-                && self
-                    .clicked_on
-                    .is_some_and(|before| before != size(surface))
-        {
+        if self.window.is_some_and(|before| before != window) || self.waiting.len() == MOST {
             self.drop_waiting(now);
         }
         if self.waits_for_a_click(window) {
@@ -241,7 +246,8 @@ impl InputGap {
         }
         if matches!(input, LocalInput::Pointer { .. }) && !clicks {
             // Without its click neither a drag nor a release means anything.
-            if self.clicked_on.is_none() {
+            let click = Some(Press::Click);
+            if !self.waiting.iter().any(|input| input.press() == click) {
                 return;
             }
             if input.is_move()
@@ -254,9 +260,6 @@ impl InputGap {
         self.window = Some(window);
         if press.is_some() {
             self.since.get_or_insert(now);
-        }
-        if clicks {
-            self.clicked_on = Some(size(surface));
         }
         self.waiting.push(input);
     }
@@ -278,7 +281,10 @@ impl InputGap {
         let late = |at: Instant, span| now.saturating_duration_since(at) >= span;
         if self.since.is_some_and(|at| late(at, WAITS))
             || self.window.is_some() && self.window != window
-            || self.clicked_on.is_some() && self.clicked_on != in_use.map(size)
+            || self
+                .waiting
+                .iter()
+                .any(|input| input.is_misplaced(in_use.map(size)))
         {
             self.drop_waiting(now);
         }
@@ -294,7 +300,6 @@ impl InputGap {
         self.back = None;
         self.window = None;
         self.since = None;
-        self.clicked_on = None;
         let mut waited = std::mem::take(&mut self.waiting);
         for input in &mut waited {
             // The list since the click has given the window another key.
@@ -336,7 +341,6 @@ impl InputGap {
         let lost = self.waiting.iter().filter_map(LocalInput::press).max();
         self.waiting.clear();
         self.since = None;
-        self.clicked_on = None;
         let window = self.window.take();
         if lost.is_some() {
             self.lose(now);
@@ -377,6 +381,7 @@ impl WindowController {
                 x,
                 y,
                 action,
+                ..
             } => self.queue_pointer(surface, view, x, y, action),
         }
     }
@@ -425,6 +430,7 @@ mod tests {
     const fn mouse_in(list: u64, x: f32, action: PointerAction) -> LocalInput {
         LocalInput::Pointer {
             surface: SurfaceKey::new(WINDOW, Incarnation::new(list)),
+            seen: VIEW,
             view: VIEW,
             x,
             y: 5.0,
@@ -432,8 +438,23 @@ mod tests {
         }
     }
 
+    /// A click on a picture of the window when it was so wide.
+    const fn click_on(width: u32) -> LocalInput {
+        LocalInput::Pointer {
+            surface: SurfaceKey::new(WINDOW, Incarnation::new(1)),
+            seen: ViewSize {
+                width,
+                height: VIEW.height,
+            },
+            view: VIEW,
+            x: 5.0,
+            y: 5.0,
+            action: PointerAction::Down(1),
+        }
+    }
+
     const A: LocalInput = letter(0x04, true);
-    const CLICK: LocalInput = mouse(5.0, PointerAction::Down(1));
+    const CLICK: LocalInput = click_on(VIEW.width);
     const WINDOW: WindowId = WindowId::new(7);
 
     fn after(at: Instant, millis: u64) -> Instant {
@@ -446,6 +467,7 @@ mod tests {
         let (before, mut gap, now) = (work(7, 1920), InputGap::default(), Instant::now());
         let elsewhere = LocalInput::Pointer {
             surface: key(8, 1),
+            seen: VIEW,
             view: VIEW,
             x: 5.0,
             y: 5.0,
@@ -522,9 +544,10 @@ mod tests {
     fn after_a_lost_click_nothing_arrives_until_the_next_one() {
         let now = Instant::now();
         let late = after(now, 3000);
-        // It waited too long, or the window has another size with the next list.
-        for (width, at) in [(1920, late), (1000, now)] {
-            let (before, work) = (work(7, 1920), work(7, width));
+        // It waited too long, or the window has another size with the next list. That list can also
+        // be there already, while the old picture still shows.
+        for (before, width, at) in [(1920, 1920, late), (1920, 1000, now), (1000, 1000, now)] {
+            let (before, work) = (work(7, before), work(7, width));
             let mut gap = InputGap::default();
             gap.keep(&before, CLICK, now);
             gap.keep(&before, A, now);
@@ -543,11 +566,11 @@ mod tests {
             );
             gap.chosen(WINDOW, after(at, 60_000));
             assert!(gap.settle(&work, after(at, 60_000)), "as after Alt+Tab");
-            gap.keep(&work, CLICK, after(at, 60_000));
+            gap.keep(&work, click_on(width), after(at, 60_000));
             gap.keep(&work, A, after(at, 60_000));
             assert_eq!(hears(&gap, after(at, 60_000)), None);
             assert!(gap.settle(&work, after(at, 60_100)));
-            assert!(gap.arrived(&work) == [CLICK, A]);
+            assert!(gap.arrived(&work) == [click_on(width), A]);
         }
     }
 

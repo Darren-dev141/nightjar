@@ -45,11 +45,11 @@ struct Work {
 fn run_pc(
     mut transport: ServerTransport,
     (token, generation): (&str, u64),
-    lists: &[&[u64]],
+    lists: Vec<Vec<Track>>,
     told: &Receiver<Tell>,
     got: &Sender<Got>,
 ) {
-    let mut lists = (1..).zip(lists);
+    let mut lists = (0x11..).zip(lists);
     let (mut input, mut inputs, mut refuse) = (None, 0xa0, 0);
     loop {
         match told.try_recv() {
@@ -84,9 +84,8 @@ fn run_pc(
             });
             let _ = got.send(Got::Asked(window));
         } else if raw.starts_with(b"RWBN") {
-            let (list, windows) = lists.next().expect("a list too many");
-            let (id, tracks) = ([0x10 + list as u8; 16], tracks_of(windows, list));
-            let keys = answer_video_bind(&mut transport, token, generation, id, &tracks);
+            let (id, tracks) = lists.next().expect("a list too many");
+            let keys = answer_video_bind(&mut transport, token, generation, [id; 16], &tracks);
             send_first_pictures(&mut transport, generation, &tracks, &keys);
         } else if raw.starts_with(b"RWST") {
             input = None;
@@ -106,7 +105,13 @@ fn run_pc(
 }
 
 impl Work {
-    fn with(lists: &'static [&'static [u64]]) -> Self {
+    fn with(lists: &[&[u64]]) -> Self {
+        let lists = (1..).zip(lists);
+        Self::of(lists.map(|(list, windows)| tracks_of(windows, list)))
+    }
+
+    fn of(lists: impl Iterator<Item = Vec<Track>>) -> Self {
+        let lists = lists.collect();
         let (server, ticket, record, client_id) = loopback_pc();
         let attachment = (ticket.attachment_token.clone(), ticket.generation);
         let ((tell, told), (sends, got)) = (channel(), channel());
@@ -164,13 +169,14 @@ impl Work {
     #[track_caller]
     fn opens(&mut self, window: u64) {
         self.gets_a_picture(window);
-        let window = self.window(window);
-        assert!(
-            self.rt
-                .windows
-                .upload_decoded_frame(window, &picture(window))
-        );
+        self.draws(window);
         self.until(|rt| !rt.windows().waits_for_a_new_window());
+    }
+
+    #[track_caller]
+    fn draws(&mut self, window: u64) {
+        let window = self.window(window);
+        draw(&mut self.rt, window);
     }
 
     fn goes_to(&mut self, window: u64) {
@@ -389,6 +395,36 @@ fn after_a_lost_click_only_the_next_one_brings_the_input_back() {
         let click = [Mouse::Down, Mouse::Up].map(|action| Got::Mouse(20, 300, action));
         work.got(&[&[Got::Asked(20)], &click[..]].concat());
     }
+    work.end();
+}
+
+/// The PC changed the window's size, and the picture before still shows. What was clicked on can be
+/// anywhere now, and the letters after it could go into another field.
+#[test]
+fn a_click_on_the_picture_before_a_change_of_size_is_lost_with_what_follows() {
+    let mut lists = [1, 2].map(|list| tracks_of(&[10, 20], list));
+    for window in &mut lists[1] {
+        window.width = 1000;
+    }
+    let mut work = Work::of(lists.into_iter());
+    // The list is there, and the PC is busy.
+    work.tell.send(Tell::Refuse(1)).unwrap();
+    work.next_list();
+    let changed = Some(window_key(20, 2));
+    work.until(|rt| rt.input_blocked_surface == changed);
+    work.mouse(20, 300, Mouse::Down);
+    work.types(&[A]);
+    let lost = Some(LostInput::UntilClick);
+    work.until(|rt| rt.lost_input(Instant::now()) == lost);
+    work.polls();
+    work.got(&[Got::Asked(20), Got::Asked(20)]);
+
+    work.draws(20);
+    work.mouse(20, 300, Mouse::Down);
+    work.types(&[A]);
+    work.has_input(20);
+    let click = [Got::Asked(20), Got::Mouse(20, 300, Mouse::Down)];
+    work.got(&[&click[..], &typed(20, &[A])].concat());
     work.end();
 }
 

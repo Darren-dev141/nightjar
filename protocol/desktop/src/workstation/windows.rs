@@ -88,6 +88,10 @@ pub trait NativeWindowBackend {
     fn view_size(&self, _handle: NativeWindowId) -> Option<ViewSize> {
         None
     }
+    /// The size on the PC of the window that the picture in this one shows.
+    fn picture_window(&self, _handle: NativeWindowId) -> Option<ViewSize> {
+        None
+    }
     /// Draws the last picture again, without the toolbar.
     fn redraw(&mut self, _handle: NativeWindowId) {}
     fn clear_window_frame(&mut self, handle: NativeWindowId);
@@ -723,6 +727,10 @@ impl NativeWindowBackend for SdlWindowBackend {
 
     fn view_size(&self, handle: NativeWindowId) -> Option<ViewSize> {
         self.windows.get(&handle)?.view_size()
+    }
+
+    fn picture_window(&self, handle: NativeWindowId) -> Option<ViewSize> {
+        Some(self.windows.get(&handle)?.texture.as_ref()?.window)
     }
 
     fn redraw(&mut self, handle: NativeWindowId) {
@@ -1396,6 +1404,12 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         controller.map_pointer(key, view, x, y)
     }
 
+    /// The size on the PC of the window that this one's picture shows. A window that has a new size
+    /// there keeps the picture before until the first new one comes.
+    pub fn picture_window(&self, key: SurfaceKey) -> Option<ViewSize> {
+        self.backend.picture_window(self.handle_for(key)?)
+    }
+
     /// Uploads decoded pixels onto `key`'s native window texture without clearing or
     /// presenting, so the focused toolbar overlay pass presents video + toolbar once.
     pub fn upload_decoded_frame(&mut self, key: SurfaceKey, frame: &DecodedWorkFrame) -> bool {
@@ -1580,6 +1594,7 @@ pub(crate) mod test_backend {
         pub focus_count: u32,
         pub bounds: Rect,
         pub presented_frames: Vec<(u32, u32, u32)>,
+        pub picture_window: Option<ViewSize>,
     }
 
     #[derive(Default, Debug)]
@@ -1641,6 +1656,7 @@ pub(crate) mod test_backend {
                     focus_count: 0,
                     bounds: desc.bounds,
                     presented_frames: Vec::new(),
+                    picture_window: None,
                 },
             );
             Ok(id)
@@ -1691,7 +1707,12 @@ pub(crate) mod test_backend {
             };
             win.presented_frames
                 .push((frame.width, frame.height, frame.frame_number));
+            win.picture_window = Some(frame.window);
             true
+        }
+
+        fn picture_window(&self, handle: NativeWindowId) -> Option<ViewSize> {
+            self.windows.get(&handle)?.picture_window
         }
 
         fn redraw(&mut self, handle: NativeWindowId) {
@@ -1702,6 +1723,7 @@ pub(crate) mod test_backend {
             if let Some(win) = self.windows.get_mut(&handle) {
                 win.cleared_count += 1;
                 win.presented_frames.clear();
+                win.picture_window = None;
             }
         }
 
@@ -2894,8 +2916,10 @@ mod tests {
             );
             let [red, green, blue, white] = QUARTERS;
             assert_eq!(colors, [[0; 3], red, green, blue, white, [0; 3]]);
+            assert_eq!(manager.picture_window(new), Some(before));
 
             assert!(manager.present_decoded_frame(new, &from_the_pc(new, after)));
+            assert_eq!(manager.picture_window(new), Some(after));
             what_shows_is_what_a_click_hits(&mut manager, &controller, new, after);
         });
     }

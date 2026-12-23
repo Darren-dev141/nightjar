@@ -62,7 +62,7 @@ use nightjar_policy::workstation::{
     webauthn::CeremonyState,
     windows::{
         Error as WindowError, Incarnation, InputGap, LocalInput, LostInput, PointerAction,
-        ReleaseReport, SurfaceKey, WindowController, WindowId,
+        ReleaseReport, SurfaceKey, ViewSize, WindowController, WindowId,
     },
 };
 use sdl3_sys::everything::{SDL_Event, SDL_Keymod, SDL_Scancode};
@@ -4366,8 +4366,13 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         if self.waits_for_input() && (window.frame_cleared || !self.keeps_input()) {
             return;
         }
+        let size = ViewSize {
+            width: window.bounds.width,
+            height: window.bounds.height,
+        };
         let input = LocalInput::Pointer {
             surface,
+            seen: self.windows.picture_window(surface).unwrap_or(size),
             view: window.view_size,
             x,
             y,

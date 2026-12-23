@@ -1494,6 +1494,15 @@ fn had_a_picture(rt: &WorkSessionRuntime<FakeWindowBackend>, surface: SurfaceKey
         .is_some_and(|window| window.presented_revision.is_some())
 }
 
+/// The window here gets a picture of the window as the newest list has it.
+#[track_caller]
+fn draw(rt: &mut WorkSessionRuntime<FakeWindowBackend>, surface: SurfaceKey) {
+    let mut frame = picture(surface);
+    let bounds = rt.windows().descriptor(surface).unwrap().bounds;
+    (frame.window.width, frame.window.height) = (bounds.width, bounds.height);
+    assert!(rt.windows.upload_decoded_frame(surface, &frame));
+}
+
 /// A tenth of a second in which the app could ask for something. On a slow PC a nap of 5 ms can take
 /// many times as long.
 fn poll_a_while(rt: &mut WorkSessionRuntime<FakeWindowBackend>, sink: &mut NoopVideoSink) {
@@ -1657,7 +1666,7 @@ fn a_keyboard_refused_twice_waits_for_a_click_through_the_next_lists() {
     let mut sink = NoopVideoSink::default();
     drain_video_bind(&mut rt, &mut sink);
     let window = window_key(20, 1);
-    assert!(rt.windows.upload_decoded_frame(window, &picture(window)));
+    draw(&mut rt, window);
     rt.handle_window_focus(window);
     poll_while(&mut rt, &mut sink, |rt| rt.input_blocked_surface.is_none());
     assert_eq!(rt.input_blocked_surface, Some(window), "refused");
