@@ -32,6 +32,12 @@ import static org.junit.Assert.assertTrue;
 /** What the decoder threads tell ADPF is work: CPU time, never the time they wait. */
 @RunWith(RobolectricTestRunner.class)
 public class DecoderPerformanceHintsTest {
+    // Threads that submit. Here a thread's number is Java's own (Robolectric's myTid), counted up
+    // from 1 as the run goes on: a small one can be the test's own thread, which is listed once.
+    private static final int SUBMIT_A = 1_000_001;
+    private static final int SUBMIT_B = 1_000_002;
+    private static final int SUBMIT_C = 1_000_003;
+
     private static String renderer() throws Exception {
         return Files.readString(Paths.get(
                 "src/main/java/com/limelight/binding/video/MediaCodecDecoderRenderer.java")).replace("\r\n", "\n");
@@ -256,18 +262,18 @@ public class DecoderPerformanceHintsTest {
             }
 
             session.setThreadsLatch = new CountDownLatch(1);
-            hints.setSubmitThreads(111, 222);
+            hints.setSubmitThreads(SUBMIT_A, SUBMIT_B);
             assertTrue(session.setThreadsLatch.await(2, TimeUnit.SECONDS));
             assertEquals(1, session.setThreadsCalls.get());
             assertEquals(ownerThreadId.get().longValue(), session.setThreadsThreadId);
-            assertArrayEquals(new int[] { callerTid, 111, 222 }, session.lastThreadSet);
+            assertArrayEquals(new int[] { callerTid, SUBMIT_A, SUBMIT_B }, session.lastThreadSet);
             // The same IDs are a no-op, while an updated callback thread is a new set.
-            hints.setSubmitThreads(111, 222);
+            hints.setSubmitThreads(SUBMIT_A, SUBMIT_B);
             session.setThreadsLatch = new CountDownLatch(1);
-            hints.setSubmitThreads(111, 222, 333);
+            hints.setSubmitThreads(SUBMIT_A, SUBMIT_B, SUBMIT_C);
             assertTrue(session.setThreadsLatch.await(2, TimeUnit.SECONDS));
-            assertArrayEquals(new int[] { callerTid, 111, 222, 333 }, session.lastThreadSet);
-            hints.setSubmitThreads(111, 222, 333);
+            assertArrayEquals(new int[] { callerTid, SUBMIT_A, SUBMIT_B, SUBMIT_C }, session.lastThreadSet);
+            hints.setSubmitThreads(SUBMIT_A, SUBMIT_B, SUBMIT_C);
             hints.close();
             assertEquals(2, session.setThreadsCalls.get());
             assertEquals(1, session.closeCalls.get());
@@ -384,12 +390,12 @@ public class DecoderPerformanceHintsTest {
         try {
             assertTrue(initialCreated.await(2, TimeUnit.SECONDS));
             first.closeLatch = new CountDownLatch(1);
-            hints.setSubmitThreads(77, 88);
+            hints.setSubmitThreads(SUBMIT_A, SUBMIT_B);
             assertTrue(replacementCreated.await(2, TimeUnit.SECONDS));
             assertTrue(first.closeLatch.await(2, TimeUnit.SECONDS));
             assertTrue("the replacement session is created off the renderer thread",
                     ownerThreadId.get() != callerThreadId);
-            assertArrayEquals(new int[] { callerTid, 77, 88 }, replacementThreads.get());
+            assertArrayEquals(new int[] { callerTid, SUBMIT_A, SUBMIT_B }, replacementThreads.get());
             assertEquals(16_666_666L, replacementTarget.get().longValue());
             assertEquals(1, first.closeCalls.get());
             assertEquals(ownerThreadId.get().longValue(), first.closeThreadId);
