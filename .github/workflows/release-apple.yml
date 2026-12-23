@@ -327,10 +327,13 @@ jobs:
       - run: python3 scripts/apple_release.py publish --tag "$TAG" --dir dist
 
   retry:
-    # GitHub cancels a job that it finds no Mac for. retry-apple-runner.yml waits for this run to end,
+    # GitHub gives up on a job that it finds no Mac for. retry-apple-runner.yml waits for this run to end,
     # checks that this was the cause and starts the job again, which brings this one along.
+    # The page calls such a job cancelled, but its result here is "abandoned", a word GitHub's documentation
+    # doesn't have: 8.1.0's Mac and Apple TV packages waited because this job looked for "cancelled". So it
+    # always runs and names what it knows to be fine.
     needs: [mac, ios, tvos]
-    if: ${{ always() && contains(needs.*.result, 'cancelled') }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -338,7 +341,15 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run retry-apple-runner.yml -R "$GITHUB_REPOSITORY" --ref main -f "run=$GITHUB_RUN_ID"
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) exec gh workflow run retry-apple-runner.yml -R "$GITHUB_REPOSITORY" --ref main -f "run=$GITHUB_RUN_ID" ;;
+            esac
+          done
 
   homebrew:
     # Also when nothing was missing: that is how a tap that stayed behind catches up.
