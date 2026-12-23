@@ -389,6 +389,7 @@ impl ConsoleRepository {
         let _ = self.recents.forget_host(host_id);
         let _ = self.favourites.forget_host(host_id);
         let _ = self.hidden.forget_host(host_id);
+        let _ = super::pictures::ChosenPictures::open(&self.base_dir).forget_host(host_id);
         let _ = crate::hosts::HostMetaStore::open(&self.base_dir).forget(host_id);
     }
 

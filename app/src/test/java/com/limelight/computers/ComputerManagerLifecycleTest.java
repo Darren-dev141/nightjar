@@ -8,12 +8,15 @@ import android.net.ConnectivityManager;
 
 import com.limelight.AppView;
 import com.limelight.discovery.DiscoveryService;
+import com.limelight.grid.assets.ChosenPictures;
+import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.nativeapi.HiddenStore;
 import com.limelight.nativeapi.HostEndpoint;
 import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiFixtures;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
+import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.TestHosts;
 import com.limelight.nvstream.http.TestHttpServer;
 import com.limelight.nvstream.jni.NightjarHostsJni;
@@ -39,6 +42,7 @@ import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowConnectivityManager;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -175,6 +179,32 @@ public class ComputerManagerLifecycleTest {
             assertTrue(CacheHelper.openPath(false, service.getCacheDir(), "boxart", "another-host", "42.png").isFile());
             assertEquals(Collections.singleton(42),
                     new HiddenStore.Preferences(service).of("another-host"));
+        } finally {
+            com.limelight.nativeapi.ConsoleRepository.resetForTests();
+            controller.destroy();
+        }
+    }
+
+    /** A chosen picture may be somebody's own photo: no copy stays behind, and the PC added again starts anew. */
+    @Test
+    public void deletingComputerRemovesThePicturesChosenForItsApps() {
+        ServiceController<Manager> controller = Robolectric.buildService(Manager.class).create();
+        ComputerManagerService service = controller.get();
+        ComputerDetails computer = new ComputerDetails();
+        computer.uuid = "removed-host";
+        NvApp app = new NvApp("Desktop", 42, false);
+        DiskAssetLoader files = new DiskAssetLoader(service);
+        try {
+            assertTrue(ChosenPictures.choose(service, computer.uuid, app, new byte[] {1, 2, 3}));
+            assertTrue(ChosenPictures.choose(service, "another-host", app, new byte[] {4, 5, 6}));
+            File picture = files.getFile(computer.uuid, ChosenPictures.artKey(service, computer.uuid, app));
+            assertTrue(picture.isFile());
+
+            service.removeComputer(computer);
+
+            assertFalse(picture.exists());
+            assertEquals("the PC's own picture again", "42", ChosenPictures.artKey(service, computer.uuid, app));
+            assertTrue(files.getFile("another-host", ChosenPictures.artKey(service, "another-host", app)).isFile());
         } finally {
             com.limelight.nativeapi.ConsoleRepository.resetForTests();
             controller.destroy();

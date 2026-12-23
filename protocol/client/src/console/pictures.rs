@@ -1,7 +1,7 @@
 //! The pictures people chose for their PCs' apps, over the PC's own and the one looked up by itself:
 //! a list (`<base>/console/pictures.json`) and one file for each picture
 //! (`<base>/console/pictures/<name>`). They live with the app's own files, never in its cache, and go
-//! with the PC ([`super::forget_host`]).
+//! with the PC ([`super::ConsoleRepository::forget_host`]).
 //!
 //! A picture's name is a UUID made from its content, version 8, which no key of a PC's cover has. An
 //! app's artwork key is `<app id>-<name>` either way, so every cache and every reader of keys keeps
@@ -406,7 +406,8 @@ mod tests {
         assert_eq!((store.of(&one), store.of(&two)), (None, None));
         assert!(store.of(&away).is_some());
         assert_eq!(files(&store), 1);
-        super::super::forget_host(&base, "away");
+        // The way an app takes when somebody removes a PC.
+        super::super::ConsoleRepository::new(&base).forget_host("away");
         assert_eq!((store.of(&away), files(&store)), (None, 0));
     }
 
