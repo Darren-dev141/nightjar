@@ -38,6 +38,13 @@ LG's 4K TVs from 2018 and 2019 differ in what their decoder takes: 4K at 60 fps 
 
 `nightjar.log` has the TV's answer in the lines that begin with `decoder:`.
 
+**Back to version 8.1.0.** Version 8.1.0 was the last with a package of its own for webOS 4. If a later version doesn't open on your TV or plays worse there:
+
+1. Choose **Uninstall** for Nightjar in Homebrew Channel or webOS Dev Manager. Your PCs and settings stay in [Nightjar's data folder](#troubleshooting).
+2. Download `com.butterpollo.nightjar_8.1.0_arm-webos44.ipk` from the [8.1.0 release](https://github.com/RamazanKara/nightjar/releases/tag/v8.1.0) and install it with [webOS Dev Manager](#install-with-webos-dev-manager).
+
+Homebrew Channel then shows the newer version again, but installs it only when you choose it. Please [report](https://github.com/RamazanKara/nightjar/issues) what happened, with the TV's model and `nightjar.log`.
+
 ## Install with Homebrew Channel (automatic updates)
 
 If your LG TV already has the [webOS Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) installed, add Nightjar's repository once to install Nightjar and receive updates directly on the TV:
@@ -53,7 +60,7 @@ If your LG TV already has the [webOS Homebrew Channel](https://github.com/webosb
 
 Each stable GitHub release automatically publishes an updated repository manifest and SHA-256 checksum to this address.
 
-**If you added `https://ramazankara.github.io/nightjar/webos44/repo.json`** for a TV with webOS 4, you don't have to change anything. Until version 8.1, these TVs had a package of their own there; the address now brings the same package as the other one, as a normal update that keeps your PCs and settings.
+**If you added `https://ramazankara.github.io/nightjar/webos44/repo.json`** for a TV with webOS 4, you don't have to change anything. Until version 8.1.0, these TVs had a package of their own there; the address now brings the same package as the other one, as a normal update that keeps your PCs and settings.
 
 For catalog maintainers, every stable release has `com.butterpollo.nightjar.manifest.json`. Its download URL and SHA-256 digest identify the package of that exact release.
 
