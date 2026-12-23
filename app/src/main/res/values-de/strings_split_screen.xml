@@ -3,7 +3,7 @@
     <string name="split_screen">Geteilter Bildschirm</string>
     <string name="split_screen_summary">Zwei Spiele von zwei PCs auf einem Bildschirm. Jede Seite streamt die Hälfte der hier gewählten Auflösung und einen Anteil der Bitrate.</string>
     <string name="split_screen_add_help">Das Spiel eines zweiten PCs neben diesem spielen: Dieser Stream behält seine Hälfte.</string>
-    <string name="split_screen_needs_two">Der geteilte Bildschirm braucht zwei gekoppelte PCs. Koppeln Sie zuerst einen weiteren PC.</string>
+    <string name="split_screen_needs_two">Der geteilte Bildschirm braucht zwei gekoppelte PCs. Kopple zuerst einen weiteren PC.</string>
     <string name="split_screen_needs_another">Der geteilte Bildschirm braucht einen weiteren gekoppelten PC.</string>
     <string name="split_screen_unavailable">Dieses Gerät kann keine zwei Streams nebeneinander zeigen.</string>
     <string name="split_screen_failed">Der geteilte Bildschirm konnte nicht starten</string>
@@ -28,10 +28,10 @@
     <string name="split_screen_sound_output_help">Wo der Ton dieser Seite spielt.</string>
     <string name="split_screen_microphone_help">Welches Mikrofon der PC dieser Seite hört.</string>
     <string name="split_screen_start">Geteilten Bildschirm starten</string>
-    <string name="split_screen_pick_both">Wählen Sie für beide Seiten einen PC und ein Spiel.</string>
-    <string name="split_screen_same_pc">Wählen Sie zwei verschiedene PCs: Ein PC streamt diesem Gerät jeweils nur ein Spiel.</string>
+    <string name="split_screen_pick_both">Wähle für beide Seiten einen PC und ein Spiel.</string>
+    <string name="split_screen_same_pc">Wähle zwei verschiedene PCs: Ein PC streamt diesem Gerät jeweils nur ein Spiel.</string>
     <string name="split_screen_who_plays_where">Wer wo spielt</string>
-    <string name="split_screen_selector_help">Wählen Sie einen Controller oder Tastatur und Maus, um sie auf die andere Seite zu verschieben.</string>
+    <string name="split_screen_selector_help">Wähle einen Controller oder Tastatur und Maus, um sie auf die andere Seite zu verschieben.</string>
     <string name="split_screen_keyboard_mouse">Tastatur und Maus</string>
     <string name="split_screen_to_side_by_side">Nebeneinander anordnen</string>
     <string name="split_screen_to_top_bottom">Übereinander anordnen</string>
