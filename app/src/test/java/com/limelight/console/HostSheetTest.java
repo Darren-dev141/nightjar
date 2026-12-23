@@ -88,6 +88,11 @@ public class HostSheetTest {
         assertEquals(R.drawable.tv_dot_idle, offline.dot);
         assertEquals("not known yet, it says what the card knows", context.getString(R.string.pc_offline),
                 HostSheet.rowOf(context, card("E", false), null, null, false).status);
+        ComputerDetails asked = details(ComputerDetails.State.UNKNOWN, PairingManager.PairState.PAIRED, 0);
+        assertEquals(context.getString(R.string.pc_checking), HostSheet.rowOf(context, card("F", false), asked, null, false).status);
+        asked.awayAdvice = 5;
+        assertEquals("away from home it says where", context.getString(R.string.pc_looking),
+                HostSheet.rowOf(context, card("F", false), asked, null, false).status);
     }
 
     @Test

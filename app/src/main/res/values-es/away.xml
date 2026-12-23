@@ -13,4 +13,5 @@
     <string name="away_wake_unlikely">Este dispositivo no está en la red de %1$s, así que una señal de activación enviada desde aquí casi nunca llega. Pide a alguien en casa que encienda el PC o déjalo encendido antes de salir.</string>
     <string name="away_looking">Este dispositivo no está en la red de este PC, así que Nightjar lo está buscando por internet. Puede tardar uno o dos minutos.</string>
     <string name="pc_offline_looking">Sin conexión · Buscando por internet…</string>
+    <string name="pc_looking">Buscando por internet…</string>
 </resources>

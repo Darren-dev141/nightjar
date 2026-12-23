@@ -126,6 +126,20 @@ public class HostMenuSleepTest {
     }
 
     @Test
+    public void theMenuOfAPcStillBeingCheckedSaysWhereItIsLookedFor() {
+        try (ActivityController<ToolbarIconTintTest.Screen> controller =
+                     Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup().visible()) {
+            ToolbarIconTintTest.Screen screen = controller.get();
+            ComputerDetails asked = pc(null, ComputerDetails.State.UNKNOWN);
+            assertEquals(screen.getString(R.string.pc_checking), HostMenu.build(screen, asked,
+                    PcGridAdapter.RowState.CHECKING, null, action -> { }).subtitle().getText().toString());
+            asked.awayAdvice = 5;
+            assertEquals(screen.getString(R.string.pc_looking), HostMenu.build(screen, asked,
+                    PcGridAdapter.RowState.CHECKING, null, action -> { }).subtitle().getText().toString());
+        }
+    }
+
+    @Test
     public void anAwayPcWithOnlyTheMacsItsWakeListedOffersWake() throws Exception {
         try (ActivityController<ToolbarIconTintTest.Screen> controller =
                      Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup().visible()) {

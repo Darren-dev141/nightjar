@@ -137,7 +137,10 @@ public class ComputerDetails {
     public boolean ownWay;
     /** The last poll found this PC offline, from another network than the PC's own. Not saved. */
     public boolean fromAway;
-    /** What to do about an offline PC from another network, for Away.adviceText; Away.NONE for nothing. Not saved. */
+    /**
+     * What to do about an offline PC from another network, for Away.adviceText; Away.NONE for nothing. A PC that is not
+     * known to be offline yet has it only while it is looked for over the internet. Not saved.
+     */
     public int awayAdvice = -1;
     /**
      * The last poll reached none of the PC's addresses, and at one of them another certificate than the pinned one

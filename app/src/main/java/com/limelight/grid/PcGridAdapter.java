@@ -185,7 +185,7 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
                 return computer.checking ? context.getString(R.string.pc_checking)
                         : offlineReason(context, computer.details, context.getString(R.string.pc_offline));
             default:
-                return context.getString(R.string.pc_checking);
+                return context.getString(com.limelight.computers.Away.checkingText(computer.details));
         }
     }
 
@@ -285,7 +285,7 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
                 return context.getString(computer.checking ? R.string.pc_checking
                         : com.limelight.computers.Away.offlineText(computer.details));
             default:
-                return context.getString(R.string.pc_checking);
+                return context.getString(com.limelight.computers.Away.checkingText(computer.details));
         }
     }
 

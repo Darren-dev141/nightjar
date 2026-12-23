@@ -76,7 +76,7 @@ public final class HostSheet extends FrameLayout {
                 status = context.getString(com.limelight.computers.Away.offlineText(details));
                 break;
             default:
-                status = context.getString(R.string.pc_checking);
+                status = context.getString(com.limelight.computers.Away.checkingText(details));
                 break;
         }
         return new Row(card, status, PcGridAdapter.phoneDot(state), current);

@@ -13,4 +13,5 @@
     <string name="away_wake_unlikely">このデバイスは %1$s と同じネットワークにないため、ここからのウェイク信号は通常届きません。家にいる人に PC の電源を入れてもらうか、外出前に PC をオンのままにしておいてください。</string>
     <string name="away_looking">このデバイスはこの PC と同じネットワークにないため、Nightjar がインターネット経由で PC を探しています。1～2 分かかることがあります。</string>
     <string name="pc_offline_looking">オフライン · インターネット経由で検索中…</string>
+    <string name="pc_looking">インターネット経由で検索中…</string>
 </resources>

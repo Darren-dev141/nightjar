@@ -201,6 +201,12 @@ public final class NativeApiFixtures {
                 "{\"revision\":1,\"targets\":[" + targets + "]}"));
     }
 
+    /** {@link #wake} for one adapter, on the home network with this broadcast address. */
+    public static NativeWake wakeOn(String broadcast, String mac) {
+        return NativeWake.parse(com.limelight.nvstream.jni.Json.parseObject("{\"revision\":1,\"targets\":[{\"mac\":\"" + mac
+                + "\",\"broadcasts\":[\"" + broadcast + "\"]}]}"));
+    }
+
     /**
      * A host's {@code /audio} answer during a stream: night mode on, headphone surround off; {@code surround} null
      * leaves headphone surround out, as a host on a build without it would.

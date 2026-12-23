@@ -13,4 +13,5 @@
     <string name="away_wake_unlikely">To urządzenie nie jest w sieci komputera %1$s, więc sygnał wybudzenia wysłany stąd zwykle nie dociera. Poproś kogoś w domu o włączenie komputera albo zostaw go włączonego przed wyjściem.</string>
     <string name="away_looking">To urządzenie nie jest w sieci tego komputera, więc Nightjar szuka go przez internet. Może to potrwać minutę lub dwie.</string>
     <string name="pc_offline_looking">Offline · Szukanie przez internet…</string>
+    <string name="pc_looking">Szukanie przez internet…</string>
 </resources>

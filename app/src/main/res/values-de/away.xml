@@ -13,4 +13,5 @@
     <string name="away_wake_unlikely">Dieses Gerät ist nicht im Netzwerk von %1$s, deshalb kommt ein Wecksignal von hier meist nicht an. Bitte jemanden zu Hause, den PC einzuschalten, oder lass ihn an, bevor du gehst.</string>
     <string name="away_looking">Dieses Gerät ist nicht im Netzwerk dieses PCs. Nightjar sucht den PC deshalb über das Internet. Das kann ein bis zwei Minuten dauern.</string>
     <string name="pc_offline_looking">Offline · Wird über das Internet gesucht…</string>
+    <string name="pc_looking">Wird über das Internet gesucht…</string>
 </resources>

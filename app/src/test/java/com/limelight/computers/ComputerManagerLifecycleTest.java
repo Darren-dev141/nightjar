@@ -7,6 +7,7 @@ import android.content.ServiceConnection;
 import android.net.ConnectivityManager;
 
 import com.limelight.AppView;
+import com.limelight.R;
 import com.limelight.discovery.DiscoveryService;
 import com.limelight.grid.assets.ChosenPictures;
 import com.limelight.grid.assets.DiskAssetLoader;
@@ -718,6 +719,46 @@ public class ComputerManagerLifecycleTest {
                     after.contains("off in Nightjar's settings"));
         } finally {
             InternetPlay.setEnabled(true);
+            controller.destroy();
+        }
+    }
+
+    /** Nightjar #440: the row said "Checking…" until the PC read as offline, some 20 seconds after the start. */
+    @Test
+    public void awayFromHomeTheFirstCheckWithoutAnAnswerSaysThatThePcIsLookedForOverTheInternet() throws Exception {
+        ComputerDetails stored = new ComputerDetails();
+        stored.uuid = "away-pc";
+        stored.name = "Studio";
+        stored.serverCert = NativeApiFixtures.certificate();
+        stored.localAddress = new ComputerDetails.AddressTuple("127.0.0.1", 1);
+        seedHost(stored);
+        InternetPlay.save(RuntimeEnvironment.getApplication(), "away-pc", "{\"version\":1,\"enabled\":true,\"secret\":\""
+                + "07".repeat(32) + "\",\"session\":\"" + "01".repeat(16) + "\",\"endpoints\":[],\"ports\":{\"http\":47989,"
+                + "\"https\":47984,\"rtsp\":48010,\"video\":47998,\"audio\":48000,\"control\":47999,\"mic\":48002}}");
+        ServiceController<Manager> controller = Robolectric.buildService(Manager.class).create();
+        Manager service = controller.get();
+        ComputerManagerService.ComputerManagerBinder binder =
+                (ComputerManagerService.ComputerManagerBinder) service.onBind(null);
+        try {
+            assertTrue(binder.waitForHostManagerReady());
+            ExecutorService setting = ReflectionHelpers.getField(service, "internetPlayCalls");
+            setting.submit(() -> { }).get(5, TimeUnit.SECONDS);
+            // The PC is at home on a network that this machine is not on.
+            new WakeTargets(service).store("away-pc", NativeApiFixtures.wakeOn("203.0.113.255", "02:e0:4c:68:00:01"));
+            org.junit.Assume.assumeTrue("this machine has a network", AwayWake.isAway(service, binder.getComputer("away-pc")));
+            assertEquals("not asked yet", R.string.pc_checking, Away.checkingText(binder.getComputer("away-pc")));
+
+            for (int check = 1; check <= 2; check++) {
+                ComputerDetails silent = binder.pollComputerNow("away-pc");
+                assertEquals(ComputerDetails.State.UNKNOWN, silent.state);
+                assertEquals("check " + check, R.string.pc_looking, Away.checkingText(silent));
+                assertEquals("read again without a check", R.string.pc_looking, Away.checkingText(binder.getComputer("away-pc")));
+            }
+            ComputerDetails offline = binder.pollComputerNow("away-pc");
+            assertEquals(ComputerDetails.State.OFFLINE, offline.state);
+            assertEquals(R.string.pc_offline_looking, Away.offlineText(offline));
+        } finally {
+            InternetPlay.forget(service, "away-pc");
             controller.destroy();
         }
     }

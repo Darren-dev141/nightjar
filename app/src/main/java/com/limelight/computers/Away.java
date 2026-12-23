@@ -37,20 +37,28 @@ public final class Away {
         private final boolean fromAway;
         private final int advice;
 
-        private Polled(boolean fromAway, int advice) {
+        Polled(boolean fromAway, int advice) {
             this.fromAway = fromAway;
             this.advice = advice;
         }
 
+        /**
+         * An offline PC gets all of it. One that is still being checked is only said to be looked for over the internet:
+         * there is nothing to do about it before it is known to be offline.
+         */
         void noteOn(ComputerDetails computer) {
-            computer.fromAway = fromAway;
-            computer.awayAdvice = advice;
+            boolean offline = computer.state == ComputerDetails.State.OFFLINE;
+            boolean looking = computer.state == ComputerDetails.State.UNKNOWN && advice == LOOKING;
+            computer.fromAway = offline && fromAway;
+            computer.awayAdvice = offline || looking ? advice : NONE;
         }
     }
 
     /** For a PC just polled. Reads the network interfaces. */
     static Polled polled(Context context, ComputerDetails computer) {
-        if (computer.state != ComputerDetails.State.OFFLINE) return Polled.NOTHING;
+        // The first check without an answer already tells how the way over the internet stands.
+        boolean silent = computer.state == ComputerDetails.State.UNKNOWN && computer.unreachable != null;
+        if (computer.state != ComputerDetails.State.OFFLINE && !silent) return Polled.NOTHING;
         boolean away = AwayWake.isAway(context, computer);
         return new Polled(away, advice(context, computer, away));
     }
@@ -88,8 +96,16 @@ public final class Away {
 
     /** The state of an offline PC in a few words, as a string resource: whether it is still looked for. */
     public static int offlineText(ComputerDetails computer) {
-        boolean looking = computer != null && computer.awayAdvice == LOOKING && !computer.anotherCertificate;
-        return looking ? R.string.pc_offline_looking : R.string.pc_offline;
+        return isLookedFor(computer) ? R.string.pc_offline_looking : R.string.pc_offline;
+    }
+
+    /** The state of a PC that is still being checked in a few words, as a string resource: where it is looked for. */
+    public static int checkingText(ComputerDetails computer) {
+        return isLookedFor(computer) ? R.string.pc_looking : R.string.pc_checking;
+    }
+
+    private static boolean isLookedFor(ComputerDetails computer) {
+        return computer != null && computer.awayAdvice == LOOKING && !computer.anotherCertificate;
     }
 
     /**
