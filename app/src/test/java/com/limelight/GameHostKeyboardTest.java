@@ -132,20 +132,31 @@ public class GameHostKeyboardTest {
         assertFalse(imeShown(game));
     }
 
+    // Every tap that moves the cursor in the field would bring back a keyboard the user put away to
+    // see the picture. The keyboard button and any other field still open it. The window's insets
+    // tell of the closing from Android 11 on only.
     @Test
+    @Config(sdk = 36)
     public void aTapOnAFieldWhoseKeyboardTheUserClosedLeavesItClosed() {
         Game game = game();
         StreamView stream = stream(game);
+        HostKeyboard keyboard = ReflectionHelpers.getField(game.keyboardInput, "hostKeyboard");
         tapAndLift(game, stream, 1900, 50);
         raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
-        assertTrue(imeShown(game));
+        assertTrue(keyboard.hostOpened());
         insets(game, true, 1000);
-        InputMethodManager input = (InputMethodManager) game.getSystemService(Context.INPUT_METHOD_SERVICE);
-        input.hideSoftInputFromWindow(stream.getWindowToken(), 0);
         insets(game, false, 0);
+        assertTrue(keyboard.dismissedHere());
         tapAndLift(game, stream, 1900, 50);
         settle();
-        assertFalse(imeShown(game));
+        assertFalse(keyboard.hostOpened());
+
+        ShadowSystemClock.advanceBy(Duration.ofMillis(HostKeyboard.INPUT_WINDOW_MS + 1));
+        raiseWithRect(game, HostTextField.KIND_UPDATE, 12, 0, 50000, 65535, 55705);
+        assertFalse("another field that takes the focus by itself", keyboard.hostOpened());
+        tapAndLift(game, stream, 1900, 50);
+        settle();
+        assertTrue("and is tapped then", keyboard.hostOpened());
     }
 
     // A right click opens the PC's menu over the field, a middle click scrolls or pastes.
