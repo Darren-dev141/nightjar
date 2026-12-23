@@ -1,2 +1,2 @@
 ## en
-- The bitrate settings follow the codec. PyroWave goes up to 8000 Mbps, in the desktop's steps. Another codec shows the 2000 Mbps a stream with it gets at most, and your PyroWave bitrate stays saved.
+- The bitrate settings follow the codec: up to 8000 Mbps with PyroWave, 2000 with the others. Your PyroWave bitrate stays saved.

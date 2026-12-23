@@ -1,2 +1,3 @@
 ## en
-- While a game starts, while pairing and on the PIN screen, a controller or remote stays on what can be pressed. It could land on a block of plain text, with a grey box around it (nightjar#448).
+- A controller or remote no longer lands on blocks of plain text, such as while a game starts (nightjar#448).
+- The PIN screens show the selected row or key again.
