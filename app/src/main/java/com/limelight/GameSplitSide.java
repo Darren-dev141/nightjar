@@ -124,10 +124,19 @@ public abstract class GameSplitSide extends Game {
 
     /** Made again in place: the stops on the way must not finish it (a root's finish ends the whole task). */
     private boolean remaking;
+    /** Another split screen starts in this side's place: it brings its own state. */
+    private boolean startsAnew;
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        startsAnew = true;
+        super.onNewIntent(intent);
+    }
 
     /** Starts {@code next} in this side's place, without leaving the half or the task (see GameRecovery.handOff). */
     void remake(Intent next) {
         remaking = true;
+        if (!startsAnew) split.carryTo(next);
         setIntent(next.putExtra(EXTRA_REMADE, true));
         recreate();
     }
@@ -171,9 +180,33 @@ public abstract class GameSplitSide extends Game {
         super.dispatchGenericMotionEvent(event);
     }
 
+    /** The share changed, and this side's stream does not have its new bitrate yet. */
+    private boolean shareDue;
+    /** The other side ended, or the layout changed, before this side's stream could start again for it. */
+    private boolean restartDue;
+    private final Runnable applyShare = this::applyShare;
+
     /** The bitrate share moved: this side's bitrate changes live, as the stream menu's slider does. */
     void splitShareChanged() {
-        if (prefConfig == null || !connected) return;
+        shareDue = true;
+        applyShare();
+    }
+
+    /** The stream is up: what changed while it was on its way is due. */
+    void splitStreamStarted() {
+        if (restartDue) bitrateHandler.post(this::startAgain);
+        else applyShare();
+    }
+
+    private void applyShare() {
+        bitrateHandler.removeCallbacks(applyShare);
+        if (!shareDue || split.alone() || prefConfig == null || !connected) return;
+        if (adaptation.bitrateWaiting() || hostActionInProgress) {
+            // The PC takes no new bitrate until it answered.
+            bitrateHandler.postDelayed(applyShare, 250);
+            return;
+        }
+        shareDue = false;
         getIntent().putExtra(SplitScreen.EXTRA_SHARE, split.share());
         int[] full = getIntent().getIntArrayExtra(SplitScreen.EXTRA_FULL_SIZE);
         if (full == null) return;
@@ -194,7 +227,13 @@ public abstract class GameSplitSide extends Game {
         // The first side's process put the two together, so it moves both.
         // layoutChanges()'s own check, spelled out where Android's lint looks for it.
         if (halves != null && WindowSdkExtensions.getInstance().getExtensionVersion() >= 3) moveHalves(halves, layout);
-        if (connected || connecting) streamRecovery.reconnectStream();
+        startAgain();
+    }
+
+    /** Reconnects at what is this side's now, at once or as soon as its stream is up. A reconnect on its way takes it along ({@link #remake}). */
+    private void startAgain() {
+        restartDue = !connected && !connecting;
+        if (!restartDue) streamRecovery.reconnectStream();
     }
 
     /** The two halves as Android has them now, on the first side. */
@@ -256,7 +295,9 @@ public abstract class GameSplitSide extends Game {
     /** The other side ended: this one reconnects across the whole screen, at the whole bitrate. */
     void splitTakeWholeScreen() {
         if (isFinishing() || isDestroyed()) return;
-        if (connected || connecting) streamRecovery.reconnectStream();
+        // Its share of the bitrate went with the other side.
+        sessionManualBitrate = 0;
+        startAgain();
     }
 
     @RequiresWindowSdkExtension(version = 6)

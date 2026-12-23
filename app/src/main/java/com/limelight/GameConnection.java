@@ -741,6 +741,7 @@ final class GameConnection {
             game.currentBitrate = game.app.isSmallStreamInputOnly() ? game.prefConfig.bitrate : game.conn.getStartBitrateKbps();
             game.overlays.notePyroWaveFallback();
             game.adaptation.startStreamBitrate();
+            if (game instanceof GameSplitSide) ((GameSplitSide) game).splitStreamStarted();
             game.videoOutput.whenDecoderReady("start", game.adaptation::startAdaptiveQuality);
             game.videoOutput.updatePipAutoEnter();
             if (!game.conn.getHostDetails().hasPermission(ComputerDetails.PERMISSION_INPUT)) {

@@ -94,7 +94,8 @@ final class GameMenuActions {
         if (game.streamMenu == null) {
             game.restoreInputAfterMenu = game.grabbedInput;
         }
-        game.touchInput.setInputGrabState(false);
+        // Under a Control Center the other side's player drives, this side's own player plays on.
+        if (terminal || splitSide() == null || !splitSide().split.otherDrivesPanel()) game.touchInput.setInputGrabState(false);
         android.app.Dialog previous = game.streamMenu;
         game.streamMenuAction = null;
         streamMenuTerminal = terminal;

@@ -1,12 +1,23 @@
 package com.limelight;
 
 import android.app.Application;
+import android.app.Dialog;
+import android.content.Context;
 import android.content.Intent;
+import android.hardware.input.InputManager;
+import android.os.Binder;
 import android.os.Bundle;
+import android.os.DeadObjectException;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
+import android.os.Parcel;
+import android.view.InputDevice;
+import android.view.InputEvent;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 
 import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.capture.NullCaptureProvider;
@@ -21,25 +32,37 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowInputDevice;
 import org.robolectric.shadows.ShadowLooper;
 import org.robolectric.util.ReflectionHelpers;
+import org.robolectric.util.ReflectionHelpers.ClassParameter;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
 /**
- * Tests that the controllers of a split screen side ({@link SplitSide}) play whichever window has the focus, until something
- * asks for all of them.
+ * Tests that a split screen side ({@link SplitSide}) goes on with the split screen as it is now after a reconnect, and that
+ * its controllers play whichever window has the focus, until something asks for all of them.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, application = Application.class, shadows = PcViewLifecycleTest.NoNativeMoonBridge.class,
         instrumentedPackages = "com.limelight.nvstream.jni")
 public class SplitSideStateTest {
+    private static final int OWN_PAD = 21, OTHER_PAD = 22, NEW_PAD = 23;
     private static final String PLACED = "[[\"keyboard_mouse\",0],[\"pad:21\",0],[\"pad:22\",1]]";
 
-    /** A side whose second start does nothing: Robolectric has no screen to make it again on. */
+    /** A side whose second start is only noted: Robolectric has no screen to make it again on. */
     public static class Side extends GameSplitSide {
-        @Override public void recreate() {}
+        int remade;
+        final List<Integer> played = new ArrayList<>();
+
+        @Override public void recreate() { remade++; }
+        @Override void playForwardedKey(KeyEvent event) { played.add(event.getKeyCode()); }
     }
 
     private Side side;
@@ -103,6 +126,158 @@ public class SplitSideStateTest {
         tell(SplitScreenService.MSG_STATE, new Bundle(state));
     }
 
+    private static InputDevice pad(int id) {
+        InputDevice pad = ShadowInputDevice.makeInputDeviceNamed("Pad " + id);
+        ReflectionHelpers.setField(pad, "mId", id);
+        ReflectionHelpers.setField(pad, "mSources", InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK);
+        ReflectionHelpers.setField(pad, "mKeyboardType", InputDevice.KEYBOARD_TYPE_NONE);
+        ReflectionHelpers.setField(pad, "mIsExternal", true);
+        ReflectionHelpers.setField(pad, "mMotionRanges", new ArrayList<InputDevice.MotionRange>());
+        for (int axis : new int[] {MotionEvent.AXIS_X, MotionEvent.AXIS_Y}) {
+            ReflectionHelpers.callInstanceMethod(pad, "addMotionRange", ClassParameter.from(int.class, axis),
+                    ClassParameter.from(int.class, InputDevice.SOURCE_JOYSTICK), ClassParameter.from(float.class, -1f),
+                    ClassParameter.from(float.class, 1f), ClassParameter.from(float.class, 0f),
+                    ClassParameter.from(float.class, 0f), ClassParameter.from(float.class, 0f));
+        }
+        return pad;
+    }
+
+    /** A press of A on one of the pads, as this side's window or the other side's hands it over. */
+    private static KeyEvent press(int pad) {
+        KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_A, 0, 0, pad, 0, 0,
+                InputDevice.SOURCE_GAMEPAD);
+        shadowOf((InputEvent) event).setDevice(pad(pad));
+        return event;
+    }
+
+    private void handOver(KeyEvent event) throws Exception {
+        Bundle data = new Bundle();
+        data.putParcelable(SplitScreenService.KEY_EVENT, event);
+        tell(SplitScreenService.MSG_INPUT, data);
+    }
+
+    /** The start a side made for itself as its stream dropped, at the rate and step it had settled on. */
+    private Intent retry() {
+        return new Intent(side.getIntent()).putExtra(GameRecovery.EXTRA_RECOVERY_MANUAL_BITRATE, 16_000)
+                .putExtra(GameRecovery.EXTRA_RECOVERY_QUALITY_STEP, new int[] {640, 720, 60});
+    }
+
+    private void drop() {
+        side.connected = false;
+        side.recoveryHandoffInProgress = true;
+    }
+
+    @Test public void aSideThatReconnectsAsTheOtherEndsTakesTheWholeScreen() throws Exception {
+        Intent retry = retry();
+        drop();
+        tell(SplitScreenService.MSG_ALONE, new Bundle());
+        side.streamRecovery.handOff(retry);
+        assertEquals(1, side.remade);
+        assertTrue(side.getIntent().getBooleanExtra(SplitScreen.EXTRA_ALONE, false));
+        assertFalse("its share", side.getIntent().hasExtra(GameRecovery.EXTRA_RECOVERY_MANUAL_BITRATE));
+        assertFalse("its half", side.getIntent().hasExtra(GameRecovery.EXTRA_RECOVERY_QUALITY_STEP));
+        PreferenceConfiguration config = new PreferenceConfiguration();
+        config.fps = 60;
+        SplitScreen.configureSide(config, side.getIntent());
+        assertEquals(1920, config.width);
+        assertEquals(40_000, config.bitrate);
+        assertTrue("every controller is its own then", new SplitSide(side).ownsPad(OTHER_PAD));
+    }
+
+    @Test public void aReconnectGoesOnWithTheShareTheLayoutAndThePlayersOfNow() throws Exception {
+        Intent retry = retry();
+        drop();
+        String moved = "[[\"keyboard_mouse\",1],[\"pad:21\",1],[\"pad:22\",0]]";
+        state.putString(SplitScreenService.KEY_PLACED, moved);
+        state.putInt(SplitScreenService.KEY_SHARE, 70);
+        state.putString(SplitScreenService.KEY_LAYOUT, "top_bottom");
+        say();
+        side.streamRecovery.handOff(retry);
+        Intent next = side.getIntent();
+        assertEquals(70, next.getIntExtra(SplitScreen.EXTRA_SHARE, 0));
+        assertEquals("top_bottom", next.getStringExtra(SplitScreen.EXTRA_LAYOUT));
+        assertEquals(moved, next.getStringExtra(SplitScreen.EXTRA_PLACED));
+        assertFalse("closed since", next.getBooleanExtra(SplitScreen.EXTRA_SELECTOR, true));
+        assertFalse("the rate of the share before", next.hasExtra(GameRecovery.EXTRA_RECOVERY_MANUAL_BITRATE));
+        assertFalse(next.getBooleanExtra(SplitScreen.EXTRA_ALONE, false));
+    }
+
+    @Test public void aReconnectWithNothingChangedKeepsItsBitrate() {
+        Intent retry = retry();
+        drop();
+        side.streamRecovery.handOff(retry);
+        assertEquals(16_000, side.getIntent().getIntExtra(GameRecovery.EXTRA_RECOVERY_MANUAL_BITRATE, 0));
+        assertTrue(side.getIntent().hasExtra(GameRecovery.EXTRA_RECOVERY_QUALITY_STEP));
+    }
+
+    @Test public void anotherSplitScreenInItsPlaceBringsItsOwnState() {
+        Intent another = new Intent().putExtra(SplitScreen.EXTRA_SIDE, 0).putExtra(SplitScreen.EXTRA_LAYOUT, "top_bottom")
+                .putExtra(SplitScreen.EXTRA_SHARE, 60).putExtra(SplitScreen.EXTRA_PLACED, "[[\"keyboard_mouse\",1]]");
+        side.onNewIntent(another);
+        assertEquals(1, side.remade);
+        assertEquals("top_bottom", side.getIntent().getStringExtra(SplitScreen.EXTRA_LAYOUT));
+        assertEquals(60, side.getIntent().getIntExtra(SplitScreen.EXTRA_SHARE, 0));
+        assertEquals("[[\"keyboard_mouse\",1]]", side.getIntent().getStringExtra(SplitScreen.EXTRA_PLACED));
+    }
+
+    @Test public void aCoordinatorMadeAgainHearsWhoPlaysWhereNow() throws Exception {
+        String moved = "[[\"keyboard_mouse\",0],[\"pad:21\",1],[\"pad:22\",1]]";
+        state.putString(SplitScreenService.KEY_PLACED, moved);
+        say();
+        Bundle hello = hello().getData();
+        assertEquals(moved, hello.getString(SplitScreen.EXTRA_PLACED));
+        assertFalse("the selector was closed", hello.getBoolean(SplitScreen.EXTRA_SELECTOR, true));
+    }
+
+    @Test public void theSideLeftAloneLeavesTheBitrateOfItsShareBehind() throws Exception {
+        side.sessionManualBitrate = 16_000;
+        tell(SplitScreenService.MSG_ALONE, new Bundle());
+        GameRecoveryTestSupport.awaitOnUi(() -> side.remade == 1);
+        assertTrue(side.getIntent().getBooleanExtra(SplitScreen.EXTRA_ALONE, false));
+        assertEquals(0, side.getIntent().getIntExtra(GameRecovery.EXTRA_RECOVERY_MANUAL_BITRATE, 0));
+    }
+
+    @Test public void aStreamOnItsWayAsTheOtherEndsStartsAgainOnceItIsUp() throws Exception {
+        // Set up for its half, and not connecting yet: there is nothing to reconnect.
+        side.connected = false;
+        tell(SplitScreenService.MSG_ALONE, new Bundle());
+        assertFalse(side.recoveryHandoffInProgress);
+        side.connected = true;
+        side.splitStreamStarted();
+        GameRecoveryTestSupport.awaitOnUi(() -> side.remade == 1);
+        assertTrue(side.getIntent().getBooleanExtra(SplitScreen.EXTRA_ALONE, false));
+    }
+
+    @Test public void aShareMovedWhileTheStreamStartsIsSetOnceItIsUp() throws Exception {
+        List<Integer> sent = new ArrayList<>();
+        side.connected = false;
+        state.putInt(SplitScreenService.KEY_SHARE, 70);
+        say();
+        side.connected = true;
+        // The PC is asked first what it counts the bitrate as; until it answered it takes no other.
+        side.adaptation.startStreamBitrate(new StreamRateChanges((serial, kbps, mhz) -> sent.add(kbps)));
+        side.splitStreamStarted();
+        assertTrue(side.adaptation.bitrateWaiting());
+        assertEquals(Arrays.asList(0), sent);
+        side.adaptation.streamBitrateKnown(side.rateChanges, 16_000);
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        assertEquals(Arrays.asList(0, 28_000), sent);
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        assertEquals("once", 2, sent.size());
+    }
+
+    @Test public void aNewControllerIsNobodysUntilItWasPlaced() throws Exception {
+        InputManager manager = (InputManager) side.getSystemService(Context.INPUT_SERVICE);
+        for (int id : new int[] {OWN_PAD, OTHER_PAD, NEW_PAD}) shadowOf(manager).addInputDevice(pad(id));
+        assertTrue(side.split.ownsPad(OWN_PAD));
+        assertFalse(side.split.ownsPad(OTHER_PAD));
+        assertFalse("both sides would tell their PC", side.split.ownsPad(NEW_PAD));
+        assertTrue("what the selector never places plays where it is received", side.split.ownsPad(99));
+        state.putString(SplitScreenService.KEY_PLACED, PLACED.replace("]]", "],[\"pad:23\",0]]"));
+        say();
+        assertTrue(side.split.ownsPad(NEW_PAD));
+    }
+
     private boolean controllersOn() {
         return ReflectionHelpers.getField(side.controllerHandler, "inputEnabled");
     }
@@ -143,5 +318,69 @@ public class SplitSideStateTest {
             say();
             assertTrue(who, controllersOn());
         }
+    }
+
+    @Test public void nothingPlaysUnderTheSelector() throws Exception {
+        handOver(press(OWN_PAD));
+        assertEquals("the other side's window had it", 1, side.played.size());
+        assertFalse("its own window plays it", side.split.route(press(OWN_PAD), false));
+        state.putBoolean(SplitScreenService.KEY_SELECTOR, true);
+        say();
+        handOver(press(OWN_PAD));
+        assertEquals(1, side.played.size());
+        assertTrue(side.split.route(press(OWN_PAD), false));
+        // Once the other side is gone there is no selector.
+        state.putParcelable(SplitScreenService.KEY_PEER, null);
+        say();
+        assertFalse(side.split.route(press(OWN_PAD), false));
+    }
+
+    @Test public void underAControlCenterTheOtherPlayerDrivesTheSidePlaysOn() throws Exception {
+        state.putInt(SplitScreenService.KEY_PANEL, 0);
+        state.putInt(SplitScreenService.KEY_DRIVER, 1);
+        say();
+        side.splitStage.with(() -> side.menuActions.showStreamDialog(new Dialog(side)));
+        Robolectric.buildActivity(SplitOverlayFirst.class).setup();
+        ShadowLooper.idleMainLooper();
+        assertNotNull(side.streamMenu);
+        assertTrue("its sticks and keys", side.grabbedInput);
+        state.putInt(SplitScreenService.KEY_DRIVER, 0);
+        say();
+        side.menuActions.showStreamDialog(new Dialog(side));
+        assertFalse("its own player has the menu", side.grabbedInput);
+    }
+
+    /** A side's messenger whose process can go. */
+    private static final class Process extends Binder {
+        boolean gone;
+        IBinder.DeathRecipient watch;
+
+        @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws android.os.RemoteException {
+            if (gone) throw new DeadObjectException();
+            return true;
+        }
+
+        @Override public void linkToDeath(IBinder.DeathRecipient recipient, int flags) { watch = recipient; }
+    }
+
+    @Test public void aSideThatCrashedAsTheStateWentOutStillEnds() throws Exception {
+        Messenger service = new Messenger(Robolectric.buildService(SplitScreenService.class).create().get().onBind(null));
+        List<Integer> heard = new ArrayList<>();
+        Process second = new Process();
+        Messenger[] sides = {new Messenger(new Handler(Looper.getMainLooper(), message -> heard.add(message.what))),
+                new Messenger(second)};
+        for (int i = 0; i < 2; i++) {
+            Message hello = Message.obtain(null, SplitScreenService.MSG_HELLO, i, 0);
+            hello.setData(new Bundle());
+            hello.replyTo = sides[i];
+            service.send(hello);
+        }
+        ShadowLooper.idleMainLooper();
+        second.gone = true;
+        service.send(Message.obtain(null, SplitScreenService.MSG_SHARE, 60, 0));
+        ShadowLooper.idleMainLooper();
+        second.watch.binderDied();
+        ShadowLooper.idleMainLooper();
+        assertTrue(heard.contains(SplitScreenService.MSG_ALONE));
     }
 }

@@ -274,8 +274,7 @@ public class SplitScreenService extends Service implements InputManager.InputDev
         try {
             to.send(msg);
         } catch (RemoteException e) {
-            // Its process went: its binding's end tells the rest.
-            sides[side] = null;
+            // Its process went: watchDeath tells the rest, of the messenger still kept here.
         }
     }
 
