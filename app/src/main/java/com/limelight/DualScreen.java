@@ -54,12 +54,14 @@ final class DualScreen {
     }
 
     /**
-     * Where a stream keeps its decoder's crashes and the marker that it is running. The second one has its own: in the
-     * first's it would take that stream, which runs in another process, for one that crashed.
+     * Where a stream keeps its decoder's crashes and the marker that it is running. The second one has its own, and so
+     * has each split screen side: in a shared one a process that looks at it (the other side as it starts, or Home) would
+     * take a stream that runs in another process for one that crashed.
      */
     static SharedPreferences crashRecord(Game game) {
-        return game.getSharedPreferences(
-                isSecond(game.getIntent()) ? "DecoderTombstoneSecond" : "DecoderTombstone", Context.MODE_PRIVATE);
+        Intent intent = game.getIntent();
+        String own = isSecond(intent) ? "Second" : SplitScreen.isSide(intent) ? "Split" + (SplitScreen.side(intent) + 1) : "";
+        return game.getSharedPreferences("DecoderTombstone" + own, Context.MODE_PRIVATE);
     }
 
     /** A settings change made from a stream (its menu, its touch mode, its overlay). */

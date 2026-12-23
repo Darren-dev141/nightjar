@@ -137,6 +137,21 @@ public class DualScreenTest {
         assertTrue("and so does one of the second", CrashAccounting.promoteUncleanStreamExit(second, 400));
     }
 
+    /** Home and a side that starts look at a record while the other side streams from its own process. */
+    @Test
+    public void aRunningSplitSideIsNoCrashToTheOtherSideOrToHome() {
+        SharedPreferences first = DualScreen.crashRecord(Robolectric.buildActivity(Game.class,
+                new Intent().putExtra(SplitScreen.EXTRA_SIDE, 0)).get());
+        SharedPreferences second = DualScreen.crashRecord(Robolectric.buildActivity(Game.class,
+                new Intent().putExtra(SplitScreen.EXTRA_SIDE, 1)).get());
+        SharedPreferences home = RuntimeEnvironment.getApplication().getSharedPreferences("DecoderTombstone", 0);
+        CrashAccounting.markStreamActive(first, "pc", 100);
+        assertFalse(CrashAccounting.promoteUncleanStreamExit(second, 200));
+        assertFalse(CrashAccounting.promoteUncleanStreamExit(home, 300));
+        assertEquals("its decoder keeps every feature", 0, second.getInt("CrashCount", 0));
+        assertTrue("a crash of the side itself still counts", CrashAccounting.promoteUncleanStreamExit(first, 400));
+    }
+
     @Test
     public void theSecondEndsNothingWhenItGoes() {
         Game game = Robolectric.buildActivity(Game.class,
