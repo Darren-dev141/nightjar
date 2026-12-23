@@ -13,6 +13,8 @@
 //! reason and the TV gets a smaller picture from then on ([`REFUSED_FILE`]).
 
 use std::ffi::c_int;
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
@@ -24,9 +26,12 @@ use crate::logf;
 /// `kVideoH264` of the calculator's `resource_calculator_c.h` (LG, Apache-2.0).
 const H264: c_int = 1 << 1;
 
-/// The modes this TV showed no picture in, one `3840x2160@60` per line.
+/// Every time this TV showed no picture in a mode, one `3840x2160@60` per line. The reason may
+/// have passed since, such as another app with the decoder, so a mode is ruled out for good only
+/// the second time.
 const REFUSED_FILE: &str = "decoder-refused.txt";
-/// The same since Nightjar started: a full disk takes no file.
+const RULED_OUT_AFTER: usize = 2;
+/// The modes since Nightjar started; each is ruled out at once until it is closed.
 static REFUSED: Mutex<Vec<Mode>> = Mutex::new(Vec::new());
 
 /// The rate LG documents for 4K H.264 on every 4K model of webOS 4.5 and later, for a table that
@@ -51,8 +56,12 @@ pub const SAFE: Mode = Mode {
 };
 
 impl Mode {
+    fn pixels(self) -> u64 {
+        u64::from(self.width) * u64::from(self.height)
+    }
+
     fn pixel_rate(self) -> u64 {
-        u64::from(self.width) * u64::from(self.height) * u64::from(self.fps)
+        self.pixels() * u64::from(self.fps)
     }
 
     /// Larger or faster than [`SAFE`], so that only the TV's own word speaks for it.
@@ -111,8 +120,9 @@ pub struct Limit {
     /// The table names a rate for its largest picture only; smaller ones may be faster within
     /// the same pixels per second.
     pixel_rate: u64,
-    /// The TV showed nothing at this many pixels per second in a picture above [`SAFE`].
-    black_from: u64,
+    /// For each frame rate up to 60, the pixels of the smallest picture above [`SAFE`] that stayed
+    /// black at that rate or a lower one.
+    black_from: [u64; SAFE.fps as usize + 1],
 }
 
 impl Limit {
@@ -133,19 +143,21 @@ impl Limit {
             height: largest.height.max(SAFE.height),
             fps: stated.max(SAFE.fps),
             pixel_rate: budget.pixel_rate().max(SAFE.pixel_rate()),
-            black_from: u64::MAX,
+            black_from: [u64::MAX; SAFE.fps as usize + 1],
         }
     }
 
-    /// Without the modes the TV showed no picture in, nor any above [`SAFE`] that is as demanding.
-    /// A refusal above 60 fps speaks against the rate first: 1080p120 has the pixels per second
-    /// of 4K30, which the TV may well show.
+    /// Without the modes the TV showed no picture in, nor any above [`SAFE`] that has at least their
+    /// pixels and frame rate: 4K30 may do where 1440p60 stays black. A refusal above 60 fps
+    /// speaks against the frame rate alone.
     fn without(mut self, refused: &[Mode]) -> Self {
         for mode in refused.iter().filter(|mode| mode.above_safe()) {
             if mode.fps > SAFE.fps {
                 self.fps = SAFE.fps;
             } else {
-                self.black_from = self.black_from.min(mode.pixel_rate());
+                for black_from in &mut self.black_from[mode.fps as usize..] {
+                    *black_from = mode.pixels().min(*black_from);
+                }
             }
         }
         self
@@ -153,8 +165,8 @@ impl Limit {
 
     /// Whether the decoder has the speed for `mode`, whose size and rate are within the limit.
     fn keeps_up_with(&self, mode: Mode) -> bool {
-        let rate = mode.pixel_rate();
-        !mode.above_safe() || (rate <= self.pixel_rate && rate < self.black_from)
+        let black_from = self.black_from[mode.fps.min(SAFE.fps) as usize];
+        !mode.above_safe() || (mode.pixel_rate() <= self.pixel_rate && mode.pixels() < black_from)
     }
 
     /// Whether the decoder takes this picture size at all.
@@ -251,9 +263,11 @@ pub fn older_path(tells_shown_pictures: bool) -> Limit {
 }
 
 fn refused_in(dir: &Path) -> Vec<Mode> {
-    std::fs::read_to_string(dir.join(REFUSED_FILE))
-        .map(|text| text.lines().filter_map(Mode::parse).collect())
-        .unwrap_or_default()
+    let text = std::fs::read_to_string(dir.join(REFUSED_FILE)).unwrap_or_default();
+    let mut modes: Vec<Mode> = text.lines().filter_map(Mode::parse).collect();
+    let all = modes.clone();
+    modes.retain(|mode| all.iter().filter(|other| *other == mode).count() >= RULED_OUT_AFTER);
+    modes
 }
 
 /// Remembers that the TV showed no picture in `mode`.
@@ -268,12 +282,11 @@ pub fn refuse(mode: Mode) {
 }
 
 fn refuse_in(dir: &Path, mode: Mode) -> std::io::Result<()> {
-    let mut modes = refused_in(dir);
-    if !modes.contains(&mode) {
-        modes.push(mode);
-    }
-    let text: String = modes.iter().map(|mode| format!("{mode}\n")).collect();
-    std::fs::write(dir.join(REFUSED_FILE), text)
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join(REFUSED_FILE))?;
+    file.write_all(format!("{mode}\n").as_bytes())
 }
 
 /// Pictures the TV was given over this long without showing one: the screen is black. A decoder's
@@ -399,25 +412,29 @@ mod tests {
     }
 
     #[test]
-    fn a_mode_without_a_picture_is_not_tried_again() {
+    fn a_mode_without_a_picture_twice_is_not_tried_again() {
         let dir = std::env::temp_dir().join(format!("nightjar-refused-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("folder");
         let uhd60 = Limit::from_answer(Some(mode(3840, 2160, 60)));
+        assert_eq!(uhd60.without(&refused_in(&dir)), uhd60);
+        // Once may have been another app's doing.
+        refuse_in(&dir, mode(3840, 2160, 60)).expect("written");
+        refuse_in(&dir, mode(2560, 1440, 60)).expect("written");
         assert_eq!(uhd60.without(&refused_in(&dir)), uhd60);
         refuse_in(&dir, mode(3840, 2160, 60)).expect("written");
         let left = uhd60.without(&refused_in(&dir));
         assert_eq!(fitted(left, 3840, 2160, 60), (2560, 1440, 60));
         assert_eq!(fitted(left, 3840, 2160, 30), (3840, 2160, 30));
         refuse_in(&dir, mode(2560, 1440, 60)).expect("written");
-        refuse_in(&dir, mode(2560, 1440, 60)).expect("written");
         let left = uhd60.without(&refused_in(&dir));
         assert_eq!(fitted(left, 3840, 2160, 60), (1920, 1080, 60));
         assert_eq!(
             std::fs::read_to_string(dir.join(REFUSED_FILE)).expect("read"),
-            "3840x2160@60\n2560x1440@60\n"
+            "3840x2160@60\n2560x1440@60\n3840x2160@60\n2560x1440@60\n"
         );
         // 1080p60 can't be lost, whatever the file says.
-        std::fs::write(dir.join(REFUSED_FILE), "junk\n1920x1080@60\n1x\n@\n").expect("written");
+        let junk = "junk\n1920x1080@60\n1x\n@\n".repeat(2);
+        std::fs::write(dir.join(REFUSED_FILE), junk).expect("written");
         assert_eq!(uhd60.without(&refused_in(&dir)), uhd60);
         std::fs::remove_dir_all(&dir).expect("removed");
     }
@@ -473,8 +490,13 @@ mod tests {
         let slow = uhd60.without(&[mode(2560, 1440, 30)]);
         assert_eq!(fitted(slow, 2560, 1440, 30), (1920, 1080, 30));
         assert_eq!(fitted(slow, 3840, 2160, 30), (1920, 1080, 30));
-        assert_eq!(fitted(slow, 3840, 2160, 24), (2560, 1440, 24));
+        assert_eq!(fitted(slow, 3840, 2160, 24), (3840, 2160, 24));
         assert_eq!(fitted(slow, 1920, 1080, 60), (1920, 1080, 60));
+        // The one large mode this TV names stays, whatever happened to a faster, smaller one.
+        let uhd30 = Limit::from_answer(Some(mode(3840, 2160, 30)));
+        let uhd30 = uhd30.without(&[mode(2560, 1440, 60)]);
+        assert_eq!(fitted(uhd30, 3840, 2160, 30), (3840, 2160, 30));
+        assert_eq!(fitted(uhd30, 3840, 2160, 60), (1920, 1080, 60));
         // Black at 120 fps: the size may still do at 60.
         let fast = Limit::from_answer(Some(mode(3840, 2160, 120)));
         let fast = fast.without(&[mode(1920, 1080, 120)]);
