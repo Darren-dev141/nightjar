@@ -54,15 +54,12 @@ use nightjar_desktop_media::workstation::{
 };
 use nightjar_desktop_ui::ui::work::{PresentationMode, TransferStatus, WorkFileTransfer};
 #[cfg(test)]
-use nightjar_policy::workstation::windows::SurfaceFrame;
+use nightjar_policy::workstation::windows::{Error as WindowError, SurfaceFrame, SurfaceSnapshot};
 use nightjar_policy::workstation::{
     AttachmentResponse, AttachmentResult, FrameStamp, InputId, LossReason, Phase, PresentationId,
     Role, Scope, WorkOffer,
     webauthn::CeremonyState,
-    windows::{
-        Error as WindowError, Incarnation, PointerAction, ReleaseReport, SurfaceKey,
-        SurfaceSnapshot, WindowController, WindowId,
-    },
+    windows::{Incarnation, PointerAction, ReleaseReport, SurfaceKey, WindowController, WindowId},
 };
 use sdl3_sys::everything::{SDL_Event, SDL_Keymod, SDL_Scancode};
 
@@ -79,9 +76,9 @@ use super::present::WindowedWorkVideoSink;
 #[cfg(test)]
 use super::webauthn::WorkWebAuthnBackend;
 use super::webauthn::{WebAuthnOutbound, WorkWebAuthnBridge, platform_webauthn_backend};
-use super::windows::{
-    MultiWindowManager, NativeWindowBackend, NativeWindowId, ReconcileReport, SdlWindowBackend,
-};
+#[cfg(test)]
+use super::windows::ReconcileReport;
+use super::windows::{MultiWindowManager, NativeWindowBackend, NativeWindowId, SdlWindowBackend};
 
 /// Maximum automatic retries for transient `work_video` negotiation failures (`Denied`/`Conflict`/`Unavailable`)
 /// before surfacing an explicit terminal video negotiation error without starving other channels (B1).
@@ -1812,30 +1809,17 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         }
     }
 
-    /// Reconciles a new host [`SurfaceSnapshot`] across `WindowController`,
-    /// `MultiWindowManager`, and `WorkVideoAdapter`. Empty inventories clear
-    /// all previous surfaces and cached video frames cleanly (B1).
+    /// Installs a layout across `WindowController`, `MultiWindowManager`, and `WorkVideoAdapter`
+    /// without a PC. Work itself only shows the windows that the PC answers a request with.
+    #[cfg(test)]
     pub fn reconcile_snapshot<S: WorkVideoSink>(
         &mut self,
         snapshot: SurfaceSnapshot,
         sink: &mut S,
     ) -> Result<ReconcileReport, WindowError> {
-        self.reconcile_snapshot_with_hook(snapshot, sink, |_| {})
-    }
-
-    /// Reconciles a new host [`SurfaceSnapshot`], invoking `before_destroy` STRICTLY BEFORE
-    /// destroying any managed window or SDL renderer (H1).
-    pub fn reconcile_snapshot_with_hook<S: WorkVideoSink>(
-        &mut self,
-        snapshot: SurfaceSnapshot,
-        sink: &mut S,
-        before_destroy: impl FnMut(&[NativeWindowId]),
-    ) -> Result<ReconcileReport, WindowError> {
-        let report = self.windows.reconcile_snapshot_with_hook(
-            &mut self.controller,
-            snapshot,
-            before_destroy,
-        )?;
+        let report = self
+            .windows
+            .reconcile_snapshot(&mut self.controller, snapshot)?;
         if let Some(applied) = self.controller.snapshot() {
             if applied.surfaces.is_empty() {
                 self.pending_decode_pictures.clear();

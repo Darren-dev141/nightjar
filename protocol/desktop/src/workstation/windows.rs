@@ -19,12 +19,12 @@ use nightjar_core::video::{COLORSPACE_REC_601, COLORSPACE_REC_2020};
 use nightjar_desktop_media::workstation::video::{DecodedWorkFrame, DecodedWorkPixels};
 use nightjar_desktop_ui::ui::work::PresentationMode;
 #[cfg(test)]
-use nightjar_policy::workstation::windows::{SurfaceFrame, WindowAction};
+use nightjar_policy::workstation::windows::{SurfaceFrame, SurfaceSnapshot, WindowAction};
 use nightjar_policy::workstation::{
     InputId,
     windows::{
         Error as WindowError, FocusChange, PointerAction, Rect, ReleaseReport, Surface, SurfaceKey,
-        SurfaceKind, SurfacePoint, SurfaceSnapshot, ViewLayout, ViewSize, WindowController,
+        SurfaceKind, SurfacePoint, ViewLayout, ViewSize, WindowController,
     },
 };
 use sdl3_sys::everything::*;
@@ -861,19 +861,8 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         controller: &mut WindowController,
         snapshot: SurfaceSnapshot,
     ) -> Result<ReconcileReport, WindowError> {
-        self.reconcile_snapshot_with_hook(controller, snapshot, |_| {})
-    }
-
-    /// Reconciles a host [`SurfaceSnapshot`], invoking `before_destroy` with all handles
-    /// about to be destroyed STRICTLY BEFORE any renderer/window destruction (H1).
-    pub fn reconcile_snapshot_with_hook(
-        &mut self,
-        controller: &mut WindowController,
-        snapshot: SurfaceSnapshot,
-        before_destroy: impl FnMut(&[NativeWindowId]),
-    ) -> Result<ReconcileReport, WindowError> {
         let release = controller.apply_snapshot(snapshot)?;
-        let mut report = self.sync_from_controller_with_hook(controller, before_destroy);
+        let mut report = self.sync_from_controller_with_hook(controller, |_| {});
         report.release = release;
         Ok(report)
     }

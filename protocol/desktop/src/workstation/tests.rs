@@ -3691,6 +3691,157 @@ fn b1_displays_single_renegotiation_preserves_retries_and_no_app_only_perpetual_
     th_b.join().unwrap();
 }
 
+/// A PC that answers a video request only when the test lets it, with a yes or a refusal. Ends
+/// with the numbers of the video requests it got.
+fn slow_pc(
+    identity: &ClientIdentity,
+    token: &'static str,
+) -> (
+    u16,
+    std::sync::mpsc::Sender<bool>,
+    std::thread::JoinHandle<Vec<u64>>,
+) {
+    use nightjar_core::work_connection::Error as WireError;
+    use std::time::Duration;
+
+    let server = bind_loopback(identity);
+    let port = server.port();
+    let (answer, answers) = std::sync::mpsc::channel::<bool>();
+    let host = std::thread::spawn(move || {
+        let mut transport = server
+            .accept_transport(token, 7, Duration::from_secs(5))
+            .expect("accept");
+        let mut requests = Vec::new();
+        while let Ok(raw) = transport.receive() {
+            if !raw.starts_with(b"RWBN") {
+                continue;
+            }
+            let video = matches!(raw.get(5), Some(5 | 6));
+            if video {
+                requests.push(u64::from_le_bytes(raw[56..64].try_into().unwrap()));
+            }
+            let yes = video && answers.recv().unwrap_or(false);
+            let _ = transport.respond(|srv, request, send| -> Result<(), WireError> {
+                let verified = srv.receive(token, 7, request)?;
+                if !yes {
+                    return Err(WireError::Denied);
+                }
+                let track = nightjar_core::work_video::Track {
+                    window: 0xA11,
+                    incarnation: 0xB22,
+                    base: 1,
+                    x: 0,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                    scale_pct: 100,
+                    video_width: 1280,
+                    video_height: 720,
+                    format: 0x0001,
+                    colorspace: 1,
+                    hdr: false,
+                    packing: 0,
+                    full_range: false,
+                };
+                let (_, reply) = verified.video([0xE1; 16], &[track], &[], None)?;
+                if send(&reply) {
+                    Ok(())
+                } else {
+                    Err(WireError::Unavailable)
+                }
+            });
+        }
+        requests
+    });
+    (port, answer, host)
+}
+
+/// The PC lists its screen and a running program, as it does right after connecting.
+fn list_screen_and_program(pc: &mut Pc, revision: u64) {
+    use nightjar_core::http::native_api::workstation::{AppState, Apps, WorkApp, WorkDisplay};
+
+    pc.event(WorkstationEvent::Displays(Ok(Displays {
+        revision,
+        generation: 7,
+        request_id: revision,
+        displays: vec![WorkDisplay {
+            id: 1,
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale_pct: 100,
+            orientation: WorkOrientation::Landscape,
+            primary: true,
+        }],
+    })));
+    pc.event(WorkstationEvent::Apps(Ok(Apps {
+        revision: revision + 1,
+        generation: 7,
+        request_id: revision + 1,
+        apps: vec![WorkApp {
+            app_id: 100,
+            state: AppState::Running,
+            presentation: Some(1),
+        }],
+    })));
+}
+
+/// Lets Work go on until `done`, at most five seconds.
+fn work_until(pc: &mut Pc, done: impl Fn(&Pc) -> bool) {
+    let deadline = Instant::now() + std::time::Duration::from_secs(5);
+    while !done(pc) && Instant::now() < deadline {
+        let _ = pc.coord.poll_runtime();
+        let _ = pc.drain();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn shows_the_pcs_window(pc: &Pc) -> bool {
+    pc.coord
+        .runtime
+        .as_ref()
+        .is_some_and(WorkSessionRuntime::has_host_video_tracks)
+}
+
+/// nightjar #443: the lists made placeholder windows, which cancelled the waiting video request.
+/// The PC's yes then counted as a refusal and Work stayed black. A slow PC always lost this race.
+#[test]
+fn lists_that_arrive_before_the_pcs_video_answer_do_not_cancel_the_request() {
+    let mut pc = Pc::new();
+    pc.status(WorkPhase::Active, true);
+    let (port, answer, host) = slow_pc(&pc.identity, "slow_tok");
+    let ticket = control_ticket("slow_tok", 7, "desktop", port);
+    pc.ticket(1, SessionAction::Start {}, ticket);
+
+    list_screen_and_program(&mut pc, 4);
+    let runtime = pc.coord.runtime.as_ref().unwrap();
+    assert!(runtime.pending_video_negotiation());
+    let placeholders = runtime.controller().snapshot().cloned();
+
+    answer.send(true).unwrap();
+    work_until(&mut pc, |pc| {
+        shows_the_pcs_window(pc) || pc.work().unwrap().status_notice.is_some()
+    });
+    let runtime = pc.coord.runtime.as_ref().unwrap();
+    assert_eq!(
+        (
+            pc.work().unwrap().status_notice.as_deref(),
+            runtime.video_negotiation_error()
+        ),
+        (None, None)
+    );
+    assert!(shows_the_pcs_window(&pc));
+    let windows = &runtime.controller().snapshot().unwrap().surfaces;
+    assert_eq!(windows.len(), 1);
+    assert_eq!(windows[0].key.window.raw(), 0xA11);
+    assert_eq!(placeholders, None, "only the PC's answer makes windows");
+
+    pc.coord.shutdown();
+    drop(answer);
+    assert_eq!(host.join().unwrap(), [1], "one request is enough");
+}
+
 #[test]
 fn b2_transport_loss_closes_launcher_confirmation_dialog_and_blocks_stale_attachment_intents() {
     use nightjar_desktop_ui::ui::work::WorkDialog;

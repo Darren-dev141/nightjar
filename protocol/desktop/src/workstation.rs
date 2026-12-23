@@ -48,9 +48,9 @@ use nightjar_desktop_ui::ui::work::toolbar::{
     WorkAgentAction, WorkAgentActionTarget, WorkAgentHud, WorkAgentOrigin,
 };
 use nightjar_desktop_ui::ui::work::{
-    AppLaunchState, HostWorkIntent, NO_WINDOW_OPEN, PeripheralClass, PresentationMode,
-    WebAuthnBannerAction, WorkAttachmentTag, WorkFileOffer, WorkFileOfferState, WorkIntent,
-    WorkRole, WorkSessionPhase, WorkToolbar, WorkToolbarState,
+    HostWorkIntent, NO_WINDOW_OPEN, PeripheralClass, PresentationMode, WebAuthnBannerAction,
+    WorkAttachmentTag, WorkFileOffer, WorkFileOfferState, WorkIntent, WorkRole, WorkSessionPhase,
+    WorkToolbar, WorkToolbarState,
 };
 use nightjar_policy::workstation::{
     LossReason,
@@ -78,9 +78,6 @@ use self::projection::{
 };
 use self::runtime::{DetachedWorkSession, WorkSessionRuntime};
 use self::windows::{NativeWindowId, SdlWindowBackend};
-
-/// WindowId bit separating approved app surface IDs from virtual display IDs.
-const APP_WINDOW_ID_BASE: u64 = 1u64 << 32;
 
 /// Maximum non-blocking framed TLS records drained per launcher tick so 5 ms
 /// audio blocks (200/s) and large `RWVD` keyframes drain cleanly in one tick.
@@ -4549,7 +4546,7 @@ impl WorkCoordinator {
                 } else if let Some(entry) = self.hosts.get_mut(&host_id) {
                     entry.last_video_display_layout = Some(next_layout);
                 }
-                self.reconcile_work_surfaces(host_id, hosts);
+                self.name_work_windows(host_id, hosts);
             }
             WorkstationEvent::Displays(Err(err)) => {
                 if let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut()) {
@@ -4594,7 +4591,7 @@ impl WorkCoordinator {
                     // B1: Renegotiate authenticated host video tracks when running apps change!
                     rt.request_video_renegotiation();
                 }
-                self.reconcile_work_surfaces(host_id, hosts);
+                self.name_work_windows(host_id, hosts);
             }
             WorkstationEvent::Apps(Err(err)) => {
                 if let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut()) {
@@ -6473,39 +6470,9 @@ impl WorkCoordinator {
         true
     }
 
-    fn reconcile_work_surfaces(&mut self, host_id: u64, hosts: &Hosts) {
-        let has_video_tracks = self
-            .runtime
-            .as_ref()
-            .is_some_and(|r| r.host_id() == host_id && r.is_active() && r.has_host_video_tracks());
-        if has_video_tracks {
-            // B1: When host-authenticated `work_video` tracks are live, NEVER overwrite
-            // them with synthetic `APP_WINDOW_ID_BASE` windows and NEVER issue a duplicate
-            // display video renegotiation here (the `Displays` handler already owns display
-            // geometry comparison and single-shot renegotiation!). Refresh titles for surfaces
-            // with authenticated application identities only.
-            if let (Some(rt), Some(work)) = (
-                self.runtime.as_mut().filter(|r| r.host_id() == host_id),
-                hosts.get(host_id).and_then(|h| h.native.work.as_ref()),
-            ) {
-                let keys: Vec<_> = rt.windows().surface_keys();
-                for key in keys {
-                    if let Some(app_id) = rt.authenticated_app_for_surface(key)
-                        && let Some(app) = work.apps.iter().find(|a| a.app_id == app_id)
-                        && !app.name.is_empty()
-                    {
-                        rt.windows_mut()
-                            .set_surface_title(key, format!("Nightjar Work · {}", app.name));
-                    }
-                }
-            }
-            return;
-        }
-
-        // H1: Release renderer-owned toolbar GUI textures BEFORE reconciling surfaces that
-        // may destroy the toolbar's host SDL window/renderer.
-        self.release_toolbar_gui_renderer();
-
+    /// The PC's lists only name windows. Which ones exist is up to its answer to the video request:
+    /// a layout made up here would cancel a request that still waits for that answer.
+    fn name_work_windows(&mut self, host_id: u64, hosts: &Hosts) {
         let Some(rt) = self
             .runtime
             .as_mut()
@@ -6513,91 +6480,18 @@ impl WorkCoordinator {
         else {
             return;
         };
-        let Some(entry) = self.hosts.get(&host_id) else {
+        let Some(work) = hosts.get(host_id).and_then(|h| h.native.work.as_ref()) else {
             return;
         };
-        let mut surfaces = Vec::new();
-        let mut titles = Vec::new();
-        let generation = rt.stamp().generation.max(1);
-
-        if let Some(displays) = &entry.extras.displays {
-            for d in &displays.displays {
-                if d.id == 0 || d.width == 0 || d.height == 0 {
-                    continue;
-                }
-                let key = nightjar_policy::workstation::windows::SurfaceKey::new(
-                    nightjar_policy::workstation::windows::WindowId::new(d.id),
-                    nightjar_policy::workstation::windows::Incarnation::new(generation),
-                );
-                surfaces.push(nightjar_policy::workstation::windows::Surface {
-                    key,
-                    kind: nightjar_policy::workstation::windows::SurfaceKind::Monitor,
-                    parent: None,
-                    modal: false,
-                    bounds: nightjar_policy::workstation::windows::Rect {
-                        x: d.x,
-                        y: d.y,
-                        width: d.width,
-                        height: d.height,
-                    },
-                    scale_pct: d.scale_pct.clamp(50, 500),
-                });
+        for key in rt.windows().surface_keys() {
+            if let Some(app_id) = rt.authenticated_app_for_surface(key)
+                && let Some(app) = work.apps.iter().find(|a| a.app_id == app_id)
+                && !app.name.is_empty()
+            {
+                rt.windows_mut()
+                    .set_surface_title(key, format!("Nightjar Work · {}", app.name));
             }
         }
-
-        if let Some(work) = hosts.get(host_id).and_then(|h| h.native.work.as_ref()) {
-            let running_apps: Vec<_> = work
-                .apps
-                .iter()
-                .filter(|a| a.app_id != 0 && a.state == AppLaunchState::Running)
-                .collect();
-            for (idx, app) in running_apps.into_iter().enumerate() {
-                let win_id = APP_WINDOW_ID_BASE.saturating_add(app.app_id);
-                let key = nightjar_policy::workstation::windows::SurfaceKey::new(
-                    nightjar_policy::workstation::windows::WindowId::new(win_id),
-                    nightjar_policy::workstation::windows::Incarnation::new(generation),
-                );
-                let cascade = (idx as i32) * 48;
-                surfaces.push(nightjar_policy::workstation::windows::Surface {
-                    key,
-                    kind: nightjar_policy::workstation::windows::SurfaceKind::Application,
-                    parent: None,
-                    modal: false,
-                    bounds: nightjar_policy::workstation::windows::Rect {
-                        x: 96 + cascade,
-                        y: 72 + cascade,
-                        width: 1280,
-                        height: 800,
-                    },
-                    scale_pct: 100,
-                });
-                if !app.name.is_empty() {
-                    titles.push((key, format!("Nightjar Work · {}", app.name)));
-                }
-            }
-        }
-
-        // B1: Empty inventory MUST clear previous surfaces instead of leaving them intact!
-        let prev_rev = rt.controller().snapshot().map_or(0, |s| s.revision);
-        let disp_rev = entry.extras.displays.as_ref().map_or(0, |d| d.revision);
-        let apps_rev = entry.extras.apps.as_ref().map_or(0, |a| a.revision);
-        let revision = disp_rev.max(apps_rev).max(prev_rev.saturating_add(1));
-        let focused = rt
-            .controller()
-            .focused()
-            .filter(|k| surfaces.iter().any(|s| s.key == *k))
-            .or_else(|| surfaces.first().map(|s| s.key));
-        let snapshot = nightjar_policy::workstation::windows::SurfaceSnapshot {
-            stamp: rt.stamp(),
-            revision,
-            surfaces,
-            focused,
-        };
-        let _ = rt.reconcile_snapshot(snapshot, &mut self.video_sink);
-        for (key, title) in titles {
-            rt.windows_mut().set_surface_title(key, title);
-        }
-        let _ = self.video_sink.flush_to_windows(rt.windows_mut());
     }
 
     /// Cleanly shuts down any active Work session runtime, live sinks, and auxiliary
