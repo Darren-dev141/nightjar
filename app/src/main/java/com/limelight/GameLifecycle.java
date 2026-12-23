@@ -794,6 +794,7 @@ final class GameLifecycle {
     }
 
     void onNewIntent(Intent intent) {
+        if (game.streamRecovery.handedOffInPlace) return;
         // singleTask can deliver a new shortcut launch to a stream still visible in PiP.
         game.touchInput.setInputGrabState(false);
         game.streamConnection.stopConnection();

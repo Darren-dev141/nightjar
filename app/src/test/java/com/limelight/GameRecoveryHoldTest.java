@@ -555,10 +555,28 @@ public class GameRecoveryHoldTest {
                 Intent next = awaitRecoveryLaunch(game, 1);
                 assertHandOff(condition, game, order, next, drop[4]);
                 assertEquals(condition, drop[3], (next.getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION) != 0);
+                if (drop[4]) {
+                    // As Android up to 10 does with a singleTask start before it clears the task.
+                    game.onNewIntent(new Intent(next));
+                    assertEquals(condition + ": started once", 1, order.finishingAtStart.size());
+                }
             } finally {
                 order.close();
                 cleanupRecovery(game);
             }
+        }
+    }
+
+    /** A shortcut opened while a stream still shows in picture-in-picture. */
+    @Test public void aNewIntentToAStreamThatHasNotHandedOffStartsItsGame() {
+        Game game = establishedGame();
+        StartOrder order = new StartOrder(game);
+        try {
+            game.onNewIntent(new Intent(game, Game.class));
+            assertEquals(java.util.Collections.singletonList(true), order.finishingAtStart);
+        } finally {
+            order.close();
+            cleanupRecovery(game);
         }
     }
 

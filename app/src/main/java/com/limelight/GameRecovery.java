@@ -51,6 +51,8 @@ final class GameRecovery {
     private boolean endedForSessionSwitch;
 
     private boolean reconnectResumesOnly;
+    /** This screen started the next one in its own task, see {@link #handOff}. */
+    boolean handedOffInPlace;
 
     private static final String EXTRA_RECOVERY_STARTED = "RecoveryStarted";
 
@@ -281,6 +283,8 @@ final class GameRecovery {
         boolean inPlace = handsOffInPlace(game.isTaskRoot(), multiWindow || held, pictureInPicture);
         Intent start = handOffIntent(next, game.getComponentName(), inPlace);
         if (inPlace) {
+            // Up to Android 10 this screen gets the start as a new intent too, before its task is cleared.
+            handedOffInPlace = true;
             game.startActivity(start);
             game.finishNow();
         } else {
