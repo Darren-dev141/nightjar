@@ -447,8 +447,9 @@ public class WiredXboxRumbleTest {
         WiredXboxRumble.remember(app, pad, true);
         WiredXboxReturn.taken(app, pad);
         WiredXboxReturn.watch(app, pad, 200);
-        UsbPads.await(() -> WiredXboxRumble.answer(app, pad) == WiredXboxRumble.Answer.NO);
+        UsbPads.await(() -> ShadowToast.shownToastCount() > 0 && !WiredXboxReturn.isHeld(app, pad));
         assertEquals(app.getString(R.string.wired_xbox_rumble_not_returned), ShadowToast.getTextOfLatestToast());
+        assertEquals("the other one goes on vibrating", WiredXboxRumble.Answer.YES, WiredXboxRumble.answer(app, pad));
     }
 
     @Test
@@ -458,7 +459,7 @@ public class WiredXboxRumbleTest {
         WiredXboxReturn.taken(app, pad);
         WiredXboxReturn.watch(app, pad, 200);
         UsbPads.await(() -> WiredXboxRumble.answer(app, pad) == WiredXboxRumble.Answer.NO);
-        assertEquals(app.getString(R.string.wired_xbox_rumble_not_returned), ShadowToast.getTextOfLatestToast());
+        assertSaidNotReturned();
         assertEquals(0, UsbPads.Connection.claims.get());
     }
 
@@ -469,7 +470,14 @@ public class WiredXboxRumbleTest {
         WiredXboxReturn.taken(app, pad);
         WiredXboxReturn.watch(app, pad, 200);
         UsbPads.await(() -> WiredXboxRumble.answer(app, pad) == WiredXboxRumble.Answer.NO);
-        assertEquals(app.getString(R.string.wired_xbox_rumble_not_returned), ShadowToast.getTextOfLatestToast());
+        assertSaidNotReturned();
+    }
+
+    /** What to do now, and that the model stays without vibration until somebody changes it. */
+    private void assertSaidNotReturned() {
+        assertTrue(ShadowToast.showedToast(app.getString(R.string.wired_xbox_rumble_not_returned)));
+        assertEquals(app.getString(R.string.wired_xbox_rumble_left_to_android, app.getString(R.string.controller_test_title)),
+                ShadowToast.getTextOfLatestToast());
     }
 
     @Test

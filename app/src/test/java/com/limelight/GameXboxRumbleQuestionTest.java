@@ -20,7 +20,9 @@ import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.widget.Button;
+import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 
@@ -156,7 +158,8 @@ public class GameXboxRumbleQuestionTest {
         assertFalse(choice(DialogInterface.BUTTON_NEGATIVE).isEnabled());
         idle(1500);
         assertTrue(choice(DialogInterface.BUTTON_POSITIVE).isEnabled());
-        pressOn(choice(DialogInterface.BUTTON_NEGATIVE));
+        // A tap: in touch mode no button has the focus.
+        choice(DialogInterface.BUTTON_NEGATIVE).performClick();
         idle(1000);
         assertEquals(Answer.NO, WiredXboxRumble.answer(app, pad));
         assertEquals(0, answers);
@@ -207,30 +210,83 @@ public class GameXboxRumbleQuestionTest {
         assertStillOpen();
     }
 
+    /** Closed without an answer: this stream doesn't ask again, not after a reconnect either, and the next one does. */
+    private void assertClosedUntilTheNextStream() {
+        idle(1000);
+        assertNull("closed", game.streamMenu);
+        assertEquals(Answer.UNASKED, WiredXboxRumble.answer(app, pad));
+        assertEquals(0, answers);
+        game.xboxRumbleQuestion.ask(pad);
+        idle(10_000);
+        assertNull(game.streamMenu);
+        game.xboxRumbleQuestion.stop();
+        game.xboxRumbleQuestion.ask(pad);
+        idle(10_000);
+        assertNull("after a reconnect", game.streamMenu);
+        new GameXboxRumbleQuestion(game).ask(pad);
+        idle(3100);
+        assertNotNull("the next stream", game.streamMenu);
+    }
+
     @Test
-    public void theFirstPressIsLeaveItToAndroid() {
+    public void aFirstPressMeantForTheGameIsNoAnswer() {
         shown();
         idle(1500);
         assertTrue(choice(DialogInterface.BUTTON_NEGATIVE).isFocused());
         key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER);
         key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER);
-        idle(1000);
-        assertEquals(Answer.NO, WiredXboxRumble.answer(app, pad));
-        assertEquals(0, answers);
+        assertClosedUntilTheNextStream();
     }
 
     @Test
-    public void bIsAnAnswerOnceItCanBeReadSoAReconnectDoesNotAskAgain() {
+    public void norIsOneOfAControllerOnNightjarsUsbDriver() {
+        shown();
+        idle(1500);
+        game.steerStreamMenu(KeyEvent.KEYCODE_DPAD_CENTER);
+        assertClosedUntilTheNextStream();
+    }
+
+    @Test
+    public void bOnlyClosesIt() {
         shown();
         idle(1500);
         key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_B);
         key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_B);
+        assertClosedUntilTheNextStream();
+    }
+
+    @Test
+    public void aNoThatWasMovedToIsKept() {
+        shown();
+        idle(1500);
+        choice(DialogInterface.BUTTON_POSITIVE).requestFocus();
+        choice(DialogInterface.BUTTON_NEGATIVE).requestFocus();
+        key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER);
+        key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER);
         idle(1000);
         assertEquals(Answer.NO, WiredXboxRumble.answer(app, pad));
-        game.xboxRumbleQuestion.stop();
-        game.xboxRumbleQuestion.ask(pad);
+        new GameXboxRumbleQuestion(game).ask(pad);
         idle(10_000);
         assertNull(game.streamMenu);
+    }
+
+    @Test
+    public void aTapBesideItNeitherAnswersNorClosesIt() {
+        shown();
+        idle(1500);
+        for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_OUTSIDE}) {
+            MotionEvent beside = MotionEvent.obtain(1000, 1000, action, -500, -500, 0);
+            game.streamMenu.onTouchEvent(beside);
+            beside.recycle();
+        }
+        assertStillOpen();
+    }
+
+    @Test
+    public void itNamesThePageThatChangesTheAnswerLater() {
+        shown();
+        TextView text = game.streamMenu.findViewById(android.R.id.message);
+        assertTrue(text.getText().toString().endsWith("You can change this later in Controller test."));
     }
 
     @Test
@@ -261,15 +317,7 @@ public class GameXboxRumbleQuestionTest {
         game.xboxRumbleQuestion.ask(pad);
         idle(3100);
         game.streamMenu.dismiss();
-        idle(1000);
-        assertEquals(Answer.UNASKED, WiredXboxRumble.answer(app, pad));
-        game.xboxRumbleQuestion.ask(pad);
-        idle(10_000);
-        assertNull(game.streamMenu);
-        game.xboxRumbleQuestion.stop();
-        game.xboxRumbleQuestion.ask(pad);
-        idle(3100);
-        assertNotNull(game.streamMenu);
+        assertClosedUntilTheNextStream();
     }
 
     @Test

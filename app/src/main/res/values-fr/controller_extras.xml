@@ -67,12 +67,13 @@
     <string name="controller_test_rumble_try_left">La manette s’est déconnectée pendant que Nightjar essayait ses vibrations. Si elle ne revient pas d’elle-même, reconnectez-la. Choisissez ensuite à nouveau « Essayer les vibrations ».</string>
     <string name="controller_test_rumble_try_not_asked">Android n’a pas affiché sa question sur l’accès USB. Sans cet accès, Nightjar ne peut pas essayer les vibrations. Reconnectez la manette, puis choisissez à nouveau « Essayer les vibrations ».</string>
     <string name="wired_xbox_rumble_title">Vibrations pour cette manette</string>
-    <string name="wired_xbox_rumble_question">Android ne peut pas faire vibrer cette manette. Nightjar le peut peut-être. Doit-il essayer pendant que vous jouez ?\n\nNightjar gère alors la manette pendant le stream, puis la rend à Android. La manette se déconnecte un instant. Android peut demander l’accès USB.</string>
+    <string name="wired_xbox_rumble_question">Android ne peut pas faire vibrer cette manette. Nightjar le peut peut-être. Doit-il essayer pendant que vous jouez ?\n\nNightjar gère alors la manette pendant le stream, puis la rend à Android. La manette se déconnecte un instant. Android peut demander l’accès USB. Vous pourrez changer cela plus tard dans %1$s.</string>
     <string name="wired_xbox_rumble_yes">Confier à Nightjar</string>
     <string name="wired_xbox_rumble_no">Laisser à Android</string>
-    <string name="wired_xbox_rumble_denied">Sans accès USB, Nightjar ne peut pas faire vibrer cette manette. Vous pourrez l’autoriser plus tard dans %1$s.</string>
+    <string name="wired_xbox_rumble_denied">Sans accès USB, Nightjar ne peut pas faire vibrer cette manette. Vous pourrez autoriser l’accès plus tard dans %1$s.</string>
     <string name="wired_xbox_rumble_not_returned">Android n’a pas repris la manette. Débranchez-la, puis rebranchez-la.</string>
-    <string name="wired_xbox_rumble_note_on">Android ne peut pas faire vibrer cette manette. Nightjar s’en charge pendant que vous jouez.</string>
+    <string name="wired_xbox_rumble_left_to_android">Nightjar ne fait plus vibrer cette manette. Vous pouvez changer cela dans %1$s.</string>
+    <string name="wired_xbox_rumble_note_on">Android ne peut pas faire vibrer cette manette. Nightjar essaie de le faire pendant que vous jouez.</string>
     <string name="wired_xbox_rumble_note_off">Android ne peut pas faire vibrer cette manette. Nightjar le peut peut-être pendant que vous jouez.</string>
     <string name="wired_xbox_rumble_note_always">Android ne peut pas faire vibrer cette manette. Pour que Nightjar s’en charge, activez « %1$s » dans les paramètres, puis reconnectez la manette.</string>
 </resources>

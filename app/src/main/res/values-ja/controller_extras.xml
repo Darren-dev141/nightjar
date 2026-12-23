@@ -67,12 +67,13 @@
     <string name="controller_test_rumble_try_left">振動を試している間に、コントローラーの接続が切れました。自動で戻らない場合は、つなぎ直してください。そのあと、もう一度「振動を試す」を選んでください。</string>
     <string name="controller_test_rumble_try_not_asked">AndroidのUSBアクセスの確認が表示されませんでした。USBアクセスがないと振動を試せません。コントローラーをつなぎ直してから、もう一度「振動を試す」を選んでください。</string>
     <string name="wired_xbox_rumble_title">このコントローラーの振動</string>
-    <string name="wired_xbox_rumble_question">Androidはこのコントローラーを振動させられません。Nightjarなら振動させられるかもしれません。プレイ中に試しますか?\n\nストリーミング中はNightjarがコントローラーを直接扱い、終わるとAndroidに戻します。コントローラーの接続が一瞬切れます。AndroidがUSBアクセスの許可を求める場合があります。</string>
+    <string name="wired_xbox_rumble_question">Androidはこのコントローラーを振動させられません。Nightjarなら振動させられるかもしれません。プレイ中に試しますか?\n\nストリーミング中はNightjarがコントローラーを直接扱い、終わるとAndroidに戻します。コントローラーの接続が一瞬切れます。AndroidがUSBアクセスの許可を求める場合があります。この選択はあとから%1$sで変更できます。</string>
     <string name="wired_xbox_rumble_yes">Nightjarに任せる</string>
     <string name="wired_xbox_rumble_no">Androidに任せる</string>
     <string name="wired_xbox_rumble_denied">USBアクセスがないと、Nightjarはこのコントローラーを振動させられません。あとから%1$sで許可できます。</string>
     <string name="wired_xbox_rumble_not_returned">コントローラーがAndroidに戻りませんでした。一度抜いて、つなぎ直してください。</string>
-    <string name="wired_xbox_rumble_note_on">Androidはこのコントローラーを振動させられません。プレイ中はNightjarが振動させます。</string>
+    <string name="wired_xbox_rumble_left_to_android">Nightjarは今後このコントローラーを振動させません。%1$sで変更できます。</string>
+    <string name="wired_xbox_rumble_note_on">Androidはこのコントローラーを振動させられません。プレイ中はNightjarが振動を試みます。</string>
     <string name="wired_xbox_rumble_note_off">Androidはこのコントローラーを振動させられません。プレイ中はNightjarなら振動させられるかもしれません。</string>
     <string name="wired_xbox_rumble_note_always">Androidはこのコントローラーを振動させられません。Nightjarで振動させるには、設定で「%1$s」をオンにして、コントローラーをつなぎ直してください。</string>
 </resources>

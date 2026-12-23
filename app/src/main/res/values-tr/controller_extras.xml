@@ -67,12 +67,13 @@
     <string name="controller_test_rumble_try_left">Nightjar titreşimini denerken kumandanın bağlantısı kesildi. Kendiliğinden geri gelmezse yeniden bağla. Ardından “Titreşimi dene”yi bir kez daha seç.</string>
     <string name="controller_test_rumble_try_not_asked">Android, USB erişimi sorusunu göstermedi; bu erişim olmadan Nightjar titreşimi deneyemez. Kumandayı yeniden bağla, ardından “Titreşimi dene”yi bir kez daha seç.</string>
     <string name="wired_xbox_rumble_title">Bu kumandanın titreşimi</string>
-    <string name="wired_xbox_rumble_question">Android bu kumandayı titretemiyor. Nightjar bunu yapabilir. Oyun sırasında denesin mi?\n\nNightjar yayın sırasında kumandayı kendisi yönetir, sonra Android’e geri verir. Kumandanın bağlantısı kısa süreliğine kesilir. Android, USB erişimi isteyebilir.</string>
+    <string name="wired_xbox_rumble_question">Android bu kumandayı titretemiyor. Belki Nightjar yapabilir. Oyun sırasında denesin mi?\n\nNightjar yayın sırasında kumandayı kendisi yönetir, sonra Android’e geri verir. Kumandanın bağlantısı kısa süreliğine kesilir. Android, USB erişimi isteyebilir. Bunu daha sonra %1$s bölümünden değiştirebilirsin.</string>
     <string name="wired_xbox_rumble_yes">Nightjar yapsın</string>
     <string name="wired_xbox_rumble_no">Android’de kalsın</string>
     <string name="wired_xbox_rumble_denied">USB erişimi olmadan Nightjar bu kumandayı titretemez. Daha sonra %1$s bölümünden izin verebilirsin.</string>
     <string name="wired_xbox_rumble_not_returned">Android kumandayı geri almadı. Kumandayı çıkarıp yeniden bağla.</string>
-    <string name="wired_xbox_rumble_note_on">Android bu kumandayı titretemiyor. Oyun sırasında bunu Nightjar yapar.</string>
-    <string name="wired_xbox_rumble_note_off">Android bu kumandayı titretemiyor. Oyun sırasında Nightjar bunu yapabilir.</string>
+    <string name="wired_xbox_rumble_left_to_android">Nightjar artık bu kumandayı titretmiyor. Bunu %1$s bölümünden değiştirebilirsin.</string>
+    <string name="wired_xbox_rumble_note_on">Android bu kumandayı titretemiyor. Oyun sırasında bunu Nightjar dener.</string>
+    <string name="wired_xbox_rumble_note_off">Android bu kumandayı titretemiyor. Oyun sırasında belki Nightjar yapabilir.</string>
     <string name="wired_xbox_rumble_note_always">Android bu kumandayı titretemiyor. Bunu Nightjar’ın yapması için ayarlarda “%1$s” seçeneğini aç ve kumandayı yeniden bağla.</string>
 </resources>

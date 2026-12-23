@@ -157,8 +157,17 @@ public final class WiredXboxReturn {
 
     private static void leaveToAndroid(Context app, UsbDevice device) {
         LimeLog.warning("Controller rumble: Android didn't take wired Xbox controller " + WiredXboxRumble.key(device) + " back");
+        Context texts = UiHelper.localeContext(app);
+        Toast.makeText(app, texts.getString(R.string.wired_xbox_rumble_not_returned), Toast.LENGTH_LONG).show();
+        // The answer is for the model, so it would take the vibration from a second controller that works.
+        UsbManager usb = (UsbManager) app.getSystemService(Context.USB_SERVICE);
+        for (UsbDevice other : usb.getDeviceList().values()) {
+            if (!other.getDeviceName().equals(device.getDeviceName())
+                    && WiredXboxRumble.key(other).equals(WiredXboxRumble.key(device))) return;
+        }
         WiredXboxRumble.remember(app, device, false);
-        Toast.makeText(app, UiHelper.localeContext(app).getString(R.string.wired_xbox_rumble_not_returned),
-                Toast.LENGTH_LONG).show();
+        // A toast of its own: Android 12 and later cut one after two lines.
+        Toast.makeText(app, texts.getString(R.string.wired_xbox_rumble_left_to_android,
+                texts.getString(R.string.controller_test_title)), Toast.LENGTH_LONG).show();
     }
 }

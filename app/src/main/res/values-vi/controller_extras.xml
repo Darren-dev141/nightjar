@@ -67,12 +67,13 @@
     <string name="controller_test_rumble_try_left">Tay cầm đã ngắt kết nối khi Nightjar đang thử rung. Nếu tay cầm không tự kết nối lại, hãy kết nối lại. Sau đó chọn “Thử rung” một lần nữa.</string>
     <string name="controller_test_rumble_try_not_asked">Android không hiện câu hỏi về quyền truy cập USB. Không có quyền này, Nightjar không thể thử rung. Hãy kết nối lại tay cầm rồi chọn “Thử rung” một lần nữa.</string>
     <string name="wired_xbox_rumble_title">Rung cho tay cầm này</string>
-    <string name="wired_xbox_rumble_question">Android không thể làm tay cầm này rung. Có thể Nightjar làm được. Bạn có muốn Nightjar thử khi bạn chơi không?\n\nKhi đó Nightjar tự điều khiển tay cầm trong lúc stream rồi trả lại cho Android. Tay cầm sẽ mất kết nối trong giây lát. Android có thể hỏi quyền truy cập USB.</string>
+    <string name="wired_xbox_rumble_question">Android không thể làm tay cầm này rung. Có thể Nightjar làm được. Bạn có muốn Nightjar thử khi bạn chơi không?\n\nKhi đó Nightjar tự điều khiển tay cầm trong lúc stream rồi trả lại cho Android. Tay cầm sẽ mất kết nối trong giây lát. Android có thể hỏi quyền truy cập USB. Bạn có thể đổi lựa chọn này sau trong %1$s.</string>
     <string name="wired_xbox_rumble_yes">Để Nightjar làm</string>
     <string name="wired_xbox_rumble_no">Để Android quản lý</string>
     <string name="wired_xbox_rumble_denied">Không có quyền truy cập USB, Nightjar không thể làm tay cầm này rung. Bạn có thể cho phép sau trong %1$s.</string>
     <string name="wired_xbox_rumble_not_returned">Android chưa nhận lại tay cầm. Hãy rút ra rồi kết nối lại.</string>
-    <string name="wired_xbox_rumble_note_on">Android không thể làm tay cầm này rung. Nightjar làm việc đó khi bạn chơi.</string>
+    <string name="wired_xbox_rumble_left_to_android">Nightjar không còn làm tay cầm này rung nữa. Bạn có thể đổi lựa chọn này trong %1$s.</string>
+    <string name="wired_xbox_rumble_note_on">Android không thể làm tay cầm này rung. Nightjar sẽ thử làm việc đó khi bạn chơi.</string>
     <string name="wired_xbox_rumble_note_off">Android không thể làm tay cầm này rung. Có thể Nightjar làm được khi bạn chơi.</string>
     <string name="wired_xbox_rumble_note_always">Android không thể làm tay cầm này rung. Để Nightjar làm việc đó, hãy bật “%1$s” trong phần cài đặt rồi kết nối lại tay cầm.</string>
 </resources>

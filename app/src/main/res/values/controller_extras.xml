@@ -67,12 +67,13 @@
     <string name="controller_test_rumble_try_left">The controller disconnected while Nightjar tried its rumble. If it doesn’t come back by itself, connect it again. Then choose Try rumble once more.</string>
     <string name="controller_test_rumble_try_not_asked">Android didn’t show its question about USB access, and Nightjar can’t try the rumble without it. Connect the controller again, then choose Try rumble once more.</string>
     <string name="wired_xbox_rumble_title">Vibration for this controller</string>
-    <string name="wired_xbox_rumble_question">Android can’t make this controller vibrate. Nightjar may be able to. Should it try while you play?\n\nNightjar then runs the controller during a stream and gives it back to Android afterwards. The controller disconnects for a moment. Android may ask for USB access.</string>
+    <string name="wired_xbox_rumble_question">Android can’t make this controller vibrate. Nightjar may be able to. Should it try while you play?\n\nNightjar then runs the controller during a stream and gives it back to Android afterwards. The controller disconnects for a moment. Android may ask for USB access. You can change this later in %1$s.</string>
     <string name="wired_xbox_rumble_yes">Let Nightjar do it</string>
     <string name="wired_xbox_rumble_no">Leave it to Android</string>
     <string name="wired_xbox_rumble_denied">Without USB access, Nightjar can’t make this controller vibrate. You can allow it later in %1$s.</string>
     <string name="wired_xbox_rumble_not_returned">Android hasn’t taken the controller back. Unplug it and connect it again.</string>
-    <string name="wired_xbox_rumble_note_on">Android can’t make this controller vibrate. Nightjar does it while you play.</string>
+    <string name="wired_xbox_rumble_left_to_android">Nightjar no longer makes this controller vibrate. You can change that in %1$s.</string>
+    <string name="wired_xbox_rumble_note_on">Android can’t make this controller vibrate. Nightjar tries to while you play.</string>
     <string name="wired_xbox_rumble_note_off">Android can’t make this controller vibrate. Nightjar may be able to while you play.</string>
     <string name="wired_xbox_rumble_note_always">Android can’t make this controller vibrate. To let Nightjar do it, turn on “%1$s” in the settings and connect the controller again.</string>
 </resources>

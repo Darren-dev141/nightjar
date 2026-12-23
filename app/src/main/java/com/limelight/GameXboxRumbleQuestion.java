@@ -17,8 +17,9 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * The stream's question, once for each model, whether Nightjar should run a wired Xbox controller that Android can't make
- * vibrate ({@link WiredXboxRumble}). It waits until the stream is in front with nothing over it. Main thread.
+ * The stream's question whether Nightjar should run a wired Xbox controller that Android can't make vibrate
+ * ({@link WiredXboxRumble}), once a stream until a model has its answer. It waits until the stream is in front with nothing
+ * over it. Main thread.
  */
 final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
     /** A stream that has just started gets a moment first. */
@@ -28,7 +29,7 @@ final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
 
     private final Game game;
     private final ArrayDeque<UsbDevice> waiting = new ArrayDeque<>();
-    /** Shown in this stream. One that something else took off the screen comes again with the next stream only. */
+    /** Shown in this stream, before a reconnect too. One that closed without an answer comes again with the next stream. */
     private final Set<Long> shown = new HashSet<>();
     private final Runnable next = this::askNext;
 
@@ -51,7 +52,6 @@ final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
     void stop() {
         game.bitrateHandler.removeCallbacks(next);
         waiting.clear();
-        shown.clear();
     }
 
     private static long model(UsbDevice device) {
@@ -81,13 +81,14 @@ final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
         AlertDialog question = new NavigationDialogBuilder(game)
                 .startOnCancel()
                 .setTitle(R.string.wired_xbox_rumble_title)
-                .setMessage(R.string.wired_xbox_rumble_question)
+                .setMessage(game.getString(R.string.wired_xbox_rumble_question, game.getString(R.string.controller_test_title)))
                 .setCancelable(false)
                 .setOnKeyListener(presses)
-                // B and Back once it can be read: an answer as well, so it is asked only once.
-                .setOnCancelListener(dialog -> WiredXboxRumble.remember(game, device, false))
-                .setNegativeButton(R.string.wired_xbox_rumble_no,
-                        (dialog, which) -> WiredXboxRumble.remember(game, device, false))
+                .setNegativeButton(R.string.wired_xbox_rumble_no, (dialog, which) -> {
+                    if (presses.moved || !((AlertDialog) dialog).getButton(which).isFocused()) {
+                        WiredXboxRumble.remember(game, device, false);
+                    }
+                })
                 .setPositiveButton(R.string.wired_xbox_rumble_yes, (dialog, which) -> {
                     WiredXboxRumble.remember(game, device, true);
                     // Once the stream is in front again: Android's own question about USB access may follow.
@@ -98,6 +99,8 @@ final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
         Button yes = question.getButton(DialogInterface.BUTTON_POSITIVE), no = question.getButton(DialogInterface.BUTTON_NEGATIVE);
         yes.setEnabled(false);
         no.setEnabled(false);
+        yes.setOnFocusChangeListener((view, focused) -> presses.moved |= focused);
+        question.setCanceledOnTouchOutside(false);
         game.menuActions.showStreamDialog(question, () -> askIn(AGAIN_MS));
         game.bitrateHandler.postDelayed(() -> {
             presses.count = true;
@@ -108,10 +111,14 @@ final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
         }, READ_MS);
     }
 
-    /** Leaves the question only the buttons that go down once they count: none that is still held for the game. */
+    /**
+     * Leaves the question only the buttons that go down once they count: none that is still held for the game. The first one
+     * after that is most likely for the game as well. So B only closes the question, and so does A where the focus starts:
+     * a no is kept if it was tapped or moved to, which with two buttons leads over the other one.
+     */
     private static final class NewPresses implements DialogInterface.OnKeyListener {
         private final Set<Integer> down = new HashSet<>();
-        boolean count;
+        boolean count, moved;
 
         @Override public boolean onKey(DialogInterface dialog, int key, KeyEvent event) {
             if (event.getAction() == KeyEvent.ACTION_UP) return !down.remove(key);

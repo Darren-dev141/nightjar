@@ -67,12 +67,13 @@
     <string name="controller_test_rumble_try_left">Nightjar 嘗試震動時，控制器中斷了連線。如果它沒有自動恢復，請重新連接，然後再次選擇「試試震動」。</string>
     <string name="controller_test_rumble_try_not_asked">Android 沒有顯示 USB 存取權限的詢問，沒有此權限 Nightjar 就無法嘗試震動。請重新連接控制器，然後再次選擇「試試震動」。</string>
     <string name="wired_xbox_rumble_title">此控制器的震動</string>
-    <string name="wired_xbox_rumble_question">Android 無法讓此控制器震動。Nightjar 或許可以。要在你遊玩時試試嗎？\n\nNightjar 會在串流期間直接接管控制器，結束後交還給 Android。控制器會短暫中斷連線。Android 可能會詢問 USB 存取權限。</string>
+    <string name="wired_xbox_rumble_question">Android 無法讓此控制器震動。Nightjar 或許可以。要在你遊玩時試試嗎？\n\nNightjar 會在串流期間直接接管控制器，結束後交還給 Android。控制器會短暫中斷連線。Android 可能會詢問 USB 存取權限。你可以稍後在「%1$s」中變更。</string>
     <string name="wired_xbox_rumble_yes">由 Nightjar 處理</string>
     <string name="wired_xbox_rumble_no">仍由 Android 處理</string>
     <string name="wired_xbox_rumble_denied">沒有 USB 存取權限，Nightjar 無法讓此控制器震動。你可以稍後在「%1$s」中允許。</string>
     <string name="wired_xbox_rumble_not_returned">Android 沒有收回控制器。請拔下後重新連接。</string>
-    <string name="wired_xbox_rumble_note_on">Android 無法讓此控制器震動。遊玩時由 Nightjar 處理。</string>
+    <string name="wired_xbox_rumble_left_to_android">Nightjar 不再讓此控制器震動。你可以在「%1$s」中變更。</string>
+    <string name="wired_xbox_rumble_note_on">Android 無法讓此控制器震動。遊玩時 Nightjar 會嘗試讓它震動。</string>
     <string name="wired_xbox_rumble_note_off">Android 無法讓此控制器震動。遊玩時 Nightjar 或許可以。</string>
     <string name="wired_xbox_rumble_note_always">Android 無法讓此控制器震動。若要由 Nightjar 處理，請在設定中開啟「%1$s」，然後重新連接控制器。</string>
 </resources>
