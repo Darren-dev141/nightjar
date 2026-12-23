@@ -2,7 +2,10 @@
 //! installed Rubylight does.
 
 use socket2::{Domain, SockAddr, Socket, Type};
-use std::net::{Ipv4Addr, SocketAddr};
+use std::{
+    net::{Ipv4Addr, SocketAddr},
+    sync::atomic::{AtomicU16, Ordering},
+};
 
 /// The ports stay taken until this is dropped. Nothing listens on them: taken is taken, and a
 /// listener for every network would have Windows ask about its firewall.
@@ -12,7 +15,26 @@ pub struct Held {
 }
 
 impl Held {
-    /// Takes `tcp` and `udp` ports, 0 for one the system picks. None if one of them is taken already.
+    /// Takes three TCP and four UDP ports, as many as a PC has. Every test has a `place` of its own,
+    /// below 16, and takes numbers no other test does. They lie below those that systems give out by
+    /// themselves, so none is gone for a moment to somebody's connection, and within one block of
+    /// ports, so a path that moves its own never meets another test's.
+    pub fn a_pcs(place: u16) -> Self {
+        const FIRST: u16 = 31_744;
+        const EACH: u16 = 64;
+        static NEXT: AtomicU16 = AtomicU16::new(0);
+        assert!(place < 16);
+        (0..EACH / 7)
+            .find_map(|_| {
+                let group = NEXT.fetch_add(1, Ordering::Relaxed) % (EACH / 7);
+                let first = FIRST + place * EACH + group * 7;
+                let ports: Vec<u16> = (first..first + 7).collect();
+                Self::take(&ports[..3], &ports[3..])
+            })
+            .expect("seven free ports")
+    }
+
+    /// Takes the ports `tcp` and `udp`. None if one of them is taken already.
     pub fn take(tcp: &[u16], udp: &[u16]) -> Option<Self> {
         let tcp = tcp.iter().map(|&port| everywhere(port, Type::STREAM));
         let udp = udp.iter().map(|&port| everywhere(port, Type::DGRAM));

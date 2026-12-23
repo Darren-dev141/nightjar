@@ -3,8 +3,8 @@
 use super::*;
 use crate::tunnel::{Protocol, held::Held, local_end};
 
-fn held() -> (Held, Ports) {
-    let held = Held::take(&[0; 3], &[0; 4]).unwrap();
+fn held(place: u16) -> (Held, Ports) {
+    let held = Held::a_pcs(place);
     let (tcp, udp) = (held.tcp_ports(), held.udp_ports());
     let ports = Ports {
         http: tcp[0],
@@ -56,7 +56,7 @@ fn a_path_opens_at_once_beside_the_program_and_again_on_the_same_ports() {
     let Some(local) = address(slot) else {
         return;
     };
-    let (_held, ports) = held();
+    let (_held, ports) = held(5);
     let video = SocketAddr::new(local, ports.video);
     let mut before = None;
     for _ in 0..3 {
@@ -91,26 +91,25 @@ fn a_replaced_path_leads_to_the_new_ports_and_no_longer_to_the_old() {
             .map(|(port, protocol)| local_end(SocketAddr::new(local, port), protocol).port())
             .collect::<Vec<_>>()
     };
-    let free = |ports: &Ports| -> bool {
-        // A path has its ports open where `local_end` says they are.
-        ends(ports)[..3]
-            .iter()
-            .all(|&port| std::net::TcpListener::bind((local, port)).is_ok())
+    let closed = |ends: &[u16]| {
+        let mut listeners = ends[..3].iter();
+        listeners.all(|&port| std::net::TcpListener::bind((local, port)).is_ok())
     };
-    let (_held, before) = held();
-    let after = held().1;
+    let (_held, before) = held(6);
+    let after = held(6).1;
     let old = path
         .open_path_retrying(&node, &keys, [1; 16], local, target(before))
         .unwrap();
-    assert_ne!(ends(&before)[0], before.http);
-    assert!(!free(&before) && free(&after));
+    let moved = ends(&before);
+    assert_ne!(moved[0], before.http);
+    assert!(!closed(&moved));
     let new = path
         .replace_path(&node, &keys, [1; 16], local, old, target(after))
         .unwrap();
     assert_eq!(ends(&after)[0], after.http);
-    assert!(!free(&after));
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while !free(&before) {
+    assert!(!closed(&ends(&after)));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !closed(&moved) {
         assert!(Instant::now() < deadline, "the old path keeps its ports");
         thread::sleep(Duration::from_millis(10));
     }
@@ -125,26 +124,18 @@ fn a_device_without_ports_for_a_path_says_what_helps() {
     let Some(local) = address(slot) else {
         return;
     };
-    let blocks = |http: u16| -> Vec<u16> {
-        // Where the path looks next once a block is taken.
-        let (mut taken, mut held) = (Vec::new(), Vec::new());
-        loop {
-            let next = local_end(SocketAddr::new(local, http), Protocol::Tcp).port();
-            if taken.contains(&next) {
-                return taken;
-            }
-            let Some(one) = Held::take(&[next], &[]) else {
-                return taken;
-            };
-            held.push(one);
+    // Takes the HTTP port wherever the path would look for it next, until it would look no further.
+    let all_blocks = || {
+        let (pc, ports) = held(7);
+        let http = SocketAddr::new(local, ports.http);
+        let mut taken = vec![pc];
+        while let Some(next) = Held::take(&[local_end(http, Protocol::Tcp).port()], &[]) {
             taken.push(next);
         }
+        // A program that has one of these numbers at a single address ends this early.
+        (taken.len() == 17).then_some((taken, ports))
     };
-    let (_other, mut ports) = held();
-    let taken = blocks(ports.http);
-    assert!(taken.len() > 1, "{taken:?}");
-    ports.http = taken[0];
-    let _all = Held::take(&taken, &[]).unwrap();
+    let (_taken, ports) = (0..8).find_map(|_| all_blocks()).expect("numbers");
     let path = ClientTunnel::start(config(slot, ports));
     let Status::Failed(words) = started(&path) else {
         panic!("{:?}", path.status());

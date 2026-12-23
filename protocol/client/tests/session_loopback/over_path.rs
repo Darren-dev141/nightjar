@@ -159,7 +159,7 @@ fn streams_over_a_path(slot: &str, named: Ports, beside: bool) {
 
 #[test]
 fn a_stream_runs_over_a_path_beside_a_program_that_holds_the_pcs_port_numbers() {
-    let held = Held::take(&[0; 3], &[0; 4]).unwrap();
+    let held = Held::a_pcs(9);
     let (tcp, udp) = (held.tcp_ports(), held.udp_ports());
     let named = Ports {
         http: tcp[0],

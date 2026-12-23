@@ -307,7 +307,7 @@ fn a_path_reaches_the_pc_beside_a_program_that_holds_its_port_numbers() {
     use rubylight_traverse::host::{Device, HostConfig, HostService};
     let _enabled = internet::test_lock_enabled(true);
     let id = "away-beside-rubylight";
-    let here = held::Held::take(&[0; 3], &[0; 4]).unwrap();
+    let here = held::Held::a_pcs(8);
     let (tcp, udp) = (here.tcp_ports(), here.udp_ports());
     let tcp: [u16; 3] = tcp.try_into().unwrap();
     let [http, https, _] = tcp;

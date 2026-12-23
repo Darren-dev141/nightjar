@@ -4,12 +4,12 @@ use super::super::held::Held;
 use super::*;
 
 /// Numbers that no program holds, for the PC's seven ports.
-fn free_ports() -> Ports {
-    let free = Held::take(&[0; 3], &[0; 4]).unwrap();
-    ports(&free.tcp_ports(), &free.udp_ports())
+fn free_ports(place: u16) -> Ports {
+    ports(&Held::a_pcs(place))
 }
 
-fn ports(tcp: &[u16], udp: &[u16]) -> Ports {
+fn ports(held: &Held) -> Ports {
+    let (tcp, udp) = (held.tcp_ports(), held.udp_ports());
     Ports {
         http: tcp[0],
         https: tcp[1],
@@ -45,7 +45,7 @@ fn free_ports_keep_the_pcs_own_numbers() {
     let Some(local) = path_address("own-ports-free") else {
         return;
     };
-    let ports = free_ports();
+    let ports = free_ports(0);
     let sockets = open(local, &ports).unwrap();
     let pairs = opened(&sockets, &ports);
     assert_eq!(pairs.len(), 7);
@@ -63,7 +63,7 @@ fn one_port_that_is_held_everywhere_moves_them_all_and_only_for_that_path() {
     };
     // Each kind of port in turn: the refusal of one is enough.
     for held in 0..7 {
-        let ports = free_ports();
+        let ports = free_ports(1);
         let tcp = [ports.http, ports.https, ports.rtsp];
         let udp = [ports.video, ports.audio, ports.control, ports.mic];
         let _held = if held < 3 {
@@ -98,8 +98,8 @@ fn a_closed_path_does_not_lead_to_the_program_that_holds_the_ports() {
     let Some(local) = path_address("own-ports-closed") else {
         return;
     };
-    let held = Held::take(&[0; 3], &[0; 4]).unwrap();
-    let ports = ports(&held.tcp_ports(), &held.udp_ports());
+    let held = Held::a_pcs(2);
+    let ports = ports(&held);
     let asked = SocketAddr::new(local, ports.http);
     // A connection there is refused at once: nobody has that port.
     let to_nobody = |asked: SocketAddr| {
@@ -138,7 +138,7 @@ fn connections_that_open_at_once_all_get_the_same_port() {
     let Some(local) = path_address("own-ports-at-once") else {
         return;
     };
-    let ports = free_ports();
+    let ports = free_ports(3);
     thread::scope(|scope| {
         for _ in 0..8 {
             scope.spawn(|| {
@@ -163,11 +163,9 @@ fn a_second_path_at_the_address_is_refused_with_moved_ports_too() {
         return;
     };
     for moved in [false, true] {
-        let mut ports = free_ports();
-        let held = moved.then(|| Held::take(&[0; 3], &[0; 4]).unwrap());
-        if let Some(held) = &held {
-            ports = self::ports(&held.tcp_ports(), &held.udp_ports());
-        }
+        let held = Held::a_pcs(4);
+        let ports = ports(&held);
+        let _held = moved.then_some(held);
         let first = open(local, &ports).unwrap();
         let used = opened(&first, &ports);
         assert_eq!(used.iter().any(|(_, pc, own)| pc != own), moved);
