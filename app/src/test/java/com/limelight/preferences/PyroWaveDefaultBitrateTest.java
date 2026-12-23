@@ -181,13 +181,7 @@ public class PyroWaveDefaultBitrateTest {
     @Test
     public void theBitrateRowEndsWhereTheCodecEndsAndKeepsAHigherOneForPyroWave() {
         Application app = RuntimeEnvironment.getApplication();
-        prefs().edit().putString(PreferenceConfiguration.RESOLUTION_PREF_STRING, "1920x1080")
-                .putString(PreferenceConfiguration.FPS_PREF_STRING, "60")
-                .putString(PreferenceConfiguration.VIDEO_FORMAT_PREF_STRING, "forcepyrowave")
-                .putInt(PreferenceConfiguration.BITRATE_PREF_STRING, 5_000_000)
-                .putBoolean(PreferenceConfiguration.BITRATE_USER_SET_PREF_STRING, true)
-                .putInt(PreferenceConfiguration.PREFS_VERSION_PREF_STRING, PreferenceConfiguration.PROFILE_NATIVE_VERSION)
-                .commit();
+        choosePyroWaveAt5Gbps();
         try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
             StreamSettings.SettingsFragment video = SettingsStructureTest.open(controller.get(), "video");
             assertEquals(List.of("5000 Mbps", "8000 Mbps"), shownAndMost(video));
@@ -201,6 +195,57 @@ public class PyroWaveDefaultBitrateTest {
             chooseCodec(video, "forcepyrowave");
             assertEquals(List.of("5000 Mbps", "8000 Mbps"), shownAndMost(video));
         }
+    }
+
+    // A recommended choice and a reset store a codec past the codec's own list, while the page stays open. The list went on showing
+    // PyroWave, would not store it again, and the row went on to PyroWave's end.
+    @Test
+    public void theCodecAndTheBitrateFollowARecommendedChoiceAndAReset() {
+        SimpleProfile.forgetCapabilities();
+        SimpleProfile.forgetCodecs();
+        choosePyroWaveAt5Gbps();
+        try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            StreamSettings screen = controller.get();
+            assertEquals(List.of("5000 Mbps", "8000 Mbps"), shownAndMost(SettingsStructureTest.open(screen, "video")));
+
+            SimpleProfilePreference picture = (SimpleProfilePreference)
+                    SettingsStructureTest.open(screen, "simple").findPreference(SimpleProfile.PICTURE);
+            // What ListPreference does when the user picks an entry.
+            assertTrue(picture.callChangeListener("best"));
+            picture.setValue("best");
+            ShadowLooper.idleMainLooper();
+            followsAnotherCodec(screen);
+
+            StreamSettings.resetAllSettings(screen);
+            screen.reloadSettings();
+            followsAnotherCodec(screen);
+        } finally {
+            SimpleProfile.forgetCapabilities();
+            SimpleProfile.forgetCodecs();
+        }
+    }
+
+    /** On Video in the same visit: the stored codec and its end, and PyroWave can be chosen again. */
+    private static void followsAnotherCodec(StreamSettings screen) {
+        StreamSettings.SettingsFragment video = SettingsStructureTest.open(screen, "video");
+        ListPreference codec = (ListPreference) video.findPreference("video_format");
+        assertEquals("auto", prefs().getString("video_format", "auto"));
+        assertEquals("auto", codec.getValue());
+        assertEquals(codec.getEntries()[codec.findIndexOfValue("auto")], codec.getEntry());
+        assertEquals("2000 Mbps", shownAndMost(video).get(1));
+        chooseCodec(video, "forcepyrowave");
+        assertEquals("forcepyrowave", prefs().getString("video_format", "auto"));
+        assertEquals("8000 Mbps", shownAndMost(video).get(1));
+    }
+
+    private static void choosePyroWaveAt5Gbps() {
+        prefs().edit().putString(PreferenceConfiguration.RESOLUTION_PREF_STRING, "1920x1080")
+                .putString(PreferenceConfiguration.FPS_PREF_STRING, "60")
+                .putString(PreferenceConfiguration.VIDEO_FORMAT_PREF_STRING, "forcepyrowave")
+                .putInt(PreferenceConfiguration.BITRATE_PREF_STRING, 5_000_000)
+                .putBoolean(PreferenceConfiguration.BITRATE_USER_SET_PREF_STRING, true)
+                .putInt(PreferenceConfiguration.PREFS_VERSION_PREF_STRING, PreferenceConfiguration.PROFILE_NATIVE_VERSION)
+                .commit();
     }
 
     private static void chooseCodec(StreamSettings.SettingsFragment video, String codec) {

@@ -209,7 +209,10 @@ public class SeekBarPreference extends DialogPreference
     }
 
     public void setMaxValue(int maxValue) {
-        this.maxValue = Math.max(minValue, maxValue);
+        int most = Math.max(minValue, maxValue);
+        if (most == this.maxValue) return;
+        this.maxValue = most;
+        notifyChanged();
     }
 
     // Logarithmic values snap to a step that stays fine where most streams sit (1 Mbps below 100 Mbps)

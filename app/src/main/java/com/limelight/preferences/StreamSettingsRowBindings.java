@@ -412,11 +412,6 @@ final class StreamSettingsRowBindings {
                     PreferenceConfiguration.isBitrateUserSet(settings)).apply();
         }
         Preference bitratePref = fragment.findPreference(PreferenceConfiguration.BITRATE_PREF_STRING);
-        if (bitratePref instanceof SeekBarPreference) {
-            ((SeekBarPreference) bitratePref).setMaxValue(
-                    com.limelight.nvstream.StreamConfiguration.maxBitrateKbps(
-                            "forcepyrowave".equals(settings.getString("video_format", "auto"))));
-        }
         bitratePref.setOnPreferenceChangeListener((preference, value) -> {
             settings.edit().putBoolean(PreferenceConfiguration.BITRATE_USER_SET_PREF_STRING, true).apply();
             return true;
@@ -468,10 +463,6 @@ final class StreamSettingsRowBindings {
         int noPyroWave = PyroWaveDecoderRenderer.neverAvailableReason();
         if (noPyroWave != 0) StreamSettingsDisplayOptions.labelEntry(codec, "forcepyrowave", fragment.getString(noPyroWave));
         codec.setOnPreferenceChangeListener((preference, value) -> {
-            if (bitratePref instanceof SeekBarPreference) {
-                ((SeekBarPreference) bitratePref).setMaxValue(
-                        com.limelight.nvstream.StreamConfiguration.maxBitrateKbps("forcepyrowave".equals(value)));
-            }
             StreamSettingsSearchAndSummaries.updateCodecSummary(fragment, codec, (String) value, hdr.isChecked());
             StreamSettingsDisplayOptions.resetBitrateToDefault(settings, null, null, (String) value);
             return true;

@@ -25,6 +25,7 @@ import androidx.appcompat.app.AlertDialog;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.video.DisplayFrameRatePolicy;
+import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.utils.UiHelper;
 
@@ -295,6 +296,7 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
     /** The setting rules and groups only; callers call {@link #refreshState} or summary helpers explicitly. */
     void applySettingRules(SharedPreferences prefs, boolean attachGroups) {
         Context context = getActivity();
+        followCodec(prefs);
         setShown(PreferenceConfiguration.BITRATE_PREF_STRING, SettingRules.bitrateShown(prefs));
         setShown(StreamSettings.SHARP_COLOR_KEY, SettingRules.sharpColorApplies(prefs));
         setShown("checkbox_enable_sdr_10bit", SettingRules.sdr10Applies(prefs));
@@ -341,6 +343,21 @@ public abstract class StreamSettingsFragment extends PreferenceFragment {
                 && prefs.getBoolean(PreferenceConfiguration.AUDIO_PASSTHROUGH_PREF_STRING, false));
         StreamSettingsRowBindings.updateEmulatedControllerEntries(this, activity.anyGamepadOverridePc);
         placeRows(attachGroups);
+    }
+
+    /**
+     * The bitrate goes as far as the stored codec does. A recommended choice stores one past the codec's own list, which would go on
+     * showing the one it remembers and could not store that one again.
+     */
+    private void followCodec(SharedPreferences prefs) {
+        String stored = prefs.getString(PreferenceConfiguration.VIDEO_FORMAT_PREF_STRING, PreferenceConfiguration.DEFAULT_VIDEO_FORMAT);
+        ListPreference codec = (ListPreference) findPreference(PreferenceConfiguration.VIDEO_FORMAT_PREF_STRING);
+        if (!stored.equals(codec.getValue())) {
+            codec.setValue(stored);
+            StreamSettingsSearchAndSummaries.updateCodecSummary(this, codec, stored, prefs.getBoolean("checkbox_enable_hdr", false));
+        }
+        ((SeekBarPreference) findPreference(PreferenceConfiguration.BITRATE_PREF_STRING)).setMaxValue(
+                StreamConfiguration.maxBitrateKbps("forcepyrowave".equals(stored)));
     }
 
     void placeRows() {
