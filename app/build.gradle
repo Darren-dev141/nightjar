@@ -856,7 +856,7 @@ if (unitTestSplitActive) {
     if (pureTaskProvider != null && liteTaskProvider != null) {
         liteTaskProvider.configure { mustRunAfter(pureTaskProvider) }
     }
-    // Local runs (-PunitTestGroupsApart): a group that depends on a failed one would be skipped, so there the
+    // Local runs and GitHub (-PunitTestGroupsApart): a group that depends on a failed one would be skipped, so there the
     // others follow the last group instead, whatever it ends with.
     boolean groupsApart = project.hasProperty('unitTestGroupsApart')
     tasks.matching { it.name == 'testDebugUnitTest' }.configureEach { Task base ->
