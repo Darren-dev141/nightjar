@@ -338,12 +338,37 @@ impl WorkInputTranslator {
         &self,
         scancode: SDL_Scancode,
         modifiers: SDL_Keymod,
+        pressed: bool,
     ) -> (SDL_Scancode, SDL_Keymod) {
+        let scancode = self.meant_pad_key(scancode, modifiers, pressed);
         if self.swap_macos_modifiers && !is_release_input_chord(scancode, modifiers) {
             crate::stream::swap_macos_modifier_key(scancode, modifiers)
         } else {
             (scancode, modifiers)
         }
+    }
+
+    /// Only this device knows its Num Lock, so the PC gets the key that the pad stands for. A key
+    /// that is held keeps its meaning, also if Num Lock changes meanwhile. A Mac has no Num Lock
+    /// and always means the digits.
+    fn meant_pad_key(
+        &self,
+        scancode: SDL_Scancode,
+        modifiers: SDL_Keymod,
+        pressed: bool,
+    ) -> SDL_Scancode {
+        let Some(other) = pad_key_without_num_lock(scancode) else {
+            return scancode;
+        };
+        let held = |key| {
+            sdl_scancode_to_hid(key).is_some_and(|code| self.held_remote_keys.contains(&code))
+        };
+        let without = if pressed {
+            !cfg!(target_os = "macos") && (modifiers & SDL_KMOD_NUM) == 0
+        } else {
+            !held(scancode) && held(other)
+        };
+        if without { other } else { scancode }
     }
 
     pub fn is_released_locally(&self) -> bool {
@@ -412,7 +437,7 @@ impl WorkInputTranslator {
         down: bool,
         repeat: bool,
     ) -> WorkKeyDispatch {
-        let (scancode, modifiers) = self.meant_key(scancode, modifiers);
+        let (scancode, modifiers) = self.meant_key(scancode, modifiers, down && !repeat);
         let effective_mode = self.shortcut_policy.effective_mode();
         if effective_mode != WorkShortcutMode::Smart {
             self.pending_smart_gui = None;
@@ -797,7 +822,7 @@ impl WorkInputTranslator {
         repeat: bool,
         mut send: impl FnMut(&mut WindowController, InputId),
     ) -> Result<TranslatedKey, WindowError> {
-        let was_held = sdl_scancode_to_hid(self.meant_key(scancode, modifiers).0)
+        let was_held = sdl_scancode_to_hid(self.meant_key(scancode, modifiers, down && !repeat).0)
             .is_some_and(|code| self.held_remote_keys.contains(&code));
         let dispatch = self.translate_key_stateful(scancode, modifiers, down, repeat);
         let mut queue = |controller: &mut WindowController, code: u16, down: bool| {
@@ -886,6 +911,25 @@ pub fn sdl_mouse_button_to_work(button: u8) -> Option<u16> {
         SDL_BUTTON_X2 => Some(5),
         _ => None,
     }
+}
+
+/// What a digit or the point on the numeric pad stands for without Num Lock. The 5 has no
+/// meaning then.
+fn pad_key_without_num_lock(scancode: SDL_Scancode) -> Option<SDL_Scancode> {
+    Some(match scancode {
+        SDL_SCANCODE_KP_0 => SDL_SCANCODE_INSERT,
+        SDL_SCANCODE_KP_1 => SDL_SCANCODE_END,
+        SDL_SCANCODE_KP_2 => SDL_SCANCODE_DOWN,
+        SDL_SCANCODE_KP_3 => SDL_SCANCODE_PAGEDOWN,
+        SDL_SCANCODE_KP_4 => SDL_SCANCODE_LEFT,
+        SDL_SCANCODE_KP_5 => SDL_SCANCODE_UNKNOWN,
+        SDL_SCANCODE_KP_6 => SDL_SCANCODE_RIGHT,
+        SDL_SCANCODE_KP_7 => SDL_SCANCODE_HOME,
+        SDL_SCANCODE_KP_8 => SDL_SCANCODE_UP,
+        SDL_SCANCODE_KP_9 => SDL_SCANCODE_PAGEUP,
+        SDL_SCANCODE_KP_PERIOD => SDL_SCANCODE_DELETE,
+        _ => return None,
+    })
 }
 
 /// Maps an SDL3 scancode directly to its USB HID Usage Page 0x07 code.
@@ -1926,5 +1970,30 @@ mod tests {
         let plain =
             translator.translate_key_stateful(SDL_SCANCODE_LGUI, SDL_KMOD_LGUI, true, false);
         assert_eq!(plain.key, hid(0xE3, true));
+    }
+
+    #[test]
+    fn the_numeric_pad_follows_num_lock() {
+        let mut translator = WorkInputTranslator::new();
+        let mut key = |scancode, modifiers, down| {
+            translator
+                .translate_key_stateful(scancode, modifiers, down, false)
+                .key
+        };
+        let sent = |code, down| TranslatedKey::HidKey { code, down };
+        let (on, off) = (SDL_KMOD_NUM, SDL_KMOD_NONE);
+        assert_eq!(key(SDL_SCANCODE_KP_7, on, true), sent(0x5f, true));
+        // Switched off while the key is down: the same key comes up.
+        assert_eq!(key(SDL_SCANCODE_KP_7, off, false), sent(0x5f, false));
+        if cfg!(target_os = "macos") {
+            assert_eq!(key(SDL_SCANCODE_KP_7, off, true), sent(0x5f, true));
+            return;
+        }
+        assert_eq!(key(SDL_SCANCODE_KP_7, off, true), sent(0x4a, true));
+        assert_eq!(key(SDL_SCANCODE_KP_7, on, false), sent(0x4a, false));
+        assert_eq!(key(SDL_SCANCODE_KP_PERIOD, off, true), sent(0x4c, true));
+        assert_eq!(key(SDL_SCANCODE_KP_5, off, true), TranslatedKey::Ignored);
+        assert_eq!(key(SDL_SCANCODE_KP_5, on, true), sent(0x5d, true));
+        assert_eq!(key(SDL_SCANCODE_KP_PLUS, off, true), sent(0x57, true));
     }
 }

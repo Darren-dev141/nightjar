@@ -2,6 +2,7 @@
 package com.limelight.workstation;
 
 import android.graphics.Rect;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 
@@ -9,6 +10,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -57,6 +59,8 @@ public final class WorkInputRouter {
     private final Rect content = new Rect();
     private final float[] pointScratch = new float[2];
     private final Set<Integer> heldKeys = new LinkedHashSet<>();
+    /** Keys of the numeric pad that went down without Num Lock. */
+    private final Set<Integer> padWithoutNumLock = new HashSet<>();
     private ShortcutMode shortcutMode = ShortcutMode.SMART;
     private int physicalSmartMetaKeyCode;
     private int physicalSmartMetaHidCode;
@@ -524,7 +528,16 @@ public final class WorkInputRouter {
             }
             return false;
         }
-        int hidCode = hidCodeFor(event);
+        // A held key keeps its meaning, also if Num Lock changes meanwhile.
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            if (isPadWithoutNumLock(event)) padWithoutNumLock.add(event.getKeyCode());
+            else padWithoutNumLock.remove(event.getKeyCode());
+        }
+        int padUsage = padWithoutNumLock.contains(event.getKeyCode())
+                ? padUsageWithoutNumLock(event.getKeyCode()) : -1;
+        // The 5 means nothing then. Left alone, Android would press the button in focus.
+        if (padUsage == 0) return true;
+        int hidCode = padUsage > 0 ? HID_PAGE_KEYBOARD << HID_PAGE_SHIFT | padUsage : hidCodeFor(event);
         if (hidCode == 0) {
             // Unmapped Android keys (Volume, Back, Home, Media) always remain local.
             return false;
@@ -801,6 +814,34 @@ public final class WorkInputRouter {
             case KeyEvent.KEYCODE_ALT_RIGHT: return 0xE6;
             case KeyEvent.KEYCODE_META_RIGHT: return 0xE7;
             default: return 0;
+        }
+    }
+
+    /**
+     * Only this device knows its Num Lock, so the PC gets the key that the pad stands for. A keyboard
+     * on the screen always means the digits.
+     */
+    private static boolean isPadWithoutNumLock(@NonNull KeyEvent event) {
+        if (event.isNumLockOn() || padUsageWithoutNumLock(event.getKeyCode()) < 0) return false;
+        InputDevice keyboard = event.getDevice();
+        return keyboard != null && !keyboard.isVirtual();
+    }
+
+    /** What a key of the pad stands for without Num Lock, 0 for nothing and -1 for any other key. */
+    static int padUsageWithoutNumLock(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_NUMPAD_0: return 0x49;
+            case KeyEvent.KEYCODE_NUMPAD_1: return 0x4D;
+            case KeyEvent.KEYCODE_NUMPAD_2: return 0x51;
+            case KeyEvent.KEYCODE_NUMPAD_3: return 0x4E;
+            case KeyEvent.KEYCODE_NUMPAD_4: return 0x50;
+            case KeyEvent.KEYCODE_NUMPAD_5: return 0;
+            case KeyEvent.KEYCODE_NUMPAD_6: return 0x4F;
+            case KeyEvent.KEYCODE_NUMPAD_7: return 0x4A;
+            case KeyEvent.KEYCODE_NUMPAD_8: return 0x52;
+            case KeyEvent.KEYCODE_NUMPAD_9: return 0x4B;
+            case KeyEvent.KEYCODE_NUMPAD_DOT: return 0x4C;
+            default: return -1;
         }
     }
 

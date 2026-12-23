@@ -14,7 +14,10 @@ import android.view.MotionEvent;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowInputDevice;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -348,6 +351,42 @@ public class WorkInputRouterTest {
         assertEquals(0, router.heldKeyCount());
         assertEquals(WorkSessionBridge.INPUT_UP,
                 bridge.keys.get(bridge.keys.size() - 1)[0]);
+    }
+
+    @Test
+    public void numericPadFollowsNumLockOfThisDevice() {
+        InputDevice keyboard = ShadowInputDevice.makeInputDeviceNamed("Keyboard");
+        ReflectionHelpers.setField(keyboard, "mId", 7);
+        InputDevice onScreen = ShadowInputDevice.makeInputDeviceNamed("Virtual");
+        ReflectionHelpers.setField(onScreen, "mId", -1);
+        WorkInputRouter router = new WorkInputRouter(bridge, null);
+        int seven = KeyEvent.KEYCODE_NUMPAD_7;
+
+        assertEquals(0x5F, padUsage(router, KeyEvent.ACTION_DOWN, seven, true, keyboard));
+        // Switched off while the key is down: the same key comes up.
+        assertEquals(0x5F, padUsage(router, KeyEvent.ACTION_UP, seven, false, keyboard));
+        assertEquals(0x4A, padUsage(router, KeyEvent.ACTION_DOWN, seven, false, keyboard));
+        assertEquals(0x4A, padUsage(router, KeyEvent.ACTION_UP, seven, true, keyboard));
+        assertEquals(0x4C, padUsage(router, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_NUMPAD_DOT, false, keyboard));
+        // The 5 means nothing without Num Lock. It stays here and presses no button.
+        assertEquals(-1, padUsage(router, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_NUMPAD_5, false, keyboard));
+        assertEquals(0x5D, padUsage(router, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_NUMPAD_5, true, keyboard));
+        assertEquals(0x5F, padUsage(router, KeyEvent.ACTION_DOWN, seven, false, onScreen));
+    }
+
+    /** The HID usage that the PC gets, or -1 for none. The router keeps the event either way. */
+    private int padUsage(WorkInputRouter router, int action, int keyCode, boolean numLock,
+                         InputDevice device) {
+        KeyEvent event = new KeyEvent(100, 200, action, keyCode, 0,
+                numLock ? KeyEvent.META_NUM_LOCK_ON : 0, device.getId(), 0);
+        Shadows.shadowOf(event).setDevice(device);
+        int before = bridge.keys.size();
+        assertTrue(router.handleKeyEvent(event, true));
+        if (bridge.keys.size() == before) return -1;
+        return WorkInputRouter.hidUsageOf(bridge.keys.get(before)[2]);
     }
 
     @Test
