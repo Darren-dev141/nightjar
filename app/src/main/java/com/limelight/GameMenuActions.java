@@ -162,15 +162,23 @@ final class GameMenuActions {
         if (splitSide() != null && game.streamMenu == null) splitSide().split.panelClosed();
     }
 
-    /** The stream's open menu or dialog, or what the PC asks before the game can start; null for neither. */
+    /** The stream's open menu or dialog, what the PC asks before the game can start, or the connecting screen; null for none. */
     android.app.Dialog openDialog() {
         if (game.streamMenu != null) return game.streamMenu;
-        return game.streamConnection == null ? null : game.streamConnection.launchConfirmationDialog;
+        if (game.streamConnection != null && game.streamConnection.launchConfirmationDialog != null) {
+            return game.streamConnection.launchConfirmationDialog;
+        }
+        return game.spinner == null ? null : game.spinner.dialog();
     }
 
     /** The Control Center, or a dialog of the stream's, is open here. */
     boolean streamDialogOpen() {
         return game.streamMenu != null && game.streamMenu.isShowing();
+    }
+
+    /** The connecting or reconnect screen stands over the stream. */
+    boolean connectingShown() {
+        return game.spinner != null && game.spinner.dialog().isShowing();
     }
 
     /** Opens the Control Center on {@code module}, as the other side's left it; false when this side cannot now. */
@@ -700,7 +708,6 @@ final class GameMenuActions {
      */
     void steerStreamMenu(int keyCode) {
         android.app.Dialog dialog = openDialog();
-        if (dialog == null && game.spinner != null) dialog = game.spinner.dialog();
         if (dialog == null || !dialog.isShowing() || dialog.getWindow() == null) return;
         if (keyCode == KeyEvent.KEYCODE_BUTTON_B) {
             dialog.onBackPressed();

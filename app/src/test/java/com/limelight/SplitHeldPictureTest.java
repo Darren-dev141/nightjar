@@ -29,10 +29,10 @@ import static org.robolectric.Shadows.shadowOf;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, application = Application.class)
 public class SplitHeldPictureTest {
-    private static final int OWN_PAD = 11, OTHER_PAD = 12;
+    static final int OWN_PAD = 11, OTHER_PAD = 12;
 
     /** A player's pad as Android lists it. */
-    private static InputDevice pad(int id) {
+    static InputDevice pad(int id) {
         InputDevice pad = ShadowInputDevice.makeInputDeviceNamed("Pad " + id);
         ReflectionHelpers.setField(pad, "mId", id);
         ReflectionHelpers.setField(pad, "mSources", InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK);
@@ -48,14 +48,20 @@ public class SplitHeldPictureTest {
         return pad;
     }
 
-    /** The first side, with a pad on each side, just after its line dropped: its picture is held. */
-    private static GameSplitFirst holdingSide() {
+    /** The first side of a split screen, streaming, with a pad on each side. */
+    static GameSplitFirst streamingSide() {
         GameSplitFirst side = establishedGame(GameSplitFirst.class);
         side.setIntent(new Intent().putExtra(Game.EXTRA_HOST, "pc.test").putExtra(SplitScreen.EXTRA_SIDE, 0)
                 .putExtra(SplitScreen.EXTRA_PLACED, "[[\"pad:" + OWN_PAD + "\",0],[\"pad:" + OTHER_PAD + "\",1]]"));
         side.split = new SplitSide(side);
         side.splitStage = new SplitStage(side);
         side.splitSelector = new SplitSelector(side);
+        return side;
+    }
+
+    /** {@link #streamingSide} just after its line dropped: its picture is held. */
+    private static GameSplitFirst holdingSide() {
+        GameSplitFirst side = streamingSide();
         Game.RouteProbe silent = (host, port) -> NightjarJni.ROUTE_SILENT;
         ReflectionHelpers.setField(side.streamRecovery, "routeProbe", silent);
         showPicture(side, PixelCopy.SUCCESS);
@@ -65,12 +71,18 @@ public class SplitHeldPictureTest {
         return side;
     }
 
-    private static void press(Game game, InputDevice pad, int key) {
+    /** The two events of a press on {@code pad}. */
+    static KeyEvent[] press(InputDevice pad, int key) {
+        KeyEvent[] press = new KeyEvent[2];
         for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
-            KeyEvent event = new KeyEvent(0, 0, action, key, 0, 0, pad.getId(), 0, 0, InputDevice.SOURCE_GAMEPAD);
-            shadowOf(event).setDevice(pad);
-            game.dispatchKeyEvent(event);
+            press[action] = new KeyEvent(0, 0, action, key, 0, 0, pad.getId(), 0, 0, InputDevice.SOURCE_GAMEPAD);
+            shadowOf(press[action]).setDevice(pad);
         }
+        return press;
+    }
+
+    private static void press(Game game, InputDevice pad, int key) {
+        for (KeyEvent event : press(pad, key)) game.dispatchKeyEvent(event);
     }
 
     /** "Show the other side" in the other side's Control Center: a no, so that panel stays open. */

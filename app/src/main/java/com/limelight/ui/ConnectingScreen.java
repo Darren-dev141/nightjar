@@ -194,7 +194,7 @@ public final class ConnectingScreen {
                 InputSource source = InputSource.of(event);
                 if (source != null) InputSource.remember(source);
             }
-            if (dropForTheGame(key, event)) {
+            if (dropForTheGame(event)) {
                 touchShowArmed[0] = false;
                 return true;
             }
@@ -301,8 +301,9 @@ public final class ConnectingScreen {
     }
 
     /** Whether this OK or Back is still meant for the game that was lost. */
-    private boolean dropForTheGame(int key, KeyEvent event) {
+    public boolean dropForTheGame(KeyEvent event) {
         if (!forTheGame) return false;
+        int key = event.getKeyCode();
         boolean pad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK);
         // A remote's or a phone's Back is never a button of the game.
         if (key == KeyEvent.KEYCODE_BACK && !pad) return false;

@@ -8,6 +8,8 @@ import android.view.InputEvent;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 
+import com.limelight.ui.ConnectingScreen;
+
 /**
  * Drives a split screen side's open menu or dialog with keys and sticks that another window received (see
  * {@link SplitSide}): Android moves the focus only for events of the focused window's own, so the D-pad, the stick and
@@ -40,6 +42,8 @@ final class SplitDialogInput {
     }
 
     private void key(Dialog dialog, KeyEvent event) {
+        ConnectingScreen connecting = game.spinner;
+        if (connecting != null && dialog == connecting.dialog() && connecting.dropForTheGame(event)) return;
         int key = event.getKeyCode();
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         switch (key) {

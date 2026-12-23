@@ -254,6 +254,8 @@ final class GameConnection {
                     game.finish();
                 });
         if (screen == null) return null;
+        // While its window has the focus, it gets the other side's controllers too.
+        if (game instanceof GameSplitSide) ((GameSplitSide) game).split.watch(screen.dialog());
         if (game.streamRecovery.isReconnect()) screen.followsLostStream();
         GameStreamUiSetup.readCoverInto(game, this, screen);
         return screen;

@@ -393,10 +393,11 @@ final class SplitSide implements ServiceConnection {
         return panel != SplitScreenService.NO_SIDE && owner == driver ? panel : owner;
     }
 
-    /** Whether an input of {@code owner}'s that is for this side goes to the menu or dialog open here, not to the game. */
+    /** Whether an input of {@code owner}'s that is for this side goes to what is open here (a menu, a dialog, the connecting screen), not to the game. */
     private boolean forDialog(int owner) {
         if (aSideAsks()) return asks == side;
-        return game.menuActions.streamDialogOpen() && (panel != side || owner == driver);
+        if (game.menuActions.streamDialogOpen()) return panel != side || owner == driver;
+        return game.menuActions.connectingShown();
     }
 
     /**
