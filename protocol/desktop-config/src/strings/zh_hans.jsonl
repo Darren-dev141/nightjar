@@ -2139,7 +2139,7 @@
 ["Fastest", "最快"]
 ["Syncs G-Sync, FreeSync, or adaptive displays to incoming frames (replaces Frame pacing). On prevents tearing with even motion; Fastest shows frames immediately and may tear.", "将 G-Sync、FreeSync 或自适应刷新率显示器与收到的帧同步（替代帧速调节）。开启可防撕裂并保持流畅；最快立即显示帧，但可能出现撕裂。"]
 ["Display phase lock", "显示相位锁定"]
-["Reports display refresh timing to a compatible PC so frames arrive right before scanout, lowering latency and stutter with no extra delay. Leave on unless display refresh timing is unstable.", "向兼容的电脑报告屏幕刷新时序，使画面恰好在屏幕刷新前到达，减少延迟和卡顿，且不会带来额外延迟。除非屏幕刷新时序不稳定，否则请保持开启。"]
+["Reports display refresh timing to a compatible PC so frames arrive right before scanout, lowering latency and stutter. Leave on unless display refresh timing is unstable.", "向兼容的电脑报告屏幕刷新时序，使画面恰好在屏幕刷新前到达，减少延迟和卡顿。除非屏幕刷新时序不稳定，否则请保持开启。"]
 ["Choose an app", "选择应用"]
 ["Play/Pause on the remote opens the Control Center", "按遥控器上的播放/暂停键打开控制中心"]
 ["Workspaces", "工作区"]

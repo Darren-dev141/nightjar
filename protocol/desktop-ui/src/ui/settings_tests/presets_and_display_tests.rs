@@ -688,6 +688,23 @@ fn the_even_cadence_says_why_where_it_holds_nothing() {
     );
 }
 
+/// Display phase lock has the pictures arrive a few milliseconds before the refresh, where they wait
+/// for it. So its text promises no delay it can't keep, in the same words as Android's.
+#[test]
+fn display_phase_lock_is_described_as_on_android() {
+    let strings = include_str!("../../../../../app/src/main/res/values/strings.xml");
+    let android = strings
+        .split("<string name=\"summary_phase_lock\">")
+        .nth(1)
+        .and_then(|text| text.split("</string>").next())
+        .expect("Android's text");
+    let mut f = settings_with(Settings::default());
+    open_folds(&mut f);
+    in_section(&mut f, "Display & image");
+    point_at(&mut f, "Display phase lock");
+    assert!(shows(&f, android), "{:?}", f.drawn);
+}
+
 /// V-Sync, Fractional V-Sync, and Display phase lock are independent user-overridable switches next to each other.
 /// Picking a refresh-paced Frame pacing turns V-Sync on as a default, and flipping V-Sync off
 /// afterwards overrides it cleanly without reverting or disabling any toggle.

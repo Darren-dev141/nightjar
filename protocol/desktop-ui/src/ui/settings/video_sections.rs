@@ -1232,7 +1232,7 @@ pub(super) fn draw_video_sections(
         rows,
         &["phase_lock"],
         "Display phase lock",
-        "Reports display refresh timing to a compatible PC so frames arrive right before scanout, lowering latency and stutter with no extra delay. Leave on unless display refresh timing is unstable.",
+        "Reports display refresh timing to a compatible PC so frames arrive right before scanout, lowering latency and stutter. Leave on unless display refresh timing is unstable.",
         |ui, s| toggle(ui, &mut s.phase_lock),
     );
     rows.always();
