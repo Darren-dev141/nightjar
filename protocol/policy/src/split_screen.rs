@@ -471,25 +471,6 @@ pub fn direction_press(layout: Layout, dx: i32, dy: i32) -> Option<SelectorPress
     }
 }
 
-/// What a side's end does to split screen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AfterEnd {
-    /// The other side plays on alone, full screen, at the whole screen's size and bitrate.
-    OtherTakesScreen(Side),
-    /// Both sides have ended: back to the launcher.
-    Done,
-}
-
-/// What follows the end of `ended`, while `other_running` says whether the other side still
-/// plays.
-pub const fn after_end(ended: Side, other_running: bool) -> AfterEnd {
-    if other_running {
-        AfterEnd::OtherTakesScreen(ended.other())
-    } else {
-        AfterEnd::Done
-    }
-}
-
 /// The rules above for the Android app, which reaches them through JNI
 /// (`protocol/android/src/split_screen.rs`): one JSON request in, one JSON answer out.
 pub mod json {
@@ -973,19 +954,6 @@ mod tests {
         a.all_to(Side::First);
         assert_eq!(a.pads_on(Side::Second), 0);
         assert_eq!(a.keyboard_mouse(), Side::First);
-    }
-
-    #[test]
-    fn the_side_left_takes_the_screen() {
-        assert_eq!(
-            after_end(Side::First, true),
-            AfterEnd::OtherTakesScreen(Side::Second)
-        );
-        assert_eq!(
-            after_end(Side::Second, true),
-            AfterEnd::OtherTakesScreen(Side::First)
-        );
-        assert_eq!(after_end(Side::First, false), AfterEnd::Done);
     }
 
     #[test]

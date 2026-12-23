@@ -1484,16 +1484,22 @@ impl Streaming {
     }
 }
 
-/// Whether the microphone is muted as the computer is locked or unlocked. `before`: whether it was
-/// (`muted`) as the lock began, however often a side hears of the same lock (split screen's other
-/// side may start during it).
-fn lock_mutes(before: &mut Option<bool>, locked: bool, muted: bool) -> bool {
+/// Whether the microphone is muted as the computer is locked or unlocked, or as a stream begins
+/// during either. `before`: whether it was (`muted`) as the lock began, however often a stream
+/// hears of the same lock.
+pub(super) fn lock_mutes(before: &mut Option<bool>, locked: bool, muted: bool) -> bool {
     if locked {
         before.get_or_insert(muted);
         true
     } else {
-        before.take().unwrap_or(false)
+        before.take().unwrap_or(muted)
     }
+}
+
+/// Whether the player has the microphone muted: what a reconnect starts with. During a lock that
+/// is what was `before` it, not the lock's own mute (`muted`).
+pub(super) fn muted_by_player(before: Option<bool>, muted: bool) -> bool {
+    before.unwrap_or(muted)
 }
 
 /// Whether audio output should be muted: a locked OS session always mutes (regardless of
@@ -1792,7 +1798,28 @@ mod mic_only_tests {
             assert!(lock_mutes(&mut before, true, true));
             assert_eq!(lock_mutes(&mut before, false, true), was);
             assert_eq!(before, None, "for the next lock");
+            // An unlock it was not locked for, as the lock ended just before the stream began.
+            assert_eq!(lock_mutes(&mut before, false, was), was);
         }
+    }
+
+    /// A stream that drops during a lock and comes back during it: silent, and after the unlock as
+    /// the player had it, however often it drops.
+    #[test]
+    fn a_reconnect_during_a_lock_stays_muted_and_unlocks_as_the_player_had_it() {
+        for was in [false, true] {
+            let mut before = None;
+            let mut muted = lock_mutes(&mut before, true, was);
+            for _ in 0..2 {
+                let plan = muted_by_player(before.take(), muted);
+                assert_eq!(plan, was, "the lock's mute is not the player's");
+                muted = lock_mutes(&mut before, true, plan);
+                assert!(muted, "the microphone stays closed");
+            }
+            assert_eq!(lock_mutes(&mut before, false, muted), was);
+        }
+        assert!(muted_by_player(None, true));
+        assert!(!muted_by_player(None, false));
     }
 
     #[test]

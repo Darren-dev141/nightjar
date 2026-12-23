@@ -39,6 +39,43 @@ extern "C" fn on_lock_notification(locked: i32) {
     set_locked(locked != 0);
 }
 
+/// The lock as the streams hear of it: one watch for all that play (split screen has two), which
+/// goes on while one of them reconnects. A new watch says "unlocked" until its first reading, and
+/// the Mac's never reads, it only hears of changes: a stream that came back during a lock would
+/// open its microphone in the locked room.
+#[derive(Default)]
+pub struct LockWatch {
+    watch: Option<SessionLock>,
+    /// What the streams that play were last told.
+    told: bool,
+}
+
+impl LockWatch {
+    /// A stream begins. Returns whether the computer is locked, for the stream to begin with.
+    pub fn stream_begins(&mut self) -> bool {
+        self.begins(SessionLock::start)
+    }
+
+    fn begins(&mut self, start: impl FnOnce() -> SessionLock) -> bool {
+        if self.watch.is_none() {
+            self.watch = Some(start());
+            self.told = false;
+        }
+        is_locked()
+    }
+
+    /// The computer was locked or unlocked since the last call: every stream that plays is told.
+    pub fn news(&mut self) -> Option<bool> {
+        let locked = is_locked();
+        (std::mem::replace(&mut self.told, locked) != locked).then_some(locked)
+    }
+
+    /// No stream plays, starts or comes back any more.
+    pub fn stop(&mut self) {
+        self.watch = None;
+    }
+}
+
 /// Synchronization state shared between [`SessionLock`] and the Linux logind poller thread.
 #[cfg(target_os = "linux")]
 #[derive(Default)]
@@ -597,8 +634,67 @@ mod tests {
         assert!(!first_generation_failed(&mut consecutive));
     }
 
+    /// The state is the process's: one test at a time has it.
+    static STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// A watch as [`SessionLock::start`] leaves it before its first reading, without the desktop.
+    fn unread() -> SessionLock {
+        set_locked(false);
+        SessionLock {
+            #[cfg(target_os = "macos")]
+            installed: false,
+            #[cfg(target_os = "linux")]
+            sync: Arc::default(),
+            #[cfg(target_os = "linux")]
+            thread: None,
+        }
+    }
+
+    /// Split screen, or a stream alone: one drops while the computer is locked, and comes back.
+    #[test]
+    fn a_stream_that_comes_back_during_a_lock_begins_locked_and_the_other_side_stays_so() {
+        let _state = STATE.lock().unwrap_or_else(|held| held.into_inner());
+        let mut lock = LockWatch::default();
+        assert!(!lock.begins(unread));
+        assert_eq!(lock.news(), None);
+        set_locked(true);
+        assert_eq!(lock.news(), Some(true));
+        assert_eq!(lock.news(), None, "once");
+        // The side that plays on hears of no unlock, and the one that is back is locked too.
+        assert!(lock.begins(unread));
+        assert_eq!(lock.news(), None);
+        set_locked(false);
+        assert_eq!(lock.news(), Some(false), "both sides hear of the unlock");
+    }
+
+    /// Unlocked while it reconnects: the side that played on is told, however soon the other is back.
+    #[test]
+    fn an_unlock_as_a_stream_begins_still_reaches_the_other_side() {
+        let _state = STATE.lock().unwrap_or_else(|held| held.into_inner());
+        let mut lock = LockWatch::default();
+        lock.begins(unread);
+        set_locked(true);
+        assert_eq!(lock.news(), Some(true));
+        set_locked(false);
+        assert!(!lock.begins(unread));
+        assert_eq!(lock.news(), Some(false));
+    }
+
+    #[test]
+    fn the_first_stream_after_the_others_have_gone_asks_anew() {
+        let _state = STATE.lock().unwrap_or_else(|held| held.into_inner());
+        let mut lock = LockWatch::default();
+        lock.begins(unread);
+        set_locked(true);
+        assert_eq!(lock.news(), Some(true));
+        lock.stop();
+        assert!(!lock.begins(unread), "nobody watched since");
+        assert_eq!(lock.news(), None);
+    }
+
     #[test]
     fn lock_state_starts_unlocked_and_toggles() {
+        let _state = STATE.lock().unwrap_or_else(|held| held.into_inner());
         set_locked(false);
         assert!(!is_locked());
         set_locked(true);

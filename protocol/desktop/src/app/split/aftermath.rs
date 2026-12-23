@@ -26,9 +26,10 @@ pub(super) enum State {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Sides {
     pub states: [State; 2],
-    /// Split screen began beside the first side's stream and both have not played yet: that
-    /// stream was never cut to its half, and alone again it goes on at the size it had.
+    /// Split screen began beside the first side's stream: alone again, that has the size it had.
     pub first_as_it_was: bool,
+    /// It still has it: it was not cut to its half yet, and plays on alone without a reconnect.
+    pub first_uncut: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +108,11 @@ impl Sides {
             Size::Whole
         }
     }
+
+    /// Whether a side that plays has what it goes on with alone already.
+    fn stays(self, side: Side) -> bool {
+        self.first_uncut && self.alone(side) == Size::AsItWas
+    }
 }
 
 /// What becomes of the sides after `event`.
@@ -132,9 +138,9 @@ pub(super) fn after(sides: Sides, event: Event) -> After {
         },
         Event::NotStarted => {
             let left = connects.other();
-            let other = match (sides.of(left), sides.alone(left)) {
-                (State::Plays, Size::AsItWas) => Next::Plays,
-                (State::Plays | State::Waits, alone) => Next::Connects(alone),
+            let other = match sides.of(left) {
+                State::Plays if sides.stays(left) => Next::Plays,
+                State::Plays | State::Waits => Next::Connects(sides.alone(left)),
                 _ => Next::Over,
             };
             (connects, false, Next::Over, other)
@@ -178,12 +184,21 @@ mod tests {
     const WHOLE: Next = Next::Connects(Size::Whole);
     const AS_IT_WAS: Next = Next::Connects(Size::AsItWas);
 
-    /// The other side of a start, before both have played (`beside`: split screen began beside
-    /// the first side's stream), and after.
-    fn sides(first: State, second: State, first_as_it_was: bool) -> Sides {
+    /// `beside`: split screen began beside the first side's stream, which was not cut to its half
+    /// yet.
+    fn sides(first: State, second: State, beside: bool) -> Sides {
         Sides {
             states: [first, second],
-            first_as_it_was,
+            first_as_it_was: beside,
+            first_uncut: true,
+        }
+    }
+
+    /// Later: that stream has been in its half.
+    fn cut(first: State, second: State) -> Sides {
+        Sides {
+            first_uncut: false,
+            ..sides(first, second, true)
         }
     }
 
@@ -245,6 +260,35 @@ mod tests {
         assert_eq!(
             after(sides(Plays, Connects, true), ended),
             over(AS_IT_WAS, Next::Over)
+        );
+    }
+
+    /// Once both have played, that stream has been cut to its half: it reconnects for what it had,
+    /// however it comes to be alone. The second PC takes the whole screen, as it has no size of
+    /// its own.
+    #[test]
+    fn a_stream_a_second_pc_was_added_to_goes_back_to_its_own_size_after_both_played() {
+        use State::*;
+        assert_eq!(
+            after(cut(Plays, Connects), Event::NotStarted),
+            over(AS_IT_WAS, Next::Over)
+        );
+        assert_eq!(
+            after(cut(Connects, Plays), Event::NotStarted),
+            over(Next::Over, WHOLE)
+        );
+        let left = |side| Event::Ended {
+            side,
+            end: End::ForGood,
+            start_goes_on: false,
+        };
+        assert_eq!(
+            after(cut(Plays, Plays), left(Second)),
+            over(AS_IT_WAS, Next::Over)
+        );
+        assert_eq!(
+            after(cut(Plays, Plays), left(First)),
+            over(Next::Over, WHOLE)
         );
     }
 
@@ -343,9 +387,12 @@ mod tests {
         let mut seen = 0;
         for first in states {
             for second in states {
-                for as_it_was in [false, true] {
+                for (as_it_was, sides) in [
+                    (false, sides(first, second, false)),
+                    (true, sides(first, second, true)),
+                    (true, cut(first, second)),
+                ] {
                     for event in &events {
-                        let sides = sides(first, second, as_it_was);
                         let starts = sides.states.iter().filter(|s| **s == State::Connects);
                         let possible = match event {
                             Event::Ended { side, .. } => {
@@ -374,7 +421,8 @@ mod tests {
                                     }
                                 }
                                 Next::Plays => assert!(
-                                    after.split || sides.alone(side) == Size::AsItWas,
+                                    after.split
+                                        || (as_it_was && sides.first_uncut && side == First),
                                     "{case}"
                                 ),
                                 Next::Waits => assert!(after.split, "{case}"),
@@ -388,6 +436,6 @@ mod tests {
         }
         // 2 * 4 pairs with one start, for two events; a playing side beside one that plays or
         // connects, for either side, three ends and either answer of its start.
-        assert_eq!(seen, 2 * (8 * 2 + 2 * 2 * 3 * 2));
+        assert_eq!(seen, 3 * (8 * 2 + 2 * 2 * 3 * 2));
     }
 }

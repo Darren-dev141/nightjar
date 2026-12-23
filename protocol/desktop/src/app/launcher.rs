@@ -876,7 +876,10 @@ impl App {
                     }
                 }
                 SDL_EVENT_GAMEPAD_ADDED => {
-                    if let Err(why) = self.pads.added(event.gdevice.which) {
+                    // Split screen's other side may get it, while neither side plays.
+                    if !self.split_route_event(event)
+                        && let Err(why) = self.pads.added(event.gdevice.which)
+                    {
                         self.launcher
                             .notify(tr("Controller not connected"), why.message());
                     }
@@ -1815,6 +1818,9 @@ impl App {
         let had_replace = self.pending_replace.is_some();
         self.replace_step();
         self.split_home_step();
+        if !self.stream_holds_renderer() && !self.stream_comes() {
+            self.lock_watch.stop();
+        }
         if had_replace && self.pending_replace.is_none() {
             state_changed = true;
         }

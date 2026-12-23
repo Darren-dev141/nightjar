@@ -112,6 +112,8 @@ pub struct Shape {
     pub size: (u32, u32),
     pub native_scale: u32,
     pub bitrate_kbps: u32,
+    /// The player set that bitrate in the stream ([`super::LaunchPlan::bitrate_before_manual`]).
+    pub bitrate_before_manual: Option<u32>,
     pub window_mode: config::WindowMode,
 }
 
@@ -122,6 +124,7 @@ impl Shape {
             size,
             native_scale: 100,
             bitrate_kbps,
+            bitrate_before_manual: None,
             window_mode,
         }
     }
@@ -132,7 +135,16 @@ impl Shape {
             size: (settings.width, settings.height),
             native_scale: settings.native_scale,
             bitrate_kbps: settings.bitrate_kbps,
+            bitrate_before_manual: None,
             window_mode: settings.window_mode,
+        }
+    }
+
+    /// What a stream started with `plan` has, to give it back later.
+    pub fn of_plan(plan: &super::LaunchPlan) -> Self {
+        Self {
+            bitrate_before_manual: plan.bitrate_before_manual,
+            ..Self::of(&plan.settings)
         }
     }
 
@@ -146,11 +158,13 @@ impl Shape {
 }
 
 impl super::LaunchPlan {
-    /// A reconnect with another shape: a bitrate carried over from the stream before was for the
-    /// old one.
+    /// A reconnect with another shape: a bitrate or a quality step carried over from the stream
+    /// before was for the old one, and so was a bitrate the player set in it.
     pub fn take_shape(&mut self, shape: Shape) {
         shape.give(&mut self.settings);
+        self.bitrate_before_manual = shape.bitrate_before_manual;
         self.resume_bitrate_kbps = None;
+        self.resume_quality = None;
     }
 }
 

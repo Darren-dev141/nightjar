@@ -3,11 +3,14 @@
 use super::*;
 
 impl Streaming {
+    /// `locked`: the computer is locked as the stream begins (a reconnect during it), so it is
+    /// silent and its microphone stays closed until the unlock.
     pub fn new(
         connecting: Connecting,
         mut session: Session,
         facts: Facts,
         display: Display,
+        locked: bool,
     ) -> Self {
         let min_interval = display.refresh_interval_us().unwrap_or(0);
         crate::sdl::alt_f4_to_host(true);
@@ -53,8 +56,20 @@ impl Streaming {
         let settings = connecting.settings.clone();
         let mic_refused = connecting.plan.mic_only && !session.microphone_available();
         let facts_host = facts.host_name.clone();
+        let mut muted_before_lock = None;
+        let microphone_muted = input::lock_mutes(
+            &mut muted_before_lock,
+            locked,
+            connecting.plan.microphone_muted,
+        );
+        if locked {
+            connecting
+                .shared
+                .background_muted
+                .store(true, Ordering::Relaxed);
+        }
         let microphone = if settings.microphone
-            && !connecting.plan.microphone_muted
+            && !microphone_muted
             && facts.role != AppRole::RemoteMonitor
         {
             if session.microphone_available() {
@@ -481,8 +496,8 @@ impl Streaming {
             audio_status: ([0; 16], Instant::now() - Duration::from_secs(1)),
             controller_mouse_active: false,
             controller_mouse_next_tick: None,
-            session_locked: false,
-            muted_before_lock: None,
+            session_locked: locked,
+            muted_before_lock,
             guide_menu: false,
             guide_waiting: false,
             host_audio: Default::default(),
@@ -523,7 +538,7 @@ impl Streaming {
             taken_frames: VecDeque::new(),
             jitter_ms: -1.0,
             focused: false,
-            microphone_muted: connecting.plan.microphone_muted,
+            microphone_muted,
             microphone_unavailable: false,
             microphone_busy: None,
             plan: connecting.plan,

@@ -119,11 +119,9 @@ struct App {
     wake_relay_dirty: bool,
     streaming: Option<(Streaming, TimerResolution)>,
     loop_times: LoopTimes,
-    /// Session-lock observer for the running stream (started in `begin_stream`); while
-    /// the desktop is locked the pump mutes microphone and playback.
-    session_lock: Option<stream::session_lock::SessionLock>,
-    /// The locked state the pump last acted on, so lock handling is edge-triggered.
-    session_locked: bool,
+    /// Whether the computer is locked, watched from a stream's start (`begin_stream`) until none
+    /// plays or comes back: meanwhile the streams' microphones and playback are muted.
+    lock_watch: stream::session_lock::LockWatch,
     overlay: StreamOverlay,
     pending_power_handed: std::collections::HashMap<u64, hosts::Handed>,
     /// The request that turns the PC's automatic bitrate off after the last stream, while it may
@@ -1347,8 +1345,7 @@ fn init_app_inner(
         wake_relay_dirty: true,
         streaming: None,
         loop_times: LoopTimes::default(),
-        session_lock: None,
-        session_locked: false,
+        lock_watch: Default::default(),
         overlay: StreamOverlay::default(),
         pending_power_handed: std::collections::HashMap::new(),
         abr_stops: Vec::new(),

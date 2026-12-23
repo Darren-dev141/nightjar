@@ -999,8 +999,19 @@ fn a_reconnect_with_another_shape_leaves_the_old_ones_bitrate_behind() {
     use crate::stream::split::Shape;
     let mut plan = launch_plan();
     plan.resume_bitrate_kbps = Some(8_000);
+    plan.settings.bitrate_kbps = 20_000;
+    plan.bitrate_before_manual = Some(30_000);
+    let set_by_the_player = Shape::of_plan(&plan);
     let whole = Shape::new((3840, 2160), 80_000, config::WindowMode::Borderless);
     plan.take_shape(whole);
     assert_eq!(Shape::of(&plan.settings), whole);
     assert_eq!(plan.resume_bitrate_kbps, None);
+    assert_eq!(
+        plan.bitrate_before_manual, None,
+        "automatic bitrate may lower the new one"
+    );
+    // Back to a stream whose bitrate the player had set: it holds again.
+    plan.take_shape(set_by_the_player);
+    assert_eq!(plan.settings.bitrate_kbps, 20_000);
+    assert_eq!(plan.bitrate_before_manual, Some(30_000));
 }

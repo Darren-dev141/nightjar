@@ -1212,6 +1212,11 @@ impl App {
         teardown: stream::Teardown,
         renderer_lost: bool,
     ) {
+        // Split screen: the other side may wait for the new device already.
+        let mut plan = match self.split_waits_to_reconnect(plan) {
+            Ok(plan) => plan,
+            Err(()) => return self.push_teardown(teardown),
+        };
         #[cfg(any(windows, target_os = "linux"))]
         if renderer_lost {
             self.recovery.defer_reconnect(plan);
@@ -1220,10 +1225,6 @@ impl App {
         }
         #[cfg(not(any(windows, target_os = "linux")))]
         let _ = renderer_lost;
-        let mut plan = match self.split_waits_to_reconnect(plan) {
-            Ok(plan) => plan,
-            Err(()) => return self.push_teardown(teardown),
-        };
         self.refresh_plan(&mut plan);
         let mut stopping = self.take_stopping();
         stopping.push(teardown);

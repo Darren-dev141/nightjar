@@ -68,7 +68,7 @@ pub(crate) struct SplitScreen {
     keeps_capture: bool,
     /// Split screen began beside a stream, which plays on as it was until both sides play.
     beside: bool,
-    /// What that stream had, once its reconnect was cut to its half before both sides played.
+    /// What that stream had before it was cut to its half: alone again, it has that again.
     as_it_was: Option<Shape>,
     /// Split screen ends with the stream that is ending (`App::end_stream`).
     pub ends: bool,
@@ -126,7 +126,8 @@ impl SplitScreen {
         };
         Sides {
             states: Side::BOTH.map(state),
-            first_as_it_was: self.beside && !self.introduced,
+            first_as_it_was: self.beside,
+            first_uncut: self.as_it_was.is_none(),
         }
     }
 
@@ -148,14 +149,14 @@ impl SplitScreen {
         }
     }
 
-    /// The half a side has to reconnect for, if it streams with another size (`settings`): the
+    /// The half a side has to reconnect for, if it streams with another size than that (`now`): the
     /// stream split screen began beside, or a side from before the layout changed.
-    fn cut_to_half(&mut self, side: Side, settings: &config::Settings) -> Option<Shape> {
-        if (settings.width, settings.height) == self.side_size() {
-            return None;
+    fn cut_to_half(&mut self, side: Side, now: Shape) -> Option<Shape> {
+        if self.beside && side == Side::First {
+            self.as_it_was.get_or_insert(now);
         }
-        if self.beside && !self.introduced && side == Side::First {
-            self.as_it_was = Some(Shape::of(settings));
+        if now.size == self.side_size() {
+            return None;
         }
         self.shape(side, Size::Half)
     }
@@ -166,7 +167,7 @@ impl SplitScreen {
             return None;
         };
         let shape = match size {
-            Size::Half => self.cut_to_half(side, &plan.settings),
+            Size::Half => self.cut_to_half(side, Shape::of_plan(&plan)),
             alone => self.shape(side, alone),
         };
         if let Some(shape) = shape {
@@ -208,6 +209,26 @@ impl SplitScreen {
     /// Whether the other side's controllers hold this one.
     fn other_has_pad(&self, id: SDL_JoystickID) -> bool {
         self.other_pads.pads.iter().any(|p| p.id == id)
+    }
+
+    /// The controller an event is about, where that is the other side's: whether both sides play
+    /// or one is away, one that comes is the side's with fewer, and one that leaves is no side's
+    /// any more, whichever had it. Until both have played, every controller is in the one set.
+    fn pad_of_other(&mut self, event: &SDL_Event) -> Option<SDL_JoystickID> {
+        let pad = pad_of(event)?;
+        let id = u64::from(pad.0);
+        // SAFETY: reading the event type.
+        match SDL_EventType(unsafe { event.r#type }) {
+            SDL_EVENT_GAMEPAD_ADDED => {
+                (self.introduced && self.assignments.add_pad(id) != self.current).then_some(pad)
+            }
+            kind => {
+                if kind == SDL_EVENT_GAMEPAD_REMOVED {
+                    self.assignments.remove_pad(id);
+                }
+                self.other_has_pad(pad).then_some(pad)
+            }
+        }
     }
 
     /// Where each side draws this frame, for a window of `output` pixels.
@@ -835,9 +856,7 @@ impl App {
             .is_some_and(|s| s.starting.is_some() && s.other.is_none());
         if starts
             && self.streaming.is_none()
-            && !self.start_waits()
-            && self.pending_replace.is_none()
-            && !self.has_pending_device_reconnect()
+            && !self.stream_comes()
             && matches!(self.launcher.dialog, Dialog::None)
         {
             eprintln!("nightjar: split screen: a side's start was given up");
@@ -1004,8 +1023,8 @@ impl App {
         split.introduced = true;
         // A side still at another size (the stream split screen began beside) reconnects in its
         // half while the other plays.
-        let settings = split.other().map(|other| other.plan.settings.clone());
-        if let Some(shape) = settings.and_then(|s| split.cut_to_half(other_side, &s)) {
+        let now = split.other().map(|other| Shape::of_plan(&other.plan));
+        if let Some(shape) = now.and_then(|now| split.cut_to_half(other_side, now)) {
             eprintln!(
                 "nightjar: split screen: the {} side reconnects at {}x{}",
                 other_side.label(split.setup.layout).to_lowercase(),
@@ -1024,7 +1043,14 @@ impl App {
             self.set_split_selector(true);
         } else if self.split.as_ref().is_some_and(|s| s.selector) {
             // The side that just came back knows nothing of the selector, which has every key and
-            // controller while it is up: told nothing, it would send them to its PC.
+            // controller while it is up: told nothing, it would send them to its PC. The other
+            // one played on meanwhile (`split_after_end`), maybe in its Control Center.
+            let window = self.window;
+            if let Some((other, pads)) = self.split.as_mut().and_then(|s| s.other_with_pads())
+                && other.menu_visible
+            {
+                other.toggle_menu(window, pads);
+            }
             self.split_follow_pads();
             self.split_hold_inputs(true);
         } else {
@@ -1088,11 +1114,18 @@ impl App {
         true
     }
 
-    /// A side whose stream dropped while the other one still connects waits for that start to
-    /// end: one start connects at a time, and a second would end the first. Err once it waits.
-    pub(crate) fn split_waits_to_reconnect(&mut self, plan: LaunchPlan) -> Result<LaunchPlan, ()> {
+    /// A side whose stream dropped while the other one still connects, or waits for the graphics
+    /// device both lost, waits for that start to end: one start connects at a time, and a second
+    /// would end the first. Err once it waits.
+    pub(crate) fn split_waits_to_reconnect(
+        &mut self,
+        mut plan: LaunchPlan,
+    ) -> Result<LaunchPlan, ()> {
         match self.split.as_mut().map(|split| &mut split.ended) {
             Some(ended @ Some(EndedWhileStarting::Gone)) => {
+                // A lost device goes once nothing holds it. The reconnect takes the one there is
+                // then (`split_reconnect`).
+                plan.device = media::DeviceRef::default();
                 eprintln!(
                     "nightjar: split screen: both sides dropped; this one reconnects after the other"
                 );
@@ -1152,10 +1185,10 @@ impl App {
         self.streaming = split.other.take();
         std::mem::swap(&mut self.pads, &mut split.other_pads);
         split.current = split.current.other();
-        let captured = std::mem::take(&mut split.keeps_capture);
+        // The selector had every input. It is away with the side, and this one plays on.
+        let captured = std::mem::take(&mut split.keeps_capture)
+            || (split.selector && split.assignments.keyboard_mouse() == split.current);
         // What the stream's end let go of, the stream still playing holds again.
-        drop(self.session_lock.take());
-        self.session_lock = Some(stream::session_lock::SessionLock::start());
         self.ui_feedback.suspend_for_stream();
         self.work.set_stream_audio_suppressed(true);
         ui::feedback_hook::set_stream_active(&self.gui.ctx, true);
@@ -1166,6 +1199,9 @@ impl App {
             ));
         }
         if let Some((s, _)) = self.streaming.as_mut() {
+            // Neither the selector nor a Control Center on the other side holds its input now.
+            s.set_split_input_held(false);
+            s.set_split_pads_play(false);
             s.keep_window(self.window, captured);
         }
     }
@@ -1260,6 +1296,8 @@ impl App {
     pub(crate) fn split_step(&mut self) {
         let window = self.window;
         self.overlay.split_question = self.split_question_view();
+        // The selector goes with a side that drops: nothing of it answers until both play again.
+        self.overlay.split_selector = self.split_selector_view();
         let Some(split) = self.split.as_mut() else {
             self.split_add_step();
             return;
@@ -1736,23 +1774,25 @@ impl App {
         };
         // SAFETY: reading the event type.
         let kind = SDL_EventType(unsafe { event.r#type });
+        let pad = split.pad_of_other(event);
         if !split.both_play() {
-            // A controller of the side that is away left: it does not come back with it.
-            if kind == SDL_EVENT_GAMEPAD_REMOVED
-                && let Some(pad) = pad_of(event).filter(|pad| split.other_has_pad(*pad))
-            {
-                split.other_pads.removed(pad);
-                split.assignments.remove_pad(u64::from(pad.0));
-                return true;
+            // A controller of the side that is away: one that came waits there for its reconnect,
+            // and one that left does not come back with it.
+            let pads = &mut split.other_pads;
+            match (kind, pad) {
+                (SDL_EVENT_GAMEPAD_ADDED, Some(pad)) => match pads.added(pad) {
+                    Ok(()) => pads.rumble_hello(pad),
+                    Err(why) => eprintln!("nightjar: split screen: {}", why.message()),
+                },
+                (SDL_EVENT_GAMEPAD_REMOVED, Some(pad)) => {
+                    pads.removed(pad);
+                }
+                _ => return false,
             }
-            return false;
+            return true;
         }
         let SplitScreen {
-            other,
-            other_pads,
-            assignments,
-            current,
-            ..
+            other, other_pads, ..
         } = split;
         let Some((other, _)) = other.as_mut() else {
             return false;
@@ -1762,25 +1802,13 @@ impl App {
             other.needs_redraw = true;
             return false;
         }
-        let Some(pad) = pad_of(event) else {
+        let Some(pad) = pad else {
             return false;
         };
-        if kind == SDL_EVENT_GAMEPAD_ADDED {
-            let side = assignments.add_pad(u64::from(pad.0));
-            if side == *current {
-                return false;
-            }
-            other.handle(event, window, renderer, other_pads);
-            other_pads.rumble_hello(pad);
-            return true;
-        }
-        if !other_pads.pads.iter().any(|p| p.id == pad) {
-            return false;
-        }
-        if kind == SDL_EVENT_GAMEPAD_REMOVED {
-            assignments.remove_pad(u64::from(pad.0));
-        }
         other.handle(event, window, renderer, other_pads);
+        if kind == SDL_EVENT_GAMEPAD_ADDED {
+            other_pads.rumble_hello(pad);
+        }
         true
     }
 
@@ -2066,6 +2094,7 @@ impl App {
     /// Returns whether split screen dealt with the end.
     pub(crate) fn split_stream_exit(&mut self, exit: &Exit) -> bool {
         let starts = self.start_waits();
+        let waits_for_device = self.has_pending_device_reconnect();
         let Some(split) = self.split.as_mut() else {
             return false;
         };
@@ -2085,9 +2114,12 @@ impl App {
         let ended = Event::Ended {
             side,
             end,
-            start_goes_on: starts
-                && split.question.is_none()
-                && !matches!(exit, Exit::RenderDeviceLost(_)),
+            start_goes_on: start_goes_on(
+                starts,
+                split.question.is_some(),
+                waits_for_device,
+                exit,
+            ),
         };
         let after = aftermath::after(split.sides(true), ended);
         if let Next::Connects(size) = after.of(side.other())
@@ -2118,6 +2150,11 @@ impl App {
                 if starts {
                     self.command(Command::CancelConnect);
                 }
+                #[cfg(any(windows, target_os = "linux"))]
+                let reconnect = &mut self.recovery.pending_reconnect;
+                #[cfg(not(any(windows, target_os = "linux")))]
+                let reconnect = &mut None;
+                give_up_waiting(&mut self.pending_launch, reconnect);
             }
         } else if split.other.is_none() {
             // The other side's start goes on. A plan to reconnect replaces this
@@ -2151,6 +2188,9 @@ impl App {
                 let added = device_event(SDL_EVENT_GAMEPAD_ADDED, id);
                 s.handle(&added, window, renderer, pads);
             });
+            // The Steam Controllers (2026) are this set's again, also for the launcher where the
+            // reconnect that follows fails.
+            self.pads.configure(&s.settings);
         } else {
             self.pads.take_back(others, |pads, id| {
                 if let Err(why) = pads.added(id) {
@@ -2272,6 +2312,21 @@ fn left_for(exit: &Exit, update: &mut bool, settings: bool, quits: bool) -> Opti
         return Some(LeftFor::Update);
     }
     (quits && !settings).then_some(LeftFor::Quit)
+}
+
+/// Whether the other side's start (`starts`) lives through a stream's `exit`: not while it `asks`
+/// the player something, nor on a graphics device that was lost, unless it waits for the new
+/// device itself.
+fn start_goes_on(starts: bool, asks: bool, waits_for_device: bool, exit: &Exit) -> bool {
+    waits_for_device || (starts && !asks && !matches!(exit, Exit::RenderDeviceLost(_)))
+}
+
+/// The window was closed: a start that waits for a game to close on its PC (`launch`), or for a
+/// new graphics device (`reconnect`), would begin in the hidden window once it has what it waits
+/// for.
+fn give_up_waiting(launch: &mut Option<(u64, i32)>, reconnect: &mut Option<LaunchPlan>) {
+    *launch = None;
+    *reconnect = None;
 }
 
 /// The exit a stream ends with while its side may be taking the whole screen: a leave then is
@@ -2434,13 +2489,59 @@ mod tests {
         assert_eq!(split.shape(Side::First, Size::AsItWas), None, "never cut");
         let half = split.side_size();
         let mut settings = alone();
-        let shape = split.cut_to_half(Side::First, &settings).expect("cut");
+        let shape = split
+            .cut_to_half(Side::First, Shape::of(&settings))
+            .expect("cut");
         assert_eq!(shape, Shape::new(half, 40_000, WindowMode::Borderless));
         // Alone again before both played, it is what it was, and not the display's size.
         shape.give(&mut settings);
         let was = split.shape(Side::First, Size::AsItWas).expect("kept");
         was.give(&mut settings);
         assert_eq!(Shape::of(&settings), Shape::of(&alone()));
+    }
+
+    /// A stream a second PC joined goes back to its own settings once it is alone, after both have
+    /// played too: 1080p and the bitrate where the player had set those, and the display's size
+    /// where the settings leave it to the display.
+    #[test]
+    fn a_stream_a_second_pc_joined_goes_back_to_the_size_its_own_settings_say() {
+        let display = stream::Display {
+            width: DISPLAY.0,
+            height: DISPLAY.1,
+            refresh_hz: 60.0,
+            refresh_reported: true,
+        };
+        let native = config::Settings {
+            width: 0,
+            height: 0,
+            native_scale: 100,
+            ..alone()
+        };
+        for (settings, (width, height)) in [(alone(), (1920, 1080)), (native, DISPLAY)] {
+            let mut split = split(true, false);
+            let mut plan = launch_plan(settings);
+            plan.bitrate_before_manual = Some(40_000);
+            split.starting = Some(Side::Second);
+            let now = Shape::of_plan(&plan);
+            plan.take_shape(split.cut_to_half(Side::First, now).expect("cut"));
+            assert_eq!(plan.bitrate_before_manual, None, "its share of another");
+            split.introduced = true;
+            // The layout changes, and the stream drops and comes back in its half.
+            split.setup.layout = policy::Layout::TopBottom;
+            let now = Shape::of_plan(&plan);
+            plan.take_shape(split.cut_to_half(Side::First, now).expect("cut again"));
+            assert_eq!(split.cut_to_half(Side::First, Shape::of_plan(&plan)), None);
+            // The second PC's reconnect fails: this one has the screen alone.
+            let after = aftermath::after(split.sides(true), Event::NotStarted);
+            let Next::Connects(size) = after.of(Side::First) else {
+                panic!("in its half: {after:?}");
+            };
+            plan.take_shape(split.shape(Side::First, size).expect("its own"));
+            let mode = stream::stream_mode(&plan.settings, display);
+            assert_eq!((mode.0, mode.1, mode.3), (width, height, 25_000));
+            assert_eq!(plan.settings.window_mode, WindowMode::Fullscreen);
+            assert_eq!(plan.bitrate_before_manual, Some(40_000), "still set");
+        }
     }
 
     /// The stream a second PC joined drops while that one connects, and waits: beside it, it comes
@@ -2480,14 +2581,15 @@ mod tests {
             .unwrap()
             .give(&mut settings);
         settings.bitrate_kbps = 12_345;
-        assert_eq!(split.cut_to_half(Side::Second, &settings), None);
+        let now = Shape::of(&settings);
+        assert_eq!(split.cut_to_half(Side::Second, now), None);
         split.setup.layout = policy::Layout::TopBottom;
         let half = split.side_size();
         assert_eq!(
-            split.cut_to_half(Side::Second, &settings),
+            split.cut_to_half(Side::Second, now),
             Some(Shape::new(half, 30_000, WindowMode::Borderless))
         );
-        assert_eq!(split.as_it_was, None, "both have played: alone is whole");
+        assert_eq!(split.as_it_was, None, "no size of its own: alone is whole");
     }
 
     #[test]
@@ -2522,8 +2624,58 @@ mod tests {
         split.ended = None;
         assert_eq!(states(&split, false), [Connects, NotYet]);
         assert!(split.sides(false).first_as_it_was);
-        split.introduced = true;
-        assert!(!split.sides(false).first_as_it_was);
+        assert!(split.sides(false).first_uncut);
+        split.cut_to_half(Side::First, Shape::of(&alone()));
+        assert!(split.sides(false).first_as_it_was);
+        assert!(!split.sides(false).first_uncut);
+    }
+
+    /// Two controllers, one on each side, and one of them is unplugged and plugged in again: it
+    /// plays on its side again, whichever side has the screen, and also while its side reconnects.
+    #[test]
+    fn a_controller_plugged_in_again_is_back_on_its_side() {
+        let event = |kind, id| device_event(kind, SDL_JoystickID(id));
+        for current in Side::BOTH {
+            for its_side in Side::BOTH {
+                let mut split = split(false, true);
+                split.current = current;
+                // The other side is away: it reconnects.
+                split.starting = Some(current.other());
+                split.assignments.place(Input::Pad(1), its_side);
+                split.assignments.place(Input::Pad(2), its_side.other());
+                split.pad_of_other(&event(SDL_EVENT_GAMEPAD_REMOVED, 1));
+                assert_eq!(split.assignments.side_of(Input::Pad(1)), None);
+                // SDL gives it another number.
+                let came = split.pad_of_other(&event(SDL_EVENT_GAMEPAD_ADDED, 3));
+                assert_eq!(split.assignments.side_of(Input::Pad(3)), Some(its_side));
+                assert_eq!(came.map(|pad| pad.0), (its_side != current).then_some(3));
+            }
+        }
+        // Until both have played, the one set there is has every controller.
+        let mut split = split(true, false);
+        split.assignments.place(Input::Pad(1), Side::First);
+        let came = split.pad_of_other(&event(SDL_EVENT_GAMEPAD_ADDED, 2));
+        assert!(came.is_none());
+    }
+
+    /// Both sides lost the graphics device: the first waits for the new one, and the other for it.
+    #[test]
+    fn a_start_goes_on_unless_it_asks_or_its_graphics_device_is_gone() {
+        let lost = || Exit::RenderDeviceLost("the driver was reset".to_owned());
+        assert!(start_goes_on(true, false, false, &Exit::Terminated(-1)));
+        assert!(!start_goes_on(true, true, false, &Exit::Terminated(-1)));
+        assert!(!start_goes_on(true, false, false, &lost()));
+        assert!(!start_goes_on(false, false, false, &Exit::Terminated(-1)));
+        assert!(start_goes_on(false, false, true, &lost()));
+    }
+
+    #[test]
+    fn nothing_that_waited_starts_in_a_window_that_was_closed() {
+        let mut launch = Some((2, 7));
+        let mut reconnect = Some(launch_plan(alone()));
+        give_up_waiting(&mut launch, &mut reconnect);
+        assert_eq!(launch, None, "its PC's answer to the quit would start it");
+        assert!(reconnect.is_none());
     }
 
     /// The PC of a side that waited for the other's start hears of its own controllers, not of

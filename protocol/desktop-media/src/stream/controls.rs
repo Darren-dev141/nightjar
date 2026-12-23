@@ -138,7 +138,8 @@ impl Streaming {
             plan.video_shown = false;
             plan
         };
-        plan.microphone_muted = self.microphone_muted;
+        plan.microphone_muted =
+            input::muted_by_player(self.muted_before_lock, self.microphone_muted);
         // What the player picked in the stream menu holds after a reconnect.
         MenuSettings::of(&self.settings).apply(&mut plan.settings);
         // The packets the running session negotiated: a resume of it asks for the same size and
