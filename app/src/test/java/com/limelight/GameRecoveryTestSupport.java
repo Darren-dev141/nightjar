@@ -174,6 +174,24 @@ final class GameRecoveryTestSupport {
         return game;
     }
 
+    /** The stream's view with video on its surface, and the notice banner, as on screen. */
+    static void showVideo(Game game) {
+        com.limelight.ui.StreamView view = new com.limelight.ui.StreamView(game);
+        view.initializeSurface(false);
+        view.layout(0, 0, 160, 90);
+        game.streamView = game.renderView = view;
+        game.videoSurface = new android.view.Surface(new android.graphics.SurfaceTexture(1));
+        game.notificationOverlayView = new android.widget.TextView(game);
+        game.notificationOverlayView.setVisibility(android.view.View.GONE);
+    }
+
+    /** {@link #showVideo} whose picture can be copied: the copy ends with {@code result} (a PixelCopy result). */
+    static void showPicture(Game game, int result) {
+        showVideo(game);
+        game.streamRecovery.holdCopier = (surface, copy, listener, handler) ->
+                handler.post(() -> listener.onPixelCopyFinished(result));
+    }
+
     static void assertRestoredMute(Intent retry, boolean muted) {
         assertNotNull(retry);
         assertEquals(muted, retry.getBooleanExtra(MICROPHONE_MUTED, false));
@@ -421,8 +439,9 @@ final class GameRecoveryTestSupport {
 
     static void cleanupRecovery(Game game) {
         ReflectionHelpers.callInstanceMethod(game.streamRecovery, "cancelAutomaticRecovery");
-        // A held last frame outlives its activity by design (it spans the hand-off): not a test.
-        RecoveryHold.clear();
+        // A held picture waits for the next stream screen, which these tests do not start: not past the test.
+        game.streamRecovery.endHold();
+        RecoveryHold.take(new Intent());
         // The replacement activity is intercepted in these tests. Detach the
         // connecting screen here so its pending artwork cannot animate in the
         // next test's looper while Robolectric rebuilds the application.

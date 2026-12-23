@@ -185,7 +185,7 @@ public final class StreamScreenshot {
         }
     }
 
-    private static void requestPixelCopy(Surface surface, Bitmap dest,
+    static void requestPixelCopy(Surface surface, Bitmap dest,
                                          PixelCopy.OnPixelCopyFinishedListener listener, Handler handler) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             PixelCopy.request(surface, dest, listener, handler);

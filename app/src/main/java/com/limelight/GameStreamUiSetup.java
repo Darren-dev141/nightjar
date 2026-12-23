@@ -111,6 +111,7 @@ final class GameStreamUiSetup {
 
     static boolean onCreate(Game game, GameConnection conn, Bundle savedInstanceState) {
         game.grabbedInput = false;
+        game.streamRecovery.takeHold();
         if (savedInstanceState != null) {
             LimeLog.info("Stream restored after process death");
             game.messages.alert(R.string.stream_restore_help, Toast.LENGTH_LONG);
@@ -140,7 +141,7 @@ final class GameStreamUiSetup {
         boolean recovering = game.streamRecovery.isRecoveryAttempt();
         // An automatic reconnect within its hold shows the last frame and a banner instead
         // (RecoveryHold, shown once the overlay views exist below).
-        final boolean holdingLastFrame = recovering && RecoveryHold.active();
+        final boolean holdingLastFrame = game.streamRecovery.holdsPicture();
         if (!holdingLastFrame) {
             game.spinner = conn.showConnecting(game.getString(recovering ? R.string.conn_stage_finding : R.string.conn_establishing_title),
                     recovering ? game.streamRecovery.attemptText(game.streamRecovery.isTripResume()) : null);

@@ -627,8 +627,7 @@ public class GameRecoveryTest {
         try {
             dropped.connectionTerminated(-1);
             assertNotNull(dropped.pendingRecovery);
-            // The stream showed video, so the last frame is held where the reconnect screen would show.
-            assertTrue("the reconnect shows", dropped.spinner != null || RecoveryHold.active());
+            assertNotNull("the reconnect shows", dropped.spinner);
             startStream(resumed, awaitRecoveryLaunch(dropped, 0));
             assertTrue("it never launches a game", resumed.streamRecovery.isResumeOnlyStream());
             ReflectionHelpers.setField(resumed, "conn", new MuteConnection());
@@ -981,9 +980,8 @@ public class GameRecoveryTest {
                 assertFalse(game.isFinishing());
                 assertNull(ReflectionHelpers.getField(game, "streamMenu"));
                 assertNotNull(ReflectionHelpers.getField(game, "pendingRecovery"));
-                // The stream showed video, so the last frame is held instead of the reconnect screen.
-                assertNull(game.spinner);
-                assertTrue(RecoveryHold.active());
+                assertEquals(game.getString(R.string.conn_stage_finding),
+                        game.spinner.dialog().<android.widget.TextView>findViewById(R.id.conn_word).getText().toString());
                 assertTrue(awaitRecoveryLaunch(game, 1).getBooleanExtra("RecoveryMediaFailure", false));
             } finally {
                 cleanupRecovery(game);

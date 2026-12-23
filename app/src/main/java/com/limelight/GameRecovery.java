@@ -556,6 +556,10 @@ final class GameRecovery {
                 || (game.getIntent().getBooleanExtra(EXTRA_RECOVERY_RELAUNCH, false) && !ownVideo);
     }
 
+    // The last picture of the stream that dropped, held for this reconnect; null while none is.
+    private RecoveryHold hold;
+    // Copies the video surface in place of PixelCopy (tests). Android 7 has no such class, so none is named here.
+    StreamScreenshot.PixelCopier holdCopier;
     // The drop the running hold is for was a lost connection (the reconnect screen's word after it).
     private boolean holdDropped;
     // The route check's last word for the PC (silent, or no network), kept for the reconnect screen a hold hands over to.
@@ -564,39 +568,71 @@ final class GameRecovery {
     private final Runnable holdPoll = this::pollHeldFirstFrame;
 
     /**
-     * A stream that showed video dropped: hold its last frame (RecoveryHold), captured from the
-     * video surface before the connection stops.
+     * A stream that showed video dropped: hold its last picture (RecoveryHold), copied from the video surface before
+     * the connection stops. Not without a picture to hold here: on Android 7, with the video on another display, or
+     * under the connecting screen a launch curtain keeps up, the reconnect screen comes at once.
      */
     private void beginHoldIfVideo() {
+        // An attempt that failed before its own first picture: still the drop this hold began with.
+        if (hold != null) return;
         MediaCodecDecoderRenderer renderer = game.decoderRenderer;
-        if (RecoveryHold.active() || renderer == null || !renderer.hasReceivedVideo()) return;
-        RecoveryHold.begin();
-        android.view.SurfaceView surface = game.renderView == null ? null : game.renderView.getSurfaceView();
-        if (surface == null || !surface.getHolder().getSurface().isValid()
-                || surface.getWidth() <= 0 || surface.getHeight() <= 0) return;
-        float scale = Math.min(1f, 1920f / Math.max(surface.getWidth(), surface.getHeight()));
-        final android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
-                Math.max(1, Math.round(surface.getWidth() * scale)),
-                Math.max(1, Math.round(surface.getHeight() * scale)),
-                android.graphics.Bitmap.Config.ARGB_8888);
+        android.view.Surface surface = game.videoSurface;
+        com.limelight.ui.StreamView view = game.streamView;
+        if (!StreamScreenshot.isSupported() || renderer == null || !renderer.hasReceivedVideo()
+                || game.externalPresentation != null || game.spinner != null
+                || surface == null || !surface.isValid()
+                || view == null || view.getWidth() <= 0 || view.getHeight() <= 0) return;
+        float scale = Math.min(1f, 1920f / Math.max(view.getWidth(), view.getHeight()));
+        RecoveryHold begun = new RecoveryHold();
+        hold = begun;
         try {
-            android.view.PixelCopy.request(surface, bitmap, result -> {
-                if (result == android.view.PixelCopy.SUCCESS) {
-                    RecoveryHold.setFrame(bitmap);
-                    showHeldFrame();
-                } else {
-                    bitmap.recycle();
+            android.graphics.Bitmap copy = android.graphics.Bitmap.createBitmap(
+                    Math.max(1, Math.round(view.getWidth() * scale)),
+                    Math.max(1, Math.round(view.getHeight() * scale)),
+                    android.graphics.Bitmap.Config.ARGB_8888);
+            StreamScreenshot.PixelCopier copier = holdCopier != null ? holdCopier : StreamScreenshot::requestPixelCopy;
+            copier.copy(surface, copy, result -> {
+                if (hold != begun) return;
+                if (result != android.view.PixelCopy.SUCCESS) {
+                    LimeLog.info("No last picture to hold: PixelCopy error " + result);
+                    holdExpired();
+                    return;
                 }
+                copy.setHasAlpha(false);
+                begun.picture = view.heldPicture(copy);
+                showHold();
             }, game.bitrateHandler);
-        } catch (IllegalArgumentException e) {
-            bitmap.recycle();
+        } catch (OutOfMemoryError | IllegalArgumentException | IllegalStateException e) {
+            LimeLog.warning("No last picture to hold: " + e);
+            hold = null;
         }
     }
 
-    /** While a hold runs: the held frame and the banner in place of the reconnect screen. */
+    /** From this screen's onCreate, first of all: the picture the stream screen before it handed on for this reconnect. */
+    void takeHold() {
+        hold = RecoveryHold.take(game.getIntent());
+    }
+
+    boolean holdsPicture() {
+        return hold != null;
+    }
+
+    /** While a hold runs: the held picture and the banner in place of the reconnect screen. */
     void showHold() {
-        if (!RecoveryHold.active()) return;
-        showHeldFrame();
+        if (hold == null) return;
+        game.bitrateHandler.removeCallbacks(holdExpired);
+        if (hold.picture == null) {
+            // The copy is on its way, and until then the screen still shows the picture itself.
+            game.bitrateHandler.postDelayed(holdExpired, RecoveryHold.COPY_MS);
+            return;
+        }
+        if (game.externalPresentation != null) {
+            // This screen's video goes to a display that came in between.
+            holdExpired();
+            return;
+        }
+        game.bitrateHandler.postDelayed(holdExpired, hold.remainingMs());
+        if (game.streamView != null) game.streamView.holdPicture(hold.picture);
         if (game.notificationOverlayView != null) {
             boolean sessionSwitch = endedForSessionSwitch
                     || game.getIntent().getBooleanExtra(EXTRA_RECOVERY_RELAUNCH, false);
@@ -605,23 +641,13 @@ final class GameRecovery {
             game.requestedNotificationOverlayVisibility = android.view.View.VISIBLE;
             game.notificationOverlayView.setVisibility(android.view.View.VISIBLE);
         }
-        game.bitrateHandler.removeCallbacks(holdExpired);
-        game.bitrateHandler.postDelayed(holdExpired, RecoveryHold.remainingMs());
         game.bitrateHandler.removeCallbacks(holdPoll);
         game.bitrateHandler.postDelayed(holdPoll, 100);
     }
 
-    private void showHeldFrame() {
-        android.widget.ImageView view = game.findViewById(R.id.recoveryFrame);
-        android.graphics.Bitmap frame = RecoveryHold.frame();
-        if (view == null || frame == null) return;
-        view.setImageBitmap(frame);
-        view.setVisibility(android.view.View.VISIBLE);
-    }
-
     /** The new stream's first frame ends the hold. */
     private void pollHeldFirstFrame() {
-        if (!RecoveryHold.active() || game.isFinishing() || game.isDestroyed()) return;
+        if (hold == null || game.isFinishing() || game.isDestroyed()) return;
         MediaCodecDecoderRenderer renderer = game.decoderRenderer;
         if (!game.displayedFailureDialog && game.connected && renderer != null && renderer.hasReceivedVideo()) {
             endHold();
@@ -630,27 +656,23 @@ final class GameRecovery {
         game.bitrateHandler.postDelayed(holdPoll, 100);
     }
 
-    /** The hold ran out with no stream back: the reconnect screen, as without a hold. */
+    /** The hold ran out with no stream back, or there is no picture: the reconnect screen, as without a hold. */
     private void holdExpired() {
-        if (game.isFinishing() || game.isDestroyed()) return;
+        if (hold == null) return;
         endHold();
-        if (game.spinner == null && (game.connecting || game.pendingRecovery != null || game.recoveryHandoffInProgress)) {
-            int word = routeWord != 0 ? routeWord : holdDropped ? R.string.lost_connection : R.string.conn_stage_finding;
-            game.spinner = game.streamConnection.showConnecting(game.getString(word), attemptText(false));
-            if (game.spinner != null) game.spinner.followsLostStream();
-        }
+        if (game.isFinishing() || game.isDestroyed() || game.connected) return;
+        int word = routeWord != 0 ? routeWord : holdDropped ? R.string.lost_connection : R.string.conn_stage_finding;
+        game.spinner = game.streamConnection.showConnecting(game.getString(word), attemptText(false));
+        if (game.spinner != null) game.spinner.followsLostStream();
     }
 
-    /** Ends the hold: the held frame and its banner go. */
+    /** Ends the hold: the held picture and its banner go. */
     void endHold() {
+        if (hold == null) return;
+        hold = null;
         game.bitrateHandler.removeCallbacks(holdExpired);
         game.bitrateHandler.removeCallbacks(holdPoll);
-        RecoveryHold.clear();
-        android.widget.ImageView view = game.findViewById(R.id.recoveryFrame);
-        if (view != null) {
-            view.setVisibility(android.view.View.GONE);
-            view.setImageDrawable(null);
-        }
+        if (game.streamView != null) game.streamView.holdPicture(null);
         if (game.notificationOverlayView != null) {
             game.requestedNotificationOverlayVisibility = android.view.View.GONE;
             game.notificationOverlayView.setVisibility(android.view.View.GONE);
@@ -848,8 +870,7 @@ final class GameRecovery {
         game.displayedFailureDialog = true;
         game.touchInput.setInputGrabState(false);
         game.streamConnection.stopConnection();
-        if (holds && RecoveryHold.active()) {
-            if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
+        if (holds && hold != null) {
             holdDropped = dropped;
             routeWord = 0;
             showHold();
@@ -894,6 +915,7 @@ final class GameRecovery {
                         return;
                     }
                     game.recoveryHandoffInProgress = false;
+                    if (hold != null && hold.picture != null) hold.handOver(retry);
                     handOff(retry);
                 });
             }, "Automatic stream recovery").start();

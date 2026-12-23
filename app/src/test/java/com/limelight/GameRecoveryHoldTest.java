@@ -1,0 +1,275 @@
+package com.limelight;
+
+import android.app.Application;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.hardware.display.DisplayManager;
+import android.media.MediaCodecInfo.CodecCapabilities;
+import android.media.MediaCodecInfo.CodecProfileLevel;
+import android.media.MediaFormat;
+import android.os.SystemClock;
+import android.view.Display;
+import android.view.PixelCopy;
+import android.view.View;
+
+import com.limelight.binding.input.driver.UsbDriverService;
+import com.limelight.binding.video.MediaCodecHelper;
+import com.limelight.nvstream.jni.NightjarJni;
+import com.limelight.ui.StreamPresentation;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.MediaCodecInfoBuilder;
+import org.robolectric.shadows.MediaCodecInfoBuilder.CodecCapabilitiesBuilder;
+import org.robolectric.shadows.ShadowDisplayManager;
+import org.robolectric.shadows.ShadowLooper;
+import org.robolectric.shadows.ShadowMediaCodecList;
+import org.robolectric.util.ReflectionHelpers;
+
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+import static com.limelight.GameRecoveryTestSupport.*;
+import static org.junit.Assert.*;
+
+/**
+ * Tests the last picture a dropped stream keeps on screen while it reconnects ({@link RecoveryHold} and its part of
+ * {@link GameRecovery}): when there is one, whose it is, and what ends it.
+ */
+@RunWith(org.robolectric.RobolectricTestRunner.class)
+@Config(sdk = 29, application = Application.class)
+public class GameRecoveryHoldTest {
+    /** A stream on a PC that does not answer, so its recovery waits and never starts the next screen. */
+    private static Game streamOfASilentPc() {
+        Game game = establishedGame();
+        game.setIntent(new Intent().putExtra(Game.EXTRA_HOST, "pc.test"));
+        Game.RouteProbe silent = (host, port) -> NightjarJni.ROUTE_SILENT;
+        ReflectionHelpers.setField(game.streamRecovery, "routeProbe", silent);
+        return game;
+    }
+
+    private static void assertHolds(String condition, Game game) {
+        assertTrue(condition, game.streamView.holdsPicture());
+        assertEquals(condition, View.VISIBLE, game.notificationOverlayView.getVisibility());
+        assertNull(condition, game.spinner);
+    }
+
+    private static void assertReconnectScreen(String condition, Game game) {
+        assertNotNull(condition, game.spinner);
+        assertFalse(condition, game.streamRecovery.holdsPicture());
+        if (game.streamView != null) assertFalse(condition, game.streamView.holdsPicture());
+        assertEquals(condition, View.GONE, game.notificationOverlayView.getVisibility());
+    }
+
+    private static StreamPresentation onAnotherDisplay(Game game) {
+        int id = ShadowDisplayManager.addDisplay("w1920dp-h1080dp");
+        Display display = game.getSystemService(DisplayManager.class).getDisplay(id);
+        return new StreamPresentation(game, display, false);
+    }
+
+    /** Drops {@code game}, which shows a picture, and returns the intent of its first attempt. */
+    private static Intent dropped(Game game) throws InterruptedException {
+        assertTrue(game.streamRecovery.tryAutomaticRecovery());
+        ShadowLooper.idleMainLooper();
+        assertTrue(game.streamView.holdsPicture());
+        return awaitRecoveryLaunch(game, 1);
+    }
+
+    /** The stream screen that {@code intent} starts, up to where it knows its views; it has shown no video yet. */
+    private static Game nextScreen(Game game, Intent intent) {
+        ReflectionHelpers.setField(game.decoderRenderer, "lastVideoFrameTimeMs", 0L);
+        game.connected = false;
+        game.connecting = true;
+        showPicture(game, PixelCopy.ERROR_SOURCE_NO_DATA);
+        startStream(game, intent);
+        game.streamRecovery.takeHold();
+        game.streamRecovery.showHold();
+        return game;
+    }
+
+    @Test public void withoutAPictureTheReconnectScreenComesAtOnce() {
+        java.util.Map<String, Consumer<Game>> reasons = new java.util.LinkedHashMap<>();
+        reasons.put("the copy fails", game -> showPicture(game, PixelCopy.ERROR_SOURCE_NO_DATA));
+        reasons.put("the surface goes away under the copy", game -> game.streamRecovery.holdCopier =
+                (surface, copy, listener, handler) -> { throw new IllegalArgumentException("Surface isn't valid"); });
+        reasons.put("no memory", game -> game.streamRecovery.holdCopier =
+                (surface, copy, listener, handler) -> { throw new OutOfMemoryError("test"); });
+        reasons.put("no surface", game -> game.videoSurface = null);
+        reasons.put("a released surface", game -> game.videoSurface.release());
+        reasons.put("no layout yet", game -> game.streamView.layout(0, 0, 0, 0));
+        reasons.put("the video is on another display", game -> game.externalPresentation = onAnotherDisplay(game));
+        reasons.put("no video yet", game -> ReflectionHelpers.setField(game.decoderRenderer, "lastVideoFrameTimeMs", 0L));
+        for (java.util.Map.Entry<String, Consumer<Game>> reason : reasons.entrySet()) {
+            Game game = streamOfASilentPc();
+            showPicture(game, PixelCopy.SUCCESS);
+            reason.getValue().accept(game);
+            try {
+                assertTrue(reason.getKey(), game.streamRecovery.tryAutomaticRecovery());
+                ShadowLooper.idleMainLooper();
+                assertReconnectScreen(reason.getKey(), game);
+                assertTrue(reason.getKey() + ": the reconnect goes on", game.recoveryHandoffInProgress);
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
+    @Test public void aCopyThatNeverAnswersGivesWayToTheReconnectScreen() {
+        Game game = streamOfASilentPc();
+        showPicture(game, PixelCopy.SUCCESS);
+        game.streamRecovery.holdCopier = (surface, copy, listener, handler) -> { };
+        try {
+            assertTrue(game.streamRecovery.tryAutomaticRecovery());
+            ShadowLooper.idleMainLooper(RecoveryHold.COPY_MS - 10, TimeUnit.MILLISECONDS);
+            assertNull(game.spinner);
+            ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS);
+            assertReconnectScreen("no answer", game);
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    @Test public void afterTenSecondsTheReconnectScreenComes() {
+        Game game = streamOfASilentPc();
+        showPicture(game, PixelCopy.SUCCESS);
+        game.prefConfig.networkGraceSeconds = 60;
+        try {
+            assertTrue(game.streamRecovery.tryAutomaticRecovery());
+            ShadowLooper.idleMainLooper(9900, TimeUnit.MILLISECONDS);
+            assertHolds("9.9 s", game);
+            ShadowLooper.idleMainLooper(200, TimeUnit.MILLISECONDS);
+            assertReconnectScreen("10.1 s", game);
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    /** The picture of one PC's desktop must never stand over another PC's stream. */
+    @Test public void onlyTheReconnectItWasMeantForGetsThePicture() throws Exception {
+        Game game = establishedGame();
+        showPicture(game, PixelCopy.SUCCESS);
+        try {
+            Intent retry = dropped(game);
+            Intent again = new Intent(retry);
+            RecoveryHold hold = RecoveryHold.take(retry);
+            assertNotNull(hold);
+            assertNotNull(hold.picture);
+            assertNull("one screen has it, no second one", RecoveryHold.take(again));
+
+            hold.handOver(retry);
+            assertNull("another PC's stream", RecoveryHold.take(new Intent().putExtra(Game.EXTRA_HOST, "other.test")));
+            assertNull("and it is gone for good", RecoveryHold.take(retry));
+
+            Intent older = new Intent();
+            new RecoveryHold().handOver(older);
+            hold.handOver(retry);
+            assertNull("an earlier drop's screen", RecoveryHold.take(older));
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    @Test public void aPictureWhoseScreenNeverStartsIsLetGo() throws Exception {
+        Game game = establishedGame();
+        showPicture(game, PixelCopy.SUCCESS);
+        try {
+            dropped(game);
+            assertNotNull(ReflectionHelpers.getStaticField(RecoveryHold.class, "next"));
+            ShadowLooper.idleMainLooper(RecoveryHold.HOLD_MS, TimeUnit.MILLISECONDS);
+            assertNull(ReflectionHelpers.getStaticField(RecoveryHold.class, "next"));
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    /** Ten seconds in all, however many stream screens the reconnect takes. */
+    @Test public void anAttemptThatFailsKeepsThePictureAndItsTime() throws Exception {
+        Game first = establishedGame();
+        showPicture(first, PixelCopy.SUCCESS);
+        long drop = SystemClock.elapsedRealtime();
+        Game second = streamOfASilentPc();
+        try {
+            Intent retry = dropped(first);
+            nextScreen(second, retry.putExtra(Game.EXTRA_HOST, "pc.test"));
+            assertHolds("the next screen", second);
+            ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
+            assertTrue(second.streamRecovery.tryAutomaticRecovery());
+            assertHolds("its attempt failed", second);
+            ShadowLooper.idleMainLooper(drop + 9900 - SystemClock.elapsedRealtime(), TimeUnit.MILLISECONDS);
+            assertHolds("9.9 s after the drop", second);
+            ShadowLooper.idleMainLooper(200, TimeUnit.MILLISECONDS);
+            assertReconnectScreen("10.1 s after the drop", second);
+        } finally {
+            cleanupRecovery(second);
+            cleanupRecovery(first);
+        }
+    }
+
+    @Test public void aDisplayThatCameInBetweenGetsTheReconnectScreen() throws Exception {
+        Game first = establishedGame();
+        showPicture(first, PixelCopy.SUCCESS);
+        Game second = establishedGame();
+        try {
+            Intent retry = dropped(first);
+            second.externalPresentation = onAnotherDisplay(second);
+            nextScreen(second, retry);
+            assertReconnectScreen("another display", second);
+        } finally {
+            cleanupRecovery(second);
+            cleanupRecovery(first);
+        }
+    }
+
+    /** The real start of the next stream screen: under the picture, and without it for any other stream. */
+    @Test
+    @Config(shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void theNextStreamScreenStartsUnderThePicture() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        Shadows.shadowOf(app).declareComponentUnbindable(new ComponentName(app, UsbDriverService.class));
+        Shadows.shadowOf(app).declareComponentUnbindable(
+                new ComponentName("com.nvidia.blakepairing", "com.nvidia.blakepairing.AccessoryService"));
+        MediaCodecHelper.forgetCodecList();
+        CodecProfileLevel high = new CodecProfileLevel();
+        high.profile = CodecProfileLevel.AVCProfileHigh;
+        ShadowMediaCodecList.addCodec(MediaCodecInfoBuilder.newBuilder().setName("c2.test.avc.decoder")
+                .setIsHardwareAccelerated(true).setCapabilities(CodecCapabilitiesBuilder.newBuilder()
+                        .setMediaFormat(MediaFormat.createVideoFormat("video/avc", 1920, 1080))
+                        .setProfileLevels(new CodecProfileLevel[] {high})
+                        .setColorFormats(new int[] {CodecCapabilities.COLOR_FormatYUV420Flexible}).build()).build());
+        Intent stream = new Intent(app, Game.class)
+                .putExtra(Game.EXTRA_HOST, "192.0.2.1")
+                .putExtra(Game.EXTRA_UNIQUEID, "device")
+                .putExtra(Game.EXTRA_PC_UUID, "pc")
+                .putExtra(Game.EXTRA_APP_ID, 73);
+        Game game = establishedGame();
+        game.setIntent(new Intent(stream));
+        Game.RouteProbe answers = (host, port) -> null;
+        ReflectionHelpers.setField(game.streamRecovery, "routeProbe", answers);
+        showPicture(game, PixelCopy.SUCCESS);
+        ActivityController<Game> next = null;
+        try {
+            Intent retry = dropped(game);
+            next = Robolectric.buildActivity(Game.class, retry).create();
+            assertFalse("it starts", next.get().displayedFailureDialog);
+            assertHolds("the next screen", next.get());
+            assertEquals(app.getString(R.string.stream_recovery_hold),
+                    next.get().notificationOverlayView.getText().toString());
+            next.destroy();
+            next = null;
+
+            new RecoveryHold().handOver(new Intent());
+            next = Robolectric.buildActivity(Game.class, stream).create();
+            assertFalse(next.get().displayedFailureDialog);
+            assertReconnectScreen("another stream", next.get());
+        } finally {
+            if (next != null) next.destroy();
+            cleanupRecovery(game);
+            MediaCodecHelper.forgetCodecList();
+        }
+    }
+}

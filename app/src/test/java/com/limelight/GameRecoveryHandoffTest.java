@@ -226,11 +226,10 @@ public class GameRecoveryHandoffTest {
             return answer.get() ? null : NightjarJni.ROUTE_SILENT;
         };
         ReflectionHelpers.setField(game.streamRecovery, "routeProbe", probe);
-        ReflectionHelpers.setField(game, "notificationOverlayView", new android.widget.TextView(game));
+        showPicture(game, android.view.PixelCopy.SUCCESS);
         game.setIntent(new Intent().putExtra(Game.EXTRA_HOST, "pc.test"));
         try {
             assertTrue(game.streamRecovery.tryAutomaticRecovery());
-            assertTrue(RecoveryHold.active());
             long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(HANG_GUARD_MS);
             while (checks.get() < 2) {
                 if (System.nanoTime() > deadline) fail("the recovery never checked the route");
@@ -239,8 +238,9 @@ public class GameRecoveryHandoffTest {
             }
             org.robolectric.shadows.ShadowLooper.idleMainLooper();
             assertNull("still holding", game.spinner);
+            assertTrue(game.streamView.holdsPicture());
             ReflectionHelpers.callInstanceMethod(game.streamRecovery, "holdExpired");
-            assertFalse(RecoveryHold.active());
+            assertFalse(game.streamView.holdsPicture());
             assertEquals(game.getString(R.string.party_audio_waiting),
                     game.spinner.dialog().<android.widget.TextView>findViewById(R.id.conn_word).getText().toString());
         } finally {
@@ -255,22 +255,38 @@ public class GameRecoveryHandoffTest {
     @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
     public void aDropAfterVideoHoldsTheLastFrameUnderABannerInsteadOfTheReconnectScreen() throws Exception {
         Game game = establishedGame();
-        android.widget.TextView overlay = new android.widget.TextView(game);
-        ReflectionHelpers.setField(game, "notificationOverlayView", overlay);
+        showPicture(game, android.view.PixelCopy.SUCCESS);
+        android.widget.TextView overlay = game.notificationOverlayView;
         // The longest silence a stream may have before it counts as lost: not how long its picture may stand still.
         game.prefConfig.networkGraceSeconds = 60;
         try {
             assertTrue(game.streamRecovery.tryAutomaticRecovery());
             assertNotNull(game.pendingRecovery);
             assertNull("no reconnect screen while the hold runs", game.spinner);
-            assertTrue(RecoveryHold.active());
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertNull(game.spinner);
+            assertTrue(game.streamView.holdsPicture());
             assertEquals(game.getString(R.string.stream_recovery_hold), overlay.getText().toString());
             assertEquals(android.view.View.VISIBLE, overlay.getVisibility());
-            assertTrue(RecoveryHold.remainingMs() > 9000 && RecoveryHold.remainingMs() <= 10000);
+            long remaining = ReflectionHelpers.<RecoveryHold>getField(game.streamRecovery, "hold").remainingMs();
+            assertTrue(remaining > 9000 && remaining <= 10000);
             // A recovery that gives up ends it.
             game.streamRecovery.showReconnectDialog(R.string.conn_terminated_title, "gave up");
-            assertFalse(RecoveryHold.active());
+            assertFalse(game.streamView.holdsPicture());
             assertEquals(android.view.View.GONE, overlay.getVisibility());
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    // Android 7 cannot copy a surface at all, nor load a class that hears from the copy.
+    @Test @Config(sdk = 25) public void withoutPixelCopyADropShowsTheReconnectScreenAtOnce() {
+        Game game = establishedGame();
+        showVideo(game);
+        try {
+            assertTrue(game.streamRecovery.tryAutomaticRecovery());
+            assertNotNull(game.spinner);
+            assertFalse(game.streamView.holdsPicture());
         } finally {
             cleanupRecovery(game);
         }

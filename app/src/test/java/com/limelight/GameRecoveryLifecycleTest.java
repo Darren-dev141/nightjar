@@ -511,10 +511,11 @@ public class GameRecoveryLifecycleTest {
     /** The same presses while the last frame is held, with no reconnect screen to take them: the recovery goes on. */
     @Test public void aButtonPressedWhileTheLastFrameIsHeldKeepsTheRecovery() throws Exception {
         Game game = establishedGame();
-        ReflectionHelpers.setField(game, "notificationOverlayView", new android.widget.TextView(game));
+        showPicture(game, android.view.PixelCopy.SUCCESS);
         try {
             assertTrue(game.streamRecovery.tryAutomaticRecovery());
-            assertTrue(RecoveryHold.active());
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertTrue(game.streamView.holdsPicture());
             assertNull(ReflectionHelpers.getField(game, "spinner"));
             for (int key : new int[] {android.view.KeyEvent.KEYCODE_BUTTON_B, android.view.KeyEvent.KEYCODE_BACK}) {
                 for (int action : new int[] {android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
