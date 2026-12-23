@@ -523,6 +523,9 @@ fn oled_is_the_night_palette_on_black() {
         color(Look::Oled, SURFACE_HIGH),
         color(Look::Oled, SURFACE_HIGHEST)
     );
+    // A group of rows stands out from the page as at night: black on black showed only its hairline.
+    let group = shade::TINT_GROUP_FILL;
+    assert_eq!(group.of(Look::Oled), group.of(Look::Night));
 }
 
 #[test]

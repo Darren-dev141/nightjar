@@ -50,8 +50,8 @@ Danger leans to orange so it never reads as the brand's ruby. A status is a word
 
 - Start: the folded Nightjar and its name, then **Games**, **Work** (only when the selected PC supports it), **PCs**, **Settings**.
 - End: Search (a filled field with its shortcut on desktop, an icon button elsewhere), the PC picker (status dot, name, chevron), then Help and Quit on desktop as quiet icon buttons.
-- A destination is an icon and a word, 48 high (40 on a TV, where no finger has to hit it), corner 12. The current one is a neutral fill with full ink. No underline, no ruby.
-- The bar is 72 high, 64 on a TV. Content margins are 40 on desktop, `layout.safeTv` on a TV, 24 on a handheld. The page is centred and at most `layout.stageMaxWidth` wide.
+- A destination is an icon and a word, 48 high (40 on Android TV, where no finger has to hit it), corner 12. The current one is a neutral fill with full ink. No underline, no ruby.
+- The bar is 72 high, 64 on Android TV. Content margins are 40 on desktop, `layout.safeTv` on a TV, 24 on a handheld. The page is centred and at most `layout.stageMaxWidth` wide.
 
 **Phones.** The same four destinations in one bar across the bottom of every top-level page: full width, on the canvas with a hairline on top, an icon over a word. The current one has a neutral pill behind its icon and full ink. At the top of Games and Work: the PC picker at the start, Search at the end. A page below the top level (a game, a settings category) keeps the bar and has a back button at the top start.
 
@@ -98,7 +98,7 @@ One surface per PC, corner 18, in a grid of at least 340 wide. A 56 square at th
 
 - Wide: categories in a 240 column at the start with the search field above them, the chosen category at the end side, at most `layout.settingsMaxWidth` wide. Phone: the category list, then its page.
 - The page is titled by its category. Beside the title a control names who the settings are for (all PCs and games, or one of them) and changes it.
-- Rows stand on one surface per group: name, one line of help in secondary ink when the name is not enough, the control at the end. Rows are `size.rowHeight` or taller, 52 on a TV, separators start at the text.
+- Rows stand on one surface per group: name, one line of help in secondary ink when the name is not enough, the control at the end. Rows are `size.rowHeight` or taller, 52 on Android TV, separators start at the text.
 - A drop-down shows its value on a control fill, a switch is ruby when on, a slider always shows its value and steps with left and right.
 - Preview cards illustrate only what words cannot (frame pacing, HDR, upscaling), drawn as small live vectors.
 
