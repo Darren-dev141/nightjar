@@ -66,6 +66,7 @@ public final class WorkSubViews extends LinearLayout {
     };
 
     private final WorkHostState state;
+    private java.util.function.LongConsumer appOpener;
     private final Map<String, MaterialButton> tabButtons = new LinkedHashMap<>();
     private final LinearLayout webAuthnBanner;
     private final TextView webAuthnMessage;
@@ -235,6 +236,7 @@ public final class WorkSubViews extends LinearLayout {
                         @Nullable WorkWebAuthnBridge webAuthnBridge) {
         super(context);
         this.state = state;
+        appOpener = state::launchApp;
         setOrientation(VERTICAL);
         setClipChildren(false);
         setClipToPadding(false);
@@ -968,6 +970,11 @@ public final class WorkSubViews extends LinearLayout {
         renderTerminal();
     }
 
+    /** Who starts a program of the list, or shows it if it runs. Alone, the PC refuses the second start. */
+    public void setAppOpener(@NonNull java.util.function.LongConsumer opener) {
+        appOpener = opener;
+    }
+
     private void renderAppsList() {
         WorkStyle.keepFocus(appsList, this::buildAppsList);
     }
@@ -1002,7 +1009,7 @@ public final class WorkSubViews extends LinearLayout {
                     context.getString(R.string.ws_apps_launch), false);
             launch.setContentDescription(context.getString(R.string.library_item_description,
                     launch.getText(), appLabel));
-            launch.setOnClickListener(v -> state.launchApp(app.appId));
+            launch.setOnClickListener(v -> appOpener.accept(app.appId));
             row.add(launch);
             final long targetPresentation = app.presentation != null && app.presentation == 1L ? 2L : 1L;
             row.add(WorkStyle.more(context, appLabel, sheet -> {

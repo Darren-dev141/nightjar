@@ -678,6 +678,32 @@ public class WorkSessionControllerMediaTest {
         }
     }
 
+    /** The PC refuses to start a program a second time, which read like a failure of Work. */
+    @Test
+    public void launchInTheListShowsAProgramThatRunsAlready() {
+        try (ActivityController<WorkSurfaceHostTest.TestScreen> screen =
+                     Robolectric.buildActivity(WorkSurfaceHostTest.TestScreen.class).setup()) {
+            Fixture fixture = createController();
+            attach(fixture);
+            WorkSubViews views = new WorkSubViews(screen.get(), fixture.controller.state());
+            views.setAppOpener(fixture.controller::openApp);
+            views.selectTab(WorkSubViews.TAB_APPLICATIONS);
+            transport.reply("pc", "workstation.apps", apps("running", ",\"presentation\":1"));
+            fixture.controller.refreshApps();
+            bridge.controlOps.clear();
+
+            assertTrue(buttonWith(views.appsList(), "Launch").performClick());
+            assertEquals("list", lastOperation());
+            assertEquals(Collections.singletonList("{\"op\":\"find_window\"}"), bridge.controlOps);
+
+            transport.reply("pc", "workstation.apps", apps("closed", ""));
+            fixture.controller.refreshApps();
+            assertTrue(buttonWith(views.appsList(), "Launch").performClick());
+            assertEquals("launch", lastOperation());
+            views.dispose();
+        }
+    }
+
     @Test
     public void lookingForAWindowDisturbsNeitherInputNorPicture() {
         Fixture fixture = createController();

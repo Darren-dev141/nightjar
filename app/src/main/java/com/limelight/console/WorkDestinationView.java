@@ -397,6 +397,12 @@ final class WorkDestinationView {
         // The session's actions stand under the PC's name whatever section is open, so the bar leaves them out.
         toolbar.setActionsInHead();
         WorkSubViews subViews = new WorkSubViews(context, state);
+        subViews.setAppOpener(appId -> {
+            WorkSessionController controller = boundController != null
+                    ? boundController : WorkSessionController.forState(state);
+            if (controller != null) controller.openApp(appId);
+            else state.launchApp(appId);
+        });
         root.addView(subViews.overviewView().releaseActions(), below(0));
         root.addView(toolbar, below(spaceL));
 

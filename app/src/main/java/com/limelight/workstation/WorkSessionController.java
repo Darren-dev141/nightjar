@@ -1533,6 +1533,17 @@ public final class WorkSessionController implements WorkHostState.Listener {
         act("launch app", () -> state.launchApp(appId));
     }
 
+    /** Starts a program, or shows its window if it runs already. */
+    public void openApp(long appId) {
+        for (WorkHostState.App app : state.apps()) {
+            if (app.appId == appId && "running".equals(app.state)) {
+                showOrStartAgain(appId);
+                return;
+            }
+        }
+        launchApp(appId);
+    }
+
     public void closeAppWindow(long appId) {
         act("close window", () -> state.closeAppWindow(appId));
     }
