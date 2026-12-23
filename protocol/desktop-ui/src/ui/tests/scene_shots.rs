@@ -12,20 +12,28 @@
 //! phone 393x852@2 night safe=47,34 idle | go home; wheel -200
 //! ```
 //!
-//! `press <words>` stands for a click on what is called that, `write <text>` for typing it, and
-//! `ask <dialog>` opens a dialog that only the app itself can: `backup-save`, `backup-open`, `backup-review`,
-//! `moonlight` or `shortcut`.
+//! `open <title>` goes to the page of that game, `press <words>` stands for a click on what is called that,
+//! `write <text>` for typing it, and `ask <dialog>` opens a dialog that only the app itself can:
+//! `backup-save`, `backup-open`, `backup-review`, `moonlight` or `shortcut`.
 //!
 //! Looks are `night`, `day`, `oled` and `hc`. `art=cover` and `art=none` take the game on the stage or on the
 //! page its wide art and all of it, `long` gives it a long title, `idle` ends it, `empty` leaves the PC without games and
 //! `work` lets it offer Work, `moonlight` finds Moonlight on this computer. `tv`, `touch` and `safe=<top>,<bottom>` are the device's.
+//! `covers=` says what "Choose picture" finds (`list`, `none`, `nokey`, `offline`, `refused`), or that the game has a
+//! picture somebody chose already (`chosen`) or Nightjar's own tile (`own`).
 //! `film` keeps every frame from the first step on, motion included, as `<name>-0000.png` and on, 20 to the second;
 //! `wait <frames>` lets time pass in it.
 
+use std::time::{Duration, Instant};
+
+use nightjar_policy::console::pictures::{Chosen, OWN_TILE, PcApp};
+use nightjar_policy::game_info::job::{Reply, Request};
+
 use super::*;
 use crate::config::{Language, Theme};
+use crate::cover_choice::{CoverService, CoverSource, Listing, SearchState};
 use crate::input_source::InputSource;
-use crate::ui::demo::{Page, Step, parse};
+use crate::ui::demo::{COVERS, GAMES, Page, Step, decoded, parse};
 use crate::ui::safe_area::{MobileContext, SafeAreaInsets, set_mobile_context};
 
 const LONG_TITLE: &str = "The Long Road Beyond the Northern Mountains: Anniversary Edition";
@@ -40,6 +48,8 @@ struct Scene {
     language: Language,
     /// The art of the game on the stage: wide art, a cover, or none.
     art: String,
+    /// What "Choose picture" finds, or that somebody has chosen before.
+    covers: String,
     /// The flags as they stand in the line.
     has: Vec<String>,
     safe: (f32, f32),
@@ -52,6 +62,8 @@ struct Scene {
 enum Do {
     /// A step of the demo's driver.
     Demo(Step),
+    /// The page of the game of this title.
+    Open(String),
     /// A click on what is called this.
     Press(String),
     Write(String),
@@ -89,6 +101,7 @@ fn scene(line: &str) -> Result<Scene, String> {
         look,
         language: Language::English,
         art: "wide".into(),
+        covers: "list".into(),
         has: Vec::new(),
         safe: (0.0, 0.0),
         input: None,
@@ -103,6 +116,10 @@ fn scene(line: &str) -> Result<Scene, String> {
                     .ok_or_else(|| format!("{line:?}: no language is called {name:?}"))?;
             }
             Some(("art", art @ ("wide" | "cover" | "none"))) => scene.art = art.into(),
+            Some((
+                "covers",
+                covers @ ("list" | "none" | "nokey" | "offline" | "refused" | "chosen" | "own"),
+            )) => scene.covers = covers.into(),
             Some(("safe", insets)) => {
                 let (top, bottom) = insets.split_once(',').unwrap_or((insets, "0"));
                 scene.safe = (number(top)?, number(bottom)?);
@@ -131,6 +148,12 @@ fn scene(line: &str) -> Result<Scene, String> {
     }
     for step in steps.split(';').map(str::trim).filter(|s| !s.is_empty()) {
         scene.steps.push(match step.split_once(' ') {
+            Some(("open", title)) => {
+                if !GAMES.iter().any(|(name, ..)| *name == title.trim()) {
+                    return Err(format!("{line:?}: no game is called {title:?}"));
+                }
+                Do::Open(title.trim().to_owned())
+            }
             Some(("press", name)) => Do::Press(name.trim().to_owned()),
             Some(("ask", name)) => {
                 asked(name.trim())?;
@@ -170,6 +193,113 @@ fn load_cjk_font(ctx: &egui::Context) {
     }));
 }
 
+/// A made-up SteamGridDB: the demo's own covers under made-up names, as in the Android demo.
+struct DemoCovers(String);
+
+impl DemoCovers {
+    fn service(state: &str) -> CoverService {
+        let state = state.to_owned();
+        CoverService {
+            open: Arc::new(move || Arc::new(Self(state.clone()))),
+            waker: Arc::new(|| {}),
+        }
+    }
+}
+
+impl CoverSource for DemoCovers {
+    fn key(&self) -> String {
+        if self.0 == "nokey" { "" } else { "demo" }.into()
+    }
+
+    fn ask(&self, request: &Request) -> Reply {
+        let data = |json: serde_json::Value| Reply {
+            status: 200,
+            body: serde_json::json!({"success": true, "total": COVERS.len(), "data": json})
+                .to_string(),
+            retry_after: None,
+        };
+        if self.0 == "offline" || self.0 == "refused" {
+            return Reply {
+                status: if self.0 == "refused" { 401 } else { 0 },
+                ..Reply::default()
+            };
+        }
+        let path = request.url.split('?').next().unwrap_or_default();
+        if path.contains("/grids/") {
+            // Not in the order the library has them.
+            let numbers = (0..COVERS.len()).map(|n| (n * 7 + 13) % COVERS.len());
+            return data(
+                numbers
+                    .map(|n| {
+                        serde_json::json!({
+                            "id": n,
+                            "url": format!("https://cdn2.steamgriddb.com/grid/{n}.jpg"),
+                            "thumb": format!("https://cdn2.steamgriddb.com/thumb/{n}.jpg"),
+                            "author": {"name": "Alex"},
+                        })
+                    })
+                    .collect(),
+            );
+        }
+        let words = path.rsplit('/').next().unwrap_or_default();
+        let words = words.replace("%20", " ");
+        let games = [
+            ("", "", 2016),
+            ("", " Quest", 2021),
+            ("", " Builder", 2024),
+            ("My Little ", "", 0),
+        ];
+        data(
+            games
+                .iter()
+                .enumerate()
+                // Every PC has a Desktop, and no game is called that.
+                .filter(|(n, _)| self.0 != "none" && (*n > 0 || words != "Desktop"))
+                .map(|(n, (before, after, year))| {
+                    let released = if *year == 0 {
+                        0
+                    } else {
+                        (year - 1970) * 31_556_952 + 15_000_000_i64
+                    };
+                    serde_json::json!({
+                        "id": n + 1,
+                        "name": format!("{before}{words}{after}"),
+                        "release_date": released,
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    fn small(&self, url: &str, _: u32) -> Option<egui::ColorImage> {
+        let number = url.rsplit('/').next()?.strip_suffix(".jpg")?;
+        Some(decoded(COVERS.get(number.parse::<usize>().ok()?)?))
+    }
+}
+
+/// Frames until what "Choose picture" asked for has come.
+fn come(f: &mut Frames) {
+    let started = Instant::now();
+    loop {
+        let Dialog::Picture(choice) = &f.l.dialog else {
+            return;
+        };
+        let searching = |s: &crate::cover_choice::Search| s.state == SearchState::Searching;
+        if choice.listing != Listing::Searching
+            && !choice.search.as_ref().is_some_and(searching)
+            && !choice.covers.iter().any(|c| matches!(c.art, Art::Loading))
+        {
+            return;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "no covers came"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+        f.settle();
+    }
+}
+
 /// The demo as `scene` wants it.
 fn dressed(scene: &Scene) -> Frames {
     let has = |flag: &str| scene.has.iter().any(|h| h == flag);
@@ -201,6 +331,7 @@ fn dressed(scene: &Scene) -> Frames {
     }
     f.l.tv = has("tv");
     f.l.ios = has("touch") && !has("tv");
+    f.l.covers = Some(DemoCovers::service(&scene.covers));
     f.l.settings.theme = scene.look.0;
     f.l.settings.high_contrast = scene.look.1;
     f.l.settings.language = scene.language;
@@ -242,7 +373,13 @@ fn dressed(scene: &Scene) -> Frames {
     };
     // The game the scene is about: the one whose page it opens, else the one on Home's stage.
     let running = pc.info.as_ref().map_or(0, |info| info.current_game);
-    let staged = if has("idle") || scene.steps.contains(&Do::Demo(Step::Go(Page::Game))) {
+    let opened = scene.steps.iter().find_map(|step| match step {
+        Do::Open(title) => Some(app_called(title)),
+        _ => None,
+    });
+    let staged = if let Some(app) = opened {
+        app as i32
+    } else if has("idle") || scene.steps.contains(&Do::Demo(Step::Go(Page::Game))) {
         crate::ui::demo::PLAYED_GAME as i32
     } else {
         running
@@ -253,6 +390,36 @@ fn dressed(scene: &Scene) -> Frames {
     if scene.art == "none" {
         Arc::make_mut(&mut pc.art).insert(staged, Art::Missing);
     }
+    if let picture @ ("chosen" | "own") = scene.covers.as_str() {
+        let name = if picture == "own" {
+            OWN_TILE
+        } else {
+            "0a0b0c0d-0000-8000-8000-000000000001"
+        };
+        pc.chosen = Arc::new(vec![Chosen {
+            app: PcApp {
+                host: pc.record.unique_id.clone(),
+                app_id: staged as u32,
+                ..PcApp::default()
+            },
+            picture: (picture == "chosen").then(|| name.to_owned()),
+        }]);
+        let shown = if picture == "own" {
+            Art::Missing
+        } else {
+            Art::Ready(f.ctx.load_texture(
+                "demo-chosen",
+                decoded(COVERS[13]),
+                egui::TextureOptions::LINEAR,
+            ))
+        };
+        Arc::make_mut(&mut pc.art_versions).insert(staged, name.to_owned());
+        let automatic = Arc::make_mut(&mut pc.art).insert(staged, shown);
+        f.hosts.automatic_art = automatic.map(|art| (f.hosts.list[0].id, staged, art));
+    }
+    let Some(pc) = f.hosts.list.first_mut() else {
+        return f;
+    };
     if let Some(library) = pc.native.library.as_mut() {
         let library = Arc::make_mut(library);
         for game in &mut library.games {
@@ -284,6 +451,12 @@ fn dressed(scene: &Scene) -> Frames {
         pc.native.capabilities = Some(native);
     }
     f
+}
+
+/// The demo game of this title.
+fn app_called(title: &str) -> u32 {
+    let at = GAMES.iter().position(|(name, ..)| *name == title);
+    crate::ui::demo::FIRST_APP + at.expect("read with the list") as u32
 }
 
 fn asked(name: &str) -> Result<Dialog, String> {
@@ -320,24 +493,45 @@ fn middle_of(f: &Frames, name: &str) -> Option<Pos2> {
     let nodes = &f.access.as_ref()?.nodes;
     let mut called = nodes
         .iter()
-        .filter(|(_, node)| node.label() == Some(name) && node.bounds().is_some())
+        .filter(|(_, node)| node.label() == Some(name))
+        .filter_map(|(_, node)| {
+            let b = node.bounds()?;
+            let area = Rect::from_min_max(
+                pos2(b.x0 as f32, b.y0 as f32),
+                pos2(b.x1 as f32, b.y1 as f32),
+            );
+            Some((node.role() == egui::Role::Label, area))
+        })
         .collect::<Vec<_>>();
-    called.sort_by_key(|(_, node)| node.role() == egui::Role::Label);
-    let bounds = called.first()?.1.bounds()?;
-    Some(pos2(
-        (bounds.x0 + bounds.x1) as f32 / 2.0,
-        (bounds.y0 + bounds.y1) as f32 / 2.0,
-    ))
+    // Words drawn last lie on top: a menu's entry, not the row of that name on the page behind it.
+    let words = f.placed.iter().rfind(|(text, ..)| text == name);
+    if let Some((_, words, _)) = words
+        && called
+            .iter()
+            .any(|(label, area)| !label && area.contains(words.center()))
+    {
+        return Some(words.center());
+    }
+    called.sort_by_key(|(label, _)| *label);
+    called.first().map(|(_, area)| area.center())
 }
 
 fn act(f: &mut Frames, step: &Do) {
     let step = match step {
         Do::Demo(step) => step,
+        Do::Open(title) => {
+            let (host, app) = (f.hosts.list[0].id, app_called(title));
+            f.l.go(Screen::Game { host, app });
+            f.settle();
+            f.settle();
+            return;
+        }
         Do::Press(name) => {
             let at = middle_of(f, name)
                 .unwrap_or_else(|| panic!("nothing is called {name:?} in {:?}", f.drawn));
             f.click_at(at, egui::PointerButton::Primary);
             f.settle();
+            come(f);
             return;
         }
         Do::Ask(name) => {
@@ -365,6 +559,7 @@ fn act(f: &mut Frames, step: &Do) {
         Step::Go(page) => demo_page(f, *page),
         Step::Key(key) => {
             f.press(*key);
+            come(f);
         }
         Step::Click(x, y) => {
             f.click_at(pos2(*x, *y), egui::PointerButton::Primary);
@@ -375,6 +570,7 @@ fn act(f: &mut Frames, step: &Do) {
         Step::Wheel(points) => {
             let middle = (f.size / 2.0).to_pos2();
             wheel(f, middle, *points);
+            come(f);
         }
         Step::Input(source) => f.l.input_source = *source,
         Step::Contrast(on) => f.l.settings.high_contrast = *on,

@@ -19,6 +19,13 @@ a-desktop-game-small-de 720x600@2 night lang=German | go game
 a-desktop-apps 1280x800 night | go all-games
 a-desktop-apps-day 1280x800 day | go all-games
 a-desktop-apps-medium-de 1000x700@2 night lang=German | go all-games
+a-desktop-picture 1280x800 night | go game; press Options; press Choose picture
+a-desktop-picture-day-de 1280x800 day lang=German | go game; press Optionen; press Bild auswählen
+a-desktop-picture-scrolled 1280x800 night | go game; press Options; press Choose picture; wheel -600
+a-desktop-picture-small-de 720x480 night lang=German | go game; press Optionen; press Bild auswählen
+a-desktop-picture-nokey 1280x800 night covers=nokey | go game; press Options; press Choose picture
+a-desktop-picture-chosen 1280x800 night covers=chosen | open Desktop; press Options; press Choose picture
+a-desktop-picture-search 1280x800 night | go game; press Options; press Choose picture; press Open World (2016), Search for another game
 s-tv-home 960x540@2 night tv input=remote | go home
 s-tv-home-cover 960x540@2 night tv input=remote idle art=cover | go home
 s-tv-home-day 960x540@2 day tv input=remote | go home
@@ -32,6 +39,7 @@ s-tv-pcs 960x540@2 night tv input=remote | go pcs
 s-handheld-home 960x540@2 night input=pad | go home
 s-handheld-home-cover 960x540@2 night input=pad idle art=cover | go home
 s-handheld-home-long 960x540@2 night input=pad long idle art=cover | go home
+s-handheld-picture-search 960x540@2 night input=pad | go game; press Options; press Choose picture; press Open World (2016), Search for another game
 s-phone-home 412x915@2 night touch safe=44,24 | go home
 s-phone-home-cover 412x915@2 night touch safe=44,24 idle art=cover | go home
 s-phone-home-day 412x915@2 day touch safe=44,24 | go home
@@ -40,6 +48,8 @@ s-phone-home-empty 412x915@2 night touch safe=44,24 empty | go home
 s-phone-home-scrolled 412x915@2 night touch safe=44,24 | go home; wheel -330
 s-phone-game 412x915@2 night touch safe=44,24 | go game
 s-phone-apps 412x915@2 night touch safe=44,24 | go all-games
+s-phone-picture 412x915@2 night touch safe=44,24 | go game; press Options; press Choose picture
+s-phone-picture-wide 915x412@2 day touch safe=0,20 | go game; wheel -300; press Choose picture
 c-desktop-settings 1280x800@2 night | go settings
 c-desktop-settings-day 1280x800@2 day | go settings
 c-desktop-settings-de 1280x800@2 night lang=German | go settings

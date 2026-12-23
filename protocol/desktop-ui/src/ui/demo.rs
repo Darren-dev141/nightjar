@@ -85,7 +85,7 @@ const RUNNING: usize = 1;
 const RECENTS: [(usize, u64); 6] = [(2, 1), (8, 3), (3, 8), (11, 12), (29, 20), (32, 45)];
 /// The first of [`RECENTS`]: what Home continues when nothing runs, and whose page the demo opens.
 pub(super) const PLAYED_GAME: u32 = 1002;
-const FIRST_APP: u32 = 1000;
+pub(super) const FIRST_APP: u32 = 1000;
 const PROFILE: u64 = 1;
 pub const PAD: &str = "054c:0ce6";
 
@@ -255,7 +255,7 @@ pub fn covers(hosts: &mut Hosts, ctx: &egui::Context) {
     }
 }
 
-fn decoded(jpeg: &[u8]) -> egui::ColorImage {
+pub(super) fn decoded(jpeg: &[u8]) -> egui::ColorImage {
     let image = image::load_from_memory(jpeg)
         .expect("a demo picture")
         .to_rgba8();
