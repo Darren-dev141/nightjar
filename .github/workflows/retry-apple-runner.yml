@@ -1,6 +1,6 @@
 name: Retry unavailable Apple release runners
 
-# release-apple.yml starts this at its end when a job was cancelled. A workflow_run trigger would miss
+# release-apple.yml starts this at its end when a job got no Mac. A workflow_run trigger would miss
 # the runs that matter most: GitHub sends no such event for a run that release.yml started with GITHUB_TOKEN.
 on:
   workflow_dispatch:
