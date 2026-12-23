@@ -64,6 +64,7 @@ public abstract class SettingsRootFragment extends PreferenceFragment {
         Context context = getActivity();
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         PreferenceConfiguration config = PreferenceConfiguration.readPreferences(context);
+        config.limitBitrateToCodec();
         String bitrate = config.bitrate % 1000 == 0 ? Integer.toString(config.bitrate / 1000) :
                 String.format(Locale.getDefault(), "%.1f", config.bitrate / 1000f);
         findPreference("video").setSummary(getString(R.string.settings_section_video_summary,

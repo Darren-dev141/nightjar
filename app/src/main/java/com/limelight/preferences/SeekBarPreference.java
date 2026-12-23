@@ -120,7 +120,7 @@ public class SeekBarPreference extends DialogPreference
         bound.row = row;
         TextView value = row.findViewById(android.R.id.summary);
         TextView note = row.findViewById(R.id.settings_note);
-        int stored = shouldPersist() ? getPersistedInt(defaultValue) : currentValue;
+        int stored = shownValue();
         slider.setOnPositionChangeListener(null);
         setUpScale(slider);
         slider.setPosition(valueToPosition(clamp(moved != null ? moved : stored, minValue, maxValue)));
@@ -144,7 +144,7 @@ public class SeekBarPreference extends DialogPreference
         if (moved == null) return;
         int value = moved;
         moved = null;
-        if (value != (shouldPersist() ? getPersistedInt(defaultValue) : currentValue) && callChangeListener(value)) {
+        if (value != shownValue() && callChangeListener(value)) {
             currentValue = value;
             persistInt(value);
         }
@@ -190,8 +190,7 @@ public class SeekBarPreference extends DialogPreference
                 StepSlider slider = host.findViewById(R.id.settings_slider);
                 boolean forward = action == androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD;
                 if (slider != null && isEnabled() && (forward || action == androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD)) {
-                    int stored = shouldPersist() ? getPersistedInt(defaultValue) : currentValue;
-                    moved = positionToValue(Math.max(0, Math.min(slider.getMax(), valueToPosition(stored) + (forward ? 1 : -1) * slider.getKeyStep())));
+                    moved = positionToValue(Math.max(0, Math.min(slider.getMax(), valueToPosition(shownValue()) + (forward ? 1 : -1) * slider.getKeyStep())));
                     storeMoved();
                     return true;
                 }
@@ -230,7 +229,8 @@ public class SeekBarPreference extends DialogPreference
         else if (value < 2000000) {
             return 50000;
         }
-        return 100000;
+        // Only PyroWave goes on from here: the steps of the stream menu's slider and of the desktop (BitrateSlider.PYROWAVE_SEGMENTS).
+        return value < 4000000 ? 250000 : 500000;
     }
 
     static int clamp(int value, int min, int max) {
@@ -435,7 +435,12 @@ public class SeekBarPreference extends DialogPreference
 
     // Reads the persisted value so values written directly to SharedPreferences are shown too
     public String getValueText() {
-        return formatValue(shouldPersist() ? getPersistedInt(defaultValue) : currentValue);
+        return formatValue(shownValue());
+    }
+
+    /** The stored value, or the highest one offered now: a bitrate chosen for PyroWave stays stored while another codec takes less. */
+    private int shownValue() {
+        return Math.min(shouldPersist() ? getPersistedInt(defaultValue) : currentValue, maxValue);
     }
 
     @Override
@@ -444,7 +449,7 @@ public class SeekBarPreference extends DialogPreference
                 .setTitle(getTitle()).setView(onCreateDialogView())
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                    if (callChangeListener(dialogValue)) {
+                    if (dialogValue != shownValue() && callChangeListener(dialogValue)) {
                         currentValue = dialogValue;
                         persistInt(dialogValue);
                         notifyChanged();

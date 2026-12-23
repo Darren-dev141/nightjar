@@ -136,6 +136,7 @@ final class PreferenceReader {
                 layers.bitrateLimited = limited;
             }
         }
+        config.limitBitrateToCodec();
         config.contentRateFrameRate = com.limelight.binding.video.DisplayFrameRatePolicy.tracksContentRate(
                 PreferenceManager.getDefaultSharedPreferences(context)
                         .getBoolean(CONTENT_RATE_FRAME_RATE_PREF_STRING, false), config.reduceRefreshRate,

@@ -588,6 +588,7 @@ public class HostStreamSettings extends NightjarActivity {
         PreferenceConfiguration config = baseConfig();
         applyWithScreen(overrides, config, overrides.pacing != null ? overrides.pacing : below.values.pacing);
         config.automaticBitrate &= overrides.bitrate == null;
+        config.limitBitrateToCodec();
         return config;
     }
 

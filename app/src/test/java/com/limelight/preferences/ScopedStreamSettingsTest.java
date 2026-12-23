@@ -320,6 +320,47 @@ public class ScopedStreamSettingsTest {
         capture("landscape-large-video", null);
     }
 
+    @Test
+    public void aPcsBitrateEndsWhereItsCodecEndsAndKeepsAHigherOneForPyroWave() {
+        HostStreamProfile own = new HostStreamProfile();
+        own.codec = PreferenceConfiguration.FormatOption.FORCE_PYROWAVE;
+        own.bitrate = 5_000_000;
+        own.save(app, PC);
+        open(pc());
+        assertTrue(value("bitrate"), value("bitrate").startsWith("5000 Mbps"));
+        AlertDialog bitrate = editor("bitrate");
+        assertEquals(screen.getString(R.string.host_profile_invalid_bitrate, 8000), refused(bitrate, "8000.5"));
+        bitrate.dismiss();
+
+        screen.overrides.codec = PreferenceConfiguration.FormatOption.FORCE_HEVC;
+        ((HostStreamSettings.SettingsFragment) screen.getFragmentManager().findFragmentById(R.id.host_profile_settings)).updateSummaries();
+        bind();
+        assertTrue(value("bitrate"), value("bitrate").startsWith("2000 Mbps"));
+        bitrate = editor("bitrate");
+        EditText text = bitrate.findViewById(R.id.host_profile_field_primary);
+        assertEquals("2000", text.getText().toString());
+        assertEquals(screen.getString(R.string.host_profile_invalid_bitrate, 2000), refused(bitrate, "5000"));
+        // Left at the number it showed, nothing was chosen. Any other number counts.
+        text.setText("2000");
+        bitrate.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        assertEquals(Integer.valueOf(5_000_000), screen.overrides.bitrate);
+        bitrate = editor("bitrate");
+        ((EditText) bitrate.findViewById(R.id.host_profile_field_primary)).setText("1500");
+        bitrate.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        assertEquals(Integer.valueOf(1_500_000), screen.overrides.bitrate);
+    }
+
+    /** What the editor answers to {@code mbps}, which it does not take. */
+    private static String refused(AlertDialog editor, String mbps) {
+        EditText field = editor.findViewById(R.id.host_profile_field_primary);
+        field.setText(mbps);
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        assertTrue(editor.isShowing());
+        android.view.ViewParent layout = field.getParent();
+        while (!(layout instanceof com.google.android.material.textfield.TextInputLayout)) layout = layout.getParent();
+        return String.valueOf(((com.google.android.material.textfield.TextInputLayout) layout).getError());
+    }
+
     @Test @Config(qualifiers = "en-w412dp-h915dp-port-notnight-mdpi")
     public void bitrateEditorUsesTheCurrentDraftAndTypingChoosesCustom() throws IOException {
         RuntimeEnvironment.setFontScale(1.3f);

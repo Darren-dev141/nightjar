@@ -400,6 +400,7 @@ final class HostStreamSettingDialogs {
         MaterialCheckBox inherit;
         boolean refresh = key.equals("refresh_custom");
         boolean bitrate = key.equals("bitrate");
+        int mostKbps = config.maxBitrateKbps();
         if (refresh) {
             value = HostStreamProfile.formatRefreshRate(refreshRate(config));
             inherit = null; // The rate list already has the inherit choice.
@@ -407,7 +408,7 @@ final class HostStreamSettingDialogs {
         } else if (bitrate) {
             value = HostStreamProfile.formatBitrateMbps(config.bitrate);
             // Automatic bitrate follows the draft's frame rate and resolution even before Save.
-            int inherited = global.automaticBitrate ? config.automaticBitrateKbps() : global.bitrate;
+            int inherited = Math.min(mostKbps, global.automaticBitrate ? config.automaticBitrateKbps() : global.bitrate);
             inheritedValue = HostStreamProfile.formatBitrateMbps(inherited);
             inherit = sameAsAll(activity, form, HostStreamProfile.Field.BITRATE,
                     inheritedValue + " Mbps", own.bitrate == null);
@@ -446,7 +447,9 @@ final class HostStreamSettingDialogs {
                 if (refresh) {
                     own.refreshRateX100 = HostStreamProfile.parseRefreshRate(field.getText().toString());
                 } else if (bitrate) {
-                    own.bitrate = clear ? null : HostStreamProfile.parseBitrateMbps(field.getText().toString());
+                    Integer kbps = clear ? null : (Integer) HostStreamProfile.parseBitrateMbps(field.getText().toString(), mostKbps);
+                    // A higher bitrate chosen for PyroWave stays while the number shown for this codec is left as it is.
+                    if (clear || own.bitrate == null || kbps != config.bitrate) own.bitrate = kbps;
                 } else if (clear) {
                     own.renderScale = null;
                 } else {
@@ -457,8 +460,8 @@ final class HostStreamSettingDialogs {
                 fragment.updateSummaries();
                 dialog.dismiss();
             } catch (IllegalArgumentException e) {
-                showError(field, activity.getString(refresh ?
-                        R.string.host_profile_invalid_refresh : R.string.host_profile_invalid_bitrate));
+                showError(field, refresh ? activity.getString(R.string.host_profile_invalid_refresh) :
+                        activity.getString(R.string.host_profile_invalid_bitrate, mostKbps / 1000));
             }
         });
     }

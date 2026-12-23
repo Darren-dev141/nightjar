@@ -126,11 +126,11 @@ public final class HostStreamProfile {
         }
     }
 
-    /** Parses Mbps with up to three decimals into kbps. */
-    static int parseBitrateMbps(String text) {
+    /** Parses Mbps with up to three decimals into kbps, at most {@code maxKbps}. */
+    static int parseBitrateMbps(String text, int maxKbps) {
         try {
             return requireRange(new BigDecimal(text.trim().replace(',', '.'))
-                    .movePointRight(3).intValueExact(), 500, PYROWAVE_MAX_BITRATE_KBPS);
+                    .movePointRight(3).intValueExact(), 500, maxKbps);
         } catch (ArithmeticException e) {
             throw new IllegalArgumentException("Bitrate needs at most three decimal places", e);
         }

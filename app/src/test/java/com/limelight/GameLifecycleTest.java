@@ -84,7 +84,7 @@ public class GameLifecycleTest {
             field.getEditText().setText("0.1");
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick();
             assertTrue(dialog.isShowing());
-            assertEquals(activity.getString(com.limelight.R.string.stream_bitrate_invalid), field.getError().toString());
+            assertEquals(activity.getString(com.limelight.R.string.stream_bitrate_invalid, 2000), field.getError().toString());
         } finally {
             dialog.dismiss();
         }

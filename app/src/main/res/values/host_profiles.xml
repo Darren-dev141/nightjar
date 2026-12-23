@@ -14,7 +14,7 @@
     <string name="host_profile_reset_done">This PC now uses the settings for all PCs</string>
     <string name="host_profile_invalid_number">Enter a whole number from %1$d to %2$d</string>
     <string name="host_profile_invalid_refresh">Enter 1–1000 FPS with at most two decimal places</string>
-    <string name="host_profile_invalid_bitrate">Enter 0.5–2000 Mbps</string>
+    <string name="host_profile_invalid_bitrate">Enter 0.5–%1$d Mbps</string>
     <string-array name="host_profile_codecs">
         <item>Automatic</item>
         <item>@string/videoformat_av1always</item>

@@ -336,7 +336,7 @@ final class GameAdaptation {
                     throw new NumberFormatException();
                 }
             } catch (NumberFormatException | ArithmeticException e) {
-                field.setError(game.getString(R.string.stream_bitrate_invalid));
+                field.setError(game.getString(R.string.stream_bitrate_invalid, StreamConfiguration.maxBitrateKbps(pyrowave) / 1000));
                 return;
             }
             if (game.hostActionInProgress) {

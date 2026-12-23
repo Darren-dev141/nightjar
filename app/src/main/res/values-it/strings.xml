@@ -307,7 +307,7 @@
     <string name="stream_input_denied">Il PC blocca l’input da questo dispositivo. Consentilo nell’interfaccia web del PC.</string>
     <string name="stream_bitrate">Bitrate</string>
     <string name="stream_bitrate_help">Imposta i Mbps per questa sessione.\nDisattiva Bitrate adattivo.</string>
-    <string name="stream_bitrate_invalid">Inserisci un bitrate da 0,5 a 2000 Mbps</string>
+    <string name="stream_bitrate_invalid">Inserisci un bitrate da 0,5 a %1$d Mbps</string>
     <string name="stream_bitrate_applied">Il PC ha applicato %1$.1f Mbps</string>
     <string name="summary_bitrate_pyrowave_below_minimum">Sotto il livello in cui le scene di prova del progetto hanno mantenuto il dettaglio per PyroWave: %1$d Mbps o più a %2$d×%3$d, %4$d fps. Testo e texture possono perdere dettaglio; aumenta il bitrate o usa HEVC o AV1.</string>
     <string name="stream_enabled">Attivo</string>

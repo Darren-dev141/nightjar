@@ -307,7 +307,7 @@
     <string name="stream_input_denied">電腦封鎖了這部裝置的輸入。請在電腦的網頁 UI 中允許。</string>
     <string name="stream_bitrate">位元速率</string>
     <string name="stream_bitrate_help">為本次工作階段設定 Mbps。\n將關閉自適應位元速率。</string>
-    <string name="stream_bitrate_invalid">請輸入 0.5 到 2000 Mbps 之間的位元速率</string>
+    <string name="stream_bitrate_invalid">請輸入 0.5 到 %1$d Mbps 之間的位元速率</string>
     <string name="stream_bitrate_applied">電腦已套用 %1$.1f Mbps</string>
     <string name="summary_bitrate_pyrowave_below_minimum">低於本專案測試場景中 PyroWave 仍能保留細節的水準：%2$d×%3$d、%4$d FPS 下至少需要 %1$d Mbps。文字與材質可能失去細節；請提高位元速率，或改用 HEVC 或 AV1。</string>
     <string name="stream_enabled">開啟</string>

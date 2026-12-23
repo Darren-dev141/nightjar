@@ -14,7 +14,7 @@
     <string name="host_profile_reset_done">Цей ПК тепер використовує налаштування для всіх ПК</string>
     <string name="host_profile_invalid_number">Введіть ціле число від %1$d до %2$d</string>
     <string name="host_profile_invalid_refresh">Введіть 1–1000 FPS, не більше двох знаків після коми</string>
-    <string name="host_profile_invalid_bitrate">Введіть 0,5–2000 Мбіт/с</string>
+    <string name="host_profile_invalid_bitrate">Введіть 0,5–%1$d Мбіт/с</string>
     <string-array name="host_profile_codecs">
         <item>Автоматично</item>
         <item>@string/videoformat_av1always</item>

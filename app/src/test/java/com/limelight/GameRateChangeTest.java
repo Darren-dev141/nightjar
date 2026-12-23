@@ -250,6 +250,29 @@ public class GameRateChangeTest {
     }
 
     @Test
+    public void aRefusedBitrateNamesWhatTheStreamsCodecTakes() {
+        h.useRenderer();
+        for (int[] codec : new int[][] {{com.limelight.nvstream.jni.MoonBridge.VIDEO_FORMAT_H265, 2000},
+                {com.limelight.nvstream.jni.MoonBridge.VIDEO_FORMAT_PYROWAVE, 8000}}) {
+            h.activeVideoFormat = codec[0];
+            h.startStream(h.recording());
+            h.sent.clear();
+            AlertDialog dialog = h.openDialog();
+            EditText field = Harness.fields(dialog).get(0);
+            field.setText(codec[1] + ".5");
+            Harness.send(dialog);
+            assertTrue(h.sent.isEmpty());
+            android.view.ViewParent layout = field.getParent();
+            while (!(layout instanceof com.google.android.material.textfield.TextInputLayout)) layout = layout.getParent();
+            assertEquals(h.game.getString(R.string.stream_bitrate_invalid, codec[1]),
+                    ((com.google.android.material.textfield.TextInputLayout) layout).getError().toString());
+            field.setText(String.valueOf(codec[1]));
+            Harness.send(dialog);
+            assertEquals(codec[1] * 1000, h.sent.get(0)[1]);
+        }
+    }
+
+    @Test
     public void sendAfterTheStreamEndedClosesTheDialogAndSaysSo() {
         h.startStream(h.recording());
         AlertDialog dialog = h.openDialog();

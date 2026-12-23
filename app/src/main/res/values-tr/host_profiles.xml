@@ -14,7 +14,7 @@
     <string name="host_profile_reset_done">Bu bilgisayar artık tüm bilgisayarlar için olan ayarları kullanıyor</string>
     <string name="host_profile_invalid_number">%1$d ile %2$d arasında bir tam sayı girin</string>
     <string name="host_profile_invalid_refresh">En fazla iki ondalık basamakla 1–1000 FPS girin</string>
-    <string name="host_profile_invalid_bitrate">0.5–2000 Mbps girin</string>
+    <string name="host_profile_invalid_bitrate">0.5–%1$d Mbps girin</string>
     <string-array name="host_profile_codecs">
         <item>Otomatik</item>
         <item>@string/videoformat_av1always</item>

@@ -307,7 +307,7 @@
     <string name="stream_input_denied">PC가 이 기기의 입력을 차단합니다. PC 웹 UI에서 허용하세요.</string>
     <string name="stream_bitrate">비트레이트</string>
     <string name="stream_bitrate_help">이 세션의 Mbps를 설정합니다.\n적응형 비트레이트가 꺼집니다.</string>
-    <string name="stream_bitrate_invalid">0.5~2000 Mbps 사이의 비트레이트를 입력하세요</string>
+    <string name="stream_bitrate_invalid">0.5~%1$d Mbps 사이의 비트레이트를 입력하세요</string>
     <string name="stream_bitrate_applied">PC가 %1$.1f Mbps를 적용했습니다</string>
     <string name="summary_bitrate_pyrowave_below_minimum">프로젝트 테스트 장면에서 디테일이 유지된 수준보다 낮습니다(PyroWave, %2$d×%3$d, %4$d fps에서 %1$d Mbps 이상). 텍스트와 텍스처의 디테일이 손실될 수 있습니다. 비트레이트를 높이거나 HEVC 또는 AV1을 사용하세요.</string>
     <string name="stream_enabled">사용</string>

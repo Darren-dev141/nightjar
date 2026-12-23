@@ -14,7 +14,7 @@
     <string name="host_profile_reset_done">此电脑现在使用适用于所有电脑的设置</string>
     <string name="host_profile_invalid_number">请输入 %1$d 到 %2$d 之间的整数</string>
     <string name="host_profile_invalid_refresh">请输入 1–1000 FPS，最多两位小数</string>
-    <string name="host_profile_invalid_bitrate">请输入 0.5–2000 Mbps</string>
+    <string name="host_profile_invalid_bitrate">请输入 0.5–%1$d Mbps</string>
     <string-array name="host_profile_codecs">
         <item>自动</item>
         <item>@string/videoformat_av1always</item>

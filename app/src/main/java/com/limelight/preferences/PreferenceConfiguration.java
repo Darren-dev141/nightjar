@@ -458,6 +458,19 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
         return getDefaultBitrate(getResolutionText(width, height), Integer.toString(fps));
     }
 
+    /** The highest bitrate the chosen codec takes. */
+    int maxBitrateKbps() {
+        return com.limelight.nvstream.StreamConfiguration.maxBitrateKbps(videoFormat == FormatOption.FORCE_PYROWAVE);
+    }
+
+    /**
+     * The bitrate as a stream with the chosen codec starts at it. One chosen for PyroWave stays saved when the codec
+     * changes, but counts and shows as the most the other codec takes, as on the desktop (stream_types.rs, start_bitrate).
+     */
+    void limitBitrateToCodec() {
+        bitrate = Math.min(bitrate, maxBitrateKbps());
+    }
+
     static int framePacingValue(String str) {
         return PreferenceResolution.framePacingValue(str);
     }

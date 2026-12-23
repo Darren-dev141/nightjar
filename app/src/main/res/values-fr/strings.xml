@@ -307,7 +307,7 @@
     <string name="stream_input_denied">Le PC bloque la saisie depuis cet appareil. Autorisez-la dans l’interface Web du PC.</string>
     <string name="stream_bitrate">Débit</string>
     <string name="stream_bitrate_help">Définir les Mbit/s pour cette session.\nDésactive Débit adaptatif.</string>
-    <string name="stream_bitrate_invalid">Saisissez un débit de 0,5 à 2000 Mbit/s</string>
+    <string name="stream_bitrate_invalid">Saisissez un débit de 0,5 à %1$d Mbit/s</string>
     <string name="stream_bitrate_applied">Débit appliqué par le PC : %1$.1f Mbit/s</string>
     <string name="summary_bitrate_pyrowave_below_minimum">Sous le niveau auquel les scènes de test du projet ont conservé le détail pour PyroWave : %1$d Mbps ou plus en %2$d×%3$d, %4$d i/s. Le texte et les textures peuvent perdre du détail ; augmentez le débit ou utilisez HEVC ou AV1.</string>
     <string name="stream_enabled">Activé</string>

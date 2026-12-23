@@ -307,7 +307,7 @@
     <string name="stream_input_denied">电脑阻止了来自此设备的输入。请在电脑的网页界面中允许。</string>
     <string name="stream_bitrate">码率</string>
     <string name="stream_bitrate_help">为本次会话设置 Mbps。\n将关闭自适应码率。</string>
-    <string name="stream_bitrate_invalid">请输入 0.5 到 2000 Mbps 之间的码率</string>
+    <string name="stream_bitrate_invalid">请输入 0.5 到 %1$d Mbps 之间的码率</string>
     <string name="stream_bitrate_applied">电脑已应用 %1$.1f Mbps</string>
     <string name="summary_bitrate_pyrowave_below_minimum">低于项目测试场景为 PyroWave 保留细节的水平：%2$d×%3$d、%4$d fps 下至少需要 %1$d Mbps。文字和纹理可能丢失细节；请提高码率，或改用 HEVC 或 AV1。</string>
     <string name="stream_enabled">开启</string>

@@ -3,11 +3,18 @@ package com.limelight.preferences;
 import android.app.Application;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.preference.ListPreference;
+import android.preference.Preference;
 import android.preference.PreferenceManager;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.ListView;
+import android.widget.TextView;
 
 import com.limelight.R;
 import com.limelight.computers.HostCapabilityCache;
 import com.limelight.nvstream.http.TestHosts;
+import com.limelight.ui.StepSlider;
 
 import org.junit.After;
 import org.junit.Test;
@@ -16,6 +23,10 @@ import org.robolectric.Robolectric;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowLooper;
+import org.robolectric.util.ReflectionHelpers;
+
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -163,6 +174,55 @@ public class PyroWaveDefaultBitrateTest {
         StreamSettings.SettingsFragment.resetBitrateToDefault(prefs(), null, null, "auto");
         assertEquals(PreferenceConfiguration.getDefaultBitrate("1920x1080", "60"),
                 prefs().getInt(PreferenceConfiguration.BITRATE_PREF_STRING, 0));
+    }
+
+    // The row goes as far as the codec does. A bitrate chosen for PyroWave stays saved under another codec, which starts at
+    // its own most, and the settings say so, as on the desktop.
+    @Test
+    public void theBitrateRowEndsWhereTheCodecEndsAndKeepsAHigherOneForPyroWave() {
+        Application app = RuntimeEnvironment.getApplication();
+        prefs().edit().putString(PreferenceConfiguration.RESOLUTION_PREF_STRING, "1920x1080")
+                .putString(PreferenceConfiguration.FPS_PREF_STRING, "60")
+                .putString(PreferenceConfiguration.VIDEO_FORMAT_PREF_STRING, "forcepyrowave")
+                .putInt(PreferenceConfiguration.BITRATE_PREF_STRING, 5_000_000)
+                .putBoolean(PreferenceConfiguration.BITRATE_USER_SET_PREF_STRING, true)
+                .putInt(PreferenceConfiguration.PREFS_VERSION_PREF_STRING, PreferenceConfiguration.PROFILE_NATIVE_VERSION)
+                .commit();
+        try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            StreamSettings.SettingsFragment video = SettingsStructureTest.open(controller.get(), "video");
+            assertEquals(List.of("5000 Mbps", "8000 Mbps"), shownAndMost(video));
+
+            chooseCodec(video, "forceh265");
+            assertEquals(List.of("2000 Mbps", "2000 Mbps"), shownAndMost(video));
+            assertEquals("2000 Mbps", String.valueOf(video.findPreference(PreferenceConfiguration.BITRATE_PREF_STRING).getSummary()));
+            assertEquals(2_000_000, PreferenceConfiguration.readPreferences(app, "a-pc", TestHosts.rubylight()).bitrate);
+            assertEquals("still saved", 5_000_000, prefs().getInt(PreferenceConfiguration.BITRATE_PREF_STRING, 0));
+
+            chooseCodec(video, "forcepyrowave");
+            assertEquals(List.of("5000 Mbps", "8000 Mbps"), shownAndMost(video));
+        }
+    }
+
+    private static void chooseCodec(StreamSettings.SettingsFragment video, String codec) {
+        ListPreference list = (ListPreference) video.findPreference("video_format");
+        // What ListPreference does when the user picks an entry.
+        assertTrue(list.getOnPreferenceChangeListener().onPreferenceChange(list, codec));
+        list.setValue(codec);
+        ShadowLooper.idleMainLooper();
+    }
+
+    /** What the bitrate row says, and what it says with its slider moved to the end and not let go. */
+    private static List<String> shownAndMost(StreamSettings.SettingsFragment video) {
+        Preference bitrate = video.findPreference(PreferenceConfiguration.BITRATE_PREF_STRING);
+        View row = bitrate.getView(null, new ListView(video.getActivity()));
+        TextView value = row.findViewById(android.R.id.summary);
+        String shown = value.getText().toString();
+        StepSlider slider = row.findViewById(R.id.settings_slider);
+        KeyEvent right = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT);
+        while (slider.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT, right));
+        String most = value.getText().toString();
+        ReflectionHelpers.setField(bitrate, "moved", null);
+        return List.of(shown, most);
     }
 
     @Test

@@ -106,6 +106,7 @@ class NightjarSettingsCatalogTest(unittest.TestCase):
                 "app/src/main/java/com/limelight/preferences/SeekBarPreference.java",
                 "app/src/main/java/com/limelight/preferences/StreamPreset.java",
                 "app/src/main/java/com/limelight/preferences/PreferenceMigrations.java",
+                "app/src/main/java/com/limelight/nvstream/StreamConfiguration.java",
                 *GEN.ALL_TARGETS,
             ]
             for val_xml in (CLIENT_ROOT / "app/src/main/res/values").glob("*.xml"):

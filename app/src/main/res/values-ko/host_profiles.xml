@@ -14,7 +14,7 @@
     <string name="host_profile_reset_done">이제 이 PC는 전체 PC 설정을 사용합니다</string>
     <string name="host_profile_invalid_number">%1$d~%2$d 사이의 정수를 입력하세요</string>
     <string name="host_profile_invalid_refresh">1~1000 FPS를 소수점 이하 두 자리까지 입력하세요</string>
-    <string name="host_profile_invalid_bitrate">0.5~2000 Mbps를 입력하세요</string>
+    <string name="host_profile_invalid_bitrate">0.5~%1$d Mbps를 입력하세요</string>
     <string-array name="host_profile_codecs">
         <item>자동</item>
         <item>@string/videoformat_av1always</item>

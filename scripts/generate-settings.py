@@ -502,6 +502,10 @@ def generate_settings_md_body(cat, root=ROOT):
 
     seekbar = (java / "preferences/SeekBarPreference.java").read_text(encoding="utf-8")
     slider_defaults = dict(re.findall(r'getAttributeIntValue\(\w+, "(min|max|step|keyStep|divisor)", (\d+)\)', seekbar))
+    stream = (java / "nvstream/StreamConfiguration.java").read_text(encoding="utf-8")
+    pyrowave_most = re.search(r"\bPYROWAVE_MAX_BITRATE_KBPS = (\d+);", stream)
+    if not pyrowave_most:
+        raise ValueError("Review the changed PyroWave bitrate limit")
     policy = (root / "protocol/policy/src/video_pacing.rs").read_text(encoding="utf-8")
     bounds = re.search(r"java_round_f32\(panel_max_hz\)\.clamp\((\d+),\s*(\d+)\)", policy)
     if not bounds:
@@ -563,7 +567,10 @@ def generate_settings_md_body(cat, root=ROOT):
             minimum = node.get(SEEKBAR + "min", slider_defaults["min"])
             maximum = node.get(ANDROID + "max", slider_defaults["max"])
             step = node.get(SEEKBAR + "step", slider_defaults["step"])
-            choices = f"{display_value(key, minimum)}–{display_value(key, maximum)}; step {display_value(key, step)}"
+            choices = f"{display_value(key, minimum)}–{display_value(key, maximum)}"
+            if key == "seekbar_bitrate_kbps":
+                choices += f" (with PyroWave up to {display_value(key, pyrowave_most[1])})"
+            choices += f"; step {display_value(key, step)}"
             key_step = node.get(SEEKBAR + "keyStep")
             if key_step:
                 choices += f"; buttons {display_value(key, key_step)}"

@@ -307,7 +307,7 @@
     <string name="stream_input_denied">ПК блокує введення з цього пристрою. Дозвольте його у вебінтерфейсі ПК.</string>
     <string name="stream_bitrate">Бітрейт</string>
     <string name="stream_bitrate_help">Задайте Мбіт/с для цього сеансу.\nВимикає «Адаптивний бітрейт».</string>
-    <string name="stream_bitrate_invalid">Введіть бітрейт від 0,5 до 2000 Мбіт/с</string>
+    <string name="stream_bitrate_invalid">Введіть бітрейт від 0,5 до %1$d Мбіт/с</string>
     <string name="stream_bitrate_applied">ПК застосував %1$.1f Мбіт/с</string>
     <string name="summary_bitrate_pyrowave_below_minimum">Нижче рівня, на якому тестові сцени проєкту зберігали деталізацію для PyroWave: %1$d Мбіт/с або більше при %2$d×%3$d, %4$d кадрах/с. Текст і текстури можуть втрачати деталізацію; підвищте бітрейт або використовуйте HEVC або AV1.</string>
     <string name="stream_enabled">Увімкнено</string>

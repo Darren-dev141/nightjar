@@ -14,7 +14,7 @@
     <string name="host_profile_reset_done">この PC は全 PC 共通の設定を使用するようになりました</string>
     <string name="host_profile_invalid_number">%1$d～%2$d の整数を入力してください</string>
     <string name="host_profile_invalid_refresh">1～1000 FPS の範囲で、小数点以下 2 桁までで入力してください</string>
-    <string name="host_profile_invalid_bitrate">0.5～2000 Mbps の範囲で入力してください</string>
+    <string name="host_profile_invalid_bitrate">0.5～%1$d Mbps の範囲で入力してください</string>
     <string-array name="host_profile_codecs">
         <item>自動</item>
         <item>@string/videoformat_av1always</item>

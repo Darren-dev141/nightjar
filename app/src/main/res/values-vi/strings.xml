@@ -307,7 +307,7 @@
     <string name="stream_input_denied">PC chặn đầu vào từ thiết bị này. Hãy cho phép trong giao diện web của PC.</string>
     <string name="stream_bitrate">Tốc độ bit</string>
     <string name="stream_bitrate_help">Đặt Mbps cho phiên này.\nThao tác này tắt Tốc độ bit thích ứng.</string>
-    <string name="stream_bitrate_invalid">Nhập tốc độ bit từ 0,5 đến 2000 Mbps</string>
+    <string name="stream_bitrate_invalid">Nhập tốc độ bit từ 0,5 đến %1$d Mbps</string>
     <string name="stream_bitrate_applied">PC đã áp dụng %1$.1f Mbps</string>
     <string name="summary_bitrate_pyrowave_below_minimum">Thấp hơn mức mà các cảnh thử của dự án vẫn giữ được chi tiết với PyroWave: từ %1$d Mbps trở lên ở %2$d×%3$d, %4$d FPS. Chữ và họa tiết có thể mất chi tiết; hãy tăng tốc độ bit hoặc dùng HEVC hay AV1.</string>
     <string name="stream_enabled">Bật</string>

@@ -118,10 +118,11 @@ final class GameRateChangeControl {
             }
             bitrateField.setError(null);
             if (fpsField != null) fpsField.setError(null);
-            int kbps = parseRateChange(bitrateField, bitrateText[0], 500, StreamConfiguration.maxBitrateKbps(pyrowave),
-                    R.string.stream_bitrate_invalid);
+            int mostKbps = StreamConfiguration.maxBitrateKbps(pyrowave);
+            int kbps = parseRateChange(bitrateField, bitrateText[0], 500, mostKbps,
+                    game.getString(R.string.stream_bitrate_invalid, mostKbps / 1000));
             int millihz = fpsField == null ? 0 : parseRateChange(fpsField, fpsText, 10_000, 500_000,
-                    R.string.stream_rate_change_fps_invalid);
+                    game.getString(R.string.stream_rate_change_fps_invalid));
             if (kbps < 0 || millihz < 0) return;
             if (kbps == 0 && millihz == 0) {
                 bitrateField.setError(game.getString(R.string.stream_rate_change_nothing));
@@ -179,7 +180,7 @@ final class GameRateChangeControl {
     // The field's value in thousandths (kbps from Mbps, mHz from fps); 0 when it is empty or as it
     // was, -1 with the error shown when it is outside min-max.
     private int parseRateChange(com.google.android.material.textfield.TextInputLayout field, String unchanged,
-                                int min, int max, int error) {
+                                int min, int max, String error) {
         String text = field.getEditText().getText().toString().trim().replace(',', '.');
         if (text.isEmpty() || text.equals(unchanged)) return 0;
         try {
@@ -188,7 +189,7 @@ final class GameRateChangeControl {
         } catch (NumberFormatException | ArithmeticException e) {
             // Shown below.
         }
-        field.setError(game.getString(error));
+        field.setError(error);
         return -1;
     }
 

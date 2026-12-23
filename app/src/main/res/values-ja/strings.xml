@@ -307,7 +307,7 @@
     <string name="stream_input_denied">PC がこのデバイスからの入力をブロックしています。PC のウェブ UI で許可してください。</string>
     <string name="stream_bitrate">ビットレート</string>
     <string name="stream_bitrate_help">このセッションの Mbps を設定します。\n適応ビットレートはオフになります。</string>
-    <string name="stream_bitrate_invalid">0.5～2000 Mbps のビットレートを入力してください</string>
+    <string name="stream_bitrate_invalid">0.5～%1$d Mbps のビットレートを入力してください</string>
     <string name="stream_bitrate_applied">PC が %1$.1f Mbps を適用しました</string>
     <string name="summary_bitrate_pyrowave_below_minimum">プロジェクトのテスト映像でディテールが保たれたレベルを下回っています（PyroWave、%2$d×%3$d、%4$d fps で %1$d Mbps 以上）。テキストやテクスチャのディテールが失われることがあります。ビットレートを上げるか、HEVC か AV1 を使ってください。</string>
     <string name="stream_enabled">オン</string>
