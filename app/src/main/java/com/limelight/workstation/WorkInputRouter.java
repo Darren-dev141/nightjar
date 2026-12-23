@@ -2,6 +2,7 @@
 package com.limelight.workstation;
 
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -299,6 +300,7 @@ public final class WorkInputRouter {
         }
         if (inputReleased) return true;
         int masked = event.getActionMasked();
+        if (scrollWithTwoFingers(event, index, masked)) return true;
         float[] point = pointScratch;
         boolean inside = masked != MotionEvent.ACTION_CANCEL
                 && mapPoint(event.getX(index), event.getY(index), point);
@@ -335,6 +337,35 @@ public final class WorkInputRouter {
                 break;
         }
         return true;
+    }
+
+    /**
+     * From Android 14 on two fingers on a touchpad come as a mouse that presses and drags. Whatever it
+     * dragged is what they scrolled. Two fingers that pinch press as well, and Work has no use for them.
+     */
+    private boolean scrollWithTwoFingers(MotionEvent event, int index, int masked) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false;
+        int kind = event.getClassification();
+        boolean swipe = kind == MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE;
+        if (!swipe && kind != MotionEvent.CLASSIFICATION_PINCH) return false;
+        float x = event.getX(index);
+        float y = event.getY(index);
+        if (masked == MotionEvent.ACTION_DOWN) {
+            scrolling = swipe && mapPoint(x, y, scrollPoint);
+        } else if (masked == MotionEvent.ACTION_MOVE) {
+            if (scrolling) sendNotches((scrolledX - x) / notchPixels, (y - scrolledY) / notchPixels, scrollPoint);
+        } else {
+            scrolling = false;
+            return false;
+        }
+        scrolledX = x;
+        scrolledY = y;
+        return true;
+    }
+
+    /** How far Android moves a page for one notch of a wheel. */
+    public void setNotchPixels(float pixels) {
+        if (pixels > 0f) notchPixels = pixels;
     }
 
     private void pressButtons(int buttons, float pressure) {
@@ -454,19 +485,23 @@ public final class WorkInputRouter {
         int index = pointerIndex(event);
         float[] point = new float[2];
         if (!mapPoint(event.getX(index), event.getY(index), point)) return true;
-        scrollRemainderY += vDelta * WHEEL_DELTA;
-        scrollRemainderX += hDelta * WHEEL_DELTA;
+        sendNotches(hDelta, vDelta, point);
+        return true;
+    }
+
+    private void sendNotches(float right, float up, float[] point) {
+        scrollRemainderY += up * WHEEL_DELTA;
+        scrollRemainderX += right * WHEEL_DELTA;
         int dyTicks = (int) scrollRemainderY;
         int dxTicks = (int) scrollRemainderX;
         scrollRemainderY -= dyTicks;
         scrollRemainderX -= dxTicks;
-        if (dyTicks == 0 && dxTicks == 0) return true;
+        if (dyTicks == 0 && dxTicks == 0) return;
         dyTicks = clampInt(dyTicks, Short.MIN_VALUE, Short.MAX_VALUE);
         dxTicks = clampInt(dxTicks, Short.MIN_VALUE, Short.MAX_VALUE);
         int px = clampInt(Math.round(point[0]), 0, Math.max(0, surfaceWidth - 1));
         int py = clampInt(Math.round(point[1]), 0, Math.max(0, surfaceHeight - 1));
         bridge.sendWheel(surfaceId, surfaceIncarnation, px, py, dxTicks, dyTicks);
-        return true;
     }
 
     private float lastStylusX;
@@ -483,6 +518,12 @@ public final class WorkInputRouter {
     private boolean touchActive;
     private float scrollRemainderX;
     private float scrollRemainderY;
+    /** Two fingers on a touchpad scroll what lies under the pointer, here since they went down. */
+    private boolean scrolling;
+    private final float[] scrollPoint = new float[2];
+    private float scrolledX;
+    private float scrolledY;
+    private float notchPixels = 64f;
 
     // ------------------------------------------------------------------
     // Keyboard, modifiers and local release
@@ -693,6 +734,7 @@ public final class WorkInputRouter {
         touchActive = false;
         scrollRemainderX = 0f;
         scrollRemainderY = 0f;
+        scrolling = false;
         releaseChordLatched = false;
         bridge.releasePen();
         bridge.releaseInput();
@@ -712,6 +754,7 @@ public final class WorkInputRouter {
         touchActive = false;
         scrollRemainderX = 0f;
         scrollRemainderY = 0f;
+        scrolling = false;
         inputReleased = true;
         bridge.releasePen();
         bridge.releaseInput();
@@ -738,6 +781,7 @@ public final class WorkInputRouter {
         touchActive = false;
         scrollRemainderX = 0f;
         scrollRemainderY = 0f;
+        scrolling = false;
         releaseChordLatched = false;
     }
 

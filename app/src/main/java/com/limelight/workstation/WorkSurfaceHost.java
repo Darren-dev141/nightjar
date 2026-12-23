@@ -15,11 +15,13 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.view.ViewConfigurationCompat;
 
 import com.limelight.R;
 
@@ -182,6 +184,10 @@ public final class WorkSurfaceHost extends FrameLayout {
     /** Binds or clears the Work input router used for every event on this surface. */
     public void setInputRouter(@Nullable WorkInputRouter router) {
         this.inputRouter = router;
+        if (router != null) {
+            router.setNotchPixels(ViewConfigurationCompat.getScaledVerticalScrollFactor(
+                    ViewConfiguration.get(getContext()), getContext()));
+        }
         applyRouterViewport();
     }
 

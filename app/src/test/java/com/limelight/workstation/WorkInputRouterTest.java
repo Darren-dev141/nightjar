@@ -105,6 +105,76 @@ public class WorkInputRouterTest {
         assertFalse(router.mapPoint(50f, 50f, point));
     }
 
+    private static MotionEvent twoFingers(int action, int classification, float x, float y) {
+        MotionEvent.PointerProperties[] properties = {new MotionEvent.PointerProperties()};
+        properties[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+        MotionEvent.PointerCoords[] coords = {new MotionEvent.PointerCoords()};
+        coords[0].x = x;
+        coords[0].y = y;
+        coords[0].pressure = 1f;
+        return MotionEvent.obtain(100, 200, action, 1, properties, coords, 0, 0,
+                1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0, 0, classification);
+    }
+
+    /** From Android 14 on: before, Android itself made a wheel of it. */
+    @Test
+    @Config(sdk = 36)
+    public void twoFingersOnATouchpadScrollAndPressNothing() {
+        WorkInputRouter router = new WorkInputRouter(bridge, null);
+        router.setSurface(9, 1000, 500);
+        router.setContentRect(new Rect(0, 0, 1000, 500));
+        router.setNotchPixels(100f);
+        int swipe = MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE;
+        int down = MotionEvent.ACTION_DOWN;
+        int move = MotionEvent.ACTION_MOVE;
+        int up = MotionEvent.ACTION_UP;
+        // Each: action, kind, x, y, and what the wheel turned by in it, to the right and up.
+        int[][] steps = {
+                {down, swipe, 500, 400, 0, 0},
+                {move, swipe, 500, 450, 0, 60},
+                {move, swipe, 500, 350, 0, -120},
+                {move, swipe, 400, 350, 120, 0},
+                // Its place runs out of the picture, the pointer doesn't.
+                {move, swipe, 400, 750, 0, 480},
+                {up, swipe, 400, 750, 0, 0},
+                // The next one doesn't go on from there.
+                {down, swipe, 600, 100, 0, 0},
+                {move, swipe, 600, 125, 0, 30},
+                {up, swipe, 600, 125, 0, 0},
+                {down, MotionEvent.CLASSIFICATION_PINCH, 600, 100, 0, 0},
+                {move, MotionEvent.CLASSIFICATION_PINCH, 700, 200, 0, 0},
+                {up, MotionEvent.CLASSIFICATION_PINCH, 700, 200, 0, 0},
+                // Beside the picture.
+                {down, swipe, -20, 100, 0, 0},
+                {move, swipe, 20, 200, 0, 0},
+                {up, swipe, 20, 200, 0, 0},
+        };
+        for (int i = 0; i < steps.length; i++) {
+            int[] step = steps[i];
+            int before = bridge.wheels.size();
+            MotionEvent event = twoFingers(step[0], step[1], step[2], step[3]);
+            assertEquals(step[1], event.getClassification());
+            assertTrue(router.handlePointerMotion(event));
+            event.recycle();
+            boolean turned = step[4] != 0 || step[5] != 0;
+            assertEquals("step " + i, before + (turned ? 1 : 0), bridge.wheels.size());
+            if (turned) {
+                int[] sent = bridge.wheels.get(before);
+                assertEquals("step " + i, i < 6 ? 500 : 600, sent[1]);
+                assertEquals("step " + i, i < 6 ? 400 : 100, sent[2]);
+                assertEquals("step " + i, step[4], sent[3]);
+                assertEquals("step " + i, step[5], sent[4]);
+            }
+        }
+        assertTrue("no button goes down", bridge.pointers.isEmpty());
+
+        // One finger that presses and drags still does.
+        MotionEvent press = twoFingers(down, MotionEvent.CLASSIFICATION_NONE, 300, 200);
+        router.handlePointerMotion(press);
+        press.recycle();
+        assertEquals(1, bridge.pointers.size());
+    }
+
     @Test
     public void stylusCarriesPenPressureTiltBarrelEraserAndReleasesOnHoverExit() {
         WorkInputRouter router = new WorkInputRouter(bridge, null);
