@@ -1669,6 +1669,8 @@ impl Streaming {
                 }
             }
         }
+        #[cfg(windows)]
+        self.note_screen_time(picture.as_ref(), &flipped, flip);
         if let Some(p) = picture {
             self.record_shown(
                 p,
@@ -1685,6 +1687,40 @@ impl Streaming {
             );
         }
         true
+    }
+
+    /// Tells the `evenness:` line's figures about a present, with what was read for it anyway: the
+    /// scan line where the display follows the presents, DXGI's statistics with V-Sync.
+    #[cfg(windows)]
+    fn note_screen_time(
+        &mut self,
+        picture: Option<&present::Pending>,
+        flipped: &Flipped,
+        flip: crate::timing_csv::Flip,
+    ) {
+        let Some(p) = picture.filter(|_| !flipped.present_failed) else {
+            self.screen_times.redrawn();
+            return;
+        };
+        let line = flipped.scan.and_then(|scan| scan.line);
+        let beam = self
+            .race_probe
+            .as_ref()
+            .and_then(race_probe::RaceProbe::following_beam);
+        let told = match (line, beam) {
+            (Some(line), Some(beam)) => {
+                screen_times::Told::Scan(screen_times::Reading::new(&beam, line))
+            }
+            _ if self.pacer.mode == PacingMode::Vsync => screen_times::Told::Refresh(flip),
+            _ => screen_times::Told::Nothing,
+        };
+        self.screen_times.presented(
+            (p.decoded.number, p.decoded.rtp),
+            flipped.issued_us,
+            flipped.returned_us,
+            pump::refresh_period_us(self.plan.display.refresh_hz),
+            told,
+        );
     }
 
     #[cfg(target_os = "linux")]

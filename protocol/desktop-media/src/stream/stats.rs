@@ -1515,7 +1515,7 @@ impl Streaming {
             display,
         };
         let lines = self.overlay.lines.iter().cloned();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let lines = lines.chain(
             self.evenness_line()
                 .map(|line| ("Evenness".to_owned(), line)),
@@ -1542,6 +1542,12 @@ impl Streaming {
             refresh_hz: f64::from(display.refresh_hz),
         });
         self.glass.evenness_line(vrr.as_ref())
+    }
+
+    /// As on Linux, from what Windows tells of the screen (`screen_times::ScreenTimes`).
+    #[cfg(windows)]
+    pub(super) fn evenness_line(&self) -> Option<String> {
+        self.screen_times.line()
     }
 }
 

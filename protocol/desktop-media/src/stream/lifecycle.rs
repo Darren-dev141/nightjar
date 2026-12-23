@@ -432,6 +432,8 @@ impl Streaming {
             skipped_picture: None,
             uploaded_epoch: 0,
             miss_watch: present::MissWatch::default(),
+            #[cfg(windows)]
+            screen_times: Default::default(),
             #[cfg(target_os = "linux")]
             gamescope_fifo: present::FifoWatch::default(),
             #[cfg(target_os = "linux")]
@@ -725,9 +727,13 @@ impl Streaming {
             for line in self.glass.lines() {
                 eprintln!("nightjar: {line}");
             }
-            if let Some(line) = self.evenness_line() {
-                eprintln!("nightjar: evenness: {line}");
-            }
+        }
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(line) = self.evenness_line() {
+            eprintln!("nightjar: evenness: {line}");
+        }
+        #[cfg(target_os = "linux")]
+        {
             // SAFETY: a live window; its renderer, if any, too.
             let renderer = unsafe { SDL_GetRenderer(window) };
             if self.window_target.presents > 0 && !renderer.is_null() {

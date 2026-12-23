@@ -2,15 +2,17 @@
 //! log's line at the stream's end and the problem report. A game that stutters and a way to the
 //! screen that does look the same to the eye; here they are two figures.
 //!
-//! The PC stamps each picture with the time the game showed it there (RTP, 90 kHz), and the compositor
-//! reports when it showed one (`wl_presentation`). From one shown picture to the next the screen should
-//! have taken as long as the game did: the difference is what came after the game, which is the PC's
-//! capture, encoding and sending as well as the network, the decoder, the pacing and the display. The
-//! intervals of the PC's own times say what the game did.
+//! The PC stamps each picture with the time the game showed it there (RTP, 90 kHz). When the screen
+//! showed one a Wayland compositor reports (`wl_presentation`), and on Windows `screen_times` works
+//! out. From one shown picture to the next the screen should have taken as long as the game did: the
+//! difference is what came after the game, which is the PC's capture, encoding and sending as well as
+//! the network, the decoder, the pacing and the display. The intervals of the PC's own times say what
+//! the game did.
 //!
 //! Every figure goes into a histogram made with the stream: a picture costs a few additions.
 
 use super::stage_times::percentile;
+#[cfg(any(target_os = "linux", test))]
 use super::wl_presentation::Shown;
 
 /// 10 µs buckets up to 100 ms, `stage_times`' own; longer counts in the last one.
@@ -67,21 +69,72 @@ fn rtp_step_us(from: u32, to: u32) -> Option<u64> {
     (ticks > 0).then(|| ticks as u64 * 100 / 9)
 }
 
+/// How far the times something happened at from picture to picture were off the PC's: the screen
+/// showing them, or on Windows the present calls.
 #[derive(Default)]
-pub struct Evenness {
-    /// The last picture handed to the display: its number and RTP timestamp.
-    presented: Option<(u32, u32)>,
-    /// The last one it showed, with the time it did (µs).
-    shown: Option<(u32, u32, u64)>,
-    /// The PC's own intervals, between pictures that follow each other.
-    pc: Histogram,
-    pauses: u64,
-    /// How far each interval on the screen was from the PC's for the same two pictures.
+pub struct Way {
+    /// The last picture with a time: its RTP timestamp, and the time (µs).
+    last: Option<(u32, u64)>,
+    /// How far each interval was from the PC's for the same two pictures.
     off: Histogram,
     /// Of those, by more than half of the display's refresh.
     off_half: u64,
     /// That refresh, as of the last picture (0 while unknown).
     refresh_us: u64,
+}
+
+impl Way {
+    /// It happened to the picture the PC stamped `rtp` at `at_us`; the display's shortest refresh is
+    /// `refresh_us` (0 while unknown). A picture nobody told a time for is left out: the next
+    /// interval then runs over it on both sides.
+    pub fn at(&mut self, rtp: u32, at_us: u64, refresh_us: u64) {
+        self.refresh_us = refresh_us;
+        let Some((before_rtp, before_us)) = self.last.replace((rtp, at_us)) else {
+            return;
+        };
+        let Some(pc_us) = rtp_step_us(before_rtp, rtp).filter(|&us| us < PAUSE_US) else {
+            return;
+        };
+        let off_us = at_us.saturating_sub(before_us).abs_diff(pc_us);
+        self.off.add(off_us);
+        self.off_half += u64::from(refresh_us > 0 && off_us * 2 > refresh_us);
+    }
+
+    /// No interval runs from the times so far to the coming ones (another clock).
+    #[cfg(any(windows, test))]
+    pub fn restart(&mut self) {
+        self.last = None;
+    }
+
+    /// The intervals counted.
+    pub fn intervals(&self) -> usize {
+        self.off.n
+    }
+
+    /// `p50/p95/p99 a/b/c ms, d% of n by more than half a refresh (e ms)`.
+    pub fn figures(&self) -> String {
+        let mut figures = self.off.line();
+        if self.refresh_us > 0 {
+            figures.push_str(&format!(
+                ", {:.1}% of {} by more than half a refresh ({:.2} ms)",
+                percent(self.off_half, self.off.n),
+                self.off.n,
+                self.refresh_us as f64 / 2000.0
+            ));
+        }
+        figures
+    }
+}
+
+#[derive(Default)]
+pub struct Evenness {
+    /// The last picture handed to the display: its number and RTP timestamp.
+    presented: Option<(u32, u32)>,
+    /// The PC's own intervals, between pictures that follow each other.
+    pc: Histogram,
+    pauses: u64,
+    /// The screen, showing them.
+    pub screen: Way,
     /// The window came here from another display, whose figures are not in these.
     moved: bool,
 }
@@ -104,30 +157,20 @@ impl Evenness {
         }
     }
 
-    /// The display answered for a picture; its shortest refresh is `refresh_us` (0 while unknown). A
-    /// picture never shown is left out: the next interval then runs over it on both sides.
+    /// The compositor answered for a picture; the display's shortest refresh is `refresh_us` (0 while
+    /// unknown). One never shown has no time.
+    #[cfg(any(target_os = "linux", test))]
     pub fn answered(&mut self, answer: &Shown, refresh_us: u64) {
-        let Some(at_us) = answer.glass_us() else {
-            return;
-        };
-        self.refresh_us = refresh_us;
-        let Some((_, before_rtp, before_us)) =
-            self.shown.replace((answer.frame, answer.rtp, at_us))
-        else {
-            return;
-        };
-        let Some(pc_us) = rtp_step_us(before_rtp, answer.rtp).filter(|&us| us < PAUSE_US) else {
-            return;
-        };
-        let off_us = at_us.saturating_sub(before_us).abs_diff(pc_us);
-        self.off.add(off_us);
-        self.off_half += u64::from(refresh_us > 0 && off_us * 2 > refresh_us);
+        if let Some(at_us) = answer.glass_us() {
+            self.screen.at(answer.rtp, at_us, refresh_us);
+        }
     }
 
     /// The window moved to another display: the figures start over, as two displays' in one say
-    /// nothing about either, and the line says so.
+    /// nothing about either, and the line says so ([`Self::since`]).
+    #[cfg(any(windows, target_os = "linux", test))]
     pub fn new_display(&mut self) {
-        let moved = self.moved || self.pc.n > 0 || self.off.n > 0;
+        let moved = self.moved || self.pc.n > 0 || self.screen.intervals() > 0;
         *self = Self {
             moved,
             ..Self::default()
@@ -136,32 +179,34 @@ impl Evenness {
 
     /// The figures in one line, None before the display told of two pictures. `floor_hz` is the
     /// lowest refresh rate it goes down to for a VRR stream, where known.
+    #[cfg(any(target_os = "linux", test))]
     pub fn line(&self, floor_hz: Option<f64>) -> Option<String> {
-        if self.off.n == 0 {
-            return None;
+        (self.screen.intervals() > 0).then(|| {
+            format!(
+                "{}from picture to picture the screen was off the PC's timing by {}; {}",
+                self.since(),
+                self.screen.figures(),
+                self.pcs_own(floor_hz)
+            )
+        })
+    }
+
+    /// What a line of these figures begins with once the window moved ([`Self::new_display`]).
+    pub fn since(&self) -> &'static str {
+        if self.moved {
+            "since the window came to this screen, "
+        } else {
+            ""
         }
+    }
+
+    /// What the PC did itself, the second half of the line.
+    pub fn pcs_own(&self, floor_hz: Option<f64>) -> String {
         let mut line = format!(
-            "{}from picture to picture the screen was off the PC's timing by {}",
-            if self.moved {
-                "since the window came to this screen, "
-            } else {
-                ""
-            },
-            self.off.line()
-        );
-        if self.refresh_us > 0 {
-            line.push_str(&format!(
-                ", {:.1}% of {} by more than half a refresh ({:.2} ms)",
-                percent(self.off_half, self.off.n),
-                self.off.n,
-                self.refresh_us as f64 / 2000.0
-            ));
-        }
-        line.push_str(&format!(
-            "; the PC's own intervals were {} over {}",
+            "the PC's own intervals were {} over {}",
             self.pc.line(),
             self.pc.n
-        ));
+        );
         if let Some(hz) = floor_hz.filter(|hz| *hz > 0.0) {
             line.push_str(&format!(
                 ", {:.1}% longer than this screen waits ({:.2} ms at its lowest {hz:.0} Hz)",
@@ -172,7 +217,7 @@ impl Evenness {
         if self.pauses > 0 {
             line.push_str(&format!(", {} pauses over 100 ms", self.pauses));
         }
-        Some(line)
+        line
     }
 }
 
@@ -281,8 +326,8 @@ mod tests {
             }
             even.answered(&told, REFRESH_US);
         }
-        assert_eq!(even.off_half, 0);
-        assert_eq!(even.off.n, 199);
+        assert_eq!(even.screen.off_half, 0);
+        assert_eq!(even.screen.off.n, 199);
         assert_eq!(even.pc.n, 299, "the PC made every picture in time");
     }
 
@@ -347,11 +392,11 @@ mod tests {
         even.answered(&answer(1, 0, 1_000_000), REFRESH_US);
         assert_eq!(even.line(None), None, "one picture has no interval");
         even.answered(&answer(2, rtp(500_000), 1_530_000), REFRESH_US);
-        assert_eq!(even.off.n, 0, "a pause");
+        assert_eq!(even.screen.off.n, 0, "a pause");
         even.new_display();
         even.answered(&answer(3, rtp(516_670), 9_000_000), REFRESH_US);
-        assert_eq!(even.off.n, 0, "the first on this display");
+        assert_eq!(even.screen.off.n, 0, "the first on this display");
         even.answered(&answer(4, rtp(533_340), 9_016_670), REFRESH_US);
-        assert_eq!((even.off.n, even.off_half), (1, 0));
+        assert_eq!((even.screen.off.n, even.screen.off_half), (1, 0));
     }
 }

@@ -153,9 +153,11 @@ pub mod kms_overlay;
 #[cfg(target_os = "linux")]
 pub mod kms_scanout;
 pub mod steamos_vrr;
-// Reads Wayland's feedback; its figures are tested everywhere.
-#[cfg(any(target_os = "linux", test))]
+// Goes by Wayland's feedback, or by what Windows tells (`screen_times`); tested everywhere.
+#[cfg(any(target_os = "linux", windows, test))]
 mod evenness;
+#[cfg(any(windows, test))]
+mod screen_times;
 // The timing CSV names its flags everywhere; the feedback itself is Wayland's.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod wl_presentation;
@@ -460,6 +462,9 @@ pub struct Streaming {
     uploaded_epoch: u64,
     /// Finds pictures that missed their refresh, for `skipped`.
     miss_watch: present::MissWatch,
+    /// When the pictures came on the screen, for the `evenness:` line.
+    #[cfg(windows)]
+    screen_times: screen_times::ScreenTimes,
     /// Finds gamescope's FIFO queue holding a V-Sync stream's pictures back (Nightjar #181).
     #[cfg(target_os = "linux")]
     gamescope_fifo: present::FifoWatch,
@@ -1366,6 +1371,8 @@ impl Streaming {
         self.phase.reset();
         phase::reset_display_timing();
         self.skipped.restart();
+        #[cfg(windows)]
+        self.screen_times.new_display();
         #[cfg(target_os = "linux")]
         {
             self.kms_last_flip_us = None;

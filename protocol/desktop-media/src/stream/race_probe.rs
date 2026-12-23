@@ -11,11 +11,11 @@ use std::time::Instant;
 
 use sdl3_sys::everything::*;
 
-#[cfg(any(windows, test))]
-use super::scanline::Follow;
 use super::scanline::{
     Beam, CalibrationError, Evidence, RestartCheck, Sample, Verdict, busy, decide,
 };
+#[cfg(any(windows, test))]
+use super::scanline::{Follow, Reason};
 
 /// The share of the display's rate a stream that ran the check at a busy one (`busy`, 70%) has to
 /// slow below before the display is measured again: a rate that hovers about 70% does not restart
@@ -281,6 +281,17 @@ impl RaceProbe {
     /// tears: the stream is better off with V-Sync.
     pub fn fixed_refresh(&self) -> bool {
         self.verdict.fixed_refresh()
+    }
+
+    /// The scan of a display that was seen to follow the stream's presents: they restarted its scan,
+    /// or the calibration saw it wait for them and none came while it did (`Reason::NoIdle`). There a
+    /// scan that begins after a present is that picture's. Not on a display that scans at its own
+    /// rate, nor under another window, where the desktop composes the picture first.
+    #[cfg(any(windows, test))]
+    pub fn following_beam(&self) -> Option<Beam> {
+        let beam = self.beam()?;
+        let idled = matches!(self.verdict, Verdict::Off(Reason::NoIdle, _)) && beam.idled();
+        (self.verdict.refreshes_on_present() || idled).then_some(beam)
     }
 
     /// The scan of the window's display, once calibrated.

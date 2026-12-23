@@ -149,9 +149,9 @@ each picture at once**. On Android the decoder line of a PyroWave stream ends in
 
 ## Was it the game or the way to the screen?
 
-On a Wayland desktop the compositor reports when it showed each frame. Nightjar compares that with
-the PC's timestamps and writes one line to its log when a stream ends, `evenness:`. A problem report
-made during a stream has the same line, with the figures so far. It holds two things:
+On Windows and on a Wayland desktop, Nightjar compares when the screen showed each frame with the PC's
+timestamps and writes one line to its log when a stream ends, `evenness:`. A problem report made
+during a stream has the same line, with the figures so far. It holds two things:
 
 - **How far the screen was off the PC's timing** from frame to frame: the median, the 95th and 99th
   percentile, and the share that was off by more than half a refresh. The timestamp is the moment the
@@ -168,6 +168,17 @@ which. The other way round, the game itself was uneven. A frame the screen never
 the `presentation:` line counts those as discarded. An interval of the game's over 100 ms, such as a
 loading screen, is counted as a pause. When the window moves to another screen the figures start over,
 and the line begins with `since the window came to this screen`.
+
+A Wayland desktop reports the time of each frame itself. Windows does not, so the line names what it
+goes by:
+
+- **The scan line,** on a VRR screen that Nightjar has seen follow its frames: the first time the screen
+  started drawing after a frame was handed over. The line also counts the frames for which it never
+  started before the next one came.
+- **DXGI's statistics,** with V-Sync: the refresh Windows counted for the frame.
+- **The present calls** in every other case, for example while another window has the focus. The line then
+  begins with "Windows did not tell when the screen showed the pictures": the figures say how evenly
+  Nightjar handed the frames over, not how evenly they appeared.
 
 ## Measured
 
