@@ -166,7 +166,7 @@ fn rubylight_launch_with_every_extension() {
                  &clientHdrCapSupportedFlagsInUint32=0&clientHdrCapMetaDataId=NV_STATIC_METADATA_TYPE_1\
                  &clientHdrCapDisplayData=0x0x0x0x0x0x0x0x0x0x0&localAudioPlayMode=1\
                  &surroundAudioInfo=104792072&rlControllers=0:dualsense&remoteControllersBitmap=3&gcmap=3\
-                 &psmap=0&gcpersist=1&rlConfirmReplace=0&rlSessionSwitch=1&corever=1"
+                 &psmap=0&gcpersist=1&rlConfirmReplace=0&corever=1"
         )
     );
 }
@@ -590,7 +590,7 @@ fn only_a_rubylight_host_hears_whether_the_launch_confirms_the_replace() {
     };
     let plain = request().query(&rubylight(), false);
     assert!(
-        plain.contains("&gcpersist=0&rlConfirmReplace=0&rlSessionSwitch=1&corever=1"),
+        plain.contains("&gcpersist=0&rlConfirmReplace=0&corever=1"),
         "{plain}"
     );
     assert_eq!(
@@ -602,6 +602,33 @@ fn only_a_rubylight_host_hears_whether_the_launch_confirms_the_replace() {
     assert_ne!(caps.family(), Family::Rubylight);
     assert_eq!(confirmed.query(&caps, false), request().query(&caps, false));
     assert!(!request().query(&caps, false).contains(CONFIRM_REPLACE));
+}
+
+#[test]
+fn only_an_app_that_can_start_the_game_again_asks_about_a_session_switch() {
+    let asks = LaunchRequest {
+        session_switch: true,
+        ..request()
+    };
+    let plain = request().query(&rubylight(), false);
+    assert!(!plain.contains("rlSessionSwitch"), "{plain}");
+    assert_eq!(
+        asks.query(&rubylight(), false),
+        plain.replace("&corever=1", "&rlSessionSwitch=1&corever=1")
+    );
+    for role in [AppRole::InputOnly, AppRole::RemoteMonitor] {
+        let launch = LaunchRequest {
+            role,
+            ..asks.clone()
+        };
+        assert!(
+            !launch
+                .query(&rubylight(), false)
+                .contains("rlSessionSwitch")
+        );
+    }
+    let caps = HostCapabilities::UNKNOWN;
+    assert_eq!(asks.query(&caps, false), request().query(&caps, false));
 }
 
 #[test]

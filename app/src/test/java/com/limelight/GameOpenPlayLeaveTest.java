@@ -90,6 +90,16 @@ public class GameOpenPlayLeaveTest {
         assertFalse(configOf(LaunchSource.CONSOLE_PLAY).isNeverReplace());
     }
 
+    /** Beside the other settings read by the real screen: with Auto-reconnect off, a session switch ends as before. */
+    @Test
+    public void onlyAutoReconnectAsksAboutASessionSwitch() {
+        android.content.SharedPreferences settings = android.preference.PreferenceManager.getDefaultSharedPreferences(context);
+        for (boolean on : new boolean[] {true, false}) {
+            settings.edit().putBoolean("checkbox_auto_reconnect", on).commit();
+            assertEquals(on, configOf(LaunchSource.CONSOLE_PLAY).getReturnsAfterSessionSwitch());
+        }
+    }
+
     @Test
     public void cancellingTheSpinnerOrAnyOtherFinishIsThePlayersChoice() {
         stream(LaunchSource.OPEN_PLAY).finish();

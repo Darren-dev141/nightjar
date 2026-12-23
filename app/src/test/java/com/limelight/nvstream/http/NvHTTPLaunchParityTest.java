@@ -259,6 +259,23 @@ public class NvHTTPLaunchParityTest {
         }
     }
 
+    /** Only a stream that reconnects by itself hears of a session switch: the others end quietly, as before. */
+    @Test
+    public void onlyAStreamThatComesBackByItselfAsksAboutASessionSwitch() throws Exception {
+        for (String server : new String[] {"rubylight-30-serverinfo.xml", "sunshine-serverinfo.xml"}) {
+            ConnectionContext context = context(server);
+            String plain = NvHTTP.getLaunchQuery(context, 42, false);
+            assertFalse(server, plain.contains("rlSessionSwitch"));
+            context.streamConfig = new StreamConfiguration.Builder()
+                    .setResolution(1968, 2184).setRefreshRate(120).setLaunchRefreshRate(120)
+                    .setClientRefreshRateX100(11988).setVirtualDisplay(true, 100)
+                    .setReturnsAfterSessionSwitch(true).build();
+            boolean rubylight = context.hostCaps.family() == HostCapabilities.Family.RUBYLIGHT;
+            assertEquals(server, rubylight ? "1" : null, query(context, false).queryParameter("rlSessionSwitch"));
+            assertEquals(server, plain, NvHTTP.getLaunchQuery(context, 42, false).replace("&rlSessionSwitch=1", ""));
+        }
+    }
+
     @Test
     public void clipboardSyncIsAskedOnlyOfARubylightPc() throws Exception {
         Set<HostCapabilities.Family> seen = new HashSet<>();

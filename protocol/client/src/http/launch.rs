@@ -74,6 +74,10 @@ pub struct LaunchRequest {
     pub rate_change: bool,
     /// The user confirmed closing the running app for this launch ([`CONFIRM_REPLACE`]).
     pub confirm_replace: bool,
+    /// Asks a Rubylight host to say when it restarts for a Windows session switch
+    /// (`rlSessionSwitch=1`, [`rubylight_protocol::session_switch`]). Only a client that then
+    /// reconnects by itself and can start the game again asks; the others hear an ordinary end.
+    pub session_switch: bool,
     /// Asks a Rubylight host for clipboard sync (`rlClipboardSync=1`); it offers 0x5508 on
     /// DESCRIBE when the device's clipboard permissions allow it.
     pub clipboard_sync: bool,
@@ -152,6 +156,7 @@ impl Default for LaunchRequest {
             fec: None,
             rate_change: false,
             confirm_replace: false,
+            session_switch: false,
             clipboard_sync: false,
             launch_curtain: false,
             party_audio: false,
@@ -495,9 +500,8 @@ impl LaunchRequest {
                 u8::from(self.confirm_replace)
             ));
         }
-        if self.role == AppRole::Stream && caps.takes_session_switch_query() {
-            // A Rubylight host restarting for a Windows session switch says so, and the stream
-            // comes back with its game ([`rubylight_protocol::session_switch`]).
+        if self.session_switch && self.role == AppRole::Stream && caps.takes_session_switch_query()
+        {
             q.push_str(&format!(
                 "&{}=1",
                 rubylight_protocol::session_switch::LAUNCH_PARAMETER

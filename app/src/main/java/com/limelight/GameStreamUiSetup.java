@@ -451,6 +451,8 @@ final class GameStreamUiSetup {
                 .setApp(game.app)
                 .setResumeOnly(game.streamRecovery.isResumeOnlyStream())
                 .setAutomaticReconnect(game.streamRecovery.isRecoveryAttempt())
+                // The second screen comes back with the first one, which starts the game for both.
+                .setReturnsAfterSessionSwitch(game.prefConfig.autoReconnect && !DualScreen.isSecond(game.getIntent()))
                 .setResumePacketSize(game.getIntent().getIntExtra(GameRecovery.EXTRA_RECOVERY_PACKET_SIZE, -1),
                         game.getIntent().getLongExtra(GameRecovery.EXTRA_RECOVERY_PACKET_NETWORK, 0))
                 .setJoinRunning(game.streamRecovery.isJoinRunningStream())

@@ -96,6 +96,7 @@ public class StreamConfiguration {
     private boolean joinRunning;
     private boolean allowIdleSessionEnd = true;
     private boolean automaticReconnect;
+    private boolean returnsAfterSessionSwitch;
     private boolean neverReplace;
 
     public static class Builder {
@@ -138,6 +139,12 @@ public class StreamConfiguration {
         /** Nobody pressed anything: a lost stream comes back by itself. */
         public StreamConfiguration.Builder setAutomaticReconnect(boolean automaticReconnect) {
             config.automaticReconnect = automaticReconnect;
+            return this;
+        }
+
+        /** This stream reconnects by itself, so a Windows session switch on the PC may bring it back with its game. */
+        public StreamConfiguration.Builder setReturnsAfterSessionSwitch(boolean returns) {
+            config.returnsAfterSessionSwitch = returns;
             return this;
         }
 
@@ -500,6 +507,10 @@ public class StreamConfiguration {
 
     public boolean isAutomaticReconnect() {
         return automaticReconnect;
+    }
+
+    public boolean getReturnsAfterSessionSwitch() {
+        return returnsAfterSessionSwitch;
     }
 
     public boolean isIdleSessionEndAllowed() {

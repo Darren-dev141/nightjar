@@ -117,6 +117,7 @@ final class NvHttpLaunch {
                 .put("playstation_mask", sc.getPlayStationGamepadMask() & 0xFFFF)
                 .put("persist_gamepads", sc.getPersistGamepadsAfterDisconnect())
                 .put("rate_change", ctx.rateChange).put("confirm_replace", ctx.confirmReplace)
+                .put("session_switch", sc.getReturnsAfterSessionSwitch())
                 .put("clipboard_sync", ctx.streamConfig.getClipboardSync())
                 // A game's start, as opposed to a resume or an action: the host's setting decides the rest.
                 .put("launch_curtain", app != null && role == NvApp.Role.STREAM && app.getControl() == NvApp.Control.NONE)
