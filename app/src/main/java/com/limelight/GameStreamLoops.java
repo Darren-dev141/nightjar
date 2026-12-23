@@ -62,7 +62,7 @@ final class GameStreamLoops {
         if (game.connecting && game.foreground && !game.isFinishing() && game.streamRecovery.isRecoveryAttempt()) {
             game.displayedFailureDialog = true;
             game.streamConnection.stopConnection();
-            if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
+            game.streamConnection.dismissConnecting();
             game.streamRecovery.showReconnectDialog(R.string.conn_terminated_title,
                     game.getString(R.string.stream_recovery_exhausted));
         }

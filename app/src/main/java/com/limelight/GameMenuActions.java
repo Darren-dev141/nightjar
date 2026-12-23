@@ -69,6 +69,8 @@ final class GameMenuActions {
     }
 
     void showTerminalDialog(android.app.Dialog dialog) {
+        // The stream's last word: no reconnect screen comes over it once a held picture's time is up.
+        game.streamRecovery.endHold();
         showStreamDialog(dialog, true, null);
     }
 

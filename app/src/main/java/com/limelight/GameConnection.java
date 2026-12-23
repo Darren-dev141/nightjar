@@ -232,11 +232,17 @@ final class GameConnection {
         return showConnecting(word, null);
     }
 
-    ConnectingScreen showConnecting(String word, String detail) {
+    /** Puts the connecting screen away, or the last picture a reconnect holds in its place. */
+    void dismissConnecting() {
         if (game.spinner != null) {
             game.spinner.dismiss();
             game.spinner = null;
         }
+        game.streamRecovery.endHold();
+    }
+
+    ConnectingScreen showConnecting(String word, String detail) {
+        dismissConnecting();
         Intent intent = game.getIntent();
         ConnectingScreen screen = ConnectingScreen.show(game, intent.getStringExtra(Game.EXTRA_APP_NAME),
                 intent.getStringExtra(Game.EXTRA_PC_NAME), word,
@@ -796,7 +802,7 @@ final class GameConnection {
                 long remaining = NightjarPolicyJni.RECOVERY_WINDOW_MS - (SystemClock.elapsedRealtime() - deadlineFrom);
                 if (remaining <= 0) {
                     game.attemptedConnection = true;
-                    if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
+                    dismissConnecting();
                     game.streamRecovery.showReconnectDialog(
                             R.string.conn_terminated_title, game.getString(R.string.stream_recovery_exhausted));
                     return;

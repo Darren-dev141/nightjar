@@ -247,7 +247,7 @@ final class GameRecovery {
                     if (stopping != null && stopping.isAlive()) {
                         // Never overlap the native global connection with a previous stop.
                         LimeLog.warning("The previous connection did not end within " + stopWait + " ms; not starting over it");
-                        if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
+                        game.streamConnection.dismissConnecting();
                         showFailure(R.string.conn_error_title, game.getString(R.string.stream_stop_timeout), Actions.RETRY);
                         return;
                     }
@@ -434,7 +434,7 @@ final class GameRecovery {
         // After the user's own trip the resume skips the failure budget; after a failure it spends it.
         if (!queueAutomaticRecovery(retry, fromAutoSleep, retry.hasExtra(EXTRA_TRIP_BUDGET))) {
             game.displayedFailureDialog = true;
-            if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
+            game.streamConnection.dismissConnecting();
             showReconnectDialog(R.string.conn_terminated_title, gaveUpText(gaveUpCause(lastFailureCause,
                     game.getString(R.string.stream_recovery_unreachable))));
         }
@@ -639,7 +639,8 @@ final class GameRecovery {
             game.notificationOverlayView.setText(game.getString(sessionSwitch
                     ? R.string.stream_recovery_session_switch : R.string.stream_recovery_hold));
             game.requestedNotificationOverlayVisibility = android.view.View.VISIBLE;
-            game.notificationOverlayView.setVisibility(android.view.View.VISIBLE);
+            // Picture-in-picture hides it, and shows it again on the way out.
+            if (!game.isHidingOverlays) game.notificationOverlayView.setVisibility(android.view.View.VISIBLE);
         }
         game.bitrateHandler.removeCallbacks(holdPoll);
         game.bitrateHandler.postDelayed(holdPoll, 100);
@@ -905,7 +906,7 @@ final class GameRecovery {
                     boolean stopTimedOut = stopping != null && stopping.isAlive();
                     if (stopTimedOut || SystemClock.elapsedRealtime() - deadlineFrom >= windowMs) {
                         game.recoveryHandoffInProgress = false;
-                        if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
+                        game.streamConnection.dismissConnecting();
                         if (stopTimedOut) {
                             showFailure(R.string.conn_terminated_title, game.getString(R.string.stream_stop_timeout), Actions.RETRY);
                         } else {
@@ -1034,7 +1035,6 @@ final class GameRecovery {
     }
 
     private void showFailure(int title, String message, Actions actions) {
-        endHold();
         Intent intent = game.getIntent();
         ConnectingScreen screen = ConnectingScreen.failure(game, intent.getStringExtra(Game.EXTRA_APP_NAME),
                 intent.getStringExtra(Game.EXTRA_PC_NAME), game.streamConnection.connectingCover(), game.getString(title), message,

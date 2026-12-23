@@ -744,7 +744,7 @@ final class GameLifecycle {
                 .unregisterDisplayListener(game.inputDisplayListener);
         game.videoOutput.unregisterExternalDisplayListener();
         if (game.streamMenu != null) { game.streamMenu.dismiss(); }
-        if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
+        game.streamConnection.dismissConnecting();
         SpinnerDialog.closeDialogs(game);
         Dialog.closeDialogs(game);
         game.getWindow().getDecorView().removeCallbacks(game.hideSystemUi);
@@ -829,7 +829,7 @@ final class GameLifecycle {
         if (game.recoveryCancelledOnPause && !game.connected && !game.isFinishing()) {
             game.displayedFailureDialog = true;
             game.streamConnection.stopConnection();
-            if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
+            game.streamConnection.dismissConnecting();
             game.streamRecovery.showReconnectDialog(R.string.conn_terminated_title,
                     game.getString(R.string.stream_recovery_paused));
         }
@@ -905,7 +905,7 @@ final class GameLifecycle {
             game.streamMenu.dismiss();
         }
 
-        if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
+        game.streamConnection.dismissConnecting();
         SpinnerDialog.closeDialogs(game);
         Dialog.closeDialogs(game);
 

@@ -646,7 +646,7 @@ final class GameStreamUiSetup {
             }
         }
         if (mediaStream && !game.decoderRenderer.isAvcSupported()) {
-            if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
+            conn.dismissConnecting();
             conn.streamFailed = true;
             conn.setEndedWithError(true);
             game.displayedFailureDialog = true;

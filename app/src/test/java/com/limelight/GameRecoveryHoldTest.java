@@ -14,6 +14,7 @@ import android.view.View;
 
 import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.binding.video.MediaCodecHelper;
+import com.limelight.nvstream.http.LaunchConfirmation;
 import com.limelight.nvstream.jni.NightjarJni;
 import com.limelight.ui.StreamPresentation;
 
@@ -222,6 +223,73 @@ public class GameRecoveryHoldTest {
         } finally {
             cleanupRecovery(second);
             cleanupRecovery(first);
+        }
+    }
+
+    /** The held picture stands where the connecting screen would, so whatever puts that away ends it too. */
+    @Test public void aQuestionOrAPromptOverThePictureEndsIt() throws Exception {
+        LaunchConfirmation confirmation = new LaunchConfirmation(false, LaunchConfirmation.nowMs());
+        java.util.Map<String, Consumer<Game>> prompts = new java.util.LinkedHashMap<>();
+        prompts.put("start another game?", game -> game.launchConfirmationRequired(confirmation));
+        prompts.put("the stream moved", game -> game.menuActions.showTerminalDialog(
+                new android.app.AlertDialog.Builder(game).setMessage("moved").create()));
+        prompts.put("the reconnect's time is up", game -> game.recoveryTimeout.run());
+        for (java.util.Map.Entry<String, Consumer<Game>> prompt : prompts.entrySet()) {
+            Game first = establishedGame();
+            showPicture(first, PixelCopy.SUCCESS);
+            Game second = establishedGame();
+            try {
+                nextScreen(second, dropped(first));
+                assertHolds(prompt.getKey(), second);
+                prompt.getValue().accept(second);
+                ShadowLooper.idleMainLooper();
+                assertFalse(prompt.getKey(), second.streamView.holdsPicture());
+                assertEquals(prompt.getKey(), View.GONE, second.notificationOverlayView.getVisibility());
+                ShadowLooper.idleMainLooper(RecoveryHold.HOLD_MS, TimeUnit.MILLISECONDS);
+                assertNull(prompt.getKey() + ": no reconnect screen over it", second.spinner);
+            } finally {
+                if (second.streamConnection.launchConfirmationDialog != null) {
+                    second.streamConnection.launchConfirmationDialog.dismiss();
+                }
+                cleanupRecovery(second);
+                cleanupRecovery(first);
+            }
+        }
+    }
+
+    @Test public void leavingTheStreamLetsThePictureGo() {
+        Game game = streamOfASilentPc();
+        showPicture(game, PixelCopy.SUCCESS);
+        try {
+            assertTrue(game.streamRecovery.tryAutomaticRecovery());
+            ShadowLooper.idleMainLooper();
+            assertHolds("before", game);
+            game.onPause();
+            game.onStop();
+            assertFalse(game.streamRecovery.holdsPicture());
+            assertFalse(game.streamView.holdsPicture());
+            ShadowLooper.idleMainLooper(RecoveryHold.HOLD_MS, TimeUnit.MILLISECONDS);
+            assertNull("nothing comes up behind the home screen", game.spinner);
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    /** Picture-in-picture hides the notices, and shows the one that is wanted on the way out. */
+    @Test public void theBannerStaysHiddenInPictureInPicture() {
+        Game game = streamOfASilentPc();
+        showPicture(game, PixelCopy.SUCCESS);
+        game.isHidingOverlays = true;
+        try {
+            assertTrue(game.streamRecovery.tryAutomaticRecovery());
+            ShadowLooper.idleMainLooper();
+            assertTrue(game.streamView.holdsPicture());
+            assertEquals(View.GONE, game.notificationOverlayView.getVisibility());
+            assertEquals(View.VISIBLE, game.requestedNotificationOverlayVisibility);
+            game.streamRecovery.endHold();
+            assertEquals(View.GONE, game.requestedNotificationOverlayVisibility);
+        } finally {
+            cleanupRecovery(game);
         }
     }
 

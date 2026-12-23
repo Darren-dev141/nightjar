@@ -314,10 +314,7 @@ final class GameMoveFlow {
                         confirmation.cancel();
                         return;
                     }
-                    if (game.spinner != null) {
-                        game.spinner.dismiss();
-                        game.spinner = null;
-                    }
+                    conn.dismissConnecting();
                     game.pendingConfirmation = confirmation;
                     AlertDialog dialog =
                             new NavigationDialogBuilder(game)

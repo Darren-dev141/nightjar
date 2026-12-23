@@ -65,7 +65,7 @@ final class GameTerminationFlow {
             if (game.isFinishing() || game.isDestroyed()) return;
             final String movedTo = conn.movedAwayTo;
             if (movedTo != null) {
-                if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
+                conn.dismissConnecting();
                 game.displayedFailureDialog = true;
                 conn.stopConnection();
                 GameMoveFlow.showMovedPrompt(game, movedTo,
@@ -86,7 +86,7 @@ final class GameTerminationFlow {
             game.recoveryBudgetExhausted = false;
             if (transientRecoveryFailure && game.streamRecovery.tryAutomaticRecovery()) return;
             final boolean recoveryExhausted = transientRecoveryFailure && game.recoveryBudgetExhausted;
-            if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
+            conn.dismissConnecting();
             if (!game.displayedFailureDialog && !game.foreground) {
                 game.displayedFailureDialog = true;
                 conn.stopConnection();
