@@ -10,7 +10,8 @@ mod helpers;
 pub(crate) use helpers::{
     FolderPick, StickNav, TriggerNav, animations_seen, controllers_focused,
     effective_launcher_window_mode, launcher_focus_after_stream, launcher_gamepad_input_allowed,
-    pointer_input, sc26_stream_local_routing_allowed, ui_gamepad_navigation_allowed, window_shown,
+    picture_seen, pointer_input, sc26_stream_local_routing_allowed, ui_gamepad_navigation_allowed,
+    window_shown,
 };
 use helpers::{
     decodes_on_device, launcher_button, synth_sc26_mouse_button, synth_sc26_mouse_motion,

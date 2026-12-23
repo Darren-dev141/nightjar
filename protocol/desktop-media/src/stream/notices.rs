@@ -28,7 +28,7 @@ impl Streaming {
                 }
                 Notice::DecoderFallback(text) => {
                     let hidden = self.settings.hide_connection_warnings;
-                    let toast = self.software_decoding.began(text, hidden, Instant::now());
+                    let toast = self.software_decoding.began(text, hidden);
                     self.needs_redraw = true;
                     if let Some(text) = toast {
                         self.show_toast(text);

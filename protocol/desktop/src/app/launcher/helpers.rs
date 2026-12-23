@@ -614,6 +614,13 @@ pub(crate) fn window_shown(flags: SDL_WindowFlags) -> bool {
     flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN) == 0
 }
 
+/// Whether somebody can look at the stream's picture: its window on screen and not covered. Under
+/// Wayland a minimized window only counts as covered. The one with the keys is seen in any case.
+pub(crate) fn picture_seen(flags: SDL_WindowFlags) -> bool {
+    window_shown(flags)
+        && flags & (SDL_WINDOW_OCCLUDED | SDL_WINDOW_INPUT_FOCUS) != SDL_WINDOW_OCCLUDED
+}
+
 /// Builds a synthetic SDL mouse-motion event for SC26 trackpad launcher cursor movement
 /// (`nightjar#418`).
 pub(crate) fn synth_sc26_mouse_motion(x: f32, y: f32, xrel: f32, yrel: f32) -> SDL_Event {

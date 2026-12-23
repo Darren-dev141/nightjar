@@ -718,8 +718,11 @@ fn a_badge_that_is_gone_no_longer_keeps_the_overlay_drawn() {
     assert!(skips.contains("&& !software_badge"));
     let digest = &overlay[overlay.find("fn overlay_digest(").expect("the digest")..];
     assert!(digest.contains("s.software_badge().hash("));
-    // The stream's loop takes it down.
-    assert!(include_str!("../app/session.rs").contains("streaming.follow_software_badge();"));
+    // The stream's loop takes it down, by what can be seen of the window.
+    let session = include_str!("../app/session.rs");
+    let call = "streaming.follow_software_badge(launcher::picture_seen(win_flags));";
+    assert_eq!(session.matches(call).count(), 1);
+    assert_eq!(session.matches("follow_software_badge(").count(), 1);
 }
 
 #[test]

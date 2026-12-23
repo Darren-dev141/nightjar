@@ -1569,7 +1569,7 @@ impl App {
                 streaming.needs_redraw = true;
             }
         }
-        streaming.follow_software_badge();
+        streaming.follow_software_badge(launcher::picture_seen(win_flags));
         if self.overlay.pc_keyboard.visible || self.overlay.radial_wheel.is_overlay_visible() {
             streaming.pause_deck_imu(&mut self.pads);
         } else {

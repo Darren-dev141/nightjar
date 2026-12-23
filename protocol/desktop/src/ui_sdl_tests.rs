@@ -22,8 +22,8 @@ use nightjar_desktop_ui::ui::{
 
 use crate::hosts::Hosts;
 use crate::{
-    LaunchApp, animations_seen, hdr_wait_goes_on, hotkey_sdl, launch_target, read_list_for_launch,
-    unreadable_list, window_shown,
+    LaunchApp, animations_seen, hdr_wait_goes_on, hotkey_sdl, launch_target, picture_seen,
+    read_list_for_launch, unreadable_list, window_shown,
 };
 
 struct Page {
@@ -286,6 +286,20 @@ fn animations_wait_while_the_window_is_away() {
     assert!(!animations_seen(SDL_WindowFlags(0)), "in the background");
     assert!(window_shown(SDL_WindowFlags(0)) && window_shown(SDL_WINDOW_OCCLUDED));
     assert!(!window_shown(SDL_WINDOW_MINIMIZED) && !window_shown(SDL_WINDOW_HIDDEN));
+}
+
+#[test]
+fn a_stream_is_seen_unless_its_window_is_away_or_covered() {
+    use sdl3_sys::everything::*;
+    let seen = picture_seen;
+    assert!(seen(SDL_WindowFlags(0)), "beside another window");
+    assert!(seen(SDL_WINDOW_INPUT_FOCUS));
+    for away in [SDL_WINDOW_MINIMIZED, SDL_WINDOW_HIDDEN] {
+        assert!(!seen(away));
+        assert!(!seen(away | SDL_WINDOW_INPUT_FOCUS));
+    }
+    assert!(!seen(SDL_WINDOW_OCCLUDED), "minimized under Wayland");
+    assert!(seen(SDL_WINDOW_OCCLUDED | SDL_WINDOW_INPUT_FOCUS), "played");
 }
 
 #[test]
