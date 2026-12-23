@@ -720,6 +720,9 @@ impl Streaming {
             for line in self.glass.lines() {
                 eprintln!("nightjar: {line}");
             }
+            if let Some(line) = self.evenness_line() {
+                eprintln!("nightjar: evenness: {line}");
+            }
             // SAFETY: a live window; its renderer, if any, too.
             let renderer = unsafe { SDL_GetRenderer(window) };
             if self.window_target.presents > 0 && !renderer.is_null() {

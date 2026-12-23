@@ -699,6 +699,7 @@ fn recurring_uneven_turns_on_a_wayland_grid_can_complete_an_inconclusive_check()
         now += 8_333 * turns;
         let shown = Shown {
             frame,
+            rtp: 0,
             ready_us: now - 7_000,
             requested_us: now - 6_000,
             refresh_ns: 8_333_333,
@@ -743,6 +744,7 @@ fn wayland_needs_a_matching_grid_and_an_actual_cadence_error() {
             grid.observe(
                 &Shown {
                     frame,
+                    rtp: 0,
                     ready_us: now - 7_000,
                     requested_us: now - 6_000 + u64::from(frame % 2) * jitter,
                     refresh_ns: period,

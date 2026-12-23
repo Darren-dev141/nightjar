@@ -373,6 +373,22 @@ pub fn display_vrr_capable(display_id: u32, gamescope: bool) -> Option<bool> {
     )
 }
 
+/// The lowest refresh rate `display` goes down to with VRR, from its EDID
+/// (`kms::plan::edid_vrr_floor_hz`), which the kernel gives everybody to read beside the connector's
+/// other files. None when the output is ambiguous or its EDID says nothing.
+#[cfg(target_os = "linux")]
+pub fn vrr_floor_hz(display: &Display) -> Option<f64> {
+    let outputs = outputs().ok()?;
+    let output = select(&outputs, display).ok()?;
+    let edid = std::fs::read(format!(
+        "/sys/class/drm/{}-{}/edid",
+        output.card, output.name
+    ))
+    .ok()?;
+    let hdmi = output.name.starts_with("HDMI");
+    crate::kms::plan::edid_vrr_floor_hz(&edid, hdmi).map(f64::from)
+}
+
 /// Reads the `vrr_capable` DRM connector property on `card_path` (e.g. `/dev/dri/card0`) for
 /// `connector_id`, dropping DRM master immediately if acquired. Returns `None` if the card or
 /// property cannot be read.

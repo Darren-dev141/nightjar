@@ -584,30 +584,60 @@ pub fn parse_in_formats(blob: &[u8]) -> Result<Vec<(u32, Vec<u64>)>, String> {
 /// Whether a display's EDID says it takes HDR10: a CTA-861 extension block with an HDR static
 /// metadata data block (extended tag 6) whose EOTFs include SMPTE ST 2084 (bit 2).
 pub fn edid_supports_pq(edid: &[u8]) -> bool {
-    const BLOCK: usize = 128;
-    edid.as_chunks::<BLOCK>()
-        .0
-        .iter()
-        .skip(1)
-        .filter(|block| block[0] == 0x02)
-        .any(|block| {
-            // Data blocks run from byte 4 to the offset of the detailed timings (byte 2).
-            let end = usize::from(block[2]).clamp(4, BLOCK - 1);
-            let mut at = 4;
-            while at < end {
-                let (tag, len) = (block[at] >> 5, usize::from(block[at] & 0x1f));
-                if tag == 7
-                    && len >= 2
-                    && at + 2 < BLOCK
-                    && block[at + 1] == 6
-                    && block[at + 2] & 0b100 != 0
-                {
-                    return true;
-                }
-                at += 1 + len;
-            }
-            false
+    cta_data_blocks(edid).any(|(tag, body)| {
+        tag == CTA_EXTENDED && matches!(body, [6, eotfs, ..] if eotfs & 0b100 != 0)
+    })
+}
+
+const EDID_BLOCK: usize = 128;
+/// CTA-861 data block tags: a vendor's own, and one whose first byte is its real tag.
+const CTA_VENDOR: u8 = 3;
+const CTA_EXTENDED: u8 = 7;
+
+/// The data blocks of an EDID's CTA-861 extensions, each as its tag and what follows it.
+fn cta_data_blocks(edid: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
+    let blocks = edid.as_chunks::<EDID_BLOCK>().0.iter().skip(1);
+    blocks.filter(|block| block[0] == 0x02).flat_map(|block| {
+        // Data blocks run from byte 4 to the offset of the detailed timings (byte 2).
+        let end = usize::from(block[2]).clamp(4, EDID_BLOCK - 1);
+        let mut at = 4;
+        std::iter::from_fn(move || {
+            let header = *block.get(at).filter(|_| at < end)?;
+            let body = at + 1..(at + 1 + usize::from(header & 0x1f)).min(EDID_BLOCK);
+            at = body.end;
+            Some((header >> 5, &block[body]))
         })
+    })
+}
+
+/// The lowest refresh rate a display goes down to with VRR, as its EDID states it, None where it
+/// states none. Over HDMI that is the VRR range of the HDMI Forum's block (HDMI 2.1) or AMD's
+/// (FreeSync); the range limits every display has are its fixed modes' there, and a TV's say 50 Hz
+/// or more. Over DisplayPort those limits are the VRR range.
+pub fn edid_vrr_floor_hz(edid: &[u8], hdmi: bool) -> Option<u8> {
+    if !hdmi {
+        // The base block's four descriptors: a range limits one, whose first flag adds 255 Hz.
+        let descriptors = edid.get(54..126)?.as_chunks::<18>().0;
+        return descriptors
+            .iter()
+            .find(|text| text[..4] == [0, 0, 0, 0xfd] && text[4] & 1 == 0)
+            .map(|limits| limits[5])
+            .filter(|&hz| hz > 0);
+    }
+    let forum = cta_data_blocks(edid).find_map(|(tag, body)| match (tag, body) {
+        // The same bytes behind the Forum's number or, as an extended block, three of its own.
+        (CTA_VENDOR, [0xd8, 0x5d, 0xc4, rest @ ..]) | (CTA_EXTENDED, [0x79, _, _, rest @ ..]) => {
+            rest.get(5).map(|range| range & 0x3f)
+        }
+        _ => None,
+    });
+    let amd = || {
+        cta_data_blocks(edid).find_map(|(tag, body)| match (tag, body) {
+            (CTA_VENDOR, [0x1a, 0, 0, _version, _features, lowest, ..]) => Some(*lowest),
+            _ => None,
+        })
+    };
+    forum.filter(|&hz| hz > 0).or_else(amd).filter(|&hz| hz > 0)
 }
 
 /// `struct hdr_output_metadata` as the kernel takes it for `HDR_OUTPUT_METADATA`: static metadata

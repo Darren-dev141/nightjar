@@ -1444,7 +1444,7 @@ impl Streaming {
         #[cfg(target_os = "linux")]
         if let Some(p) = &picture {
             self.glass
-                .next_picture(p.decoded.number, p.decoded.ready_us);
+                .next_picture(p.decoded.number, p.decoded.rtp, p.decoded.ready_us);
         }
         // Again before the present and its hold, which count the turn from the last picture's answer:
         // it comes at that picture's refresh, which may only just have been.

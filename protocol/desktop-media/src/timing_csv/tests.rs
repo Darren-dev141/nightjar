@@ -242,6 +242,7 @@ fn the_glass_columns_carry_the_newest_presentation_answer() {
     // belongs to a later present, so neither issue time can date this picture.
     let answer = |to_glass_ns| Shown {
         frame: 5,
+        rtp: 0,
         ready_us: 950_000,
         requested_us: 960_000,
         refresh_ns: 8_333_333,

@@ -1496,13 +1496,34 @@ impl Streaming {
             decoder: &decoder,
             display,
         };
+        let lines = self.overlay.lines.iter().cloned();
+        #[cfg(target_os = "linux")]
+        let lines = lines.chain(
+            self.evenness_line()
+                .map(|line| ("Evenness".to_owned(), line)),
+        );
+        let lines: Vec<_> = lines.collect();
         format_diagnostics_report(
             &client,
             &self.facts.app_name,
             &self.facts.host_name,
             &self.facts.host_diagnostics,
-            &self.overlay.lines,
+            &lines,
         )
+    }
+
+    /// How evenly the stream's pictures came on the screen so far (`evenness::Evenness`), for the
+    /// log at its end and a problem report.
+    #[cfg(target_os = "linux")]
+    pub(super) fn evenness_line(&self) -> Option<String> {
+        let display = self.plan.display;
+        let vrr = (self.plan.vrr && self.vrr.display_vrr()).then(|| drm_vrr::Display {
+            name: None,
+            width: display.width,
+            height: display.height,
+            refresh_hz: f64::from(display.refresh_hz),
+        });
+        self.glass.evenness_line(vrr.as_ref())
     }
 }
 

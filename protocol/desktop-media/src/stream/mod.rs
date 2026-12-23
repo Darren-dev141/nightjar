@@ -151,6 +151,9 @@ pub mod kms_overlay;
 #[cfg(target_os = "linux")]
 pub mod kms_scanout;
 pub mod steamos_vrr;
+// Reads Wayland's feedback; its figures are tested everywhere.
+#[cfg(any(target_os = "linux", test))]
+mod evenness;
 // The timing CSV names its flags everywhere; the feedback itself is Wayland's.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod wl_presentation;

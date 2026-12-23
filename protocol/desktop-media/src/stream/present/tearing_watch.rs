@@ -168,6 +168,7 @@ mod tests {
     fn answer(frame: u32, shown: bool) -> Shown {
         Shown {
             frame,
+            rtp: 0,
             ready_us: 0,
             requested_us: 0,
             refresh_ns: 0,

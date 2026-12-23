@@ -146,6 +146,24 @@ On the desktop, the overlay's **Pacing** line reads **VRR, PC frame times**, wit
 and how many frames came later than the delay. With **Fastest** on a Wayland desktop it reads **VRR,
 each picture at once**. On Android the decoder line of a PyroWave stream ends in **PC frame times**.
 
+## Was it the game or the way to the screen?
+
+On a Wayland desktop the compositor reports when it showed each frame. Nightjar compares that with
+the PC's timestamps and writes one line to its log when a stream ends, `evenness:`. A problem report
+made during a stream has the same line, with the figures so far. It holds two things:
+
+- **How far the screen was off the PC's timing** from frame to frame: the median, the 95th and 99th
+  percentile, and the share that was off by more than half a refresh. This is what the network, the
+  decoder, the delay and the desktop added.
+- **How long the PC took from frame to frame,** with the same percentiles. On a VRR screen that states
+  its range, it also gives the share of these intervals that was longer than the screen can wait. The
+  graphics driver repeats a frame there, however evenly the frames arrive.
+
+Large figures in the first and small ones in the second mean that the game ran evenly and the way to
+the screen did not. The other way round, the game itself was uneven. A frame the screen never showed
+is in neither: the `presentation:` line counts those as discarded. An interval of the PC's over 100 ms,
+such as a loading screen, is counted as a pause.
+
 ## Measured
 
 A test animation at an uneven, game-like frame rate, streamed at 1080p and 120 fps, keeps far more
