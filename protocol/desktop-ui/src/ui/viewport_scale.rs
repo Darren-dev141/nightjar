@@ -92,31 +92,22 @@ pub fn zoom_percent(ui_zoom: u32, height_points: Option<f32>, os_scale: f32) -> 
     }
 }
 
-/// The stream overlay's zoom in percent: when the Control Center is visible and its own size is
-/// chosen (non-zero), that size applies without scaling the stream or launcher; otherwise it
-/// follows `ui_zoom` (and Auto).
-pub fn overlay_zoom_percent(
-    menu_visible: bool,
-    ui_zoom: u32,
-    control_center_scale: u32,
-    height_points: Option<f32>,
-    os_scale: f32,
-) -> u32 {
-    if menu_visible && control_center_scale != 0 {
-        crate::config::nearest_control_center_scale(control_center_scale)
-    } else {
-        zoom_percent(ui_zoom, height_points, os_scale)
-    }
-}
-
 /// The highest unscaled screen, in points, that is a handheld's: a Steam Deck's 800 lines on 7 inches,
-/// where smaller text than the interface's would be too small.
+/// where smaller text than the interface's would be too small. With a touch screen a scaled one counts
+/// too: Windows gives a 7-inch 1080p handheld 720 points at 150 %.
 const HANDHELD_HEIGHT: f32 = 800.0;
 
-/// What the performance overlay's size follows in a stream: `interface` is Interface scale as it shows
-/// here in percent ([`zoom_percent`], [`fitted`]), never the Control Center's own size.
-pub fn overlay_size_on(interface: f32, height_points: Option<f32>, os_scale: f32) -> SizeOn {
-    let small = os_scale <= 1.01 && height_points.is_some_and(|height| height <= HANDHELD_HEIGHT);
+/// What the sizes of the performance overlay and the Control Center follow in a stream: `interface` is
+/// Interface scale as it shows here in percent ([`zoom_percent`], [`fitted`]). `touch`: the device has
+/// a touch screen.
+pub fn overlay_size_on(
+    interface: f32,
+    height_points: Option<f32>,
+    os_scale: f32,
+    touch: bool,
+) -> SizeOn {
+    let small = (touch || os_scale <= 1.01)
+        && height_points.is_some_and(|height| height <= HANDHELD_HEIGHT);
     let viewed = if cfg!(target_os = "tvos") {
         Viewed::Couch
     } else if cfg!(target_os = "ios") {
@@ -141,6 +132,7 @@ pub fn overlay_size_here(ctx: &egui::Context, tv: bool) -> SizeOn {
         interface,
         None,
         ctx.native_pixels_per_point().unwrap_or(1.0),
+        false,
     );
     if tv {
         return SizeOn {
@@ -169,7 +161,7 @@ mod tests {
             ("a Steam Deck", 0, 800.0, 1.0, 12.0, 12.0),
         ] {
             let interface = zoom_percent(zoom, Some(height), os_scale) as f32;
-            let on = overlay_size_on(interface, Some(height), os_scale);
+            let on = overlay_size_on(interface, Some(height), os_scale, false);
             let px = |size| on.zoom_percent(size) / 100.0 * 12.0 * os_scale;
             assert!(
                 (px(100) - before).abs() < 0.01,
@@ -283,37 +275,29 @@ mod tests {
         assert_eq!(fitted(250, || panic!("asked for the window")), 250);
     }
 
+    /// The Control Center's size, in percent of a point at the system's scale, on the screens people
+    /// have: at Auto as it was before and now, and with a finger.
     #[test]
-    fn control_center_scale_applies_only_while_menu_is_open() {
-        assert_eq!(
-            overlay_zoom_percent(false, 0, 75, Some(1080.0), 1.0),
-            100,
-            "closed menu follows launcher Auto"
-        );
-        assert_eq!(
-            overlay_zoom_percent(false, 130, 75, Some(1080.0), 1.0),
-            130,
-            "closed menu follows launcher ui_zoom"
-        );
-        assert_eq!(
-            overlay_zoom_percent(true, 130, 0, Some(1080.0), 1.0),
-            130,
-            "Auto Control Center follows ui_zoom"
-        );
-        assert_eq!(
-            overlay_zoom_percent(true, 0, 0, Some(2160.0), 1.0),
-            200,
-            "Auto Control Center follows Auto 4K"
-        );
-        assert_eq!(
-            overlay_zoom_percent(true, 130, 75, Some(1080.0), 1.0),
-            75,
-            "explicit 75 % overrides ui_zoom"
-        );
-        assert_eq!(
-            overlay_zoom_percent(true, 0, 145, Some(2160.0), 1.0),
-            150,
-            "hand-written step snaps to nearest Control Center step"
-        );
+    fn the_control_centers_automatic_size_on_each_screen() {
+        use nightjar_policy::overlay::Center;
+        for (what, zoom, height, os_scale, touch, before, now) in [
+            ("1080p", 0, 1080.0, 1.0, false, 100.0, 80.0),
+            ("1440p", 0, 1440.0, 1.0, false, 100.0, 80.0),
+            ("4K at 100 %", 0, 2160.0, 1.0, false, 200.0, 160.0),
+            ("4K at 200 %", 0, 1080.0, 2.0, false, 100.0, 80.0),
+            ("4K at 200 %, 85 %", 85, 1080.0, 2.0, false, 85.0, 68.0),
+            ("a laptop's touch screen", 0, 900.0, 1.5, true, 100.0, 80.0),
+            ("a Steam Deck", 0, 800.0, 1.0, true, 100.0, 100.0),
+            ("a scaled handheld", 0, 720.0, 1.5, true, 100.0, 100.0),
+        ] {
+            let interface = zoom_percent(zoom, Some(height), os_scale) as f32;
+            let on = overlay_size_on(interface, Some(height), os_scale, touch);
+            assert_eq!(interface, before, "{what}: before");
+            let mouse = Center::on(&on, 0, false);
+            assert_eq!(mouse.zoom, now, "{what}");
+            assert_eq!(mouse.close, now < before, "{what}");
+            let finger = Center::on(&on, 0, true);
+            assert_eq!((finger.zoom, finger.close), (before, false), "{what}");
+        }
     }
 }

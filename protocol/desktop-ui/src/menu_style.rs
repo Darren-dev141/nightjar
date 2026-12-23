@@ -22,16 +22,25 @@ use crate::theme::{
     regular, semibold, shade, space, text,
 };
 use crate::ui::{
-    Face, Icon as Line, Size, Tone, button_in, control_center_cards as cards, design_tokens as t,
-    focus_ring, glass, name_for_readers, toggle,
+    Face, Icon as Line, Size, Tone, button_in, control_center::is_close,
+    control_center_cards as cards, design_tokens as t, focus_ring, glass, name_for_readers, toggle,
 };
 
 /// How far a row's label and control stand in from the page's edges.
 pub const PAD: f32 = 4.0;
-/// Minimum height of a row or a way out.
-const ROW: f32 = t::LAYOUT_TOUCH_MIN;
 /// Above and below a row's words, where they take more than one line.
 const ROW_AIR: f32 = 10.0;
+
+/// Minimum height of a row or a way out: what a finger needs, or less where the Control Center stands
+/// close for a mouse or a controller.
+pub(crate) fn row_height(ui: &Ui) -> f32 {
+    if is_close(ui.ctx()) {
+        40.0
+    } else {
+        t::LAYOUT_TOUCH_MIN
+    }
+}
+
 /// The size of a chevron.
 const ICON: f32 = 20.0;
 /// A row's hover fill reaches past the row, so the words keep some air inside it.
@@ -199,7 +208,7 @@ fn action_row(
     } else {
         (galley, 0.0)
     };
-    let height = (galley.size().y + keys_h + 2.0 * ROW_AIR).max(ROW);
+    let height = (galley.size().y + keys_h + 2.0 * ROW_AIR).max(row_height(ui));
     let (rect, response) = match id {
         Some(id) => {
             let (_, rect) = ui.allocate_space(vec2(width, height));
@@ -287,8 +296,8 @@ fn with_keys(label: &str, keys: Option<&str>) -> String {
     keys.map_or_else(|| label.to_owned(), |keys| format!("{label}, {keys}"))
 }
 
-/// A tile's least height across the page.
-const ACTION_H: f32 = 56.0;
+/// A tile's least height across the page, over a row's.
+const ACTION_OVER_ROW: f32 = 8.0;
 
 /// Something that is done at once: a tile across the page with its icon and its name, and `detail`, what
 /// comes of it, under the name. All of it takes the press, and it grows with its words.
@@ -306,7 +315,7 @@ fn tile_row(ui: &mut Ui, glyph: Icon, label: &str, detail: Option<&str>, ink: Co
             .layout(detail.to_owned(), regular(text::LABEL), quiet, room)
     });
     let detail_h = detail.as_ref().map_or(0.0, |g| g.size().y + 2.0);
-    let height = (name.size().y + detail_h + 2.0 * ROW_AIR).max(ACTION_H);
+    let height = (name.size().y + detail_h + 2.0 * ROW_AIR).max(row_height(ui) + ACTION_OVER_ROW);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     cards::surface(ui, rect, false, &response);
@@ -437,7 +446,7 @@ pub fn exit_button(
     keys: Option<&str>,
     tone: Tone,
 ) -> Response {
-    let (id, rect) = ui.allocate_space(vec2(width, Size::CONTROL.height));
+    let (id, rect) = ui.allocate_space(vec2(width, row_height(ui)));
     let (face, cut) = fitting(ui, width, glyph.and_then(glyphs::shared_line), label, tone);
     let said = with_keys(label, keys);
     let enabled = ui.is_enabled();
@@ -488,7 +497,7 @@ pub fn fold<R>(ui: &mut Ui, id: &str, label: &str, add: impl FnOnce(&mut Ui) -> 
 pub fn row<R>(ui: &mut Ui, label: &str, control: impl FnOnce(&mut Ui) -> R) -> R {
     let width = ui.available_width();
     ui.allocate_ui_with_layout(
-        vec2(width, ROW),
+        vec2(width, row_height(ui)),
         Layout::right_to_left(Align::Center),
         |ui| {
             ui.set_min_width(width);
@@ -507,7 +516,7 @@ pub fn row<R>(ui: &mut Ui, label: &str, control: impl FnOnce(&mut Ui) -> R) -> R
                 *ON_SURFACE,
                 (left_w - PAD).max(40.0),
             );
-            let height = (galley.size().y + 2.0 * ROW_AIR).max(ROW);
+            let height = (galley.size().y + 2.0 * ROW_AIR).max(row_height(ui));
             let (rect, _) = ui.allocate_exact_size(vec2(left_w, height), Sense::hover());
             ui.painter().galley(
                 Pos2::new(rect.left() + PAD, rect.center().y - galley.size().y / 2.0),
@@ -532,7 +541,7 @@ pub fn switch(ui: &mut Ui, _glyph: Icon, label: &str, on: &mut bool) -> Response
         *ON_SURFACE,
         (width - 2.0 * PAD - control_w - space::M).max(40.0),
     );
-    let height = (galley.size().y + 2.0 * ROW_AIR).max(ROW);
+    let height = (galley.size().y + 2.0 * ROW_AIR).max(row_height(ui));
     // The whole row takes the press; only the switch takes the focus.
     let (rect, pressed) = ui.allocate_exact_size(vec2(width, height), Sense::CLICK);
     ui.painter().galley(
@@ -565,7 +574,7 @@ pub fn switch(ui: &mut Ui, _glyph: Icon, label: &str, on: &mut bool) -> Response
 /// hover.
 pub fn primary(ui: &mut Ui, label: &str, keys: Option<&str>) -> Response {
     let width = ui.available_width();
-    let (id, rect) = ui.allocate_space(vec2(width, Size::CONTROL.height));
+    let (id, rect) = ui.allocate_space(vec2(width, row_height(ui)));
     let enabled = ui.is_enabled();
     let said = with_keys(label, keys);
     let (face, cut) = fitting(ui, width, None, label, Tone::Primary);
@@ -688,7 +697,7 @@ fn shortcut(ui: &mut Ui, label: &str, pieces: &[Piece], spoken: &str) {
         *ON_SURFACE,
         (width - 2.0 * PAD - glyphs_w - space::M).max(80.0),
     );
-    let height = (galley.size().y + 2.0 * ROW_AIR).max(ROW);
+    let height = (galley.size().y + 2.0 * ROW_AIR).max(row_height(ui));
     let (rect, response) =
         ui.allocate_exact_size(vec2(width, height), Sense::focusable_noninteractive());
     ui.painter().galley(

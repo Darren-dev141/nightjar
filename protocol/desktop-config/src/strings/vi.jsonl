@@ -1890,7 +1890,6 @@
 ["Mouse: automatic", "Chuột: tự động"]
 ["Mouse: desktop pointer, locked", "Chuột: con trỏ máy tính, đã khóa"]
 ["Mouse: captured, locked", "Chuột: đã chiếm, đã khóa"]
-["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale.", "Điều chỉnh kích cỡ Trung tâm điều khiển trong luồng mà không làm thay đổi video trò chơi. Tự động theo Tỷ lệ giao diện."]
 ["Auto (follows Interface scale)", "Tự động (theo Tỷ lệ giao diện)"]
 ["Controller mouse sensitivity", "Độ nhạy chuột bằng tay cầm"]
 ["Cursor speed in controller mouse mode. Lower values make fine aiming easier.", "Tốc độ con trỏ trong chế độ chuột bằng tay cầm. Giá trị thấp giúp trỏ chính xác hơn."]
@@ -3319,3 +3318,4 @@
 ["Overlay size", "Cỡ lớp phủ"]
 ["Automatic keeps it small but readable. Choose a larger size if you sit farther away.", "Tự động giữ lớp phủ nhỏ nhưng dễ đọc. Chọn cỡ lớn hơn nếu bạn ngồi xa hơn."]
 ["Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. At 100% nothing shines through.", "Giảm để nhìn rõ trò chơi qua lớp phủ hơn và đỡ nổi bật trên màn hình OLED; trên cảnh sáng, chữ sẽ khó đọc hơn. Ở 100%, không có gì lộ qua lớp phủ."]
+["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "Điều chỉnh kích cỡ Trung tâm điều khiển trong luồng mà không làm thay đổi video trò chơi. Tự động theo Tỷ lệ giao diện và nhỏ hơn trên máy tính."]

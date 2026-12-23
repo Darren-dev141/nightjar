@@ -578,8 +578,11 @@ pub(crate) struct StreamOverlay {
     title_scripts: Option<(String, String, theme::ScriptSet)>,
     /// Interface language whose overlay fallback fonts are already settled in `egui::Context`.
     fonts_settled: Option<(strings::Lang, theme::ScriptSet)>,
-    /// Cached `(menu_visible, ui_zoom, control_center_scale)` for `follow_overlay_zoom`.
-    zoom_key: Option<(bool, u32, u32)>,
+    /// Whether a finger opened the Control Center that is open. It keeps the size it opened with,
+    /// whatever is used in it.
+    center_by_touch: Option<bool>,
+    /// Cached `(center_by_touch, ui_zoom, control_center_scale)` for `follow_overlay_zoom`.
+    zoom_key: Option<(Option<bool>, u32, u32)>,
     /// Set when an SDL window/display/scale event invalidates the cached overlay zoom.
     pub(crate) zoom_dirty: bool,
     /// Cached zoom factor from the last `follow_overlay_zoom` evaluation.
@@ -746,6 +749,12 @@ impl StreamOverlay {
         self.privacy_curtain.reset();
         self.monitor_switch.reset();
         self.frame_generation.reset();
+    }
+
+    /// Whether a finger opened the Control Center, None while it is closed (`open` false).
+    fn center_opened_by(&mut self, open: bool) -> Option<bool> {
+        self.center_by_touch = open.then(|| self.center_by_touch.unwrap_or(self.finger));
+        self.center_by_touch
     }
 
     /// Whether split screen has a panel up that takes the keys, the controllers and the pointer:
@@ -1567,6 +1576,10 @@ pub(crate) fn draw_overlay(
     // Glass holds nothing while a stream plays, and draws no live blur over its video.
     gui.set_over_video(true);
     let mut shortcuts_changed = false;
+    if !s.menu_visible {
+        // The next opening measures anew, also when nothing is drawn in between.
+        overlay.center_by_touch = None;
+    }
     // While the game is paused on the PC, its line shows where a toast does.
     let toast = s
         .toast
@@ -1684,18 +1697,19 @@ pub(crate) fn draw_overlay(
         &s.facts.host_name,
     );
     let zoom_key = (
-        s.menu_visible,
+        overlay.center_opened_by(s.menu_visible),
         overlay.ui_zoom,
         overlay.control_center_scale,
     );
     if std::mem::take(&mut overlay.zoom_dirty) || overlay.zoom_key != Some(zoom_key) {
-        let zoom = gui.follow_overlay_zoom(
-            window,
-            s.menu_visible,
-            overlay.ui_zoom,
-            overlay.control_center_scale,
-        );
-        overlay.stats_on = Some(gui.overlay_size_on(window, overlay.ui_zoom));
+        let on = gui.overlay_size_on(window, overlay.ui_zoom);
+        let scale = config::nearest_control_center_scale(zoom_key.2);
+        let center = zoom_key
+            .0
+            .map(|touch| nightjar_policy::overlay::Center::on(&on, scale, touch));
+        ui::control_center::set_close(&gui.ctx, center.is_some_and(|center| center.close));
+        let zoom = gui.follow_overlay_zoom(window, overlay.ui_zoom, center.map(|c| c.zoom));
+        overlay.stats_on = Some(on);
         overlay.zoom_key = Some(zoom_key);
         overlay.cached_zoom_factor = Some(zoom);
         s.mobile.ui_zoom_factor = zoom.max(0.1);
@@ -2521,6 +2535,21 @@ mod pc_tests {
 #[cfg(test)]
 mod banner_tests {
     use super::*;
+
+    /// What opened the Control Center decides its size until it closes: taking the controller, the
+    /// mouse or a finger to it does not make it jump.
+    #[test]
+    fn the_control_center_keeps_the_size_it_opened_with() {
+        let mut overlay = StreamOverlay::default();
+        assert_eq!(overlay.center_opened_by(false), None);
+        assert_eq!(overlay.center_opened_by(true), Some(false), "a controller");
+        overlay.finger = true;
+        assert_eq!(overlay.center_opened_by(true), Some(false), "it stays");
+        assert_eq!(overlay.center_opened_by(false), None);
+        assert_eq!(overlay.center_opened_by(true), Some(true), "the next time");
+        overlay.finger = false;
+        assert_eq!(overlay.center_opened_by(true), Some(true));
+    }
 
     #[test]
     fn mixed_mouse_releases_follow_each_press_even_when_hidden() {

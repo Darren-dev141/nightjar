@@ -31,7 +31,9 @@ pub const DISPLAY_SCALES: [u32; 13] = [
 /// Desktop launcher UI zoom steps in percent (0 is Auto).
 pub const UI_ZOOM_STEPS: [u32; 9] = [85, 100, 115, 130, 150, 200, 250, 300, 400];
 /// Control Center scale steps in percent (0 is Auto / follows UI scale).
-pub const CONTROL_CENTER_SCALE_STEPS: [u32; 6] = [75, 85, 100, 115, 130, 150];
+pub const CONTROL_CENTER_SCALE_STEPS: [u32; 7] = [65, 75, 85, 100, 115, 130, 150];
+/// What Auto's Control Center is on a computer, in percent of Interface scale.
+pub const CONTROL_CENTER_AUTOMATIC: u32 = 80;
 /// Overlay size steps in percent of the performance overlay's full text size (0 is Automatic).
 pub const OVERLAY_SIZE_STEPS: [u32; 8] = [50, 65, 75, 85, 100, 115, 130, 150];
 /// What Automatic's Overlay size is, in percent.

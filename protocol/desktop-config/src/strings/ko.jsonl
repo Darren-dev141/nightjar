@@ -1890,7 +1890,6 @@
 ["Mouse: automatic", "마우스: 자동"]
 ["Mouse: desktop pointer, locked", "마우스: 데스크톱 포인터, 고정"]
 ["Mouse: captured, locked", "마우스: 캡처, 고정"]
-["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale.", "게임 영상을 확대·축소하지 않고 스트림 내 제어 센터 크기만 조절합니다. 자동은 인터페이스 배율을 따릅니다."]
 ["Auto (follows Interface scale)", "자동(인터페이스 배율에 맞춤)"]
 ["Controller mouse sensitivity", "컨트롤러 마우스 감도"]
 ["Cursor speed in controller mouse mode. Lower values make fine aiming easier.", "컨트롤러 마우스 모드의 커서 속도입니다. 낮추면 세밀한 조준이 쉬워집니다."]
@@ -3319,3 +3318,4 @@
 ["Overlay size", "오버레이 크기"]
 ["Automatic keeps it small but readable. Choose a larger size if you sit farther away.", "자동은 읽기 쉬운 범위에서 작게 표시합니다. 더 멀리 앉아서 본다면 큰 크기를 선택하세요."]
 ["Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. At 100% nothing shines through.", "낮추면 오버레이 너머로 게임이 더 잘 보이고 OLED 화면에서 덜 눈에 띄지만, 밝은 장면에서는 글자를 읽기 어려워집니다. 100%에서는 아무것도 비치지 않습니다."]
+["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "게임 영상을 확대·축소하지 않고 스트림 내 제어 센터 크기만 조절합니다. 자동은 인터페이스 배율을 따르며 컴퓨터에서는 더 작습니다."]

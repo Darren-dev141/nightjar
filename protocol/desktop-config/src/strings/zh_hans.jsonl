@@ -1890,7 +1890,6 @@
 ["Mouse: automatic", "鼠标：自动"]
 ["Mouse: desktop pointer, locked", "鼠标：桌面指针，已锁定"]
 ["Mouse: captured, locked", "鼠标：捕获，已锁定"]
-["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale.", "在不缩放游戏画面的情况下调整串流内控制中心的大小。自动跟随界面缩放。"]
 ["Auto (follows Interface scale)", "自动（跟随界面缩放）"]
 ["Controller mouse sensitivity", "手柄鼠标灵敏度"]
 ["Cursor speed in controller mouse mode. Lower values make fine aiming easier.", "手柄鼠标模式下的光标速度。调低更利于精细瞄准。"]
@@ -3319,3 +3318,4 @@
 ["Overlay size", "叠加层大小"]
 ["Automatic keeps it small but readable. Choose a larger size if you sit farther away.", "“自动”会让它保持小巧但清晰可读。如果坐得较远，请选择更大的尺寸。"]
 ["Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. At 100% nothing shines through.", "调低后可透过叠加层看到更多游戏画面，在 OLED 屏幕上也不那么显眼；但在明亮场景中文字更难辨认。100% 时完全不透明。"]
+["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "在不缩放游戏画面的情况下调整串流内控制中心的大小。自动跟随界面缩放，在电脑上更小。"]

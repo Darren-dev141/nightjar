@@ -21,6 +21,9 @@ pub const GAP: f32 = space::S;
 pub const COLUMNS: usize = 2;
 /// A tile's height.
 pub const CARD_H: f32 = t::SIZE_CONTROL_CENTER_CARD;
+/// The same where the Control Center stands close for a mouse or a controller.
+/// A name on two lines and its state still fit.
+pub(crate) const CLOSE_CARD_H: f32 = 64.0;
 const RADIUS: u8 = t::RADIUS_TILE as u8;
 pub(crate) const PAD_X: f32 = 14.0;
 pub(crate) const ICON: f32 = 22.0;
@@ -143,7 +146,12 @@ pub(crate) fn cap(ui: &Ui, right: egui::Pos2, name: &str) -> f32 {
 
 /// A tile `width` wide: the icon at the start, the name and its state beside it.
 pub fn card(ui: &mut Ui, id: Id, width: f32, card: &Card<'_>) -> Response {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, CARD_H), Sense::hover());
+    let height = if super::control_center::is_close(ui.ctx()) {
+        CLOSE_CARD_H
+    } else {
+        CARD_H
+    };
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let mut response = ui
         .interact(rect, id, Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -183,7 +191,7 @@ pub fn card(ui: &mut Ui, id: Id, width: f32, card: &Card<'_>) -> Response {
     let mut label = line(ui, card.label, semibold(text::CONTROL), ink, room);
     if label.elided {
         let two = lines(ui, card.label, semibold(text::CONTROL), ink, room, 2);
-        if two.size().y + state_h <= CARD_H - space::S {
+        if two.size().y + state_h <= height - space::S {
             label = two;
         }
     }
@@ -368,7 +376,7 @@ pub fn update_banner(ui: &mut Ui, id: Id, label: &str, detail: &str) -> Response
 pub fn option(ui: &mut Ui, id: Id, label: &str, state: Option<&str>, current: bool) -> Response {
     let (ink, quiet) = inks();
     let (rect, _) = ui.allocate_exact_size(
-        vec2(ui.available_width(), t::SIZE_TOUCH_MIN),
+        vec2(ui.available_width(), menu_style::row_height(ui)),
         Sense::hover(),
     );
     let mut response = ui

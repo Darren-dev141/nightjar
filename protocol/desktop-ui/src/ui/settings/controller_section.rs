@@ -35,6 +35,7 @@ pub(super) fn draw_controller_section(
     open_controllers: &mut Option<bool>,
     open_page: &mut Option<Screen>,
 ) {
+    let tv = rows.tv;
     rows.section(ui, en("Controller"));
     if open == en("Controller") && !rows.searching() {
         if let Some(pad_key) = crate::ui::controller_studio::show(
@@ -583,7 +584,7 @@ pub(super) fn draw_controller_section(
         rows,
         &["control_center_scale"],
         "Control Center size",
-        "Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale.",
+        "Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.",
         |ui, s| {
             let name = |scale: u32| {
                 if scale == 0 {
@@ -596,8 +597,13 @@ pub(super) fn draw_controller_section(
                 .selected_text(name(s.control_center_scale))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut s.control_center_scale, 0, name(0));
+                    let on = crate::ui::viewport_scale::overlay_size_here(ui.ctx(), tv);
+                    let current =
+                        crate::config::nearest_control_center_scale(s.control_center_scale);
                     for step in CONTROL_CENTER_SCALE_STEPS {
-                        ui.selectable_value(&mut s.control_center_scale, step, name(step));
+                        if step == current || nightjar_policy::overlay::Center::offers(&on, step) {
+                            ui.selectable_value(&mut s.control_center_scale, step, name(step));
+                        }
                     }
                 })
                 .response

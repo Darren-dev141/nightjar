@@ -1890,7 +1890,6 @@
 ["Mouse: automatic", "マウス：自動"]
 ["Mouse: desktop pointer, locked", "マウス: デスクトップポインター、固定"]
 ["Mouse: captured, locked", "マウス: キャプチャ、固定"]
-["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale.", "ゲーム映像の大きさは変えずに、ストリーミング中のコントロールセンターの大きさを調整します。「自動」はインターフェース倍率に従います。"]
 ["Auto (follows Interface scale)", "自動（インターフェース倍率に合わせる）"]
 ["Controller mouse sensitivity", "コントローラーマウス感度"]
 ["Cursor speed in controller mouse mode. Lower values make fine aiming easier.", "コントローラーのマウスモードでのカーソル速度です。低いほど細かな操作がしやすくなります。"]
@@ -3319,3 +3318,4 @@
 ["Overlay size", "オーバーレイのサイズ"]
 ["Automatic keeps it small but readable. Choose a larger size if you sit farther away.", "「自動」では、読みやすさを保ったまま小さく表示します。離れて見る場合は大きめのサイズを選んでください。"]
 ["Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. At 100% nothing shines through.", "下げるとオーバーレイ越しにゲームが見やすくなり、OLED 画面でも目立ちにくくなりますが、明るい場面では文字が読みにくくなります。100% ではまったく透けません。"]
+["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "ゲーム映像の大きさは変えずに、ストリーミング中のコントロールセンターの大きさを調整します。「自動」はインターフェース倍率に従い、パソコンでは小さめになります。"]

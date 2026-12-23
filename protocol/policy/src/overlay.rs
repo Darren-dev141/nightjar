@@ -236,7 +236,8 @@ pub fn opacity_from_share(percent: u32) -> u32 {
 }
 
 pub use crate::settings_catalog_gen::{
-    OVERLAY_SIZE_AUTOMATIC, OVERLAY_SIZE_AUTOMATIC_DENSE, OVERLAY_SIZE_STEPS,
+    CONTROL_CENTER_AUTOMATIC, CONTROL_CENTER_SCALE_STEPS, OVERLAY_SIZE_AUTOMATIC,
+    OVERLAY_SIZE_AUTOMATIC_DENSE, OVERLAY_SIZE_STEPS,
 };
 
 /// The text of Statistics, Debug and Micro at an Overlay size of 100 %, in points (Android's sp).
@@ -311,6 +312,13 @@ impl SizeOn {
         SMALLEST_TEXT_PX / (TEXT_POINTS * self.pixels_per_point.max(0.1)) * 100.0
     }
 
+    /// `wanted`, but a small Interface scale alone never takes an automatic size below
+    /// [`SMALLEST_AUTOMATIC_POINTS`] on this screen.
+    fn kept_readable(&self, wanted: f32) -> f32 {
+        let least = self.screen * SMALLEST_AUTOMATIC_POINTS / TEXT_POINTS;
+        wanted.max(least.min(self.interface)).max(self.smallest())
+    }
+
     /// Automatic's share of the interface's text size, 0 to 1.
     fn automatic(&self) -> f32 {
         let percent = match self.viewed {
@@ -328,20 +336,49 @@ impl SizeOn {
     /// overlay. But a small Interface scale alone never takes Automatic below
     /// [`SMALLEST_AUTOMATIC_POINTS`] on this screen, and no size makes the text unreadable.
     pub fn zoom_percent(&self, size: u32) -> f32 {
-        let wanted = match nearest_size(size) {
-            0 => {
-                let least = self.screen * SMALLEST_AUTOMATIC_POINTS / TEXT_POINTS;
-                (self.interface * self.automatic()).max(least.min(self.interface))
-            }
-            step => self.interface * step as f32 / 100.0,
-        };
-        wanted.max(self.smallest())
+        match nearest_size(size) {
+            0 => self.kept_readable(self.interface * self.automatic()),
+            step => (self.interface * step as f32 / 100.0).max(self.smallest()),
+        }
     }
 
     /// Whether `step` shows as it says here: the steps whose text would be too small to read are not
     /// offered.
     pub fn offers(&self, step: u32) -> bool {
         self.interface * step as f32 / 100.0 >= self.smallest() - 0.01
+    }
+}
+
+/// How the open Control Center is drawn on a screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Center {
+    /// Its zoom in percent, over the stream, which keeps its own size.
+    pub zoom: f32,
+    /// Its rows and tiles stand closer and it is only as high as it needs: on a computer, where a
+    /// mouse or a controller chooses. A finger keeps targets of 48 points and a TV its roomy rows.
+    pub close: bool,
+}
+
+impl Center {
+    /// The Control Center at the size `scale` of its setting, a step of
+    /// [`CONTROL_CENTER_SCALE_STEPS`] or 0 for Auto. `touch`: a finger opened it. Auto is Interface
+    /// scale, and on a computer [`CONTROL_CENTER_AUTOMATIC`] percent of it; the steps are sizes of
+    /// their own, whatever Interface scale is.
+    pub fn on(on: &SizeOn, scale: u32, touch: bool) -> Self {
+        let close = on.viewed == Viewed::Desk && !touch;
+        let zoom = match scale {
+            0 if close => on.kept_readable(on.interface * CONTROL_CENTER_AUTOMATIC as f32 / 100.0),
+            0 => on.interface,
+            step if on.viewed == Viewed::Couch => step as f32,
+            step => (step as f32).max(on.smallest()),
+        };
+        Self { zoom, close }
+    }
+
+    /// Whether the Control Center's size is offered as `step`: its smallest text, as high as the
+    /// overlay's, stays readable.
+    pub fn offers(on: &SizeOn, step: u32) -> bool {
+        on.viewed == Viewed::Couch || step as f32 >= on.smallest() - 0.01
     }
 }
 
@@ -590,6 +627,42 @@ mod tests {
             near(text_sp(9.0, size), micro, "Micro");
         }
         near(text_sp(10.0, 0), 9.0, "Mini");
+    }
+
+    /// The Control Center is smaller on a computer only: a finger, a phone, a handheld's small screen and
+    /// a TV keep the size of the interface, and a chosen size is one of its own everywhere.
+    #[test]
+    fn the_control_center_is_smaller_on_a_computer_and_for_nobody_else() {
+        let center = |on: SizeOn, scale, touch| {
+            let center = Center::on(&on, scale, touch);
+            (center.zoom, center.close)
+        };
+        let desk = size_on(100.0, 100.0, 2.0);
+        assert_eq!(center(desk, 0, false), (80.0, true));
+        assert_eq!(center(desk, 0, true), (100.0, false), "opened by a finger");
+        assert_eq!(center(desk, 100, false), (100.0, true), "a chosen size");
+        assert_eq!(center(desk, 65, false), (65.0, true), "the smallest");
+        // A smaller Interface scale, and one so small that Auto stops at what can be read.
+        assert_eq!(center(size_on(85.0, 100.0, 2.0), 0, false).0, 68.0);
+        assert_eq!(center(size_on(130.0, 100.0, 1.0), 0, false).0, 104.0);
+        assert_eq!(center(size_on(85.0, 100.0, 1.0), 0, false).0, 75.0);
+        for viewed in [Viewed::Hand, Viewed::Handheld, Viewed::Couch] {
+            let on = SizeOn {
+                viewed,
+                ..size_on(150.0, 150.0, 1.0)
+            };
+            assert_eq!(center(on, 0, false), (150.0, false), "{viewed:?}");
+            assert_eq!(center(on, 100, false), (100.0, false), "{viewed:?}");
+        }
+        let smallest = |on: SizeOn| {
+            let mut steps = CONTROL_CENTER_SCALE_STEPS.into_iter();
+            steps.find(|step| Center::offers(&on, *step))
+        };
+        assert_eq!(smallest(size_on(100.0, 100.0, 1.0)), Some(75), "1080p");
+        assert_eq!(smallest(desk), Some(65), "4K at 200 %");
+        for (on, step) in [(size_on(100.0, 100.0, 1.0), 65), (desk, 65)] {
+            assert!(Center::on(&on, step, false).zoom * on.pixels_per_point >= 75.0);
+        }
     }
 
     /// 100 % hides the game, 80 % is how the overlay looked at its 100 % up to 8.1.1, and what a

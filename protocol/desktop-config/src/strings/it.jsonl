@@ -1890,7 +1890,6 @@
 ["Mouse: automatic", "Mouse: automatico"]
 ["Mouse: desktop pointer, locked", "Mouse: puntatore desktop, bloccato"]
 ["Mouse: captured, locked", "Mouse: catturato, bloccato"]
-["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale.", "Regola la dimensione del Centro di controllo durante lo stream senza scalare il video del gioco. Auto segue la Scala interfaccia."]
 ["Auto (follows Interface scale)", "Auto (segue Scala interfaccia)"]
 ["Controller mouse sensitivity", "Sensibilità mouse del controller"]
 ["Cursor speed in controller mouse mode. Lower values make fine aiming easier.", "Velocità del cursore in modalità mouse del controller. Valori bassi facilitano la mira precisa."]
@@ -3319,3 +3318,4 @@
 ["Overlay size", "Dimensione overlay"]
 ["Automatic keeps it small but readable. Choose a larger size if you sit farther away.", "Automatico lo mantiene piccolo ma leggibile. Scegli una dimensione maggiore se siedi più lontano."]
 ["Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. At 100% nothing shines through.", "Abbassala per vedere più gioco attraverso l’overlay e attenuarlo sugli schermi OLED; sulle scene chiare il testo è meno leggibile. Al 100% non traspare nulla."]
+["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "Regola la dimensione del Centro di controllo durante lo stream senza scalare il video del gioco. Auto segue la Scala interfaccia ed è più piccolo sui computer."]

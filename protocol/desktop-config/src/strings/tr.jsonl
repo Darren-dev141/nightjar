@@ -1890,7 +1890,6 @@
 ["Mouse: automatic", "Fare: otomatik"]
 ["Mouse: desktop pointer, locked", "Fare: masaüstü imleci, kilitli"]
 ["Mouse: captured, locked", "Fare: yakalanmış, kilitli"]
-["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale.", "Oyun videosunu ölçeklendirmeden yayın içi Kontrol Merkezinin boyutunu ayarlar. Otomatik, Arayüz ölçeğini izler."]
 ["Auto (follows Interface scale)", "Otomatik (Arayüz ölçeğini izler)"]
 ["Controller mouse sensitivity", "Kumanda faresi hassasiyeti"]
 ["Cursor speed in controller mouse mode. Lower values make fine aiming easier.", "Kumanda faresi modunda imleç hızı. Düşük değerler hassas nişan almayı kolaylaştırır."]
@@ -3319,3 +3318,4 @@
 ["Overlay size", "Katman boyutu"]
 ["Automatic keeps it small but readable. Choose a larger size if you sit farther away.", "Otomatik, katmanı küçük ama okunaklı tutar. Daha uzakta oturuyorsanız daha büyük bir boyut seçin."]
 ["Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. At 100% nothing shines through.", "Katmanın arkasındaki oyunu daha iyi görmek ve OLED ekranlarda daha az göze batmasını sağlamak için düşürün; parlak sahnelerde yazı daha zor okunur. %100 değerinde arkası hiç görünmez."]
+["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "Oyun videosunu ölçeklendirmeden yayın içi Kontrol Merkezinin boyutunu ayarlar. Otomatik, Arayüz ölçeğini izler ve bilgisayarlarda daha küçüktür."]

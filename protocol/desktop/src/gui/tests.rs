@@ -1269,7 +1269,7 @@ fn the_windows_real_size_decides_on_the_large_interface_sizes() {
                     assert_eq!(offers(step, size), step <= largest, "{step} % in {w}x{h}");
                 }
                 assert_eq!(
-                    gui.follow_overlay_zoom(window, false, 400, 0),
+                    gui.follow_overlay_zoom(window, 400, None),
                     largest as f32 / 100.0,
                     "the overlay in {w}x{h}"
                 );

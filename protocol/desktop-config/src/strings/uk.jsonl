@@ -1890,7 +1890,6 @@
 ["Mouse: automatic", "Миша: автоматично"]
 ["Mouse: desktop pointer, locked", "Миша: вказівник робочого столу, режим закріплено"]
 ["Mouse: captured, locked", "Миша: захоплення, режим закріплено"]
-["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale.", "Змінює розмір Центру керування в потоці без масштабування відео гри. Авто слідує за масштабом інтерфейсу."]
 ["Auto (follows Interface scale)", "Авто (як «Масштаб інтерфейсу»)"]
 ["Controller mouse sensitivity", "Чутливість миші з контролера"]
 ["Cursor speed in controller mouse mode. Lower values make fine aiming easier.", "Швидкість курсора в режимі миші з контролера. З меншими значеннями легше точно наводитися."]
@@ -3319,3 +3318,4 @@
 ["Overlay size", "Розмір оверлея"]
 ["Automatic keeps it small but readable. Choose a larger size if you sit farther away.", "«Автоматично» робить його невеликим, але читабельним. Виберіть більший розмір, якщо сидите далі."]
 ["Lower it to see more of the game through the overlay and soften it on OLED screens; text gets harder to read over bright scenes. At 100% nothing shines through.", "Зменште, щоб гру було краще видно крізь оверлей і він менше вирізнявся на OLED-екранах; на світлих сценах текст читається гірше. При 100% крізь нього нічого не видно."]
+["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "Змінює розмір Центру керування в потоці без масштабування відео гри. Авто слідує за масштабом інтерфейсу, а на комп’ютерах він менший."]

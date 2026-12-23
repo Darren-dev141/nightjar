@@ -1540,6 +1540,40 @@ fn every_module_screenshots() {
     }
 }
 
+/// The Control Center on whole screens as Automatic shows it on a computer, for a look at its size.
+#[test]
+#[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
+fn size_control_center_screenshots() {
+    use crate::strings::Lang::{De, En};
+    let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).expect("the folder for the screenshots");
+    use crate::ui::viewport_scale::{overlay_size_on, zoom_percent};
+    for (screen, pixels, height, points, scale) in [
+        ("4k-200", vec2(3840.0, 2160.0), 1080.0, 2.0, 0),
+        ("4k-200-ui85", vec2(3840.0, 2160.0), 1080.0, 2.0, 85),
+        ("1440p", vec2(2560.0, 1440.0), 1440.0, 1.0, 0),
+        ("1080p", vec2(1920.0, 1080.0), 1080.0, 1.0, 0),
+    ] {
+        let interface = zoom_percent(scale, Some(height), points) as f32;
+        let on = overlay_size_on(interface, Some(height), points, false);
+        let center = nightjar_policy::overlay::Center::on(&on, 0, false);
+        let ppp = points * center.zoom / 100.0;
+        let size = (pixels.x / ppp, pixels.y / ppp, ppp);
+        for (tag, lang) in [("en", En), ("de", De)] {
+            for tab in [Module::Quick, Module::Picture] {
+                let name = format!("center-{screen}-{}-{tag}", tab.key());
+                shoot(&dir, &name, size, Look::Night, false, |demo, ctx| {
+                    set_close(ctx, center.close);
+                    demo.desktop_stream(lang);
+                    demo.state.tab = tab;
+                });
+            }
+        }
+    }
+}
+
 /// Visual review screenshots of the Control Center:
 /// `NIGHTJAR_SHOTS=<dir> cargo test -p nightjar-desktop-ui --lib control_center_screenshots -- --ignored`.
 /// Set `NIGHTJAR_SHOTS_JA_FONT` to a Japanese font file to include the handheld capture.
@@ -1775,6 +1809,99 @@ fn right_arrow_from_first_quick_card_reaches_second_card_not_the_modules() {
     );
 }
 
+/// On a computer without a finger the dock ends under its pages instead of at the window's bottom, its
+/// tiles and rows are lower, and it is as wide as ever.
+#[test]
+fn a_close_dock_is_only_as_high_as_its_pages_need() {
+    // A 4K screen at 200 % with an interface at 85 %, where the dock was 1246 points high.
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(2258.0, 1270.0));
+    let safe = crate::ui::safe_area::SafeAreaInsets::ZERO;
+    let dock = |screen, close| geometry_for(screen, FormFactor::Desktop, safe, close);
+    let (roomy, close) = (dock(screen, false), dock(screen, true));
+    assert_eq!(roomy.panel.height(), 1246.0);
+    assert_eq!(close.panel.height(), CLOSE_HEIGHT);
+    assert_eq!(close.panel.right_top(), roomy.panel.right_top());
+    assert_eq!(close.panel.width(), roomy.panel.width());
+    let low = Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 500.0));
+    assert_eq!(
+        dock(low, true).panel.bottom(),
+        488.0,
+        "never past a low one"
+    );
+
+    let (ctx, mut demo) = (context(), Demo::new());
+    demo.size = screen.size();
+    let mut heights = |id: &str, tab: Module, close: bool| {
+        demo.state.tab = tab;
+        set_close(&ctx, close);
+        demo.settle(&ctx);
+        let drawn = ctx.read_response(stream_menu::card_id(id));
+        drawn.map(|r| r.rect.height())
+    };
+    let touch = tokens::LAYOUT_TOUCH_MIN;
+    for (id, tab, roomy, close) in [
+        (
+            "image_clipboard_send",
+            Module::Pc,
+            cards::CARD_H,
+            cards::CLOSE_CARD_H,
+        ),
+        ("help", Module::Quick, touch, 40.0),
+    ] {
+        assert_eq!(heights(id, tab, false), Some(roomy), "{id}, a finger's");
+        assert_eq!(heights(id, tab, true), Some(close), "{id}");
+    }
+}
+
+/// The closer rows cut no words in any language that the roomy ones show, and leave none outside.
+#[test]
+fn a_close_dock_cuts_no_words_the_roomy_one_shows() {
+    use crate::strings::Lang;
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, bool, Rect)>) {
+        match shape {
+            egui::Shape::Vec(list) => list.iter().for_each(|shape| walk(shape, out)),
+            egui::Shape::Text(t) => {
+                let at = t.visual_bounding_rect();
+                out.push((t.galley.text().to_owned(), t.galley.elided, at));
+            }
+            _ => {}
+        }
+    }
+    for lang in Lang::all() {
+        for tab in Module::ALL {
+            let cut = [false, true].map(|close| {
+                let (ctx, mut demo) = (context(), Demo::new());
+                set_close(&ctx, close);
+                demo.size = vec2(1920.0, 1080.0) / 0.8;
+                demo.desktop_stream(lang);
+                demo.state.tab = tab;
+                demo.available.mouse = Some(true);
+                demo.available.party_audio = true;
+                demo.available.suspend = Some(true);
+                demo.picture_switches = true;
+                demo.audio_surround_row = true;
+                demo.guests = sample_guests();
+                demo.host_update = Some("8.2.0");
+                let mut drawn = Vec::new();
+                for clipped in demo.settle(&ctx) {
+                    walk(&clipped.shape, &mut drawn);
+                }
+                let panel = placed(&ctx).panel;
+                for (text, _, at) in drawn.iter().filter(|(text, ..)| !text.is_empty()) {
+                    assert!(
+                        at.left() >= panel.left() - 1.0 && at.right() <= panel.right() + 1.0,
+                        "{lang:?} {tab:?}: {text:?} leaves the panel"
+                    );
+                }
+                let cut = drawn.into_iter().filter(|(_, elided, _)| *elided);
+                cut.map(|(text, ..)| text).collect::<Vec<_>>()
+            });
+            let new: Vec<_> = cut[1].iter().filter(|t| !cut[0].contains(t)).collect();
+            assert!(new.is_empty(), "{lang:?} {tab:?}: {new:?}");
+        }
+    }
+}
+
 /// D-1 regression: every Control Center tab across En, De, Es, Ja renders localized labels with
 /// zero raw snake_case row keys (`picture`, `export_statistics`, `controller_audio`) and zero
 /// untranslated `"Video encoder load"` or `"Guests"` literals.
@@ -1838,7 +1965,7 @@ fn overflowing_control_center_page_emits_scroll_fade_and_clears_footer() {
         let g = geometry(Rect::from_min_size(egui::Pos2::ZERO, size));
         let footer_h: f32 = ctx
             .data(|d| d.get_temp(Id::unique("control-center-footer-height")))
-            .unwrap_or(FOOTER_H);
+            .unwrap_or(104.0);
         let footer_top = g.content.bottom() - footer_h;
 
         fn walk_fades(shape: &egui::Shape, out: &mut Vec<Rect>) {

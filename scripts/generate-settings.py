@@ -187,6 +187,8 @@ def render_policy_rs(cat):
             c["control_center_scale_steps"],
             "Control Center scale steps in percent (0 is Auto / follows UI scale).",
         ),
+        "/// What Auto's Control Center is on a computer, in percent of Interface scale.",
+        f"pub const CONTROL_CENTER_AUTOMATIC: u32 = {c['control_center_automatic']};",
         *fmt_u32_array(
             "OVERLAY_SIZE_STEPS",
             c["overlay_size_steps"],

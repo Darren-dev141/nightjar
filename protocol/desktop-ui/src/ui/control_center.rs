@@ -37,6 +37,9 @@ const FLOAT: f32 = super::space::M;
 const FLOAT_BOTTOM_SHEET: f32 = super::space::XXL;
 /// A window lower than this takes the compact measures: TVs and handhelds.
 const COMPACT_HEIGHT: f32 = 600.0;
+/// The height of the dock where it stands [`close`](set_close): its longest usual page fits, and what
+/// is longer scrolls.
+const CLOSE_HEIGHT: f32 = 640.0;
 /// How much of the window the sheet takes, where `placement` gives the sheet.
 const SHEET_PART: f32 = tokens::SHEET_DETENT_MEDIUM;
 /// The header's words and the modules' neighbours stand this far in from the page's edges.
@@ -49,8 +52,6 @@ const FOOTER_GAP: f32 = super::space::L;
 /// The least a page shows over a footer that stays put. With less (a big interface in a low window) the
 /// footer scrolls with the page, at its end.
 const LEAST_PAGE: f32 = 72.0;
-/// The footer's height until it has been drawn once: two rows of buttons.
-const FOOTER_H: f32 = 104.0;
 /// The least room a module's name keeps at each side.
 const CELL_AIR: f32 = 5.0;
 
@@ -196,7 +197,23 @@ pub fn geometry(screen: Rect) -> Geometry {
         screen,
         FormFactor::Desktop,
         super::safe_area::SafeAreaInsets::ZERO,
+        false,
     )
+}
+
+/// Draws the Control Center close or roomy from now on
+/// ([`Center::close`](nightjar_policy::overlay::Center)).
+pub fn set_close(ctx: &Context, close: bool) {
+    ctx.data_mut(|d| d.insert_temp(close_id(), close));
+}
+
+/// Whether its rows, tiles and modules stand closer, for a mouse or a controller on a computer.
+pub(crate) fn is_close(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp(close_id())).unwrap_or(false)
+}
+
+fn close_id() -> Id {
+    Id::unique("control-center-close")
 }
 
 /// The panel in `area`, and its content, clear of the edges and of what the device keeps there.
@@ -237,13 +254,16 @@ fn floating(
 
 /// [`geometry`] with explicit [`FormFactor`] and [`SafeAreaInsets`] so portrait iPhones use a
 /// bottom sheet and landscape iPhones/iPads keep content clear of notches and home indicators.
+/// `close` ([`set_close`]): the dock ends [`CLOSE_HEIGHT`] under its top instead of at the window's
+/// bottom, where most pages would leave it empty.
 pub fn geometry_for(
     screen: Rect,
     form: FormFactor,
     safe: super::safe_area::SafeAreaInsets,
+    close: bool,
 ) -> Geometry {
     let placement = model::placement(form, screen.width(), screen.height());
-    let compact = screen.height() < COMPACT_HEIGHT;
+    let compact = close || screen.height() < COMPACT_HEIGHT;
     match placement {
         Placement::Dock => {
             // Grow smoothly from the TV width. A single pixel of rounding at 200% zoom
@@ -252,7 +272,12 @@ pub fn geometry_for(
             let width = (screen.width() * narrow / COMPACT_BELOW)
                 .round()
                 .clamp(narrow, tokens::SIZE_CONTROL_CENTER_WIDTH);
-            floating(placement, screen, Some(width), compact, safe)
+            let mut area = screen;
+            if close {
+                let bottom = screen.top() + FLOAT.max(safe.top) + CLOSE_HEIGHT;
+                area.max.y = area.max.y.min(bottom + FLOAT.max(safe.bottom));
+            }
+            floating(placement, area, Some(width), compact, safe)
         }
         Placement::Sheet => {
             let height = (screen.height() * SHEET_PART).round();
@@ -801,7 +826,10 @@ fn placed(ctx: &Context) -> Geometry {
     let safe = super::safe_area::safe_area(ctx);
     super::safe_area::duo(ctx)
         .and_then(|duo| duo_geometry(screen, safe, duo))
-        .unwrap_or_else(|| geometry_for(screen, super::safe_area::form_factor(ctx), safe))
+        .unwrap_or_else(|| {
+            let form = super::safe_area::form_factor(ctx);
+            geometry_for(screen, form, safe, is_close(ctx))
+        })
 }
 
 /// What the open Control Center covers, in points; the stream shows beside it.
@@ -937,7 +965,9 @@ pub fn show(
                     track.bottom()
                 };
             let footer_id = Id::unique("control-center-footer-height");
-            let footer_height: f32 = ctx.data(|d| d.get_temp(footer_id)).unwrap_or(FOOTER_H);
+            // Until it has been drawn once: two rows of buttons.
+            let two_rows = 2.0 * crate::menu_style::row_height(ui) + crate::menu_style::TILE_GAP;
+            let footer_height: f32 = ctx.data(|d| d.get_temp(footer_id)).unwrap_or(two_rows);
             let footer_rect = Rect::from_min_max(
                 pos2(g.content.left(), g.content.bottom() - footer_height),
                 g.content.max,

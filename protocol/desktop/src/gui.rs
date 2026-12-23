@@ -382,49 +382,37 @@ fn holds(ui: &egui::Ui, response: &egui::Response) -> bool {
 }
 
 impl Gui {
-    /// Sizes the stream overlay pass for the current window and Control Center scale: while the
-    /// Control Center is open with its own scale (`control_center_scale != 0`), that scale applies
-    /// without resizing the stream or launcher; otherwise `ui_zoom` (including Auto for the active
-    /// display mode) applies.
+    /// Sizes the stream overlay pass for the current window: at `center` percent while the Control
+    /// Center is open, which has a size of its own and scales neither the stream nor the launcher,
+    /// otherwise at `ui_zoom` (including Auto for the active display mode).
     pub(crate) fn follow_overlay_zoom(
         &self,
         window: *mut SDL_Window,
-        menu_visible: bool,
         ui_zoom: u32,
-        control_center_scale: u32,
+        center: Option<f32>,
     ) -> f32 {
-        let percent = if (menu_visible && control_center_scale != 0) || ui_zoom != 0 {
-            nightjar_desktop_ui::ui::viewport_scale::overlay_zoom_percent(
-                menu_visible,
-                ui_zoom,
-                control_center_scale,
-                None,
-                1.0,
-            )
-        } else {
-            let scale = Scale::of(window);
-            let height = monitor_size(window, &scale).map(|size| size.y);
-            nightjar_desktop_ui::ui::viewport_scale::overlay_zoom_percent(
-                menu_visible,
-                ui_zoom,
-                control_center_scale,
-                height,
-                scale.pixels_per_point,
-            )
-        };
-        let zoom = nightjar_desktop_ui::ui::viewport_scale::fitted(percent, || {
-            let scale = Scale::of(window);
-            Some(scale.point(scale.size.x, scale.size.y).to_vec2())
-        }) as f32
-            / 100.0;
+        use nightjar_desktop_ui::ui::viewport_scale;
+        let percent = center.unwrap_or_else(|| {
+            let percent = if ui_zoom != 0 {
+                viewport_scale::zoom_percent(ui_zoom, None, 1.0)
+            } else {
+                let scale = Scale::of(window);
+                let height = monitor_size(window, &scale).map(|size| size.y);
+                viewport_scale::zoom_percent(ui_zoom, height, scale.pixels_per_point)
+            };
+            viewport_scale::fitted(percent, || {
+                let scale = Scale::of(window);
+                Some(scale.point(scale.size.x, scale.size.y).to_vec2())
+            }) as f32
+        });
+        let zoom = percent / 100.0;
         if (self.ctx.zoom_factor() - zoom).abs() > f32::EPSILON {
             self.ctx.set_zoom_factor(zoom);
         }
         zoom
     }
 
-    /// What the performance overlay's size follows on this window's screen: Interface scale as it shows
-    /// here, whatever size the Control Center has.
+    /// What the sizes of the performance overlay and the Control Center follow on this window's screen.
     pub(crate) fn overlay_size_on(
         &self,
         window: *mut SDL_Window,
@@ -437,7 +425,8 @@ impl Gui {
         let interface = viewport_scale::fitted(percent, || {
             Some(scale.point(scale.size.x, scale.size.y).to_vec2())
         });
-        viewport_scale::overlay_size_on(interface as f32, height, scale.pixels_per_point)
+        let touch = crate::startup::has_touch_screen();
+        viewport_scale::overlay_size_on(interface as f32, height, scale.pixels_per_point, touch)
     }
 
     pub fn new() -> Self {
@@ -1717,7 +1706,7 @@ mod dda37_cache_tests {
         assert_eq!(theme::look(), theme::Look::Night);
 
         // Fixed Control Center scale (130%) or UI zoom (150%) never queries a window/display.
-        let cc_zoom = gui.follow_overlay_zoom(std::ptr::null_mut(), true, 0, 130);
+        let cc_zoom = gui.follow_overlay_zoom(std::ptr::null_mut(), 0, Some(130.0));
         assert!((cc_zoom - 1.30).abs() < 1e-4);
         gui.ctx
             .run_ui(egui::RawInput::default(), |_| {})
@@ -1725,7 +1714,7 @@ mod dda37_cache_tests {
             .clear();
         assert!((gui.ctx.zoom_factor() - 1.30).abs() < 1e-4);
 
-        let fixed_zoom = gui.follow_overlay_zoom(std::ptr::null_mut(), false, 150, 0);
+        let fixed_zoom = gui.follow_overlay_zoom(std::ptr::null_mut(), 150, None);
         assert!((fixed_zoom - 1.50).abs() < 1e-4);
         gui.ctx
             .run_ui(egui::RawInput::default(), |_| {})
