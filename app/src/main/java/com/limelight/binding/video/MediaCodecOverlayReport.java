@@ -188,6 +188,11 @@ final class MediaCodecOverlayReport {
         return "Discarded before display: " + drops;
     }
 
+    /** How long before their real deadline outputs are ready: the PC was told one that is roomNs earlier. */
+    static String formatReadyLine(int reportedUs, long roomNs) {
+        return "Timed to your screen: ready " + MediaCodecTelemetry.metric((reportedUs + roomNs / 1000) / 1000f, " ms") + " before its refresh";
+    }
+
     static String formatAudioDiagnosticsLine(int codec, int bitrateKbps, int channels, int sampleRateHz, int bitDepth) {
         if (codec == 0 && channels <= 0) return null;
         StringBuilder sb = new StringBuilder("Audio: ");
@@ -321,9 +326,7 @@ final class MediaCodecOverlayReport {
             }
         }
         int leadUs = MoonBridge.getPhaseLockLeadUs();
-        if (leadUs != Integer.MIN_VALUE) {
-            decode.append("\nTimed to your screen: ready ").append(MediaCodecTelemetry.metric(leadUs / 1000f, " ms")).append(" before its refresh");
-        }
+        if (leadUs != Integer.MIN_VALUE) decode.append('\n').append(formatReadyLine(leadUs, r.vsyncPacer.reportedRoomNs()));
         String hostFrameLine = r.hostFrameTimes && mediaCodec ? r.hostFrameClock.overlayLine() : null;
         if (hostFrameLine != null) decode.append('\n').append(hostFrameLine);
         String schedulerLine = r.hostFrameTimes && mediaCodec ? r.presentScheduler.overlayLine() : null;

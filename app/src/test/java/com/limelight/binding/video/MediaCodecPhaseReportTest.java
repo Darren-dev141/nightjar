@@ -526,6 +526,49 @@ public class MediaCodecPhaseReportTest {
         }
     }
 
+    /**
+     * The PC aims only nine in ten outputs safely ahead of the time it is told, and with one refresh for each
+     * picture every late one shows, so Balanced and Smoothest report an earlier one (#291). Lowest latency
+     * reports the real one, and in no mode does the output itself get another refresh for it.
+     */
+    @Test public void balancedAndSmoothestAskThePcForRoomBeforeTheLatchAndTimeNothingByIt() throws Exception {
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
+            for (int hz : new int[] {60, 90, 120, 144, 480}) {
+                long period = 1_000_000_000L / hz;
+                for (int pacing : new int[] {PreferenceConfiguration.FRAME_PACING_MIN_LATENCY,
+                        PreferenceConfiguration.FRAME_PACING_BALANCED, PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS}) {
+                    String what = "pacing " + pacing + " at " + hz + " Hz";
+                    SlackBridge.slacks.clear();
+                    MediaCodecDecoderRenderer renderer = renderer(controller.get(), false);
+                    renderer.prefs.framePacing = pacing;
+                    renderer.prefs.fractionalVsync = false;
+                    renderer.setStreamFrameRateMilliHz(hz * 1000);
+                    renderer.refreshSlotsEnabled = true;
+                    renderer.vsyncIntervalNs = period;
+                    renderer.videoDecoder = MediaCodec.createDecoderByType("video/avc");
+                    try {
+                        renderer.onFrameTimeline(VSYNC_NS, VSYNC_NS + period, VSYNC_NS + period - DEADLINE_NS / 2);
+                        long latch = VSYNC_NS + period - DEADLINE_NS / 2;
+                        // Half a millisecond before the latch: with a real deadline 2 ms earlier it would wait for the next refresh.
+                        long stamp = releaseOutput(renderer, 0, latch - 500_000L);
+                        long room = pacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY ? 0 :
+                                Math.min(MediaCodecVsyncPacer.TURN_ROOM_NS, period / 2);
+                        long slack = Math.floorMod(500_000L - room, period);
+                        assertEquals(what, 1, SlackBridge.slacks.size());
+                        assertEquals(what, slack, SlackBridge.slacks.get(0), 2);
+                        assertEquals(what, room, renderer.vsyncPacer.reportedRoomNs());
+                        if (room > 0) assertEquals(what, VSYNC_NS + period - period / 2, stamp, 2);
+                    } finally {
+                        renderer.videoDecoder.release();
+                    }
+                }
+            }
+        }
+        assertEquals("Timed to your screen: ready 3.50 ms before its refresh",
+                MediaCodecOverlayReport.formatReadyLine(1500, MediaCodecVsyncPacer.TURN_ROOM_NS));
+        assertEquals("Timed to your screen: ready 1.50 ms before its refresh", MediaCodecOverlayReport.formatReadyLine(1500, 0));
+    }
+
     @Test public void pcFrameTimesReportsThePhaseWithRoomBeforeTheLatch() {
         for (boolean hostFrameTimes : new boolean[] {false, true}) {
             try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {

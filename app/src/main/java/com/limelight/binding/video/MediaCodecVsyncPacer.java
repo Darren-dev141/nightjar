@@ -201,6 +201,18 @@ final class MediaCodecVsyncPacer {
     private boolean refreshSlotsActive;
     private boolean previousTargetStamped;
 
+    /**
+     * Balanced and Smoothest at the screen's rate: how much earlier than its deadline the PC is told
+     * to have the outputs ready. The PC aims so that most are ready 1.5 ms before the time it is
+     * told: about 97 in 100 on an even connection, nine in ten on an uneven one. With the real one
+     * enough of the others missed their refresh that a picture stood for two, again and again (#291).
+     * In milliseconds and no share of the refresh, because what makes an output late (network,
+     * encoder, decoder) doesn't get shorter on a faster screen; half a refresh at most. Nothing here
+     * is timed by it.
+     */
+    static final long TURN_ROOM_NS = 2_000_000L;
+    private volatile long reportedRoomNs;
+
     private static final long SAFE_LATCH_BOUND = 1L << 59;
 
     MediaCodecVsyncPacer(MediaCodecDecoderRenderer renderer) {
@@ -461,8 +473,8 @@ final class MediaCodecVsyncPacer {
         // The scheduler gives each frame the first vsync its plan allows. With the cluster right at
         // the latch, ordinary jitter flips frames between two refreshes, so the host keeps it a
         // little earlier there.
-        long roomNs = cachedSchedulesFrames() ?
-                MediaCodecDecoderRenderer.SCHEDULED_LATCH_ROOM_NS : 0;
+        boolean scheduled = cachedSchedulesFrames();
+        long roomNs = scheduled ? MediaCodecDecoderRenderer.SCHEDULED_LATCH_ROOM_NS : 0;
         long slackNs, intervalNs;
         // Fractional V-Sync: slack to the refresh each frame's turn comes at, over its hold.
         synchronized (r.vsyncMonitor) {
@@ -477,17 +489,24 @@ final class MediaCodecVsyncPacer {
             int refreshes = r.heldAnchorRefreshes;
             if (refreshes <= 1 || anchorNs == 0 || heldAnchorGen != displayTimingGen) {
                 intervalNs = r.vsyncIntervalNs;
+                if (!scheduled && refreshSlotsActive && keepsReserve()) roomNs = Math.min(TURN_ROOM_NS, intervalNs / 2);
                 slackNs = latchSlackNs(readyNs, r.vsyncTimeNs, intervalNs, r.vsyncPresentationDeadlineNs + roomNs);
             } else {
                 FramePacingPolicy.heldReportGrid(r.vsyncTimeNs, r.vsyncIntervalNs, anchorNs, refreshes, heldReportGridOut);
                 intervalNs = heldReportGridOut[1];
                 slackNs = latchSlackNs(readyNs, heldReportGridOut[0], intervalNs, r.vsyncPresentationDeadlineNs + roomNs);
             }
+            reportedRoomNs = roomNs;
             // Submit on the same generation used to compute slack. A reset or ARR release
             // must not be followed by a late sample from the previous grid.
             if (slackNs < 0 || !MoonBridge.reportFrameSlack(slackNs, intervalNs)) return;
         }
         queuePhaseFlush();
+    }
+
+    /** How much earlier than the real deadline the PC was told to have the outputs ready. */
+    long reportedRoomNs() {
+        return reportedRoomNs;
     }
 
     /**
@@ -515,8 +534,8 @@ final class MediaCodecVsyncPacer {
             FramePacingPolicy.heldReportGrid(callbackFrameTimeNs, r.vsyncIntervalNs,
                     callbackFrameTimeNs, refreshes, heldReportGridOut);
             intervalNs = heldReportGridOut[1];
-            slackNs = latchSlackNs(readyNs, heldReportGridOut[0], intervalNs,
-                    MediaCodecDecoderRenderer.SCHEDULED_LATCH_ROOM_NS);
+            reportedRoomNs = MediaCodecDecoderRenderer.SCHEDULED_LATCH_ROOM_NS;
+            slackNs = latchSlackNs(readyNs, heldReportGridOut[0], intervalNs, reportedRoomNs);
             if (slackNs < 0 || !MoonBridge.reportFrameSlack(slackNs, intervalNs)) return;
         }
         queuePhaseFlush();
