@@ -22,6 +22,19 @@ pub const MOUSE_EMULATION_REPORT_PERIOD_MS: i32 = 10;
 /// Ratio from the 50 ms base tick to [`MOUSE_EMULATION_REPORT_PERIOD_MS`] so travel speed stays constant.
 pub const MOUSE_EMULATION_TIME_COMPENSATION: f32 = MOUSE_EMULATION_REPORT_PERIOD_MS as f32 / 50.0;
 
+/// The picture's lines at which a stick moves the pointer at its base speed.
+pub const MOUSE_EMULATION_LINES: i32 = 1080;
+
+/// How much faster a stick moves the pointer over a picture of this size, so that crossing it takes
+/// as long at every resolution. `lines` is the shorter side; 0 (a game holds the PC's cursor, so
+/// the moves turn its view, whatever the picture's size) keeps the base speed.
+pub fn mouse_picture_speed(lines: i32) -> f64 {
+    if lines <= 0 {
+        return 1.0;
+    }
+    f64::from(lines.clamp(360, 4320)) / f64::from(MOUSE_EMULATION_LINES)
+}
+
 /// Minimum controller mouse sensitivity percentage.
 pub const MIN_MOUSE_SENSITIVITY_PERCENT: i32 = 25;
 
@@ -497,7 +510,13 @@ pub struct MouseTickPlan {
     pub scroll_h: f32,
 }
 
-fn stick_move(x: i16, y: i16, fixed_step: i32, sensitivity_percent: i32) -> (bool, f32, f32) {
+fn stick_move(
+    x: i16,
+    y: i16,
+    fixed_step: i32,
+    sensitivity_percent: i32,
+    lines: i32,
+) -> (bool, f32, f32) {
     let (vx, vy) = mouse_stick_curve(x, y);
     if vx == 0.0 && vy == 0.0 {
         return (false, 0.0, 0.0);
@@ -509,6 +528,8 @@ fn stick_move(x: i16, y: i16, fixed_step: i32, sensitivity_percent: i32) -> (boo
         let dy = (f64::from(fixed_step_delta(f64::from(-vy), fixed_step)) * scale) as f32;
         (dx != 0.0 || dy != 0.0, dx, dy)
     } else {
+        // Fixed steps are pixels, at every size.
+        let scale = scale * mouse_picture_speed(lines);
         let dx = (f64::from(vx) * scale) as f32;
         let dy = (f64::from(-vy) * scale) as f32;
         (dx != 0.0 || dy != 0.0, dx, dy)
@@ -529,7 +550,9 @@ fn stick_scroll(x: i16, y: i16) -> (bool, f32, f32) {
     )
 }
 
-/// Computes mouse move and high-res scroll deltas for both sticks on one 10 ms tick.
+/// Computes mouse move and high-res scroll deltas for both sticks on one 10 ms tick. `lines` as in
+/// [`mouse_picture_speed`]; scrolling is the same at every size.
+#[allow(clippy::too_many_arguments)]
 pub fn mouse_tick_step(
     lx: i16,
     ly: i16,
@@ -538,10 +561,12 @@ pub fn mouse_tick_step(
     scroll_stick: ScrollStick,
     fixed_step: i32,
     sensitivity_percent: i32,
+    lines: i32,
 ) -> MouseTickPlan {
     match scroll_stick {
         ScrollStick::Right => {
-            let (has_move1, move1_x, move1_y) = stick_move(lx, ly, fixed_step, sensitivity_percent);
+            let (has_move1, move1_x, move1_y) =
+                stick_move(lx, ly, fixed_step, sensitivity_percent, lines);
             let (has_scroll, scroll_v, scroll_h) = stick_scroll(rx, ry);
             MouseTickPlan {
                 has_move1,
@@ -554,7 +579,8 @@ pub fn mouse_tick_step(
             }
         }
         ScrollStick::Left => {
-            let (has_move1, move1_x, move1_y) = stick_move(rx, ry, fixed_step, sensitivity_percent);
+            let (has_move1, move1_x, move1_y) =
+                stick_move(rx, ry, fixed_step, sensitivity_percent, lines);
             let (has_scroll, scroll_v, scroll_h) = stick_scroll(lx, ly);
             MouseTickPlan {
                 has_move1,
@@ -567,8 +593,10 @@ pub fn mouse_tick_step(
             }
         }
         ScrollStick::None => {
-            let (has_move1, move1_x, move1_y) = stick_move(lx, ly, fixed_step, sensitivity_percent);
-            let (has_move2, move2_x, move2_y) = stick_move(rx, ry, fixed_step, sensitivity_percent);
+            let (has_move1, move1_x, move1_y) =
+                stick_move(lx, ly, fixed_step, sensitivity_percent, lines);
+            let (has_move2, move2_x, move2_y) =
+                stick_move(rx, ry, fixed_step, sensitivity_percent, lines);
             MouseTickPlan {
                 has_move1,
                 move1_x,

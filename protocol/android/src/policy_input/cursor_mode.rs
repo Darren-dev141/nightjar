@@ -296,6 +296,21 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_cursorMo
     CURSOR_MODE_SLAB.with(handle, |m| packed(m)).unwrap_or(0)
 }
 
+/// Whether a game holds the PC's cursor: hidden, locked or put back again and again.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_cursorModeHostHoldsCursor(
+    _: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    now_ms: jlong,
+) -> jboolean {
+    jbool(
+        CURSOR_MODE_SLAB
+            .with(handle, |m| m.host_holds_cursor(now(now_ms)))
+            .unwrap_or(false),
+    )
+}
+
 /// When `cursorModeUpdate` must run again without input, or -1.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_cursorModeNextUpdate(

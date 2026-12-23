@@ -9,6 +9,7 @@ use nightjar_core::input::{
 use nightjar_policy::controller::state_machine::{
     MOUSE_EMULATION_REPORT_PERIOD_MS, ScrollStick, mouse_tick_step,
 };
+use nightjar_policy::stick_pointer::StickPointer;
 
 use crate::config::AnalogScrolling;
 use crate::gamepad::Report;
@@ -79,6 +80,18 @@ fn dt_compensation(last_tick: Option<Instant>, now: Instant) -> f32 {
         return nominal_ratio;
     }
     (elapsed_ns / POLICY_PERIOD.as_nanos() as f32).clamp(0.1, 5.0)
+}
+
+/// The settings and the picture a tick goes by.
+#[derive(Clone, Copy, Debug)]
+pub struct TickRules {
+    pub scrolling: AnalogScrolling,
+    pub precision: bool,
+    /// 0 is the default speed.
+    pub sensitivity_percent: u32,
+    /// The picture's shorter side; 0 while a game holds the PC's cursor
+    /// (`nightjar_policy::controller::state_machine::mouse_picture_speed`).
+    pub lines: i32,
 }
 
 #[derive(Default)]
@@ -218,12 +231,13 @@ impl Mouse {
         })
     }
 
+    /// With `pointer` the stick moves this device's pointer and its position goes to the PC, else
+    /// a relative move does.
     pub fn tick(
         &mut self,
         report: Report,
-        scrolling: AnalogScrolling,
-        precision: bool,
-        sensitivity_percent: u32,
+        rules: TickRules,
+        mut pointer: Option<&mut StickPointer>,
         now: Instant,
         queue: &mut InputQueue,
     ) {
@@ -236,20 +250,20 @@ impl Mouse {
         }
         let dt_scale = dt_compensation(self.last_tick, now);
         self.last_tick = Some(now);
-        let scroll_stick = match scrolling {
+        let scroll_stick = match rules.scrolling {
             AnalogScrolling::Right => ScrollStick::Right,
             AnalogScrolling::Left => ScrollStick::Left,
             AnalogScrolling::Off => ScrollStick::None,
         };
-        let fixed_step = if precision && self.buttons & button::X != 0 {
+        let fixed_step = if rules.precision && self.buttons & button::X != 0 {
             i32::from(self.step.max(1))
         } else {
             0
         };
-        let sensitivity = if sensitivity_percent == 0 {
+        let sensitivity = if rules.sensitivity_percent == 0 {
             100
         } else {
-            sensitivity_percent as i32
+            rules.sensitivity_percent as i32
         };
         let plan = mouse_tick_step(
             report.ls.0,
@@ -259,17 +273,25 @@ impl Mouse {
             scroll_stick,
             fixed_step,
             sensitivity,
+            rules.lines,
         );
-        if plan.has_move1 {
-            let dx = self.move_accum_x.scale(plan.move1_x, dt_scale);
-            let dy = self.move_accum_y.scale(plan.move1_y, dt_scale);
-            if dx != 0 || dy != 0 {
-                let _ = queue.send_mouse_move(dx, dy);
+        for (x, y) in [
+            plan.has_move1.then_some((plan.move1_x, plan.move1_y)),
+            plan.has_move2.then_some((plan.move2_x, plan.move2_y)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Some(pointer) = pointer.as_deref_mut() {
+                if let Some(at) = pointer.step(x * dt_scale, y * dt_scale)
+                    && queue.send_mouse_position(at.0, at.1, at.2, at.3).is_ok()
+                {
+                    pointer.note_sent(at);
+                }
+                continue;
             }
-        }
-        if plan.has_move2 {
-            let dx = self.move_accum_x.scale(plan.move2_x, dt_scale);
-            let dy = self.move_accum_y.scale(plan.move2_y, dt_scale);
+            let dx = self.move_accum_x.scale(x, dt_scale);
+            let dy = self.move_accum_y.scale(y, dt_scale);
             if dx != 0 || dy != 0 {
                 let _ = queue.send_mouse_move(dx, dy);
             }
@@ -535,6 +557,12 @@ mod tests {
 
     #[test]
     fn stick_response_cadence_and_precision_steps_match_android() {
+        let at = |sensitivity_percent, lines| TickRules {
+            scrolling: AnalogScrolling::Right,
+            precision: false,
+            sensitivity_percent,
+            lines,
+        };
         fn decode_moves(queue: &mut InputQueue, now: Instant) -> Vec<(i16, i16)> {
             let mut packets = Vec::new();
             queue.drain(now, false, &mut packets);
@@ -583,9 +611,8 @@ mod tests {
                         ls: stick,
                         ..Default::default()
                     },
-                    AnalogScrolling::Right,
-                    false,
-                    sensitivity,
+                    at(sensitivity, 0),
+                    None,
                     t,
                     &mut queue,
                 );
@@ -615,9 +642,8 @@ mod tests {
                     ls: (7000, 0),
                     ..Default::default()
                 },
-                AnalogScrolling::Right,
-                false,
-                100,
+                at(100, 0),
+                None,
                 t,
                 &mut slow_q,
             );
@@ -657,9 +683,8 @@ mod tests {
                 ls: (32766, 0),
                 ..Default::default()
             },
-            AnalogScrolling::Right,
-            false,
-            100,
+            at(100, 0),
+            None,
             now,
             &mut queue,
         );
@@ -673,9 +698,8 @@ mod tests {
                 ls: (32766, 0),
                 ..Default::default()
             },
-            AnalogScrolling::Right,
-            false,
-            100,
+            at(100, 0),
+            None,
             now + Duration::from_millis(3),
             &mut queue,
         );
@@ -686,9 +710,8 @@ mod tests {
                 ls: (32766, 0),
                 ..Default::default()
             },
-            AnalogScrolling::Right,
-            false,
-            100,
+            at(100, 0),
+            None,
             after_4,
             &mut queue,
         );
@@ -708,9 +731,8 @@ mod tests {
                 ls: (32766, 0),
                 ..Default::default()
             },
-            AnalogScrolling::Right,
-            false,
-            100,
+            at(100, 0),
+            None,
             now,
             &mut dt_q,
         );
@@ -720,9 +742,8 @@ mod tests {
                 ls: (32766, 0),
                 ..Default::default()
             },
-            AnalogScrolling::Right,
-            false,
-            100,
+            at(100, 0),
+            None,
             now + Duration::from_millis(8),
             &mut dt_q,
         );

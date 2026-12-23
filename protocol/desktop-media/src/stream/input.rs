@@ -243,6 +243,7 @@ impl Streaming {
                 && !self.plan.mic_only
                 && (pads_focused || self.settings.background_controllers),
             pads_local_actions: local_controller_action_allowed(pads_focused),
+            stick_points: self.stick_may_point(),
         }
     }
 
@@ -256,14 +257,15 @@ impl Streaming {
             || self.radial_wheel_visible
             || self.floating_button_enabled()
             || self.lens_reads_texture();
-        let auto_acts = self.mouse_auto.as_ref().is_some_and(|auto| {
-            auto.warp_echo.is_some() || auto.policy.awaiting_relative(recovery::now_ms())
-        });
+        let auto_acts = self
+            .mouse_auto
+            .as_ref()
+            .is_some_and(|auto| auto.policy.awaiting_relative(recovery::now_ms()));
         // iOS reads clicks for its text fields as well.
         if cfg!(target_os = "ios")
             || ours_under_it
             || auto_acts
-            || !self.direct_motion.sc26_pending_warps().is_empty()
+            || self.direct_motion.pending_warps().expected(Instant::now())
         {
             return None;
         }
@@ -476,10 +478,6 @@ impl Streaming {
                         return;
                     }
                     if self.absolute {
-                        // Automatic mouse mode: a warp's own motion is never sent.
-                        if self.drop_warp_echo(m.x, m.y) {
-                            return;
-                        }
                         self.direct_motion.note_human_motion();
                         // The PC hid, locked or keeps re-centring its cursor: relative input
                         // starts before this motion goes, and it goes as relative motion, with
@@ -1190,8 +1188,12 @@ impl Streaming {
         let queued = self
             .session
             .input(|q| q.send_mouse_position(rx, ry, sw, sh).is_ok());
-        if let Some(auto) = self.mouse_auto.as_mut().filter(|_| queued) {
-            let (x_norm, y_norm) = mouse_mode::sent_norm(sent);
+        if !queued {
+            return;
+        }
+        let (x_norm, y_norm) = mouse_mode::sent_norm(sent);
+        self.direct_motion.stick_goes_on_from((x_norm, y_norm));
+        if let Some(auto) = self.mouse_auto.as_mut() {
             auto.policy.note_sent(x_norm, y_norm);
         }
     }

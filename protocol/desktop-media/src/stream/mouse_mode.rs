@@ -119,14 +119,6 @@ pub(super) fn sent_norm(sent: (i16, i16, i16, i16)) -> (u16, u16) {
     )
 }
 
-/// How close a motion event lands to a warp's target to be that warp's own, in window units.
-const WARP_ECHO_UNITS: f32 = 1.5;
-
-/// Whether a motion event at `at` is the one a warp to `target` makes (window units).
-pub(super) fn is_warp_echo(target: (f32, f32), at: (f32, f32)) -> bool {
-    (at.0 - target.0).abs() <= WARP_ECHO_UNITS && (at.1 - target.1).abs() <= WARP_ECHO_UNITS
-}
-
 /// Where the picture is in the window, for mapping the pointer to the PC's positions and back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct PointerMap {
@@ -229,6 +221,27 @@ impl PointerMap {
         (x.round().clamp(left, right), y.round().clamp(top, bottom))
     }
 
+    /// Where a stick puts the local pointer for a normalized position: like [`Self::window_point`],
+    /// but in whole render pixels, so a slow stick moves it as finely as the display shows.
+    pub fn stick_point(&self, norm: (u16, u16)) -> (f32, f32) {
+        let density = self.density();
+        let (x, y) = self.unrounded(norm);
+        let (left, top, right, bottom) = self.visible();
+        // The last render pixel of the last whole window unit.
+        let last = |unit: f32| unit + (1.0 - 1.0 / density).max(0.0);
+        let pixel = |at: f32| (at * density).round() / density;
+        (
+            pixel(x).clamp(left, last(right)),
+            pixel(y).clamp(top, last(bottom)),
+        )
+    }
+
+    /// The local pointer at window point `(x, y)` normalized like the PC's, moved into the picture
+    /// where it is over its bars.
+    pub fn nearest(&self, x: f32, y: f32) -> (u16, u16) {
+        sent_norm(self.reference(x, y))
+    }
+
     /// The PC's clip (normalized, inclusive) as a window rectangle `(x, y, w, h)` in whole window
     /// units, kept inside the visible picture.
     pub fn confinement(&self, clip: [u16; 4]) -> (i32, i32, i32, i32) {
@@ -291,9 +304,11 @@ pub(super) struct AutoMouse {
     /// States from the PC not applied yet: `Streaming::follow_mouse` applies them, in order, with
     /// the window at hand, once a pass right after the notices.
     pub pending: Vec<CursorState>,
-    /// Where the last warp put the pointer, in window units: the motion event it makes is
-    /// dropped, never sent. Only the next motion event can be it.
-    pub warp_echo: Option<(f32, f32)>,
+    /// When a controller's stick last took over the pointer (`recovery::now_ms`).
+    pub stick_since: u64,
+    /// The PC keeps putting its visible cursor back while a stick moves it (a game that turns its
+    /// view with it): the stick sends relative moves until the PC hides its cursor.
+    pub recentred: bool,
     /// The confinement set on the window, `(x, y, w, h)` in window units; None for none.
     pub confined: Option<(i32, i32, i32, i32)>,
     /// What kept the automatic request off when it was last asked, for the overlay.
@@ -317,7 +332,8 @@ impl AutoMouse {
             policy,
             picture,
             pending: Vec::new(),
-            warp_echo: None,
+            stick_since: 0,
+            recentred: false,
             confined: None,
             blocked: None,
             resume: None,
@@ -331,6 +347,27 @@ impl AutoMouse {
             self.pending.remove(0);
         }
         self.pending.push(state);
+    }
+
+    /// After the PC's states of a pass: whether a game keeps putting its visible cursor back.
+    /// Relative moves tell nothing about that (`on_controller_mouse_state`), so it holds until
+    /// the cursor is hidden, input is relative or the controller mouse is off. Otherwise the
+    /// stick would take the pointer and lose it again in turn.
+    pub fn note_recentring(&mut self, now: u64, controller_mouse: bool) {
+        self.recentred = controller_mouse
+            && self.policy.draws_local_cursor()
+            && (self.recentred || self.policy.host_recentres(now));
+    }
+
+    /// Whether a stick may move the local cursor: this device draws the PC's as its own, and no
+    /// game holds it.
+    pub fn stick_may_point(&self, now: u64) -> bool {
+        self.policy.draws_local_cursor() && !self.pc_holds_cursor(now)
+    }
+
+    /// Whether a game holds the PC's cursor: hidden, locked or put back again and again.
+    pub fn pc_holds_cursor(&self, now: u64) -> bool {
+        self.recentred || self.policy.host_holds_cursor(now)
     }
 
     /// The motion to send once the click or wheel turn stamped `at` has gone: what was queued
@@ -348,13 +385,6 @@ impl AutoMouse {
             total.1 += dy;
         }
         sum
-    }
-
-    /// The next motion event: true when it is the last warp's own.
-    pub fn take_warp_echo(&mut self, at: (f32, f32)) -> bool {
-        self.warp_echo
-            .take()
-            .is_some_and(|target| is_warp_echo(target, at))
     }
 }
 

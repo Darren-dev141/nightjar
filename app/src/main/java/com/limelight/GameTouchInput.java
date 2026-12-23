@@ -273,6 +273,12 @@ final class GameTouchInput {
         if (game.trackpadPointer != null) game.trackpadPointer.noteOtherPointer();
     }
 
+    /** UI thread: the picture's shorter side, or 0 while a game holds the PC's cursor. */
+    int controllerMouseLines() {
+        if (game.trackpadPointer != null && game.trackpadPointer.hostHoldsCursor()) return 0;
+        return Math.min(game.prefConfig.width, game.prefConfig.height);
+    }
+
     /** UI thread: the PC's cursor state for automatic mouse mode (MoonBridge.bridgeClCursorState). */
     void onCursorState(int flags, int xNorm, int yNorm, int clipLeft, int clipTop, int clipRight, int clipBottom) {
         if (game.automaticMouse == null || game.trackpadPointer == null) return;

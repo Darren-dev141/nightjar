@@ -13,9 +13,9 @@ final class ControllerMouseTick {
     private ControllerMouseTick() {}
 
     static int compute(short lx, short ly, short rx, short ry,
-                       int scrollStickMode, int fixedStep, int sensitivityPercent, float[] out) {
+                       int scrollStickMode, int fixedStep, int sensitivityPercent, int lines, float[] out) {
         return NightjarInputJni.mouseTickStepFloat(
-                lx, ly, rx, ry, scrollStickMode, fixedStep, sensitivityPercent, out);
+                lx, ly, rx, ry, scrollStickMode, fixedStep, sensitivityPercent, lines, out);
     }
 
     static float dtCompensation(long lastTickNs, long nowNs, int nominalPeriodMs) {

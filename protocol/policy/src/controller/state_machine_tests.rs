@@ -299,7 +299,7 @@ fn mouse_packet_and_tick_steps_match_java_semantics() {
     );
     assert_eq!(clamp_mouse_sensitivity_percent(135), 135);
 
-    let t_right = mouse_tick_step(0x7FFE, 0, 0, -0x7FFE, ScrollStick::Right, 0, 100);
+    let t_right = mouse_tick_step(0x7FFE, 0, 0, -0x7FFE, ScrollStick::Right, 0, 100, 0);
     assert!(t_right.has_move1 && !t_right.has_move2 && t_right.has_scroll);
     assert!((t_right.move1_x - 12.8).abs() < 1e-4);
     assert_eq!(t_right.move1_y, 0.0);
@@ -307,20 +307,46 @@ fn mouse_packet_and_tick_steps_match_java_semantics() {
     assert_eq!(t_right.scroll_h, 0.0);
 
     // Sub-pixel pointer motion keeps fractional delta (< 1 px), while scroll preserves the 1 px gate.
-    let t_subpixel = mouse_tick_step(0x1800, 0, 0, 0x1800, ScrollStick::Right, 0, 100);
+    let t_subpixel = mouse_tick_step(0x1800, 0, 0, 0x1800, ScrollStick::Right, 0, 100, 0);
     assert!(t_subpixel.has_move1);
     assert!(t_subpixel.move1_x > 0.0 && t_subpixel.move1_x < 1.0);
     assert!(!t_subpixel.has_scroll);
 
     // Sensitivity scales pointer motion (including fixed-step) and leaves scroll untouched.
-    let t_scaled = mouse_tick_step(0x7FFE, 0, 0, -0x7FFE, ScrollStick::Right, 0, 50);
+    let t_scaled = mouse_tick_step(0x7FFE, 0, 0, -0x7FFE, ScrollStick::Right, 0, 50, 0);
     assert!((t_scaled.move1_x - 6.4).abs() < 1e-4);
     assert!((t_scaled.scroll_v + 12.8).abs() < 1e-4);
 
-    let t_fixed = mouse_tick_step(0x7FFE, 0x7FFE, 0, 0, ScrollStick::None, 16, 150);
+    let t_fixed = mouse_tick_step(0x7FFE, 0x7FFE, 0, 0, ScrollStick::None, 16, 150, 0);
     assert!(t_fixed.has_move1);
     assert!((t_fixed.move1_x - 4.8).abs() < 1e-4);
     assert!((t_fixed.move1_y + 4.8).abs() < 1e-4);
+
+    // The pointer crosses a picture of any size in the same time; scrolling and fixed steps stay.
+    let at = |fixed_step, lines| {
+        mouse_tick_step(
+            0x7FFE,
+            0,
+            0,
+            -0x7FFE,
+            ScrollStick::Right,
+            fixed_step,
+            100,
+            lines,
+        )
+    };
+    for (lines, speed) in [
+        (0, 12.8),
+        (1080, 12.8),
+        (720, 8.5333),
+        (1440, 17.0667),
+        (2160, 25.6),
+        (99_999, 51.2),
+    ] {
+        assert!((at(0, lines).move1_x - speed).abs() < 1e-3, "{lines}");
+        assert_eq!(at(0, lines).scroll_v, t_right.scroll_v, "{lines}");
+        assert_eq!(at(16, lines), at(16, 0), "{lines}");
+    }
 
     assert!(mouse_silenced(false, false));
     assert!(!mouse_silenced(false, true));

@@ -368,6 +368,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_mouseTic
     scroll_stick_mode: jint,
     fixed_step: jint,
     sensitivity_percent: jint,
+    lines: jint,
     out: JFloatArray,
 ) -> jint {
     let plan = mouse_tick_step(
@@ -378,6 +379,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarInputJni_mouseTic
         ScrollStick::from_i32(scroll_stick_mode),
         fixed_step,
         sensitivity_percent,
+        lines,
     );
     write_floats(
         &mut env,
@@ -401,30 +403,35 @@ mod tests {
     #[test]
     fn mouse_tick_step_float_handles_subpixel_moves_sensitivity_and_scroll() {
         // Sub-pixel deflection returns non-zero fractional delta instead of zeroing out.
-        let slow = mouse_tick_step(2000, 0, 0, 0, ScrollStick::None, 0, 100);
+        let slow = mouse_tick_step(2000, 0, 0, 0, ScrollStick::None, 0, 100, 0);
         assert!(slow.has_move1);
         assert!(slow.move1_x > 0.0 && slow.move1_x < 1.0);
         assert_eq!(slow.move1_y, 0.0);
         assert_eq!(mouse_tick_flags(slow), 1);
 
         // Clamped sensitivity scales movement without affecting scroll.
-        let clamped_low = mouse_tick_step(0x7FFE, 0, 0, 0x7FFE, ScrollStick::Right, 0, 1);
-        let at_25 = mouse_tick_step(0x7FFE, 0, 0, 0x7FFE, ScrollStick::Right, 0, 25);
+        let clamped_low = mouse_tick_step(0x7FFE, 0, 0, 0x7FFE, ScrollStick::Right, 0, 1, 0);
+        let at_25 = mouse_tick_step(0x7FFE, 0, 0, 0x7FFE, ScrollStick::Right, 0, 25, 0);
         assert_eq!(clamped_low, at_25);
-        let at_200 = mouse_tick_step(0x7FFE, 0, 0, 0x7FFE, ScrollStick::Right, 0, 500);
+        let at_200 = mouse_tick_step(0x7FFE, 0, 0, 0x7FFE, ScrollStick::Right, 0, 500, 0);
         assert!((at_200.move1_x - at_25.move1_x * 8.0).abs() < 1e-4);
         assert!(at_200.has_scroll && at_25.has_scroll);
         assert_eq!(at_200.scroll_v, at_25.scroll_v);
         assert_eq!(mouse_tick_flags(at_200), 1 | 4);
 
+        // Twice as many lines, twice the way; none (a game holds the cursor) is the base speed.
+        let at_4k = mouse_tick_step(0x7FFE, 0, 0, 0x7FFE, ScrollStick::Right, 0, 25, 2160);
+        assert!((at_4k.move1_x - at_25.move1_x * 2.0).abs() < 1e-4);
+        assert_eq!(at_4k.scroll_v, at_25.scroll_v);
+
         // Scroll keeps mag < 1.0 gate even when movement is sub-pixel active.
-        let gated_scroll = mouse_tick_step(0, 0, 2000, 0, ScrollStick::Right, 0, 100);
+        let gated_scroll = mouse_tick_step(0, 0, 2000, 0, ScrollStick::Right, 0, 100, 0);
         assert!(!gated_scroll.has_scroll);
         assert_eq!(gated_scroll.scroll_v, 0.0);
         assert_eq!(gated_scroll.scroll_h, 0.0);
 
         // Fixed step scales by 0.2 * sensitivity and tracks negative Y sign.
-        let fixed = mouse_tick_step(0x7FFE, -0x7FFE, 0, 0, ScrollStick::None, 20, 150);
+        let fixed = mouse_tick_step(0x7FFE, -0x7FFE, 0, 0, ScrollStick::None, 20, 150, 0);
         assert!(fixed.has_move1);
         assert!((fixed.move1_x - 6.0).abs() < 1e-4);
         assert!((fixed.move1_y - 6.0).abs() < 1e-4);

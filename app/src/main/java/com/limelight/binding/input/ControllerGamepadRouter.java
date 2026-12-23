@@ -829,6 +829,7 @@ final class ControllerGamepadRouter {
         int flags = ControllerMouseTick.compute(
                 context.leftStickX, context.leftStickY, context.rightStickX, context.rightStickY,
                 scrollStickMode, fixedStep, handler.prefConfig.mouseEmulationSensitivity,
+                handler.gestures != null ? handler.gestures.controllerMouseLines() : 0,
                 context.mouseTickFloatOut);
         if ((flags & 1) != 0) {
             short dx;

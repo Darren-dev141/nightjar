@@ -89,6 +89,8 @@ pub struct Gamepads {
     analog_scrolling: crate::config::AnalogScrolling,
     mouse_fixed_step: bool,
     mouse_emulation_sensitivity: u32,
+    /// The picture's lines the controller mouse's speed goes by ([`Self::set_mouse_lines`]).
+    mouse_lines: i32,
     touchpad_as_mouse: bool,
     disable_rumble: bool,
     rumble_feel: nightjar_policy::rumble::RumbleFeel,

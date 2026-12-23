@@ -499,17 +499,52 @@ impl AutomaticMouse {
         local: Option<(u16, u16)>,
         tolerance: (u16, u16),
     ) -> Option<(u16, u16)> {
+        let follow = self.on_sent_positions_state(now_ms, state, local, tolerance, true);
+        if follow.is_some() {
+            // The local cursor goes where the host put its own: what it sent before is behind.
+            self.echoes.clear();
+        }
+        follow
+    }
+
+    /// Variant of [`Self::on_state`] while a stick moves the local cursor (`stick_pointer`), at
+    /// `local`. A held stick goes on sending while the host's own move is on its way here, so the
+    /// positions sent before it stay known: forgotten, each one's report would look like another
+    /// move of the host's and pull the cursor back and forth for as long as the stick is held.
+    /// `settled` is false while relative moves sent just before may still arrive: the host's
+    /// cursor walking on by them is no re-centring.
+    pub fn on_stick_state(
+        &mut self,
+        now_ms: u64,
+        state: HostState,
+        local: (u16, u16),
+        tolerance: (u16, u16),
+        settled: bool,
+    ) -> Option<(u16, u16)> {
+        self.on_sent_positions_state(now_ms, state, Some(local), tolerance, settled)
+    }
+
+    fn on_sent_positions_state(
+        &mut self,
+        now_ms: u64,
+        state: HostState,
+        local: Option<(u16, u16)>,
+        tolerance: (u16, u16),
+        may_recentre: bool,
+    ) -> Option<(u16, u16)> {
         self.state = Some(state);
         self.apply_state();
         let mut follow = None;
         if state.visible && !state.composited {
             let position = (state.x_norm, state.y_norm);
             if self.echoes.classify(position, local, tolerance) == Classified::HostMove {
-                self.policy.note_host_position(
-                    now_ms,
-                    to_pixels(state.x_norm, self.picture.0),
-                    to_pixels(state.y_norm, self.picture.1),
-                );
+                if may_recentre {
+                    self.policy.note_host_position(
+                        now_ms,
+                        to_pixels(state.x_norm, self.picture.0),
+                        to_pixels(state.y_norm, self.picture.1),
+                    );
+                }
                 // Not while a switch to relative is pending: the warp's own motion would be
                 // the first motion, sending the warp distance to the game. Nor on the first
                 // state (still Fallback here): there is no absolute input to follow yet.
@@ -519,12 +554,7 @@ impl AutomaticMouse {
             }
         }
         self.update(now_ms);
-        let follow = follow.filter(|_| self.decision.mode == Mode::Absolute);
-        if follow.is_some() {
-            // The local cursor goes where the host put its own: what it sent before is behind.
-            self.echoes.clear();
-        }
-        follow
+        follow.filter(|_| self.decision.mode == Mode::Absolute)
     }
 
     /// Variant of [`Self::on_state`] while controller mouse emulation is driving the host cursor:
@@ -659,6 +689,17 @@ impl AutomaticMouse {
 
     pub fn host_wants_relative(&self, now_ms: u64) -> bool {
         self.policy.host_wants_relative(now_ms)
+    }
+
+    /// A game holds the host's cursor, hidden, locked or put back again and again, so that what
+    /// moves it turns a view. Unknown (no state yet) is no.
+    pub fn host_holds_cursor(&self, now_ms: u64) -> bool {
+        self.state.is_some() && self.policy.host_wants_relative(now_ms)
+    }
+
+    /// The host keeps putting its visible cursor back on one spot.
+    pub fn host_recentres(&self, now_ms: u64) -> bool {
+        self.draws_local_cursor() && self.policy.recentring(now_ms).is_some()
     }
 
     /// Where the local cursor goes on a return to absolute input: the newest state's position.

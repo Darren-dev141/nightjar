@@ -91,6 +91,18 @@ public class TrackpadPointerAutomaticMouseTest {
         return TrackpadPointer.toPixels(norm, extent);
     }
 
+    /** What the controller mouse's speed goes by: a pointer over a picture, or a view that a game turns. */
+    @Test
+    public void aGameHoldsTheCursorItHides() {
+        assertFalse("nothing known yet", pointer.hostHoldsCursor());
+        state(VISIBLE, 32768, 16384);
+        assertFalse(pointer.hostHoldsCursor());
+        state(0, 32768, 16384);
+        assertTrue(pointer.hostHoldsCursor());
+        state(VISIBLE, 32768, 16384);
+        assertFalse(pointer.hostHoldsCursor());
+    }
+
     @Test
     public void capturedUntilTheFirstStateThenADesktopPointerWhereThePcHasItsCursor() {
         assertTrue(pointer.isMouseLocalCursor());

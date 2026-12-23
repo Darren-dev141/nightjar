@@ -12,6 +12,11 @@
 use super::mouse_mode::{self, AutoMouse, Blocked, MouseLine, PointerMap, Queued, QueuedMotion};
 use super::*;
 use nightjar_policy::cursor_mode::{Decision, Mode, echo_tolerance};
+use nightjar_policy::stick_pointer::StickPointer;
+
+/// How long relative moves sent just before a stick's pointer started may still be on their way:
+/// the PC's cursor walking on by them is no game putting it back.
+const STICK_SETTLES_MS: u64 = 250;
 
 impl Streaming {
     /// Automatic mouse mode for this stream, with its setting on and a PC that reports its
@@ -121,9 +126,15 @@ impl Streaming {
 
     /// Once a pass, right after the notices: asks again when the picture's path changed what can
     /// run (video planes engaging), applies the PC's states in order, follows a move the PC made
-    /// itself, and lets the recentring window run out.
+    /// itself, lets the recentring window run out, and keeps a controller's stick on the pointer.
     pub fn follow_mouse(&mut self, window: *mut SDL_Window) {
         self.note_filter_positions();
+        self.follow_states(window);
+        self.seat_stick(window);
+        self.follow_stick(window);
+    }
+
+    fn follow_states(&mut self, window: *mut SDL_Window) {
         if self.mouse_auto.is_none() {
             if self.settings.pointer_region_lock || self.confined_rect.is_some() {
                 self.sync_confinement(window);
@@ -149,7 +160,13 @@ impl Streaming {
             return;
         }
         let map = self.pointer_map(window, renderer);
-        let mut local = self.local_pointer(window, &map);
+        // While a stick moves the pointer it knows best where that is: SDL still hears of the
+        // places it was moved to before.
+        let stick = self
+            .stick_may_point()
+            .then(|| self.direct_motion.stick().as_ref().map(StickPointer::at))
+            .flatten();
+        let mut local = stick.or_else(|| self.local_pointer(window, &map));
         let over_picture = local.is_some();
         let now = recovery::now_ms();
         // A press the input filter sent during the present is held already, though its event
@@ -173,7 +190,15 @@ impl Streaming {
         let mut follow = None;
         let mut redraw = false;
         for state in std::mem::take(&mut auto.pending) {
-            let target = if controller_mouse {
+            let target = if let Some(at) = local.filter(|_| stick.is_some()) {
+                auto.policy.on_stick_state(
+                    now,
+                    mouse_mode::host_state(&state),
+                    at,
+                    tolerance,
+                    now.saturating_sub(auto.stick_since) >= STICK_SETTLES_MS,
+                )
+            } else if controller_mouse {
                 auto.policy.on_controller_mouse_state(
                     now,
                     mouse_mode::host_state(&state),
@@ -200,6 +225,7 @@ impl Streaming {
         {
             auto.policy.update(now);
         }
+        auto.note_recentring(now, controller_mouse);
         if redraw {
             self.needs_redraw = true;
         }
@@ -249,15 +275,132 @@ impl Streaming {
             return;
         }
         let (x, y) = self.pointer_map(window, renderer).window_point(target);
-        // SAFETY: a live window, in absolute input, on the main thread.
-        unsafe {
-            // Motion queued from before the PC moved would send its cursor back.
-            SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION.0);
-            // On Windows SDL moves the OS pointer and queues one motion event at the target.
-            SDL_WarpMouseInWindow(window, x, y);
+        // SAFETY: SDL's event queue, on the main thread. Motion queued from before the PC moved
+        // would send its cursor back.
+        unsafe { SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION.0) };
+        self.warp_pointer(window, x, y);
+        self.direct_motion.stick_goes_on_from(target);
+    }
+
+    /// Whether a controller's stick may move this device's pointer now: in absolute input, while
+    /// the PC's cursor is drawn here as that pointer. Otherwise (a game hides, locks or keeps
+    /// re-centring it, relative input, a PC that keeps its cursor in the video) the stick sends
+    /// relative moves and the pointer follows the PC's states.
+    pub(super) fn stick_may_point(&self) -> bool {
+        // The iPad's pointer cannot be moved by an app.
+        if cfg!(any(target_os = "ios", target_os = "tvos"))
+            || !self.absolute
+            || !self.captured
+            || !self.focused
+            || self.menu_visible
+            || self.curtain_down()
+        {
+            return false;
         }
-        if let Some(auto) = self.mouse_auto.as_mut() {
-            auto.warp_echo = Some((x, y));
+        match self.mouse_auto.as_ref().filter(|_| self.cursor.automatic) {
+            Some(auto) => auto.stick_may_point(recovery::now_ms()),
+            // Desktop pointer: hidden while the PC hides its own, or keeps it in the video.
+            // SAFETY: SDL's cursor state, on the main thread.
+            None => self.cursor.enabled && unsafe { SDL_CursorVisible() },
+        }
+    }
+
+    /// The picture's lines the controller mouse's speed goes by: its shorter side; 0 while a game
+    /// holds the PC's cursor, where the stick turns a view and not a pointer.
+    pub(super) fn mouse_lines(&self) -> i32 {
+        let held = match self.mouse_auto.as_ref().filter(|_| self.cursor.automatic) {
+            Some(auto) => auto.pc_holds_cursor(recovery::now_ms()),
+            None => self.cursor.host_position.is_some_and(|at| !at.visible),
+        };
+        if held {
+            return 0;
+        }
+        let (width, height) = self.picture_size((self.facts.width, self.facts.height));
+        width.min(height)
+    }
+
+    /// Gives a controller's stick the pointer while it may move it, where the pointer is, and
+    /// takes it back when it may not.
+    fn seat_stick(&mut self, window: *mut SDL_Window) {
+        if !self.controller_mouse_active || !self.stick_may_point() {
+            *self.direct_motion.stick() = None;
+            return;
+        }
+        // SAFETY: a live window; SDL's mouse state, on the main thread.
+        let (renderer, x, y, over) = unsafe {
+            let (mut x, mut y) = (0.0, 0.0);
+            SDL_GetMouseState(&mut x, &mut y);
+            let over = SDL_GetMouseFocus() == window;
+            (SDL_GetRenderer(window), x, y, over)
+        };
+        let map = (over && !renderer.is_null()).then(|| self.pointer_map(window, renderer));
+        let Some(map) = map.filter(|map| map.picture.0 > 0 && map.picture.1 > 0) else {
+            *self.direct_motion.stick() = None;
+            return;
+        };
+        let now = recovery::now_ms();
+        let clip = self
+            .mouse_auto
+            .as_ref()
+            .filter(|_| self.cursor.automatic)
+            .and_then(|auto| auto.policy.confinement(now));
+        let warping = self.direct_motion.pending_warps().expected(Instant::now());
+        let mut stick = self.direct_motion.stick();
+        let seated = match stick
+            .as_mut()
+            .filter(|stick| stick.picture() == map.picture)
+        {
+            Some(stick) => {
+                // Moved without the PC hearing of it (over something of ours): it goes on from
+                // where the player sees it.
+                let (at_x, at_y) = map.stick_point(stick.at());
+                let elsewhere =
+                    (at_x - x).abs().max((at_y - y).abs()) > direct_motion::WARP_ECHO_SLOP;
+                if elsewhere && !warping && !stick.has_moved() {
+                    stick.place(map.nearest(x, y));
+                }
+                true
+            }
+            None => false,
+        };
+        let stick = if seated {
+            stick.as_mut()
+        } else {
+            Some(stick.insert(StickPointer::new(map.picture, map.nearest(x, y))))
+        };
+        if let Some(stick) = stick {
+            stick.confine(clip);
+        }
+        if !seated && let Some(auto) = self.mouse_auto.as_mut() {
+            auto.stick_since = now;
+        }
+    }
+
+    /// Puts this device's pointer where a controller's stick moved it since the last call: once a
+    /// pass, and right after the ticks that follow the pass's wait.
+    pub fn follow_stick(&mut self, window: *mut SDL_Window) {
+        if !self.stick_may_point() {
+            return;
+        }
+        // The mouse moved too and its event is still to come: it decides where the pointer is.
+        // SAFETY: SDL's event queue and a live window, on the main thread.
+        let (mouse_moves, renderer) = unsafe {
+            (
+                SDL_HasEvent(SDL_EVENT_MOUSE_MOTION.0),
+                SDL_GetRenderer(window),
+            )
+        };
+        if mouse_moves || renderer.is_null() {
+            return;
+        }
+        let moved = self
+            .direct_motion
+            .stick()
+            .as_mut()
+            .and_then(StickPointer::take_moved);
+        if let Some(at) = moved {
+            let (x, y) = self.pointer_map(window, renderer).stick_point(at);
+            self.warp_pointer(window, x, y);
         }
     }
 
@@ -281,23 +424,26 @@ impl Streaming {
         self.absolute = true;
         // Shown or hidden before relative mode ends, so it never flashes the wrong one.
         self.sync_automatic_cursor();
+        // SDL puts the OS pointer at its position, then flushes the motion queued meanwhile.
         // SAFETY: a live window on the main thread.
-        unsafe {
-            if let Some((x, y)) = target {
-                // Still relative: this only moves SDL's own position, with no event.
-                SDL_WarpMouseInWindow(window, x, y);
-            }
-            // SDL puts the OS pointer at its position, then flushes the motion queued meanwhile.
-            if !SDL_SetWindowRelativeMouseMode(window, false) {
-                eprintln!(
-                    "nightjar: automatic mouse: could not leave relative mode: {}",
-                    crate::sdl::error()
-                );
-            }
+        let leave = || unsafe { SDL_SetWindowRelativeMouseMode(window, false) };
+        let left = match target {
+            // Still relative: the warp only moves SDL's own position, with no event. Windows may
+            // report the move once more: it is the warp's, not the player's.
+            Some((x, y)) => self.direct_motion.warp(x, y, || {
+                // SAFETY: as above.
+                unsafe { SDL_WarpMouseInWindow(window, x, y) };
+                leave()
+            }),
+            None => leave(),
+        };
+        if !left {
+            eprintln!(
+                "nightjar: automatic mouse: could not leave relative mode: {}",
+                crate::sdl::error()
+            );
         }
         if let Some(auto) = self.mouse_auto.as_mut() {
-            // Windows may still report that move once: it is the warp's, not the player's.
-            auto.warp_echo = target;
             auto.after_clicks.clear();
         }
     }
@@ -307,9 +453,8 @@ impl Streaming {
     /// the player locked Captured. The motion that switched goes out as relative motion.
     pub(super) fn enter_relative(&mut self, window: *mut SDL_Window, delta: Option<(f32, f32)>) {
         self.absolute = false;
-        if let Some(auto) = self.mouse_auto.as_mut() {
-            auto.warp_echo = None;
-        }
+        self.direct_motion.clear_pending_warps();
+        *self.direct_motion.stick() = None;
         self.sync_confinement(window);
         self.sync_automatic_cursor();
         // SAFETY: a live window on the main thread.
@@ -455,13 +600,6 @@ impl Streaming {
             .is_some_and(|auto| auto.policy.on_local_motion(recovery::now_ms()))
     }
 
-    /// The next motion event in absolute input: true when it is a warp's own, never sent.
-    pub(super) fn drop_warp_echo(&mut self, x: f32, y: f32) -> bool {
-        self.mouse_auto
-            .as_mut()
-            .is_some_and(|auto| auto.take_warp_echo((x, y)))
-    }
-
     /// After a button went to the PC: a return to absolute input waits until every button is up,
     /// so a camera drag never ends in a jump. Includes buttons the direct-input filter has already
     /// pressed during present even if dispatching an older queued release emptied `mouse_down`.
@@ -540,7 +678,8 @@ impl Streaming {
         let last = auto.policy.decision().mode;
         auto.policy.set_unavailable(recovery::now_ms());
         auto.pending.clear();
-        auto.warp_echo = None;
+        self.direct_motion.clear_pending_warps();
+        *self.direct_motion.stick() = None;
         auto.resume = mouse_mode::resume_mode(released, last);
         self.absolute =
             mouse_mode::effective(auto.policy.decision(), auto.policy.locked(), auto.resume).mode

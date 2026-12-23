@@ -176,6 +176,8 @@ To choose your own, open **Settings → Controller → Places on the wheel**. Se
 
 With **Controller mouse mode** enabled, hold **Start** to toggle it or choose **Mouse** if the wheel is on. By default the left stick moves the pointer, the right stick scrolls, **A** left-clicks and **B** right-clicks. **Stick for scrolling** can swap the sticks or make both move the pointer.
 
+The pointer's speed follows the stream's resolution, so it crosses a 4K picture in the same time as a 1080p one; **Controller mouse sensitivity** goes on top. While a game hides or locks the PC's cursor, the speed is the same at every resolution. On computers with **Automatic** or **Desktop pointer**, the stick moves the pointer on this device at once, as the mouse does, and doesn't wait for the PC.
+
 **Step-based controller mouse** (off by default) helps with small targets: while you hold **X**, each stick push moves the pointer a fixed number of pixels in the stick's direction instead of speeding up with the push. Press **Y** to double the step, 1, 2, 4 and so on up to 128 pixels, then back to 1; a short message shows the new step.
 
 ## Physical Back on a handheld

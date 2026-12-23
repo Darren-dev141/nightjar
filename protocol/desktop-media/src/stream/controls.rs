@@ -640,6 +640,9 @@ impl Streaming {
         self.focused = unsafe { SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0 };
         let on = on && self.takes_input() && !self.agent_approval_holds_cursor;
         self.captured = on;
+        if !on {
+            *self.direct_motion.stick() = None;
+        }
         // Automatic mouse mode: motion held for a click from before is stale now.
         if let Some(auto) = self.mouse_auto.as_mut() {
             auto.after_clicks.clear();
@@ -837,22 +840,25 @@ impl Streaming {
         self.direct_motion.trigger_panic_kill();
     }
 
-    /// Records a pending in-stream SC26 `SDL_WarpMouseInWindow` target in the shared
-    /// [`direct_motion::Sc26PendingWarps`] guard so delayed warp echoes are dropped before
-    /// reaching the remote PC — even after relative capture is restored (`nightjar#418`).
-    pub fn record_sc26_warp(&self, x: f32, y: f32) {
-        self.direct_motion.record_sc26_warp(x, y);
+    /// Moves this device's pointer to `(x, y)` in window units. The motion events that makes are
+    /// dropped before they reach the remote PC — even after relative capture is restored
+    /// (`nightjar#418`, [`direct_motion::PendingWarps`]).
+    pub fn warp_pointer(&self, window: *mut SDL_Window, x: f32, y: f32) {
+        self.direct_motion.warp(x, y, || {
+            // SAFETY: a live window, on the main thread.
+            unsafe { SDL_WarpMouseInWindow(window, x, y) }
+        });
     }
 
-    /// Consumes a matching pending SC26 warp echo on the main-loop path (shared with
+    /// Consumes a matching pending warp echo on the main-loop path (shared with
     /// `DirectMotion`'s event filter so whichever path sees the echo first consumes it once).
-    pub fn consume_sc26_warp_echo(&self, event: &SDL_Event) -> bool {
-        self.direct_motion.consume_sc26_warp_echo(event)
+    pub fn consume_warp_echo(&self, event: &SDL_Event) -> bool {
+        self.direct_motion.consume_warp_echo(event)
     }
 
-    /// Clears any pending in-stream SC26 warp-echo targets (called on stream begin/end).
-    pub fn clear_sc26_pending_warps(&self) {
-        self.direct_motion.clear_sc26_pending_warps();
+    /// Clears any pending in-stream warp-echo targets (called on stream begin/end).
+    pub fn clear_pending_warps(&self) {
+        self.direct_motion.clear_pending_warps();
     }
 
     /// Returns the active display geometry mapping logical window units to stream pixels.

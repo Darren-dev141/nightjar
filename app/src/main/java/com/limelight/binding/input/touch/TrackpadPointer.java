@@ -245,6 +245,11 @@ public final class TrackpadPointer {
         syncCursor();
     }
 
+    /** Whether a game holds the PC's cursor, as far as the PC says so: what moves it then turns a view. */
+    public boolean hostHoldsCursor() {
+        return automatic != null ? automatic.hostHoldsCursor(SystemClock.uptimeMillis()) : hostCursorHidden;
+    }
+
     /** A finger or a controller moves the PC's cursor beside the physical mouse (automatic mouse mode). */
     public void noteOtherPointer() {
         otherPointerUntilMs = SystemClock.uptimeMillis() + OTHER_POINTER_MS;

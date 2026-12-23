@@ -1,5 +1,5 @@
 //! Tests for the mouse mode's pure parts: the cursor request, the window and PC mapping both ways
-//! (letterboxed, on a 2x display), the echo of a warp, a lock taken before the PC's first state,
+//! (letterboxed, on a 2x display), what a stick may move, a lock taken before the PC's first state,
 //! the carried lock, the motion queued at the switch to relative input and the Mouse line.
 
 use super::*;
@@ -308,23 +308,71 @@ fn a_clip_maps_to_a_window_rect_inside_the_picture() {
     assert_eq!(hidpi.confinement([0, 0, 65535, 65535]), (0, 60, 1920, 1080));
 }
 
+/// A game that shows its cursor and keeps putting it back on one spot turns its view with it: the
+/// stick must not take the pointer, lose it and take it again. It has it once more after the game.
 #[test]
-fn only_the_motion_right_after_a_warp_can_be_its_own() {
+fn a_stick_leaves_a_cursor_that_a_game_keeps_putting_back() {
     let mut auto = AutoMouse::new((1920, 1080), None);
-    assert!(!auto.take_warp_echo((10.0, 10.0)), "no warp");
-    auto.warp_echo = Some((100.0, 200.0));
-    assert!(auto.take_warp_echo((100.4, 199.0)));
-    assert!(!auto.take_warp_echo((100.0, 200.0)), "taken once");
-    auto.warp_echo = Some((100.0, 200.0));
-    assert!(
-        !auto.take_warp_echo((140.0, 200.0)),
-        "the player moved first"
-    );
-    assert_eq!(
-        auto.warp_echo, None,
-        "and the warp's motion is no longer looked for"
-    );
-    assert!(is_warp_echo((0.0, 0.0), (1.5, -1.5)) && !is_warp_echo((0.0, 0.0), (1.6, 0.0)));
+    let at = |x_norm, visible| HostState {
+        visible,
+        x_norm,
+        y_norm: 32768,
+        ..Default::default()
+    };
+    auto.policy.on_state(0, at(32768, true), None, (100, 100));
+    auto.note_recentring(0, true);
+    assert!(auto.stick_may_point(0) && !auto.pc_holds_cursor(0));
+    for i in 0..3u16 {
+        let (now, local) = (100 + u64::from(i) * 20, (40000 + i * 1000, 32768));
+        let state = at(32768, true);
+        auto.policy
+            .on_stick_state(now, state, local, (100, 100), true);
+        auto.note_recentring(now, true);
+    }
+    assert!(!auto.stick_may_point(140) && auto.pc_holds_cursor(140));
+    // Relative moves from now on: nothing says it goes on, and the stick still stays away.
+    auto.policy.update(5000);
+    auto.note_recentring(5000, true);
+    assert!(!auto.stick_may_point(5000));
+    // The menu of the game hides that cursor and shows it: the stick may point again.
+    for (now, visible) in [(6000, false), (6100, true)] {
+        auto.policy
+            .on_controller_mouse_state(now, at(9000, visible), None, (100, 100), (10, 10));
+        auto.note_recentring(now, true);
+        assert_eq!(auto.stick_may_point(now), visible);
+    }
+}
+
+/// Relative moves that were on their way when the stick took the pointer move the PC's cursor on:
+/// no re-centring, however often the PC reports it.
+#[test]
+fn moves_still_on_their_way_are_no_recentring() {
+    let mut auto = AutoMouse::new((1920, 1080), None);
+    let state = HostState {
+        visible: true,
+        x_norm: 32768,
+        y_norm: 32768,
+        ..Default::default()
+    };
+    auto.policy.on_state(0, state, None, (100, 100));
+    for now in [10, 20, 30, 40] {
+        auto.policy
+            .on_stick_state(now, state, (50000, 32768), (100, 100), false);
+        auto.note_recentring(now, true);
+    }
+    assert!(auto.stick_may_point(40));
+}
+
+#[test]
+fn a_stick_puts_the_pointer_on_every_pixel_of_the_display() {
+    let map = letterboxed_hidpi();
+    let step = |norm| map.stick_point((norm, 32768)).0;
+    let points: std::collections::BTreeSet<_> =
+        (0..=65535).map(|norm| (step(norm) * 2.0) as i32).collect();
+    assert_eq!(points.len(), 3840, "every pixel at 200 %");
+    assert_eq!(map.stick_point((0, 0)), (0.0, 60.0));
+    assert_eq!(map.stick_point((65535, 65535)), (1919.5, 1139.5));
+    assert_eq!(map.nearest(5.0, 10.0).1, 0, "from the bar into the picture");
 }
 
 #[test]

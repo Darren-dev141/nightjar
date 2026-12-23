@@ -7,6 +7,7 @@ import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.ui.GameGestures;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -64,32 +65,32 @@ public class ControllerMouseEmulationTest {
         // Slight stick tilt (~0.35 of range -> x=1.4 -> curve 1.4^3=2.744 * 0.2 = 0.5488 px/tick < 1 px).
         short smallStickX = 11468;
         int flags100 = ControllerMouseTick.compute(smallStickX, (short) 0, (short) 0, (short) 0,
-                0, 0, 100, low);
+                0, 0, 100, 0, low);
         assertEquals("small non-zero move below 1 px is NOT gated out", 1, flags100);
         assertTrue("expected sub-pixel fractional delta in (0, 1): " + low[0], low[0] > 0.0f && low[0] < 1.0f);
 
         float[] dbl = new float[6];
-        ControllerMouseTick.compute(smallStickX, (short) 0, (short) 0, (short) 0, 0, 0, 200, dbl);
+        ControllerMouseTick.compute(smallStickX, (short) 0, (short) 0, (short) 0, 0, 0, 200, 0, dbl);
         assertEquals(low[0] * 2.0f, dbl[0], 0.01f);
 
         float[] quarter = new float[6];
-        ControllerMouseTick.compute(smallStickX, (short) 0, (short) 0, (short) 0, 0, 0, 25, quarter);
+        ControllerMouseTick.compute(smallStickX, (short) 0, (short) 0, (short) 0, 0, 0, 25, 0, quarter);
         assertEquals(low[0] * 0.25f, quarter[0], 0.01f);
 
         // Scroll stick keeps mag < 1.0 threshold (x=0.2 of full -> 0.8 -> mag 0.8 < 1.0 -> gated).
         float[] scrollOut = new float[6];
         short smallScroll = 6553;
         int smallScrollFlags = ControllerMouseTick.compute(
-                (short) 0, (short) 0, (short) 0, smallScroll, 1, 0, 200, scrollOut);
+                (short) 0, (short) 0, (short) 0, smallScroll, 1, 0, 200, 0, scrollOut);
         assertEquals("scroll below mag 1.0 remains gated even at 200% mouse sensitivity", 0, smallScrollFlags);
 
         // Scroll above threshold ignores mouse sensitivity.
         float[] scroll100 = new float[6];
         float[] scroll200 = new float[6];
         int sFlags = ControllerMouseTick.compute(
-                (short) 0, (short) 0, (short) 0, (short) 24576, 1, 0, 100, scroll100);
+                (short) 0, (short) 0, (short) 0, (short) 24576, 1, 0, 100, 0, scroll100);
         ControllerMouseTick.compute(
-                (short) 0, (short) 0, (short) 0, (short) 24576, 1, 0, 200, scroll200);
+                (short) 0, (short) 0, (short) 0, (short) 24576, 1, 0, 200, 0, scroll200);
         assertEquals(4, sFlags & 4);
         assertEquals(scroll100[4], scroll200[4], 0.001f);
         assertEquals(scroll100[5], scroll200[5], 0.001f);
@@ -158,6 +159,47 @@ public class ControllerMouseEmulationTest {
             handler.destroy();
             assertEquals(0L, context.mouseEmulationLastTickNs);
             assertEquals(0, context.mouseMoveAccumX.scale(0.4f, 1.0f));
+        }
+    }
+
+    /** The same stick crosses a 4K picture in the time it crosses a 1080p one, and turns a game's view as before. */
+    @Test
+    public void theSpeedFollowsThePicturesLinesUnlessAGameHoldsTheCursor() {
+        try (ActivityController<ControllerInputReleaseTest.MenuGame> activity =
+                     Robolectric.buildActivity(ControllerInputReleaseTest.MenuGame.class).create()) {
+            MouseRecordingConnection conn = new MouseRecordingConnection();
+            final int[] lines = { 1080 };
+            GameGestures picture = new GameGestures() {
+                @Override public void toggleKeyboard() {}
+                @Override public void onControllerMouseMove() {}
+                @Override public int controllerMouseLines() { return lines[0]; }
+            };
+            PreferenceConfiguration prefs = new PreferenceConfiguration();
+            prefs.mouseEmulation = true;
+            prefs.mouseEmulationSensitivity = 100;
+            ControllerHandler handler = new ControllerHandler(activity.get(), conn, picture, prefs);
+            try {
+                ControllerHandler.GenericControllerContext context =
+                        ReflectionHelpers.getField(handler, "defaultContext");
+                final long[] nowNs = { 1_000_000_000L };
+                handler.gamepad.setNanoClockForTest(() -> nowNs[0]);
+                context.toggleMouseEmulation();
+                context.leftStickX = 32766;
+                int[] wanted = { 1080, 128, 2160, 256, 720, 85, 0, 128 };
+                for (int i = 0; i < wanted.length; i += 2) {
+                    lines[0] = wanted[i];
+                    int before = conn.moves.size();
+                    for (int tick = 0; tick < 10; tick++) {
+                        nowNs[0] += 10_000_000L;
+                        context.mouseEmulationRunnable.run();
+                    }
+                    int moved = 0;
+                    for (int[] move : conn.moves.subList(before, conn.moves.size())) moved += move[0];
+                    assertEquals(lines[0] + " lines, 100 ms", wanted[i + 1], moved, 1);
+                }
+            } finally {
+                handler.destroy();
+            }
         }
     }
 

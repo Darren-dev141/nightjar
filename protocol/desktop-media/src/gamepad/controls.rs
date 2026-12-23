@@ -3,8 +3,10 @@
 use nightjar_core::input::InputQueue;
 use sdl3_sys::everything::*;
 
+use crate::controller_mouse::TickRules;
 use crate::gamepad_types::*;
 use nightjar_policy::controller::pad_shortcut::Gate;
+use nightjar_policy::stick_pointer::StickPointer;
 
 use super::pad::{GUIDE_TAP, Guide, gate_ms};
 use super::protocol::send_state;
@@ -242,24 +244,40 @@ impl Gamepads {
                 .any(|sc| waits(sc.chord.guide, sc.chord.shortcut_gate))
     }
 
-    pub fn update_mouse(&mut self, queue: &mut InputQueue) -> bool {
-        self.update_mouse_at(std::time::Instant::now(), queue)
+    pub fn update_mouse(
+        &mut self,
+        pointer: Option<&mut StickPointer>,
+        queue: &mut InputQueue,
+    ) -> bool {
+        self.update_mouse_at(std::time::Instant::now(), pointer, queue)
+    }
+
+    /// The picture's lines from now on, 0 while a game holds the PC's cursor
+    /// (`nightjar_policy::controller::state_machine::mouse_picture_speed`).
+    pub fn set_mouse_lines(&mut self, lines: i32) {
+        self.mouse_lines = lines;
     }
 
     /// Advances controller-emulated mouse ticks at the caller-supplied monotonic timestamp `now`
     /// so both the poller thread and deterministic unit tests share one clock reading per tick.
-    pub fn update_mouse_at(&mut self, now: std::time::Instant, queue: &mut InputQueue) -> bool {
+    /// With `pointer` the sticks move this device's pointer and send positions, else relative moves.
+    pub fn update_mouse_at(
+        &mut self,
+        now: std::time::Instant,
+        mut pointer: Option<&mut StickPointer>,
+        queue: &mut InputQueue,
+    ) -> bool {
         let mut active = false;
+        let rules = TickRules {
+            scrolling: self.analog_scrolling,
+            precision: self.mouse_fixed_step,
+            sensitivity_percent: self.mouse_emulation_sensitivity,
+            lines: self.mouse_lines,
+        };
         for pad in &mut self.pads {
             active |= pad.mouse.active;
-            pad.mouse.tick(
-                pad.report(),
-                self.analog_scrolling,
-                self.mouse_fixed_step,
-                self.mouse_emulation_sensitivity,
-                now,
-                queue,
-            );
+            pad.mouse
+                .tick(pad.report(), rules, pointer.as_deref_mut(), now, queue);
         }
         active
     }

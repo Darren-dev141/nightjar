@@ -271,7 +271,7 @@ fn stick_clicks_held_together_reach_the_host_and_are_no_action() {
         assert_eq!(pads.pads[0].buttons, button::LS_CLK | button::RS_CLK);
         // Held for two seconds: nothing local fires, and both stay down for the host.
         std::thread::sleep(std::time::Duration::from_secs(2));
-        assert!(!pads.update_mouse(&mut queue));
+        assert!(!pads.update_mouse(None, &mut queue));
         assert_eq!(pads.pads[0].buttons, button::LS_CLK | button::RS_CLK);
         for stick in [
             SDL_GAMEPAD_BUTTON_LEFT_STICK,

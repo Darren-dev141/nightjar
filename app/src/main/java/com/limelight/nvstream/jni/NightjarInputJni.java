@@ -286,12 +286,14 @@ public final class NightjarInputJni {
     /**
      * Computes 100 Hz mouse movement and scroll deltas for one tick.
      *
+     * @param lines the picture's shorter side, which the speed follows; 0 (a game holds the PC's cursor) is the
+     *              speed at 1080 lines.
      * @param out 6-float buffer filled with {@code [move1X, move1Y, move2X, move2Y, scrollV, scrollH]}.
      * @return bitmask {@code (hasMove1 ? 1 : 0) | (hasMove2 ? 2 : 0) | (hasScroll ? 4 : 0)}.
      */
     public static native int mouseTickStepFloat(
             short lx, short ly, short rx, short ry,
-            int scrollStickMode, int fixedStep, int sensitivityPercent, float[] out);
+            int scrollStickMode, int fixedStep, int sensitivityPercent, int lines, float[] out);
 
     // --- 6. Rumble, Sensors, Gyro & Battery ---
 
@@ -411,6 +413,8 @@ public final class NightjarInputJni {
     public static native int cursorModeUpdate(long handle, long nowMs);
 
     public static native int cursorModeDecision(long handle);
+
+    public static native boolean cursorModeHostHoldsCursor(long handle, long nowMs);
 
     public static native long cursorModeNextUpdate(long handle);
 

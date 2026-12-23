@@ -184,6 +184,7 @@ const PRESENTING: Rules = Rules {
     }),
     pads: true,
     pads_local_actions: true,
+    stick_points: true,
 };
 
 /// Outside the present the main loop reads its events itself and may change what they do, so
@@ -220,6 +221,7 @@ fn keys_clicks_and_controllers_leave_from_the_filter_only_during_the_present() {
         clicks: None,
         pads: false,
         pads_local_actions: false,
+        stick_points: false,
     };
     assert_eq!(
         direct_key(Some(menu), (0, 0), SDL_SCANCODE_A, SDL_KMOD_NONE, true),
@@ -980,7 +982,7 @@ fn lent_controller_mouse_ticks_on_poller_only_when_presenting_unblocked() {
 
     // Outside present (rules == None): never ticks.
     assert_eq!(
-        tick_frozen_controller_mouse(&frozen, || (0, 0), t0, |run| run(&mut queue)),
+        tick_frozen_controller_mouse(&frozen, || (0, 0), t0, |_, run| run(&mut queue, None)),
         None
     );
     queue.drain(t0, false, &mut packets);
@@ -992,10 +994,11 @@ fn lent_controller_mouse_ticks_on_poller_only_when_presenting_unblocked() {
         clicks: None,
         pads: false,
         pads_local_actions: false,
+        stick_points: false,
     };
     lock(&frozen).rules = Some(menu_rules);
     assert_eq!(
-        tick_frozen_controller_mouse(&frozen, || (0, 0), t0, |run| run(&mut queue)),
+        tick_frozen_controller_mouse(&frozen, || (0, 0), t0, |_, run| run(&mut queue, None)),
         None
     );
     queue.drain(t0, false, &mut packets);
@@ -1004,11 +1007,11 @@ fn lent_controller_mouse_ticks_on_poller_only_when_presenting_unblocked() {
     // Presenting with pads allowed, but queued events ahead (held != (0, 0)): never ticks.
     lock(&frozen).rules = Some(PRESENTING);
     assert_eq!(
-        tick_frozen_controller_mouse(&frozen, || (1, 0), t0, |run| run(&mut queue)),
+        tick_frozen_controller_mouse(&frozen, || (1, 0), t0, |_, run| run(&mut queue, None)),
         None
     );
     assert_eq!(
-        tick_frozen_controller_mouse(&frozen, || (0, 1), t0, |run| run(&mut queue)),
+        tick_frozen_controller_mouse(&frozen, || (0, 1), t0, |_, run| run(&mut queue, None)),
         None
     );
     queue.drain(t0, false, &mut packets);
@@ -1025,7 +1028,7 @@ fn lent_controller_mouse_ticks_on_poller_only_when_presenting_unblocked() {
                 if n == 0 { (0, 0) } else { (1, 1) }
             },
             t0,
-            |run| run(&mut queue),
+            |_, run| run(&mut queue, None),
         ),
         None
     );
@@ -1043,9 +1046,9 @@ fn lent_controller_mouse_ticks_on_poller_only_when_presenting_unblocked() {
             &frozen,
             || barrier.get(),
             t0,
-            |run| {
+            |_, run| {
                 barrier.set((1, 1));
-                run(&mut queue);
+                run(&mut queue, None);
             },
         ),
         None
@@ -1060,13 +1063,13 @@ fn lent_controller_mouse_ticks_on_poller_only_when_presenting_unblocked() {
     {
         let _main_guard = lock(&frozen);
         assert_eq!(
-            tick_frozen_controller_mouse(&frozen, || (0, 0), t0, |run| run(&mut queue)),
+            tick_frozen_controller_mouse(&frozen, || (0, 0), t0, |_, run| run(&mut queue, None)),
             None
         );
     }
 
     // Presenting, unblocked, due tick at t0: sends relative mouse motion and returns full 4 ms.
-    let next = tick_frozen_controller_mouse(&frozen, || (0, 0), t0, |run| run(&mut queue))
+    let next = tick_frozen_controller_mouse(&frozen, || (0, 0), t0, |_, run| run(&mut queue, None))
         .expect("active controller mouse returns next tick delay");
     assert_eq!(next, crate::controller_mouse::TICK_PERIOD);
     queue.drain(t0, false, &mut packets);
@@ -1083,9 +1086,9 @@ fn lent_controller_mouse_ticks_on_poller_only_when_presenting_unblocked() {
         &frozen,
         || (0, 0),
         t1,
-        |run| {
+        |_, run| {
             called_t1 = true;
-            run(&mut queue);
+            run(&mut queue, None);
         },
     );
     assert!(
@@ -1101,7 +1104,8 @@ fn lent_controller_mouse_ticks_on_poller_only_when_presenting_unblocked() {
 
     // Deterministic +TICK_PERIOD + 1 ms later: ticks again AND emits a second relative mouse packet.
     let t2 = t0 + crate::controller_mouse::TICK_PERIOD + Duration::from_millis(1);
-    let next2 = tick_frozen_controller_mouse(&frozen, || (0, 0), t2, |run| run(&mut queue));
+    let next2 =
+        tick_frozen_controller_mouse(&frozen, || (0, 0), t2, |_, run| run(&mut queue, None));
     assert_eq!(next2, Some(crate::controller_mouse::TICK_PERIOD));
     queue.drain(t2, false, &mut packets);
     assert!(

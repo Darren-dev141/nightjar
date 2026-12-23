@@ -650,6 +650,33 @@ fn controller_mouse_follows_one_pixel_steps_at_4k_without_recentre_capture() {
     }
 }
 
+/// A held stick's positions are still on their way when the host puts its cursor elsewhere. The
+/// local cursor goes there once; the reports of those positions, which come after, do not take
+/// it back, and the host's next move of its own is followed again.
+#[test]
+fn a_host_move_under_a_held_stick_is_followed_once() {
+    let mut m = automatic();
+    for step in 1..=6u16 {
+        m.note_sent(20000 + step * 1000, 32768);
+    }
+    let there = visible(60000, 5000);
+    let local = (26000, 32768);
+    assert_eq!(
+        m.on_stick_state(10, there, local, TOL, true),
+        Some((60000, 5000))
+    );
+    let mut local = (60000, 5000);
+    for step in 3..=6u16 {
+        let late = visible(20000 + step * 1000, 32768);
+        assert_eq!(m.on_stick_state(20, late, local, TOL, true), None);
+        local.0 += 500;
+        m.note_sent(local.0, local.1);
+    }
+    let again = m.on_stick_state(30, visible(100, 100), local, TOL, true);
+    assert_eq!(again, Some((100, 100)));
+    assert_eq!(m.decision().mode, Mode::Absolute);
+}
+
 /// A game that keeps its visible cursor on one spot and puts it back after every move: the host
 /// reports that spot again after each move it injects. Those reports are host moves, also when
 /// the client's own first move landed on that spot and the host acknowledged it, so the next
