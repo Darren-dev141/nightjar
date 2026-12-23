@@ -192,6 +192,103 @@ public class SplitScreenTest {
         assertSame("the same again changes nothing", shooter, sides[0].app);
     }
 
+    private static ComputerDetails saved(String uuid, com.limelight.nvstream.http.PairingManager.PairState pairing) throws Exception {
+        ComputerDetails pc = pc(uuid);
+        pc.name = uuid;
+        pc.pairState = pairing;
+        pc.serverCert = com.limelight.nativeapi.NativeApiFixtures.certificate();
+        return pc;
+    }
+
+    /** A stream a shortcut started: no saved PC has answered the app yet, and none has a pair state. */
+    @Test
+    public void aPairedPcCountsBeforeItHasAnswered() throws Exception {
+        ComputerDetails unheard = saved("unheard", null);
+        ComputerDetails paired = saved("paired", com.limelight.nvstream.http.PairingManager.PairState.PAIRED);
+        ComputerDetails refused = saved("refused", com.limelight.nvstream.http.PairingManager.PairState.NOT_PAIRED);
+        assertEquals(java.util.Arrays.asList(unheard, paired),
+                SplitScreenSetup.paired(java.util.Arrays.asList(unheard, pc("never-paired"), paired, refused)));
+    }
+
+    /** The first side's PC plays: whatever the last check of the saved PCs said, split screen starts from it. */
+    @Test
+    public void thePcBeingStreamedFromIsNeverOffline() throws Exception {
+        ComputerDetails unheard = saved("this-pc", null);
+        unheard.state = ComputerDetails.State.OFFLINE;
+        ComputerDetails pc = SplitScreenSetup.streaming(unheard, "192.0.2.7", 47989, 47984);
+        assertEquals(ComputerDetails.State.ONLINE, pc.state);
+        assertEquals(new ComputerDetails.AddressTuple("192.0.2.7", 47989), pc.activeAddress);
+        assertEquals(47984, pc.httpsPort);
+        assertSame(unheard.serverCert, pc.serverCert);
+        // An address the app found itself is newer than the one the stream was started with.
+        unheard.activeAddress = new ComputerDetails.AddressTuple("192.0.2.8", 47989);
+        assertEquals("192.0.2.8", SplitScreenSetup.streaming(unheard, "192.0.2.7", 47989, 47984).activeAddress.address);
+    }
+
+    private static java.util.List<com.limelight.ui.MenuRow> rows(android.view.View view) {
+        java.util.List<com.limelight.ui.MenuRow> rows = new java.util.ArrayList<>();
+        if (view instanceof com.limelight.ui.MenuRow) rows.add((com.limelight.ui.MenuRow) view);
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) rows.addAll(rows(group.getChildAt(i)));
+        }
+        return rows;
+    }
+
+    private static com.limelight.ui.MenuRow row(String label, int at) {
+        android.view.View sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
+        return rows(sheet).stream().filter(row -> label.contentEquals(row.getText())).skip(at).findFirst()
+                .orElseThrow(() -> new AssertionError("no row " + label));
+    }
+
+    /** A PC that sleeps is in the setup and says so, also in a list opened before it was found out; picking it wakes it. */
+    @Test
+    public void aPcThatSleepsSaysSoInTheSetupAndIsWoken() throws Exception {
+        try (var controller = org.robolectric.Robolectric.buildActivity(com.limelight.ui.ToolbarIconTintTest.Screen.class).setup().visible()) {
+            android.app.Activity screen = controller.get();
+            new com.limelight.nvstream.wol.WakeTargets(screen).store("asleep", com.limelight.nativeapi.NativeApiFixtures.wake("02:e0:4c:68:00:01"));
+            java.util.concurrent.BlockingQueue<ComputerDetails> answers = new java.util.concurrent.LinkedBlockingQueue<>();
+            java.util.List<String> asked = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+            int[] closed = {0};
+            ComputerDetails here = SplitScreenSetup.streaming(saved("this-pc", null), "192.0.2.7", 47989, 47984);
+            SplitScreenSetup.beside(screen, java.util.Arrays.asList(saved("this-pc", null), saved("asleep", null)), "client", uuid -> {
+                asked.add(uuid);
+                try {
+                    return answers.poll(10, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    return null;
+                }
+            }, packet -> {}, here, new NvApp("Racing"), () -> {}, () -> closed[0]++);
+            String pc = screen.getString(R.string.host_details_host), offline = screen.getString(R.string.pc_offline);
+            android.app.Dialog sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            row(pc, 1).performClick();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertNull("not known yet", row("asleep", 0).value());
+            assertNull(row("this-pc", 0).value());
+
+            ComputerDetails sleeps = saved("asleep", null);
+            sleeps.state = ComputerDetails.State.OFFLINE;
+            answers.add(sleeps);
+            String wakes = screen.getString(R.string.settings_joined, offline, screen.getString(R.string.pc_action_wake));
+            for (int i = 0; i < 100 && row("asleep", 0).value() == null; i++) {
+                Thread.sleep(50);
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            }
+            assertEquals(wakes, String.valueOf(row("asleep", 0).value()));
+            assertEquals("the PC that streams is not asked", java.util.Collections.singletonList("asleep"), asked);
+
+            row("asleep", 0).performClick();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            android.app.Dialog waking = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            org.junit.Assert.assertNotSame("the wait shows", sheet, waking);
+            assertTrue(waking.isShowing());
+            sheet.dismiss();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertFalse("the wait ends with the setup", waking.isShowing());
+            assertEquals(1, closed[0]);
+        }
+    }
+
     /** A PC whose page was never opened on this device: the setup reads its games itself, and keeps them. */
     @Test
     public void theGamesTheSetupReadAreThereForEveryPage() throws Exception {

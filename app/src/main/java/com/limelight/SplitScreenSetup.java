@@ -3,17 +3,23 @@ package com.limelight;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Point;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Display;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
 import com.limelight.binding.input.ControllerHandler;
+import com.limelight.computers.RelaySender;
+import com.limelight.console.HomeWake;
+import com.limelight.console.HostWaker;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.jni.NightjarPolicyJni;
+import com.limelight.nvstream.wol.WakeOnLanSender;
 import com.limelight.preferences.StreamProfiles;
 import com.limelight.ui.ActionSheet;
 import com.limelight.ui.BitrateSlider;
@@ -27,8 +33,12 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Split screen's setup (see {@link SplitScreen}): the layout, the whole screen's resolution and bitrate and
@@ -48,8 +58,14 @@ public final class SplitScreenSetup {
     }
 
     private final Activity activity;
-    private final List<ComputerDetails> pcs;
+    /** The setup's own copies: what a PC answers while the setup is open is written into them. */
+    private final List<ComputerDetails> pcs = new ArrayList<>();
     private final String uniqueId;
+    /** Asks a PC once, now, and gives what is known of it then; it waits for the network. */
+    private final Function<String, ComputerDetails> ask;
+    /** The PCs being asked. */
+    private final Set<String> asking = new HashSet<>();
+    private final HomeWake wake;
     /** Set when a stream adds a second PC: its side is fixed, and it ends before split screen starts. */
     private final Runnable beforeStart;
     private final ActionSheet sheet;
@@ -63,23 +79,94 @@ public final class SplitScreenSetup {
     private final Side[] sides = {new Side(), new Side()};
     /** Each side's rows, written again after a pick that changed both. */
     private final List<Runnable> showSides = new ArrayList<>();
+    /** Writes the open list of PCs again. */
+    private Runnable showPcs = () -> {};
 
-    private SplitScreenSetup(Activity activity, List<ComputerDetails> pcs, String uniqueId, Runnable beforeStart) {
+    private SplitScreenSetup(Activity activity, List<ComputerDetails> paired, String uniqueId,
+                             Function<String, ComputerDetails> ask, HostWaker.Sender packets, Runnable beforeStart,
+                             Runnable closed) {
         this.activity = activity;
-        this.pcs = pcs;
+        for (ComputerDetails pc : paired) pcs.add(new ComputerDetails(pc));
         this.uniqueId = uniqueId;
+        this.ask = ask;
         this.beforeStart = beforeStart;
+        // The wait looks at the PC once a second: each look asks it again.
+        wake = new HomeWake(activity, new Handler(Looper.getMainLooper()), uuid -> {
+            ComputerDetails pc = known(uuid);
+            if (pc != null) ask(pc);
+            return pc;
+        }, new RelaySender(activity, packets), this::showAnswers);
         sheet = new ActionSheet(activity, activity.getString(R.string.split_screen));
         sheet.subtitle().setSingleLine(false);
+        sheet.setOnDismissListener(d -> {
+            wake.cancel();
+            closed.run();
+        });
     }
 
-    /** The paired PCs among {@code all}: the ones split screen can stream from. */
+    /**
+     * The paired PCs among {@code all}: the ones split screen can stream from. A PC that has not answered yet, or not
+     * the last time it was asked, has no pair state; the certificate saved with it says then that it is paired.
+     */
     public static List<ComputerDetails> paired(List<ComputerDetails> all) {
         List<ComputerDetails> paired = new ArrayList<>();
         for (ComputerDetails pc : all) {
-            if (pc != null && pc.pairState == PairingManager.PairState.PAIRED) paired.add(pc);
+            if (pc != null && (pc.pairState == PairingManager.PairState.PAIRED
+                    || pc.pairState == null && pc.serverCert != null)) paired.add(pc);
         }
         return paired;
+    }
+
+    /** The PC being streamed from, as the stream reaches it: it plays, whatever the last check of the saved PCs said. */
+    static ComputerDetails streaming(ComputerDetails saved, String host, int port, int httpsPort) {
+        ComputerDetails pc = new ComputerDetails(saved);
+        pc.state = ComputerDetails.State.ONLINE;
+        if (pc.activeAddress == null && host != null) pc.activeAddress = new ComputerDetails.AddressTuple(host, port);
+        if (pc.httpsPort == 0) pc.httpsPort = httpsPort;
+        return pc;
+    }
+
+    private ComputerDetails known(String uuid) {
+        for (ComputerDetails pc : pcs) if (pc.uuid.equals(uuid)) return pc;
+        return null;
+    }
+
+    /** Asks a PC beside the UI; its answer is shown wherever the PC is named. */
+    private void ask(ComputerDetails pc) {
+        if (!asking.add(pc.uuid)) return;
+        new Thread(() -> {
+            ComputerDetails read = null;
+            try {
+                read = ask.apply(pc.uuid);
+            } catch (RuntimeException e) {
+                com.limelight.LimeLog.warning("Split screen: a PC could not be asked: " + e);
+            }
+            ComputerDetails answer = read;
+            activity.runOnUiThread(() -> {
+                asking.remove(pc.uuid);
+                if (answer != null) pc.update(answer);
+                showAnswers();
+            });
+        }, "Split screen PC").start();
+    }
+
+    private void showAnswers() {
+        showSides.forEach(Runnable::run);
+        showPcs.run();
+    }
+
+    /** What stands beside a PC in the list: nothing, or that it is offline and that picking it wakes it. */
+    private String offline(ComputerDetails pc) {
+        if (pc.state != ComputerDetails.State.OFFLINE) return null;
+        String offline = activity.getString(R.string.pc_offline);
+        return !HostWaker.canWake(activity, pc) ? offline
+                : activity.getString(R.string.settings_joined, offline, activity.getString(R.string.pc_action_wake));
+    }
+
+    private String pcText(Side side) {
+        if (side.pc == null) return activity.getString(R.string.split_screen_pick_pc);
+        return side.pc.state != ComputerDetails.State.OFFLINE ? side.pc.displayName()
+                : activity.getString(R.string.settings_joined, side.pc.displayName(), activity.getString(R.string.pc_offline));
     }
 
     /** Whether Home offers split screen: two paired PCs, on a device that can show two streams side by side. */
@@ -88,24 +175,40 @@ public final class SplitScreenSetup {
     }
 
     /** Opens the setup from Home, for any two of the paired PCs in {@code all}. */
-    public static void show(Activity activity, List<ComputerDetails> all, String uniqueId) {
+    public static void show(Activity activity, List<ComputerDetails> all, String uniqueId, Function<String, ComputerDetails> ask) {
         List<ComputerDetails> pcs = paired(all);
         if (!usable(activity, pcs.size(), R.string.split_screen_needs_two)) return;
-        new SplitScreenSetup(activity, pcs, uniqueId, null).fill();
+        new SplitScreenSetup(activity, pcs, uniqueId, ask, pc -> WakeOnLanSender.sendWolPacket(activity, pc), null, () -> {}).open();
     }
 
     /**
      * Opens it from a stream of {@code app} on {@code pc}, which keeps the first side; {@code beforeStart}
-     * ends that stream, leaving its game running, just before split screen starts.
+     * ends that stream, leaving its game running, just before split screen starts. {@code ask} is used until
+     * {@code closed} has run, at once where the setup does not open.
      */
-    public static void showBeside(Activity activity, List<ComputerDetails> all, String uniqueId, ComputerDetails pc,
-                                  NvApp app, Runnable beforeStart) {
+    public static void showBeside(Activity activity, List<ComputerDetails> all, String uniqueId, Function<String, ComputerDetails> ask,
+                                  ComputerDetails pc, NvApp app, Runnable beforeStart, Runnable closed) {
         List<ComputerDetails> pcs = paired(all);
-        if (!usable(activity, pcs.size(), R.string.split_screen_needs_another)) return;
-        SplitScreenSetup setup = new SplitScreenSetup(activity, pcs, uniqueId, beforeStart);
+        if (!usable(activity, pcs.size(), R.string.split_screen_needs_another)) {
+            closed.run();
+            return;
+        }
+        beside(activity, pcs, uniqueId, ask, asleep -> WakeOnLanSender.sendWolPacket(activity, asleep), pc, app, beforeStart, closed);
+    }
+
+    static void beside(Activity activity, List<ComputerDetails> pcs, String uniqueId, Function<String, ComputerDetails> ask,
+                       HostWaker.Sender packets, ComputerDetails pc, NvApp app, Runnable beforeStart, Runnable closed) {
+        SplitScreenSetup setup = new SplitScreenSetup(activity, pcs, uniqueId, ask, packets, beforeStart, closed);
+        setup.pcs.replaceAll(one -> one.uuid.equals(pc.uuid) ? pc : one);
         setup.sides[0].pc = pc;
         setup.sides[0].app = app;
-        setup.fill();
+        setup.open();
+    }
+
+    /** Shows the setup and asks every PC that is not known to be there: it may have woken up since, or never been asked. */
+    private void open() {
+        fill();
+        for (ComputerDetails pc : pcs) if (pc.state != ComputerDetails.State.ONLINE) ask(pc);
     }
 
     private static boolean usable(Activity activity, int paired, int tooFew) {
@@ -321,22 +424,26 @@ public final class SplitScreenSetup {
         sheet.addSection(sideName(index));
         LinearLayout group = sheet.addRowGroup();
         boolean fixed = index == 0 && beforeStart != null;
-        MenuRow pcRow = sheet.addStatusRow(group, activity.getString(R.string.host_details_host),
-                side.pc == null ? activity.getString(R.string.split_screen_pick_pc) : side.pc.displayName());
+        MenuRow pcRow = sheet.addStatusRow(group, activity.getString(R.string.host_details_host), pcText(side));
         MenuRow gameRow = sheet.addStatusRow(group, activity.getString(R.string.audio_haptics_scene_game),
                 side.app == null ? activity.getString(R.string.split_screen_pick_game) : side.app.getAppName());
         if (!fixed) {
             pcRow.setOnClickListener(v -> sheet.showActionPage(v, activity.getString(R.string.host_details_host), () -> {
                 sheet.setSubtitle(activity.getString(R.string.split_screen_pc_help));
+                Map<ComputerDetails, MenuRow> rows = new HashMap<>();
                 for (ComputerDetails pc : pcs) {
                     boolean current = side.pc != null && side.pc.uuid.equals(pc.uuid);
-                    String offline = pc.state == ComputerDetails.State.ONLINE ? null : activity.getString(R.string.pc_offline);
-                    sheet.addChoice(pc.displayName(), offline, current).setOnClickListener(c -> {
+                    MenuRow row = sheet.addChoice(pc.displayName(), offline(pc), current);
+                    rows.put(pc, row);
+                    row.setOnClickListener(c -> {
                         pick(sides, index, pc, beforeStart == null);
                         sheet.back();
                         showSides.forEach(Runnable::run);
+                        // As on Home: a PC that is away is woken and waited for.
+                        if (pc.state == ComputerDetails.State.OFFLINE) wake.wake(pc.uuid);
                     });
                 }
+                showPcs = () -> rows.forEach((pc, row) -> row.setValue(offline(pc)));
             }));
             gameRow.setOnClickListener(v -> {
                 if (side.pc == null) {
@@ -381,7 +488,7 @@ public final class SplitScreenSetup {
         StreamProfiles.Snapshot profiles = StreamProfiles.load(activity);
         MenuRow profileRow = sheet.addStatusRow(group, activity.getString(R.string.profiles_subtitle), profileName(profiles, side));
         showSides.add(() -> {
-            pcRow.setValue(side.pc == null ? activity.getString(R.string.split_screen_pick_pc) : side.pc.displayName());
+            pcRow.setValue(pcText(side));
             gameRow.setValue(side.app == null ? activity.getString(R.string.split_screen_pick_game) : side.app.getAppName());
             profileRow.setValue(profileName(profiles, side));
         });
@@ -495,7 +602,9 @@ public final class SplitScreenSetup {
         }
         for (Side side : sides) {
             if (side.pc.state == ComputerDetails.State.OFFLINE || side.pc.activeAddress == null) {
-                Toast.makeText(activity, activity.getString(R.string.pair_pc_offline), Toast.LENGTH_LONG).show();
+                if (!wake.wake(side.pc.uuid)) {
+                    Toast.makeText(activity, activity.getString(R.string.pair_pc_offline), Toast.LENGTH_LONG).show();
+                }
                 return;
             }
         }

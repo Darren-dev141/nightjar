@@ -988,21 +988,39 @@ final class GameMenuActions {
     /** Split screen from the stream menu: a second PC beside this one, which keeps its game on the first side. */
     private void showSplitScreen() {
         if (splitSide() != null) return;
-        String uuid = game.getIntent().getStringExtra(Game.EXTRA_PC_UUID);
-        String uniqueId = game.getIntent().getStringExtra(Game.EXTRA_UNIQUEID);
-        com.limelight.nvstream.http.ComputerDetails here = game.conn.getHostDetails();
         android.content.ServiceConnection link = new android.content.ServiceConnection() {
             @Override
             public void onServiceConnected(android.content.ComponentName name, android.os.IBinder service) {
-                java.util.List<com.limelight.nvstream.http.ComputerDetails> saved =
-                        ((com.limelight.computers.ComputerManagerService.ComputerManagerBinder) service).getSavedComputers();
-                game.unbindService(this);
-                if (game.isFinishing() || game.isDestroyed()) return;
-                com.limelight.nvstream.http.ComputerDetails pc = here;
-                for (com.limelight.nvstream.http.ComputerDetails one : saved) {
+                com.limelight.computers.ComputerManagerService.ComputerManagerBinder manager =
+                        (com.limelight.computers.ComputerManagerService.ComputerManagerBinder) service;
+                // The saved PCs are a file, and a manager made just now reads it first: not on the stream's own thread.
+                new Thread(() -> {
+                    java.util.List<ComputerDetails> saved = manager.getSavedComputers();
+                    game.runOnUiThread(() -> {
+                        if (game.isFinishing() || game.isDestroyed()) unbind();
+                        else showSetup(saved, manager);
+                    });
+                }, "Split screen setup").start();
+            }
+
+            private void showSetup(java.util.List<ComputerDetails> saved,
+                                   com.limelight.computers.ComputerManagerService.ComputerManagerBinder manager) {
+                android.content.Intent stream = game.getIntent();
+                String uuid = stream.getStringExtra(Game.EXTRA_PC_UUID);
+                ComputerDetails pc = game.conn.getHostDetails();
+                for (ComputerDetails one : saved) {
                     if (one.uuid != null && one.uuid.equals(uuid)) pc = one;
                 }
-                SplitScreenSetup.showBeside(game, saved, uniqueId, pc, game.app, this::leaveForSplitScreen);
+                pc = SplitScreenSetup.streaming(pc, stream.getStringExtra(Game.EXTRA_HOST),
+                        stream.getIntExtra(Game.EXTRA_PORT, com.limelight.nvstream.http.NvHTTP.DEFAULT_HTTP_PORT),
+                        stream.getIntExtra(Game.EXTRA_HTTPS_PORT, 0));
+                SplitScreenSetup.showBeside(game, saved, stream.getStringExtra(Game.EXTRA_UNIQUEID), manager::pollComputerNow,
+                        pc, game.app, this::leaveForSplitScreen, this::unbind);
+            }
+
+            private void unbind() {
+                // An activity that is gone took its connections with it.
+                if (!game.isDestroyed()) game.unbindService(this);
             }
 
             private void leaveForSplitScreen() {
