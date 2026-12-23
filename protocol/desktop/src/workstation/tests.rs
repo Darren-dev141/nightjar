@@ -3953,6 +3953,49 @@ fn the_work_window_says_that_a_letter_did_not_reach_the_pc() {
     host.join().unwrap();
 }
 
+/// Ctrl+W closes a window while the Ctrl is still down. SDL lets it go then and names that window,
+/// which is gone here. A letter in the next window must not become a shortcut.
+#[test]
+fn a_ctrl_comes_up_although_its_window_is_gone() {
+    use sdl3_sys::everything::{
+        SDL_EVENT_KEY_UP, SDL_KMOD_LCTRL, SDL_KMOD_NONE, SDL_SCANCODE_A, SDL_SCANCODE_LCTRL,
+        SDL_WindowID,
+    };
+
+    let mut pc = Pc::new();
+    pc.status(WorkPhase::Active, true);
+    let (port, answer, host) = slow_pc(&pc.identity, "ctrl_tok");
+    let ticket = control_ticket("ctrl_tok", 7, "apps", port);
+    pc.ticket(1, SessionAction::Start {}, ticket);
+    answer.send(true).unwrap();
+    work_until(&mut pc, shows_the_pcs_window);
+
+    let mut sink = nightjar_desktop_media::workstation::video::NoopVideoSink::default();
+    let held = |pc: &Pc| {
+        let keys = pc.coord.runtime.as_ref().unwrap().media_input();
+        keys.held_remote_keys().iter().copied().collect::<Vec<_>>()
+    };
+    let rt = pc.coord.runtime.as_mut().unwrap();
+    let _ = rt.handle_sdl_key(SDL_SCANCODE_LCTRL, SDL_KMOD_LCTRL, true, false, &mut sink);
+    let pending = (SDL_SCANCODE_LCTRL, SDL_KMOD_LCTRL);
+    pc.coord.pending_panic_modifiers.push(pending);
+    assert_eq!(held(&pc), [0xE0]);
+
+    let mut release = SDL_Event::default();
+    release.key.r#type = SDL_EVENT_KEY_UP;
+    release.key.windowID = SDL_WindowID(4711);
+    release.key.scancode = SDL_SCANCODE_LCTRL;
+    assert!(!pc.coord.handle_sdl_event(&release), "it isn't Work's own");
+    assert!(pc.coord.pending_panic_modifiers.is_empty());
+    let rt = pc.coord.runtime.as_mut().unwrap();
+    let _ = rt.handle_sdl_key(SDL_SCANCODE_A, SDL_KMOD_NONE, true, false, &mut sink);
+    assert_eq!(held(&pc), [0x04]);
+
+    pc.coord.shutdown();
+    drop(answer);
+    host.join().unwrap();
+}
+
 /// Work without a window asks for the next one every second. The lists must not end that.
 #[test]
 fn lists_that_arrive_while_work_has_no_window_do_not_hide_the_next_one() {

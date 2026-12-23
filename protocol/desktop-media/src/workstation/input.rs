@@ -206,6 +206,11 @@ fn is_hid_modifier(code: u16) -> bool {
     (0xE0..=0xE7).contains(&code)
 }
 
+/// Shift, Ctrl, Alt or the Windows key.
+pub fn is_modifier(scancode: SDL_Scancode) -> bool {
+    sdl_scancode_to_hid(scancode).is_some_and(is_hid_modifier)
+}
+
 /// Stateful dispatch result from [`WorkInputTranslator::translate_key_stateful`], carrying any
 /// held remote modifier releases that must be sent before a local OS shortcut takes over, and
 /// any deferred Smart-mode `LGUI`/`RGUI` modifier presses that must precede a remote `Win+<key>`
@@ -446,6 +451,12 @@ impl WorkInputTranslator {
     /// Returns the HID key codes currently tracked as pressed on the remote Workstation.
     pub fn held_remote_keys(&self) -> &BTreeSet<u16> {
         &self.held_remote_keys
+    }
+
+    /// Whether the key that comes up now is one of them.
+    pub fn holds(&self, scancode: SDL_Scancode, modifiers: SDL_Keymod) -> bool {
+        sdl_scancode_to_hid(self.meant_key(scancode, modifiers, false).0)
+            .is_some_and(|code| self.held_remote_keys.contains(&code))
     }
 
     /// Translates an SDL3 keyboard event through [`WorkShortcutPolicy`] into either

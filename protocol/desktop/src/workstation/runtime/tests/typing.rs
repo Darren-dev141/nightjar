@@ -428,11 +428,33 @@ fn whoever_types_on_beside_a_new_window_does_not_wait_for_it() {
         "the focus can still move"
     );
     work.rt.new_window_opened = Some(Instant::now() - NEW_FOCUS_SOON);
+    // Nobody types on with these: the Shift may be meant for the new window, and the B is only held.
+    work.types(&[SHIFT]);
+    work.repeats(B);
+    let _ = work.rt.poll_channels_or_teardown(&mut work.sink);
+    assert_eq!(work.rt.pending_input_surface, None);
     work.types(&[C]);
     let _ = work.rt.poll_channels_or_teardown(&mut work.sink);
     assert_eq!(work.rt.pending_input_surface, Some(work.window(20)));
     work.has_input(20);
-    work.got(&[&[Got::Asked(20)], &typed(20, &[A, B, C])[..]].concat());
+    work.got(&[&[Got::Asked(20)], &typed(20, &[A, B, SHIFT, C])[..]].concat());
+    work.end();
+}
+
+/// An Enter that opened a dialog and is still held would answer it at once.
+#[test]
+fn a_key_held_in_the_window_before_does_not_go_on_in_a_new_one() {
+    let mut work = Work::with(&[&[10, 20], &[10, 20, 30]]);
+    work.key(A, true);
+    work.got(&[Got::Key(20, A, true)]);
+    work.next_list();
+    work.opens(30);
+    work.goes_to(30);
+    work.has_input(30);
+    work.repeats(A);
+    work.key(A, false);
+    work.types(&[B]);
+    work.got(&[&[Got::Asked(30)], &typed(30, &[B])[..]].concat());
     work.end();
 }
 

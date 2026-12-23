@@ -46,8 +46,8 @@ use nightjar_desktop_media::workstation::{
         WorkClipboardBackend,
     },
     input::{
-        KeySink, TranslatedKey, TranslatedPen, WorkInputTranslator, is_release_input_chord,
-        is_sdl_pen_proximity_out,
+        KeySink, TranslatedKey, TranslatedPen, WorkInputTranslator, is_modifier,
+        is_release_input_chord, is_sdl_pen_proximity_out,
     },
     video::{
         DecodeOutcomeKind, NoopVideoSink, PresentedSurfaceFrame, WorkVideoAdapter, WorkVideoSink,
@@ -4269,6 +4269,8 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
         sink: &mut S,
     ) -> Option<TeardownReport> {
         if down
+            && !repeat
+            && !is_modifier(scancode)
             && self
                 .new_window_opened
                 .is_some_and(|at| at.elapsed() >= NEW_FOCUS_SOON)
@@ -4290,6 +4292,15 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
 
     fn waits_for_input(&self) -> bool {
         self.channels.is_some() && self.routes.input.is_none()
+    }
+
+    /// Whether the person goes to another window. Letters they still hold don't go on in that one,
+    /// also if the one `before` has no input just now.
+    fn leaves_for(&self, before: Option<SurfaceKey>, next: SurfaceKey) -> bool {
+        match self.routes.input_surface {
+            Some(with_input) => with_input != next,
+            None => before.is_none_or(|before| before.window != next.window),
+        }
     }
 
     /// Whether what the person types is meant for the PC.
@@ -4324,10 +4335,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             } else if let Some((access, _)) = self.desired.clipboard {
                 self.media_clipboard.set_access(access);
             }
-            let switched_surface = self
-                .routes
-                .input_surface
-                .is_some_and(|previous| previous != surface);
+            let switched_surface = self.leaves_for(self.controller.focused(), surface);
             if switched_surface {
                 self.release_active_pen();
                 let _ = self.media_input.let_go(&mut self.controller);
@@ -4554,6 +4562,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     /// retires the previous surface's input route, and reconciles live TLS channels (H2).
     pub fn handle_window_focus(&mut self, surface: SurfaceKey) {
         self.clear_input_waits();
+        let before = self.controller.focused();
         let focused = self
             .windows
             .focus_surface(&mut self.controller, surface)
@@ -4561,10 +4570,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
             .and_then(|c| c.current)
             .unwrap_or(surface);
         self.gap.chosen(focused.window, Instant::now());
-        let switched_surface = self
-            .routes
-            .input_surface
-            .is_some_and(|prev| prev != focused);
+        let switched_surface = self.leaves_for(before, focused);
         if switched_surface {
             self.release_active_pen();
             let _ = self.media_input.let_go(&mut self.controller);

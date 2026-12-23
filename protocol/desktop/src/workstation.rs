@@ -5854,6 +5854,34 @@ impl WorkCoordinator {
     /// H3: Emergency `Ctrl+Alt+Shift+R` (`ReleaseInput`) is intercepted BEFORE
     /// toolbar/GUI modal dispatch so no open dialog or text box can ever swallow it.
     pub fn handle_sdl_event(&mut self, event: &SDL_Event) -> bool {
+        let consumed = self.route_sdl_event(event);
+        self.raise_held_key(event);
+        consumed
+    }
+
+    /// A key comes up although nobody took its event for that window: SDL names the one it went down
+    /// in, which may just have closed, and a dialog here keeps the event to itself. A Ctrl that
+    /// stayed held would go down on the PC again with the next letter.
+    fn raise_held_key(&mut self, event: &SDL_Event) {
+        let Some(rt) = self.runtime.as_mut() else {
+            return;
+        };
+        // SAFETY: every event has its type, and one with this type is a key event.
+        let key = unsafe {
+            if SDL_EventType(event.r#type) != SDL_EVENT_KEY_UP {
+                return;
+            }
+            event.key
+        };
+        self.pending_panic_modifiers
+            .retain(|&(scancode, _)| scancode != key.scancode);
+        if rt.media_input().holds(key.scancode, key.r#mod) {
+            let sink = &mut self.video_sink;
+            let _ = rt.handle_sdl_key(key.scancode, key.r#mod, false, false, sink);
+        }
+    }
+
+    fn route_sdl_event(&mut self, event: &SDL_Event) -> bool {
         // SAFETY: `SDL_Event` union's common `r#type` header is valid for every SDL event.
         let kind = SDL_EventType(unsafe { event.r#type });
         let Some(rt) = self.runtime.as_mut() else {
