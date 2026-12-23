@@ -3270,6 +3270,6 @@
 ["Lossless Scaling isn’t running on the PC, so generated frames are off.", "Lossless Scaling bilgisayarda çalışmıyor, bu yüzden kare oluşturma kapalı."]
 ["Open Lossless Scaling once on the PC, then try again.", "Lossless Scaling’i bilgisayarda bir kez açıp yeniden deneyin."]
 ["Set a hotkey in Lossless Scaling on the PC first.", "Önce bilgisayardaki Lossless Scaling’de bir kısayol tuşu belirleyin."]
-["It was closed on the PC.", "Bilgisayarda kapatıldı."]
+["It closed on the PC.", "Bilgisayarda kapandı."]
 ["The game has to be in front on the PC.", "Oyun bilgisayarda ön planda olmalıdır."]
 ["The game is set to generate its own frames. Turning this on replaces that until you turn it off again.", "Oyun, kendi karelerini oluşturacak şekilde ayarlı. Bu seçenek açılırsa kapatılana kadar o ayarın yerini alır."]

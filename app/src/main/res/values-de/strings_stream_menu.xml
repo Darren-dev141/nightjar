@@ -167,7 +167,7 @@
     <string name="frame_generation_failed">Lossless Scaling läuft auf dem PC nicht. Es werden keine Bilder erzeugt.</string>
     <string name="frame_generation_never_opened">Öffne Lossless Scaling einmal auf dem PC und versuche es dann erneut.</string>
     <string name="frame_generation_no_hotkey">Lege zuerst in Lossless Scaling auf dem PC eine Tastenkombination fest.</string>
-    <string name="frame_generation_closed">Es wurde auf dem PC geschlossen.</string>
+    <string name="frame_generation_closed">Es ist auf dem PC nicht mehr offen.</string>
     <string name="frame_generation_not_in_front">Das Spiel muss auf dem PC im Vordergrund sein.</string>
     <string name="frame_generation_replaces">Das Spiel soll laut Einstellung eigene Bilder erzeugen. Schaltest du dies ein, wird das ersetzt, bis du es wieder ausschaltest.</string>
 </resources>

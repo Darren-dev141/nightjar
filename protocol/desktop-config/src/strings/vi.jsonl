@@ -3270,6 +3270,6 @@
 ["Lossless Scaling isn’t running on the PC, so generated frames are off.", "Lossless Scaling không chạy trên PC nên không có khung hình nào được tạo thêm."]
 ["Open Lossless Scaling once on the PC, then try again.", "Hãy mở Lossless Scaling một lần trên PC rồi thử lại."]
 ["Set a hotkey in Lossless Scaling on the PC first.", "Trước tiên, hãy đặt phím tắt trong Lossless Scaling trên PC."]
-["It was closed on the PC.", "Ứng dụng đã bị đóng trên PC."]
+["It closed on the PC.", "Ứng dụng đã đóng trên PC."]
 ["The game has to be in front on the PC.", "Trò chơi phải ở phía trước trên PC."]
 ["The game is set to generate its own frames. Turning this on replaces that until you turn it off again.", "Trò chơi đang được đặt để tự tạo khung hình. Bật tùy chọn này sẽ thay thế cài đặt đó cho đến khi tắt lại."]

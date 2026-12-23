@@ -46,7 +46,7 @@ const NO_HOTKEY: Words = w(
     "no_hotkey",
     "Set a hotkey in Lossless Scaling on the PC first.",
 );
-const CLOSED: Words = w("closed", "It was closed on the PC.");
+const CLOSED: Words = w("closed", "It closed on the PC.");
 const NOT_IN_FRONT: Words = w("not_in_front", "The game has to be in front on the PC.");
 
 /// Beside the switch before it is turned on, where [`replaces`] says so.

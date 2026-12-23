@@ -164,7 +164,7 @@
     <string name="frame_generation_failed">O Lossless Scaling não está em execução no PC, então nenhum quadro é gerado.</string>
     <string name="frame_generation_never_opened">Abra o Lossless Scaling uma vez no PC e tente novamente.</string>
     <string name="frame_generation_no_hotkey">Primeiro, defina um atalho de teclado no Lossless Scaling no PC.</string>
-    <string name="frame_generation_closed">Ele foi fechado no PC.</string>
+    <string name="frame_generation_closed">Ele fechou no PC.</string>
     <string name="frame_generation_not_in_front">O jogo precisa estar em primeiro plano no PC.</string>
     <string name="frame_generation_replaces">O jogo está configurado para gerar os próprios quadros. Ativar esta opção substitui essa configuração até que ela seja desativada.</string>
 </resources>

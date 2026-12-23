@@ -164,7 +164,7 @@
     <string name="frame_generation_failed">Lossless Scaling non è in esecuzione sul PC, quindi non vengono generati fotogrammi.</string>
     <string name="frame_generation_never_opened">Apri Lossless Scaling una volta sul PC, poi riprova.</string>
     <string name="frame_generation_no_hotkey">Imposta prima una scorciatoia da tastiera in Lossless Scaling sul PC.</string>
-    <string name="frame_generation_closed">È stato chiuso sul PC.</string>
+    <string name="frame_generation_closed">Si è chiuso sul PC.</string>
     <string name="frame_generation_not_in_front">Il gioco deve essere in primo piano sul PC.</string>
     <string name="frame_generation_replaces">Il gioco è impostato per generare da sé i fotogrammi. Attivando questa opzione, l’impostazione viene sostituita finché non la disattivi.</string>
 </resources>

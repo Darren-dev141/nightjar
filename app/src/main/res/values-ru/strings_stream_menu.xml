@@ -164,7 +164,7 @@
     <string name="frame_generation_failed">Lossless Scaling не работает на ПК, поэтому кадры не создаются.</string>
     <string name="frame_generation_never_opened">Откройте Lossless Scaling на ПК один раз и повторите попытку.</string>
     <string name="frame_generation_no_hotkey">Сначала задайте сочетание клавиш в Lossless Scaling на ПК.</string>
-    <string name="frame_generation_closed">Программа была закрыта на ПК.</string>
+    <string name="frame_generation_closed">Программа закрылась на ПК.</string>
     <string name="frame_generation_not_in_front">Игра должна быть на переднем плане на ПК.</string>
     <string name="frame_generation_replaces">В настройках указано, что игра сама создаёт кадры. Если включить этот параметр, он заменит эту настройку до его отключения.</string>
 </resources>

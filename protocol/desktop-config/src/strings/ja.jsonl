@@ -3270,6 +3270,6 @@
 ["Lossless Scaling isn’t running on the PC, so generated frames are off.", "PC で Lossless Scaling が動作していないため、フレーム生成はオフです。"]
 ["Open Lossless Scaling once on the PC, then try again.", "PC で Lossless Scaling を一度開いてから、もう一度お試しください。"]
 ["Set a hotkey in Lossless Scaling on the PC first.", "先に PC の Lossless Scaling でホットキーを設定してください。"]
-["It was closed on the PC.", "PC で閉じられました。"]
+["It closed on the PC.", "PC で終了しました。"]
 ["The game has to be in front on the PC.", "PC でゲームが最前面に表示されている必要があります。"]
 ["The game is set to generate its own frames. Turning this on replaces that until you turn it off again.", "ゲームが自分でフレームを生成する設定になっています。これをオンにすると、オフに戻すまでその設定が置き換わります。"]

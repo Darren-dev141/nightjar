@@ -3270,6 +3270,6 @@
 ["Lossless Scaling isn’t running on the PC, so generated frames are off.", "Lossless Scaling не работает на ПК, поэтому кадры не создаются."]
 ["Open Lossless Scaling once on the PC, then try again.", "Откройте Lossless Scaling на ПК один раз и повторите попытку."]
 ["Set a hotkey in Lossless Scaling on the PC first.", "Сначала задайте сочетание клавиш в Lossless Scaling на ПК."]
-["It was closed on the PC.", "Программа была закрыта на ПК."]
+["It closed on the PC.", "Программа закрылась на ПК."]
 ["The game has to be in front on the PC.", "Игра должна быть на переднем плане на ПК."]
 ["The game is set to generate its own frames. Turning this on replaces that until you turn it off again.", "В настройках указано, что игра сама создаёт кадры. Если включить этот параметр, он заменит эту настройку до его отключения."]

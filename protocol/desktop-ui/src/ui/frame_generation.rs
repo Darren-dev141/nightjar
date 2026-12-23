@@ -259,7 +259,7 @@ fn say(words: Words, status: &Status) -> String {
         "next_start" => tr("Applies the next time the game starts").to_owned(),
         "never_opened" => tr("Open Lossless Scaling once on the PC, then try again.").to_owned(),
         "no_hotkey" => tr("Set a hotkey in Lossless Scaling on the PC first.").to_owned(),
-        "closed" => tr("It was closed on the PC.").to_owned(),
+        "closed" => tr("It closed on the PC.").to_owned(),
         "not_in_front" => tr("The game has to be in front on the PC.").to_owned(),
         "replaces" => tr(
             "The game is set to generate its own frames. Turning this on replaces that until you turn it off again.",
