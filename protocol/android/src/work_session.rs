@@ -2270,7 +2270,10 @@ fn finish_pending_video_reply(
             // It starts with a keyframe: what the old one still asked for would only restart it.
             state.keyframe_requested = false;
             state.window_failing |= state.layout_renewal.accepted(&lock(&state.controller));
-            if state.picture.agreed(Instant::now()) {
+            // A decoder that fails asks again and again. The report that a person can share has room
+            // for few lines, so another yes before the first picture is no news there.
+            let waiting = state.picture.is_due();
+            if state.picture.agreed(Instant::now()) && !waiting {
                 state.log_picture(false, "the PC agreed to show it");
             }
             if let Some(channels) = state.channels.as_mut() {
@@ -9104,17 +9107,24 @@ mod tests {
                 Err(WorkChannelError::Denied)
             });
             assert!(refused.is_err());
-            transport.receive().expect("second request");
-            let streams = transport
-                .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
-                    let verified = srv.receive(&tok, generation, raw)?;
-                    let (streams, reply) = verified.video([0x91; 16], &[track], &[], None)?;
-                    if !send(&reply) {
-                        return Err(WorkChannelError::Unavailable);
-                    }
-                    Ok(streams)
-                })
-                .expect("video bind");
+            let mut agree = |id, track| {
+                transport.receive().expect("another request");
+                transport
+                    .respond(|srv, raw, send| -> Result<_, WorkChannelError> {
+                        let verified = srv.receive(&tok, generation, raw)?;
+                        let (streams, reply) = verified.video([id; 16], &[track], &[], None)?;
+                        if !send(&reply) {
+                            return Err(WorkChannelError::Unavailable);
+                        }
+                        Ok(streams)
+                    })
+                    .expect("video bind")
+            };
+            agree(
+                0x91,
+                default_test_track(track.window, track.incarnation - 1),
+            );
+            let streams = agree(0x92, track);
             transport
                 .send(&build_encrypted_rwvd_idr(
                     generation,
@@ -9149,6 +9159,10 @@ mod tests {
             line: "Work: the PC agreed to show it".to_owned(),
         };
         assert_eq!(agreed.log, [told], "the refusal was told once");
+        // The decoder failed before it showed a picture, and asks for another start.
+        control_channel(handle, r#"{"op":"request_keyframe"}"#).unwrap();
+        let again = poll_until(handle, "video_bound");
+        assert_eq!(again.log, [], "one yes is enough for the report");
         let picture_due = || {
             SESSIONS
                 .with(handle, |state| state.picture.is_due())
