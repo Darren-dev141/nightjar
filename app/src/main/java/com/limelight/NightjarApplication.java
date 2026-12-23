@@ -31,6 +31,7 @@ public class NightjarApplication extends Application {
         super.onCreate();
         AppStart.install(this);
         crashCapture.start(this);
+        com.limelight.utils.RecentStreams.keepIn(this);
         com.limelight.pin.PinGate.install(this);
         com.limelight.console.OpenPlay.install(this);
         com.limelight.console.SetupCard.atStartAsync(this);

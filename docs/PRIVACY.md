@@ -42,10 +42,13 @@ stay on this device for at most 90 days and are never sent, backed up, synced or
 put into reports. Turning **Stream tips** off deletes them.
 
 A short, redacted event log is kept in memory. A redacted record of the latest
-crash or abnormal exit is saved locally. Frame-timing measurements are saved in
-a local CSV file that you can export. Preparing a problem report creates a temporary
-local file. These records can include the app version, Android version, device
-model, decoder settings, timing measurements and crash details.
+crash or abnormal exit is saved locally. Android also saves one line about each
+of the last eight streams for a problem report: its start and length, picture
+format, decoder, connection type and counters, without names or addresses.
+Frame-timing measurements are saved in a local CSV file that you can export.
+Preparing a problem report creates a temporary local file. These records can
+include the app version, Android version, device model, decoder settings, timing
+measurements and crash details.
 
 During a stream, Nightjar reads this device's Wi-Fi band, channel, signal
 strength, link speed and Wi-Fi standard for the Debug overlay and the stream
