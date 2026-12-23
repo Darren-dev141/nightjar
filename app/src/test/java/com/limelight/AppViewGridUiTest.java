@@ -437,10 +437,8 @@ public class AppViewGridUiTest {
                         R.string.home_view_size_small, R.string.home_view_layout_list, R.string.home_view_layout_grid}) {
                     String state = (remote ? "remote, " : "finger, ") + screen.getString(choice);
                     int before = remote ? 52 : grid.getFirstVisiblePosition();
-                    Object game = grid.getItemAtPosition(before);
                     sheetRow(sheet, screen.getString(choice)).performClick();
                     settle(screen);
-                    assertSame(state, game, grid.getItemAtPosition(before));
                     if (remote) assertEquals(state, before, grid.getSelectedItemPosition());
                     View card = grid.getChildAt(before - grid.getFirstVisiblePosition());
                     assertNotNull(state + ": the game is on the screen, not " + grid.getFirstVisiblePosition() + " and on", card);

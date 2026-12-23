@@ -547,11 +547,15 @@ public class AdaptiveGridView extends GridView {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         if (policySet && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
-            int selected = computers ? getSelectedItemPosition() : INVALID_POSITION;
+            int selected = getSelectedItemPosition();
+            // Scrolled by finger nothing is selected: the first card on the screen is the place.
+            int place = selected >= 0 ? selected : getFirstVisiblePosition();
+            boolean filled = getChildCount() > 0;
             // A no-op when unchanged; otherwise the children are rebuilt by the layout that follows.
             setNumColumns(columnsIn(Math.max(0, MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight())));
-            // Changing the number of columns during discovery can reset GridView's selection.
-            if (selected >= 0 && selected < getCount() && getSelectedItemPosition() != selected) setSelection(selected);
+            // Another number of columns takes every card out and sends the list back to its start, as another card size, a turned
+            // phone or a PC found meanwhile does.
+            if (filled && getChildCount() == 0 && (selected >= 0 || place > 0) && place < getCount()) setSelection(place);
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
