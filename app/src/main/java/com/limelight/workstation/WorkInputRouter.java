@@ -285,7 +285,11 @@ public final class WorkInputRouter {
         return true;
     }
 
-    /** Handles external mouse and trackpad events (hover moves, button presses and releases). */
+    /**
+     * Handles external mouse and trackpad events. Android tells of a button twice: as a touch, which
+     * lasts until the last button is up, and by itself. A second button comes only by itself, and the
+     * tap on some touchpads only as a touch that names no button. The PC gets each one once.
+     */
     public boolean handlePointerMotion(@NonNull MotionEvent event) {
         if (event.getPointerCount() < 1) return false;
         int index = pointerIndex(event);
@@ -293,42 +297,60 @@ public final class WorkInputRouter {
         if (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) {
             return false;
         }
-        int masked = event.getActionMasked();
-        if (masked == MotionEvent.ACTION_CANCEL) {
-            if (pointerActive && !inputReleased) {
-                sendPointer(WorkSessionBridge.INPUT_CANCEL, lastPointerX, lastPointerY, 0, 0f);
-            }
-            pointerActive = false;
-            return true;
-        }
         if (inputReleased) return true;
-        int action = mapPointerAction(masked);
-        if (action < 0) return true;
-        int buttonState = event.getButtonState();
+        int masked = event.getActionMasked();
         float[] point = pointScratch;
-        if (!mapPoint(event.getX(index), event.getY(index), point)) {
-            if (pointerActive && (action == WorkSessionBridge.INPUT_UP
-                    || action == WorkSessionBridge.INPUT_BUTTON_RELEASE
-                    || action == WorkSessionBridge.INPUT_CANCEL)) {
-                sendPointer(action, lastPointerX, lastPointerY, buttonState, 0f);
-                if (action != WorkSessionBridge.INPUT_BUTTON_RELEASE || buttonState == 0) {
-                    pointerActive = false;
-                }
-            }
-            return true;
+        boolean inside = masked != MotionEvent.ACTION_CANCEL
+                && mapPoint(event.getX(index), event.getY(index), point);
+        if (inside) {
+            lastPointerX = point[0];
+            lastPointerY = point[1];
         }
-        lastPointerX = point[0];
-        lastPointerY = point[1];
-        float pressure = clamp(event.getPressure(index), 0f, 1f);
-        sendPointer(action, point[0], point[1], buttonState, pressure);
-        if (action == WorkSessionBridge.INPUT_DOWN) {
-            pointerActive = true;
-        } else if (action == WorkSessionBridge.INPUT_UP
-                || action == WorkSessionBridge.INPUT_CANCEL
-                || (action == WorkSessionBridge.INPUT_BUTTON_RELEASE && buttonState == 0)) {
-            pointerActive = false;
+        float pressure = inside ? clamp(event.getPressure(index), 0f, 1f) : 0f;
+        switch (masked) {
+            case MotionEvent.ACTION_DOWN:
+                int named = event.getButtonState();
+                if (inside) pressButtons(named != 0 ? named : MotionEvent.BUTTON_PRIMARY, pressure);
+                break;
+            case MotionEvent.ACTION_BUTTON_PRESS:
+                if (inside) pressButtons(event.getActionButton(), pressure);
+                break;
+            case MotionEvent.ACTION_BUTTON_RELEASE:
+                // The state no longer has the button that came up.
+                releaseButtons(event.getActionButton(), WorkSessionBridge.INPUT_BUTTON_RELEASE, pressure);
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                releaseButtons(heldButtons, mapPointerAction(masked), pressure);
+                break;
+            case MotionEvent.ACTION_MOVE:
+            case MotionEvent.ACTION_HOVER_ENTER:
+            case MotionEvent.ACTION_HOVER_MOVE:
+                if (inside) {
+                    sendPointer(mapPointerAction(masked), lastPointerX, lastPointerY,
+                            event.getButtonState(), pressure);
+                }
+                break;
+            default:
+                break;
         }
         return true;
+    }
+
+    private void pressButtons(int buttons, float pressure) {
+        for (int left = buttons & ~heldButtons; left != 0; left &= left - 1) {
+            int button = Integer.lowestOneBit(left);
+            sendPointer(WorkSessionBridge.INPUT_DOWN, lastPointerX, lastPointerY, button, pressure);
+            heldButtons |= button;
+        }
+    }
+
+    private void releaseButtons(int buttons, int action, float pressure) {
+        for (int left = buttons & heldButtons; left != 0; left &= left - 1) {
+            int button = Integer.lowestOneBit(left);
+            sendPointer(action, lastPointerX, lastPointerY, button, pressure);
+            heldButtons &= ~button;
+        }
     }
 
     /** Maps a finger touch on the mapped surface to a pointer event. */
@@ -374,7 +396,7 @@ public final class WorkInputRouter {
 
     /** A press ends where it began, also when its picture is covered or another one has come. */
     private void sendPointer(int action, float x, float y, int buttons, float pressure) {
-        boolean held = pointerActive || touchActive;
+        boolean held = heldButtons != 0 || touchActive;
         boolean ends = action == WorkSessionBridge.INPUT_UP
                 || action == WorkSessionBridge.INPUT_CANCEL
                 || action == WorkSessionBridge.INPUT_BUTTON_RELEASE;
@@ -454,7 +476,8 @@ public final class WorkInputRouter {
     private boolean penInRange;
     private float lastPointerX;
     private float lastPointerY;
-    private boolean pointerActive;
+    /** The mouse buttons that are down on the PC, as Android's bits. */
+    private int heldButtons;
     private float lastTouchX;
     private float lastTouchY;
     private boolean touchActive;
@@ -666,7 +689,7 @@ public final class WorkInputRouter {
         stylusActive = false;
         penHeld = false;
         penInRange = false;
-        pointerActive = false;
+        heldButtons = 0;
         touchActive = false;
         scrollRemainderX = 0f;
         scrollRemainderY = 0f;
@@ -685,7 +708,7 @@ public final class WorkInputRouter {
         stylusActive = false;
         penHeld = false;
         penInRange = false;
-        pointerActive = false;
+        heldButtons = 0;
         touchActive = false;
         scrollRemainderX = 0f;
         scrollRemainderY = 0f;
@@ -711,7 +734,7 @@ public final class WorkInputRouter {
         stylusActive = false;
         penHeld = false;
         penInRange = false;
-        pointerActive = false;
+        heldButtons = 0;
         touchActive = false;
         scrollRemainderX = 0f;
         scrollRemainderY = 0f;

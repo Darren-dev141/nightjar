@@ -1,6 +1,8 @@
 /** JNI binding of one live mutual-TLS 1.3 Work session ({@code protocol/android/src/work_session.rs}). */
 package com.limelight.workstation;
 
+import android.view.MotionEvent;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -2264,13 +2266,21 @@ public final class JniWorkSessionBridge implements WorkSessionBridge {
         }
     }
 
+    /** The PC counts the middle button before the right one, Android after it. */
     private static int pointerButton(int actionCode, int buttons) {
         if (actionCode == 0) return 0;
-        if (buttons != 0) {
-            int index = Integer.numberOfTrailingZeros(buttons);
-            return Math.max(1, Math.min(5, index + 1));
+        switch (Integer.lowestOneBit(buttons)) {
+            case MotionEvent.BUTTON_TERTIARY:
+                return 2;
+            case MotionEvent.BUTTON_SECONDARY:
+                return 3;
+            case MotionEvent.BUTTON_BACK:
+                return 4;
+            case MotionEvent.BUTTON_FORWARD:
+                return 5;
+            default:
+                return 1;
         }
-        return 1;
     }
 
     // ------------------------------------------------------------------

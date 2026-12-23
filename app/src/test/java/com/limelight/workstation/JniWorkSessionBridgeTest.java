@@ -8,6 +8,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.view.MotionEvent;
 import com.limelight.LimeLog;
 import com.limelight.nativeapi.HostEndpoint;
 import com.limelight.nativeapi.NativeWorkstation;
@@ -966,6 +967,19 @@ public class JniWorkSessionBridgeTest {
         bridge.sendPointer(WorkSessionBridge.INPUT_UP, 7, 50f, 70f, 0, 0f);
         assertEquals(2, nativeBridge.pointerAction);
         assertEquals(1, nativeBridge.pointerButton);
+
+        // The PC's numbers: left, middle, right, back, forward.
+        int[] buttons = {MotionEvent.BUTTON_PRIMARY, MotionEvent.BUTTON_TERTIARY,
+                MotionEvent.BUTTON_SECONDARY, MotionEvent.BUTTON_BACK, MotionEvent.BUTTON_FORWARD};
+        for (int number = 1; number <= buttons.length; number++) {
+            bridge.sendPointer(WorkSessionBridge.INPUT_DOWN, 7, 50f, 70f, buttons[number - 1], 1f);
+            assertEquals(1, nativeBridge.pointerAction);
+            assertEquals(number, nativeBridge.pointerButton);
+            bridge.sendPointer(WorkSessionBridge.INPUT_BUTTON_RELEASE, 7, 50f, 70f,
+                    buttons[number - 1], 0f);
+            assertEquals(2, nativeBridge.pointerAction);
+            assertEquals(number, nativeBridge.pointerButton);
+        }
 
         bridge.sendStylus(WorkSessionBridge.INPUT_DOWN, 8, 10f, 20f, 0.5f, 0f, 0f,
                 0x40, true);

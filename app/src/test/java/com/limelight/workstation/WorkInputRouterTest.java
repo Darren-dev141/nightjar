@@ -450,6 +450,98 @@ public class WorkInputRouterTest {
     }
 
     @Test
+    public void theLeftMouseButtonGoesDownAndComesUpOnce() {
+        assertEquals("1+ 1-", click(MotionEvent.BUTTON_PRIMARY));
+    }
+
+    @Test
+    public void theRightMouseButtonGoesDownAndComesUpOnce() {
+        assertEquals("2+ 2-", click(MotionEvent.BUTTON_SECONDARY));
+    }
+
+    @Test
+    public void theMiddleMouseButtonGoesDownAndComesUpOnce() {
+        assertEquals("4+ 4-", click(MotionEvent.BUTTON_TERTIARY));
+    }
+
+    @Test
+    public void twoMouseButtonsHeldTogetherComeUpOneByOne() {
+        WorkInputRouter router = mouseRouter();
+        int left = MotionEvent.BUTTON_PRIMARY;
+        int right = MotionEvent.BUTTON_SECONDARY;
+        mouse(router, 500f, MotionEvent.ACTION_DOWN, 0, left);
+        mouse(router, 500f, MotionEvent.ACTION_BUTTON_PRESS, left, left);
+        mouse(router, 500f, MotionEvent.ACTION_MOVE, 0, left | right);
+        mouse(router, 500f, MotionEvent.ACTION_BUTTON_PRESS, right, left | right);
+        assertEquals("1+ 2+", buttons());
+        mouse(router, 500f, MotionEvent.ACTION_BUTTON_RELEASE, left, right);
+        mouse(router, 500f, MotionEvent.ACTION_MOVE, 0, right);
+        assertEquals("1-", buttons());
+        mouse(router, 500f, MotionEvent.ACTION_BUTTON_RELEASE, right, 0);
+        mouse(router, 500f, MotionEvent.ACTION_UP, 0, 0);
+        assertEquals("2-", buttons());
+    }
+
+    /** Samsung's DeX touchpad names no button for a tap. */
+    @Test
+    public void aTouchpadTapWithoutAButtonIsALeftClick() {
+        WorkInputRouter router = mouseRouter();
+        mouse(router, 500f, MotionEvent.ACTION_DOWN, 0, 0);
+        mouse(router, 500f, MotionEvent.ACTION_UP, 0, 0);
+        assertEquals("1+ 1-", buttons());
+    }
+
+    @Test
+    public void aMouseButtonPressedBesideThePictureNeverComesUpInIt() {
+        WorkInputRouter router = mouseRouter();
+        int right = MotionEvent.BUTTON_SECONDARY;
+        mouse(router, -10f, MotionEvent.ACTION_DOWN, 0, right);
+        mouse(router, -10f, MotionEvent.ACTION_BUTTON_PRESS, right, right);
+        mouse(router, 500f, MotionEvent.ACTION_BUTTON_RELEASE, right, 0);
+        mouse(router, 500f, MotionEvent.ACTION_UP, 0, 0);
+        assertEquals("", buttons());
+    }
+
+    private WorkInputRouter mouseRouter() {
+        WorkInputRouter router = new WorkInputRouter(bridge, null);
+        router.setSurface(9, 1000, 500);
+        router.setLetterbox(1000, 500, 1000, 500);
+        return router;
+    }
+
+    /** What Android sends for one click: a touch, and the button inside it. */
+    private String click(int button) {
+        WorkInputRouter router = mouseRouter();
+        mouse(router, 500f, MotionEvent.ACTION_DOWN, 0, button);
+        mouse(router, 500f, MotionEvent.ACTION_BUTTON_PRESS, button, button);
+        mouse(router, 500f, MotionEvent.ACTION_BUTTON_RELEASE, button, 0);
+        mouse(router, 500f, MotionEvent.ACTION_UP, 0, 0);
+        return buttons();
+    }
+
+    private static void mouse(WorkInputRouter router, float x, int action, int button, int held) {
+        MotionEvent event = event(action, MotionEvent.TOOL_TYPE_MOUSE, InputDevice.SOURCE_MOUSE,
+                x, 250f, held == 0 ? 0f : 1f, 0f, 0f, held);
+        ReflectionHelpers.callInstanceMethod(event, "setActionButton",
+                ReflectionHelpers.ClassParameter.from(int.class, button));
+        assertTrue(router.handlePointerMotion(event));
+        event.recycle();
+    }
+
+    /** The presses (+) and releases (-) since the last call, each with Android's bit of the button. */
+    private String buttons() {
+        StringBuilder all = new StringBuilder();
+        for (float[] pointer : bridge.pointers) {
+            int action = (int) pointer[0];
+            if (action == WorkSessionBridge.INPUT_MOVE) continue;
+            all.append(' ').append((int) pointer[4])
+                    .append(action == WorkSessionBridge.INPUT_DOWN ? '+' : '-');
+        }
+        bridge.pointers.clear();
+        return all.toString().trim();
+    }
+
+    @Test
     public void focusLossClearsHeldModifiersAndKeysAndReleasesRemoteInput() {
         WorkInputRouter router = new WorkInputRouter(bridge, null);
         assertTrue(router.handleKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_CTRL_LEFT, 0), true));
@@ -696,10 +788,7 @@ public class WorkInputRouterTest {
         mouseDown.recycle();
         assertEquals(1, bridge.pointers.size());
 
-        MotionEvent mouseUpInBar = event(MotionEvent.ACTION_BUTTON_RELEASE, MotionEvent.TOOL_TYPE_MOUSE,
-                InputDevice.SOURCE_MOUSE, 10f, 250f, 0f, 0f, 0f, 0);
-        assertTrue(router.handlePointerMotion(mouseUpInBar));
-        mouseUpInBar.recycle();
+        mouse(router, 10f, MotionEvent.ACTION_BUTTON_RELEASE, MotionEvent.BUTTON_PRIMARY, 0);
         assertEquals(2, bridge.pointers.size());
         assertEquals(WorkSessionBridge.INPUT_BUTTON_RELEASE, (int) bridge.pointers.get(1)[0]);
         assertEquals(100f, bridge.pointers.get(1)[2], 0.01f);
