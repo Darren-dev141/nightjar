@@ -207,6 +207,13 @@ final class SplitSide implements ServiceConnection {
         send(SplitScreenService.MSG_PANEL, side, 0, null);
     }
 
+    /** Asked to show the Control Center, this side cannot: it stays on the other side. */
+    void panelStaysThere() {
+        if (!panelMovesHere) return;
+        panelMovesHere = false;
+        panelClosed();
+    }
+
     /** Shows the other side in the open Control Center, on {@code module}: this side's closes once it does. */
     void showOtherInPanel(String module) {
         Bundle data = new Bundle();
@@ -263,10 +270,7 @@ final class SplitSide implements ServiceConnection {
                 return true;
             case SplitScreenService.MSG_PANEL_SHOW:
                 panelMovesHere = true;
-                if (!game.menuActions.showStreamMenuOn(msg.getData().getString(SplitScreenService.KEY_MODULE))) {
-                    panelMovesHere = false;
-                    panelClosed();
-                }
+                if (!game.menuActions.showStreamMenuOn(msg.getData().getString(SplitScreenService.KEY_MODULE))) panelStaysThere();
                 return true;
             default:
                 return false;

@@ -23,8 +23,10 @@ final class SplitStage {
     private final GameSplitSide game;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ArrayDeque<Runnable> waiting = new ArrayDeque<>();
-    private final Runnable giveUp = this::runWaiting;
+    private final Runnable giveUp = this::openInHalf;
     private SplitOverlay screen;
+    /** The screen did not come in time: what waited for it opens in the side's half. */
+    private boolean inHalf;
 
     SplitStage(GameSplitSide game) {
         this.game = game;
@@ -44,9 +46,9 @@ final class SplitStage {
         return !waiting.isEmpty();
     }
 
-    /** Dialogs shown now stand over the whole screen. */
+    /** A dialog can open now: over the whole screen, or in the half once the wait for that was over. */
     boolean ready() {
-        return screen != null || game.split.alone();
+        return screen != null || inHalf || game.split.alone();
     }
 
     /** The window a dialog of this side's stands on, or null for its own half. */
@@ -69,11 +71,22 @@ final class SplitStage {
     }
 
     void opened(SplitOverlay opened) {
+        // Too late, or a second one: it would only lie over the games.
+        if (screen != null || !opening()) {
+            opened.finish();
+            return;
+        }
         screen = opened;
         // Its window has its token once it is attached; the dialogs come after this pass.
         handler.post(() -> {
             if (screen == opened) runWaiting();
         });
+    }
+
+    private void openInHalf() {
+        inHalf = true;
+        runWaiting();
+        inHalf = false;
     }
 
     private void runWaiting() {

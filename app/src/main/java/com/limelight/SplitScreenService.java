@@ -112,6 +112,8 @@ public class SplitScreenService extends Service implements InputManager.InputDev
                 watchDeath(side, msg.replyTo);
                 games[side] = msg.getData().getString(KEY_GAMES, "");
                 if (panel == side) setPanel(NO_SIDE);
+                // Made again before it could show the Control Center it was asked for.
+                if (moving == side) moving = NO_SIDE;
                 if (placed == null) {
                     Bundle data = msg.getData();
                     share = data.getInt(SplitScreen.EXTRA_SHARE, 50);

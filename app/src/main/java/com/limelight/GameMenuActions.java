@@ -332,7 +332,12 @@ final class GameMenuActions {
             return;
         }
         if (splitSide() != null && !splitSide().splitStage.ready()) {
-            if (!splitSide().splitStage.opening()) splitSide().splitStage.with(() -> showStreamMenu(byController));
+            SplitStage stage = splitSide().splitStage;
+            if (!stage.opening()) stage.with(() -> {
+                showStreamMenu(byController);
+                // The stream ended while the screen opened.
+                if (game.streamMenu == null && !stage.opening()) splitSide().split.panelStaysThere();
+            });
             return;
         }
         game.restoreInputAfterMenu = game.grabbedInput;

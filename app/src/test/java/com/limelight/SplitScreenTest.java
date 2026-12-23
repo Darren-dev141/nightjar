@@ -237,6 +237,32 @@ public class SplitScreenTest {
         }
     }
 
+    /** Asked to show the Control Center, a side reconnects instead: the next one it opens is its own to drive. */
+    @Test
+    public void aSideMadeAgainDrivesTheNextControlCenterItOpens() throws Exception {
+        android.os.Messenger service = new android.os.Messenger(
+                org.robolectric.Robolectric.buildService(SplitScreenService.class).create().get().onBind(null));
+        int[] heard = new int[2];
+        android.os.Messenger sides = new android.os.Messenger(new android.os.Handler(android.os.Looper.getMainLooper(), state -> {
+            if (state.what == SplitScreenService.MSG_STATE) {
+                heard[0] = state.getData().getInt(SplitScreenService.KEY_PANEL);
+                heard[1] = state.getData().getInt(SplitScreenService.KEY_DRIVER);
+            }
+            return true;
+        }));
+        int[][] steps = {{SplitScreenService.MSG_HELLO, 0, 0}, {SplitScreenService.MSG_HELLO, 1, 0},
+                {SplitScreenService.MSG_PANEL, 1, 1}, {SplitScreenService.MSG_PANEL_SHOW, 0, 0},
+                {SplitScreenService.MSG_HELLO, 0, 0}, {SplitScreenService.MSG_PANEL, 0, 1}};
+        for (int[] step : steps) {
+            android.os.Message message = android.os.Message.obtain(null, step[0], step[1], step[2]);
+            message.setData(new android.os.Bundle());
+            message.replyTo = sides;
+            service.send(message);
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        }
+        org.junit.Assert.assertArrayEquals("shown on the first side, driven by it", new int[] {0, 0}, heard);
+    }
+
     /** The saved PCs are a file: the stream's own thread never waits for them, and the menu learns of them after. */
     @Test
     public void theOtherPcsAreReadBesideTheStream() throws Exception {
