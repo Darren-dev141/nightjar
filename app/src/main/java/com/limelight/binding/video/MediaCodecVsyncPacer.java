@@ -202,9 +202,10 @@ final class MediaCodecVsyncPacer {
     private boolean previousTargetStamped;
 
     /**
-     * Balanced and Smoothest at the screen's rate: how much earlier than its deadline the PC is told
-     * to have the outputs ready. The PC aims so that most are ready 1.5 ms before the time it is
-     * told: about 97 in 100 on an even connection, nine in ten on an uneven one. With the real one
+     * Balanced and Smoothest at the screen's rate, from 120 Hz on ({@link #keepsReserve}): how much
+     * earlier than its deadline the PC is told to have the outputs ready. The PC aims so that most
+     * are ready 1.5 ms before the time it is told: about 97 in 100 on an even connection, nine in
+     * ten on an uneven one. With the real one
      * enough of the others missed their refresh that a picture stood for two, again and again (#291).
      * In milliseconds and no share of the refresh, because what makes an output late (network,
      * encoder, decoder) doesn't get shorter on a faster screen; half a refresh at most. Nothing here
@@ -489,7 +490,9 @@ final class MediaCodecVsyncPacer {
             int refreshes = r.heldAnchorRefreshes;
             if (refreshes <= 1 || anchorNs == 0 || heldAnchorGen != displayTimingGen) {
                 intervalNs = r.vsyncIntervalNs;
-                if (!scheduled && refreshSlotsActive && keepsReserve()) roomNs = Math.min(TURN_ROOM_NS, intervalNs / 2);
+                if (!scheduled && refreshSlotsActive && keepsReserve(intervalNs)) {
+                    roomNs = Math.min(TURN_ROOM_NS, intervalNs / 2);
+                }
                 slackNs = latchSlackNs(readyNs, r.vsyncTimeNs, intervalNs, r.vsyncPresentationDeadlineNs + roomNs);
             } else {
                 FramePacingPolicy.heldReportGrid(r.vsyncTimeNs, r.vsyncIntervalNs, anchorNs, refreshes, heldReportGridOut);
@@ -1196,10 +1199,16 @@ final class MediaCodecVsyncPacer {
         return stampRefreshSlot(releaseNs, vsyncNs, intervalNs, deadlineNs, slot);
     }
 
-    /** Balanced and Smoothest wait for turns of their own and keep a refresh of reserve while outputs need it. */
-    private boolean keepsReserve() {
-        return r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_BALANCED ||
-                r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS;
+    /**
+     * Balanced and Smoothest wait for turns of their own and keep a refresh of reserve while outputs need it, on a
+     * screen of 120 Hz and more (119.88 Hz too). On a slower one a refresh is longer, up to 16.7 ms for every output
+     * of a game that keeps arriving just before the latch: there it goes by the clock, and the PC gets the real
+     * deadline. The interval is the one the output is planned with, so a new screen mode counts at once.
+     */
+    private boolean keepsReserve(long intervalNs) {
+        return intervalNs <= VsyncTimeline.MAX_SHORT_TURN_NS &&
+                (r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_BALANCED ||
+                r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS);
     }
 
     private long stampRefreshSlot(long releaseNs, long vsyncNs, long intervalNs, long deadlineNs,
@@ -1207,7 +1216,7 @@ final class MediaCodecVsyncPacer {
         refreshSlotsActive = true;
         // The vsync queue has a slot of its own. It releases on the display's own beat, always as far
         // ahead of the latch, so that distance says nothing about the reserve: it goes by the clock.
-        boolean keepNeeded = slot == refreshSlot && keepsReserve();
+        boolean keepNeeded = slot == refreshSlot && keepsReserve(intervalNs);
         r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, deadlineNs, keepNeeded, slot);
         if (!slotPlateauLogged) {
             slotPlateauLogged = true;

@@ -325,7 +325,8 @@ impl RefreshSlots {
     /// it has. Where that is two refreshes past the first it could make, it replaces the picture
     /// before it instead: pictures that come all at once after a stall catch up that way.
     /// `keep_needed`: pictures are released as they come, by a mode that puts even motion first, so
-    /// the reserve stays while they need it. Without it the reserve goes by the clock.
+    /// the reserve stays while they need it (the Android app asks for it from 120 Hz on). Without it
+    /// the reserve goes by the clock.
     pub fn plan(
         &mut self,
         release: i64,
