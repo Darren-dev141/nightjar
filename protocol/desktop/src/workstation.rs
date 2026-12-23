@@ -5082,6 +5082,7 @@ impl WorkCoordinator {
             return;
         };
         let record = host.connect_record();
+        let pc_name = host.display_name().to_owned();
         let window_end = self
             .hosts
             .get(&host_id)
@@ -5113,6 +5114,7 @@ impl WorkCoordinator {
                 if let Some(entry) = self.hosts.get(&host_id) {
                     rt.set_capabilities(entry.extras.capabilities);
                 }
+                rt.windows_mut().name_pc(&pc_name);
                 let role = projection::map_role(ticket.role);
                 let can_control = role == WorkRole::Control;
                 let initial_presentation = projection::presentation_mode_from_scope(&ticket.scope);

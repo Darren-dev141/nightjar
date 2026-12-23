@@ -3810,7 +3810,8 @@ fn shows_the_pcs_window(pc: &Pc) -> bool {
 }
 
 /// nightjar #443: the lists made placeholder windows, which cancelled the waiting video request.
-/// The PC's yes then counted as a refusal and Work stayed black. A slow PC always lost this race.
+/// The PC's yes then counted as a refusal and Work stayed black. A PC opens its screen in half a
+/// second and answers the lists meanwhile.
 #[test]
 fn lists_that_arrive_before_the_pcs_video_answer_do_not_cancel_the_request() {
     let mut pc = Pc::new();
@@ -3841,6 +3842,7 @@ fn lists_that_arrive_before_the_pcs_video_answer_do_not_cancel_the_request() {
     assert_eq!(windows.len(), 1);
     assert_eq!(windows[0].key.window.raw(), 0xA11);
     assert_eq!(placeholders, None, "only the PC's answer makes windows");
+    assert_eq!(runtime.windows().title(), "Nightjar Work · WorkPC");
 
     pc.coord.shutdown();
     drop(answer);

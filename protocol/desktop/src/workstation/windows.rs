@@ -767,6 +767,8 @@ pub struct ReconcileReport {
 pub struct MultiWindowManager<B: NativeWindowBackend> {
     backend: B,
     presentation: PresentationMode,
+    /// What a window is called until its app is known.
+    title: String,
     surfaces: BTreeMap<SurfaceKey, ManagedSurface>,
     handle_to_surface: BTreeMap<NativeWindowId, SurfaceKey>,
 }
@@ -783,9 +785,20 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
         Self {
             backend,
             presentation,
+            title: "Nightjar Work".to_owned(),
             surfaces: BTreeMap::new(),
             handle_to_surface: BTreeMap::new(),
         }
+    }
+
+    /// The PC only numbers its windows, and nobody knows them by these numbers.
+    pub fn name_pc(&mut self, name: &str) {
+        self.title = format!("Nightjar Work · {name}");
+    }
+
+    #[cfg(test)]
+    pub(crate) fn title(&self) -> &str {
+        &self.title
     }
 
     pub fn backend(&self) -> &B {
@@ -860,7 +873,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
             focused,
             presented_revision: None,
             frame_cleared: false,
-            title: default_surface_title(surface),
+            title: self.title.clone(),
         };
         self.handle_to_surface.insert(handle, surface.key);
         self.surfaces
@@ -1008,7 +1021,7 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
                     focused: is_focused,
                     presented_revision: None,
                     frame_cleared: true,
-                    title: default_surface_title(surface),
+                    title: self.title.clone(),
                 };
                 match self.backend.create_window(&desc, parent_handle) {
                     Ok(handle) => {
@@ -1395,14 +1408,6 @@ fn order_children_first(
         }
     }
     ordered
-}
-
-fn default_surface_title(surface: &Surface) -> String {
-    match surface.kind {
-        SurfaceKind::Monitor => format!("Workstation Display {}", surface.key.window.raw()),
-        SurfaceKind::Application => format!("Work App {}", surface.key.window.raw()),
-        SurfaceKind::Dialog => format!("Work Dialog {}", surface.key.window.raw()),
-    }
 }
 
 fn order_parents_first(surfaces: &[Surface]) -> Vec<&Surface> {
@@ -1878,6 +1883,43 @@ mod tests {
                 .values()
                 .all(|w| w.focus_count == 0)
         );
+    }
+
+    /// The title bar of the full desktop read "Work App 6792610501251190064".
+    #[test]
+    fn a_window_is_called_after_its_pc_until_its_app_is_known() {
+        let (mut controller, stamp) = attached_controller();
+        let mut manager = MultiWindowManager::new(FakeWindowBackend::default());
+        manager.name_pc("WorkPC");
+        let desktop = Surface {
+            key: key(6_792_610_501_251_190_064, 1),
+            kind: SurfaceKind::Application,
+            parent: None,
+            modal: false,
+            bounds: Rect {
+                x: 0,
+                y: 0,
+                width: 2880,
+                height: 1800,
+            },
+            scale_pct: 250,
+        };
+        let snapshot = SurfaceSnapshot {
+            stamp,
+            revision: 1,
+            surfaces: vec![desktop],
+            focused: Some(desktop.key),
+        };
+        manager
+            .reconcile_snapshot(&mut controller, snapshot)
+            .unwrap();
+        let title = |manager: &MultiWindowManager<_>| {
+            manager.descriptor(desktop.key).unwrap().title.clone()
+        };
+        assert_eq!(title(&manager), "Nightjar Work · WorkPC");
+
+        manager.set_surface_title(desktop.key, "Nightjar Work · Notepad".to_owned());
+        assert_eq!(title(&manager), "Nightjar Work · Notepad");
     }
 
     #[test]
