@@ -138,6 +138,66 @@ public class ContrastTest {
                 color(theme, com.google.android.material.R.attr.colorOnSurfaceVariant));
     }
 
+    private static final double AA = 4.5;
+
+    /**
+     * nightjar#445: in 8.0.1 the ruby was hard to read on a selected entry. Every word and icon on a selected surface reads at
+     * WCAG AA in every look, and so does the ruby ink where a checked mark stands on one.
+     */
+    private static void assertSelectedSurfacesRead(String look, Context theme, double floor) {
+        int canvas = color(theme, R.attr.glassCanvas), group = over(color(theme, R.attr.glassGroupFill), canvas);
+        int[] selected = {over(color(theme, R.attr.glassSelectedFill), canvas), over(color(theme, R.attr.glassSelectedFill), group)};
+        int[][] inks = {
+                {R.color.shell_item_text, android.R.attr.state_selected}, {R.color.work_segment_text, android.R.attr.state_selected},
+                {R.color.tv_rail_title, android.R.attr.state_activated}, {R.color.tv_rail_icon, android.R.attr.state_activated},
+                {R.color.chip_text, android.R.attr.state_checked}, {R.color.settings_preset_chip_text, android.R.attr.state_checked}};
+        for (int surface : selected) {
+            for (int[] ink : inks) {
+                int shown = androidx.appcompat.content.res.AppCompatResources.getColorStateList(theme, ink[0])
+                        .getColorForState(new int[] {android.R.attr.state_enabled, ink[1]}, 0);
+                assertContrast(look + ": " + theme.getResources().getResourceEntryName(ink[0]) + " on a selected surface", floor, shown, surface);
+            }
+            assertContrast(look + ": a selected entry's second line", floor,
+                    color(theme, com.google.android.material.R.attr.colorOnSurfaceVariant), surface);
+            assertContrast(look + ": the ruby ink on a selected surface", floor, color(theme, androidx.appcompat.R.attr.colorPrimary), surface);
+        }
+        int segment = over(color(theme, R.attr.glassSegmentOn), over(color(theme, R.attr.glassTrack), group));
+        assertContrast(look + ": the chosen segment", floor, color(theme, com.google.android.material.R.attr.colorOnSurface), segment);
+    }
+
+    private static int over(int colour, int under) {
+        return ColorUtils.compositeColors(colour, under | 0xFF000000);
+    }
+
+    private static Context theme(int style) {
+        return new ContextThemeWrapper(RuntimeEnvironment.getApplication(), style);
+    }
+
+    @Test
+    @Config(qualifiers = "night")
+    public void whatStandsOnASelectedSurfaceReadsAtNightAndOnOledBlack() {
+        assertSelectedSurfacesRead("night", theme(R.style.AppTheme), AA);
+        assertSelectedSurfacesRead("OLED black", theme(R.style.OledBlackTheme), AA);
+        assertSelectedSurfacesRead("high contrast", highContrast(R.style.OledBlackTheme, false), BODY);
+    }
+
+    @Test
+    @Config(qualifiers = "notnight")
+    public void whatStandsOnASelectedSurfaceReadsByDay() {
+        assertSelectedSurfacesRead("day", theme(R.style.AppTheme), AA);
+    }
+
+    /** nightjar#445: black groups on the black page showed only as a hairline. */
+    @Test
+    @Config(qualifiers = "night")
+    public void aGroupOfRowsStandsOutFromTheOledPageAsMuchAsAtNight() {
+        Context night = theme(R.style.AppTheme), oled = theme(R.style.OledBlackTheme);
+        assertEquals("the page itself is black", 0xFF000000, color(oled, R.attr.glassCanvas));
+        double apart = ColorUtils.calculateContrast(color(oled, R.attr.glassGroupFill), color(oled, R.attr.glassCanvas));
+        assertTrue("OLED " + apart, apart >= ColorUtils.calculateContrast(over(color(night, R.attr.glassGroupFill), color(night, R.attr.glassCanvas)),
+                color(night, R.attr.glassCanvas) | 0xFF000000));
+    }
+
     @Test
     public void highContrastThickensTheRing() {
         Context normal = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme);
