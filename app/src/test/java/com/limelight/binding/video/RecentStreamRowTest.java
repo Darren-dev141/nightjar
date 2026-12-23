@@ -236,18 +236,43 @@ public class RecentStreamRowTest {
     }
 
     @Test
-    public void pacingDropsOverlayLineFormatsDropsAndSharedSlots() {
+    public void theRowSaysWhichPicturesNobodySawAndWhatTheScreenDid() {
+        stream("AFTNE4E43F", "c2.mtk.hevc.decoder", 512);
+        long interval = 8_333_333L, vsync = 5_000_000_000L, lead = 10_000_000L;
+        ReflectionHelpers.setField(renderer, "vsyncIntervalNs", interval);
+        RefreshSlots.Slot slot = new RefreshSlots.Slot();
+        // Three that could make the same refresh, then one after four refreshes without a new one.
+        for (long release : new long[] {vsync, vsync + 100_000L, vsync + 200_000L, vsync + 6 * interval}) {
+            renderer.refreshSlots.plan(release, vsync, interval, lead, true, slot);
+        }
+        for (int i = 0; i < 3; i++) {
+            long output = vsync + i * interval;
+            renderer.frameLatencyStats.onDecoderInput(900 + i, 900L + i, output - 3, output - 2, output - 1, (char) 0);
+            renderer.frameLatencyStats.onDecoderOutput(i, 900L + i, output);
+            renderer.frameLatencyStats.onOutputHandedOff(i, output, output + interval, true);
+            renderer.frameLatencyStats.onFrameRendered(900L + i, output + 2 * interval, output + 3 * interval);
+        }
+        renderer.cleanup();
+        String section = RecentStreams.section();
+        assertTrue(section, section.contains("| planned for the screen 4: 1 nobody saw (the next one took their refresh), " +
+                "0 of them to give a spare refresh back; 1 times no new one was ready, so 4 refreshes showed the one before again |"));
+        assertTrue(section, section.contains("| on the screen 3: stood 1 refresh 2, 2 0, 3 or more 0, a refresh or more after their plan 0 |"));
+        assertFalse("a word everybody read as harmless", section.contains("shared"));
+    }
+
+    @Test
+    public void pacingDropsOverlayLineFormatsDropsAndUnseenPictures() {
         assertNull(MediaCodecOverlayReport.formatPacingDropsLine("none", 0));
         assertNull(MediaCodecOverlayReport.formatPacingDropsLine(null, 0));
         assertNull(MediaCodecOverlayReport.formatPacingDropsLine("", 0));
         assertNull(MediaCodecOverlayReport.formatPacingDropsLine("none", -1));
         assertEquals("Discarded before display: catch_up 4",
                 MediaCodecOverlayReport.formatPacingDropsLine("catch_up 4", 0));
-        assertEquals("Discarded before display: catch_up 4, replaced 1 | shared refresh 2",
+        assertEquals("Discarded before display: catch_up 4, replaced 1 | never seen 2",
                 MediaCodecOverlayReport.formatPacingDropsLine("catch_up 4, replaced 1", 2));
-        assertEquals("Shared refresh slots: 3",
+        assertEquals("Never seen: 3, the next one took their refresh",
                 MediaCodecOverlayReport.formatPacingDropsLine("none", 3));
-        assertEquals("Shared refresh slots: 1",
+        assertEquals("Never seen: 1, the next one took their refresh",
                 MediaCodecOverlayReport.formatPacingDropsLine(null, 1));
     }
 

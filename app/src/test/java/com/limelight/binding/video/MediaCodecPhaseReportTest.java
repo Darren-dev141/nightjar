@@ -1017,6 +1017,31 @@ public class MediaCodecPhaseReportTest {
         }
     }
 
+    @Test public void theReportsRowCountsPicturesInTheRefreshTheyWereShownWith() {
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
+            MediaCodecDecoderRenderer renderer = renderer(controller.get(), false);
+            long before = 8_333_333L;
+            renderer.vsyncIntervalNs = before;
+            for (int i = 0; i < 5; i++) shown(renderer, i, VSYNC_NS + i * before);
+            // From 120 Hz to the display's 60, where a refresh of before is half a one.
+            renderer.streamDisplay = controller.get().getWindowManager().getDefaultDisplay();
+            renderer.vsyncPacer.updateDisplayTiming();
+            long interval = renderer.vsyncIntervalNs;
+            assertEquals(2 * before, interval, 10_000);
+            for (int i = 1; i < 5; i++) shown(renderer, 5 + i, VSYNC_NS + 4 * before + i * interval);
+            String row = renderer.frameLatencyStats.describeScreen(interval);
+            assertTrue(row, row.startsWith("on the screen 9: stood 1 refresh 7, 2 0, 3 or more 0, a refresh"));
+        }
+    }
+
+    private static void shown(MediaCodecDecoderRenderer renderer, int i, long presentedNs) {
+        long output = presentedNs - 2 * INTERVAL_NS;
+        renderer.frameLatencyStats.onDecoderInput(900 + i, 900L + i, output - 3, output - 2, output - 1, (char) 0);
+        renderer.frameLatencyStats.onDecoderOutput(i, 900L + i, output);
+        renderer.frameLatencyStats.onOutputHandedOff(i, output, presentedNs - INTERVAL_NS, true);
+        renderer.frameLatencyStats.onFrameRendered(900L + i, presentedNs, presentedNs + 1);
+    }
+
     @Test public void rateChangeDropsHeldTurnsAndInFlightBalancedReportButKeepsVsync() {
         try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
             long interval = 8_333_333L;

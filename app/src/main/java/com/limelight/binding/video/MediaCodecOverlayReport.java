@@ -61,6 +61,7 @@ final class MediaCodecOverlayReport {
                 " | frames in " + r.numFramesIn + " out " + r.numFramesOut + " rendered " + total.totalFramesRendered +
                 " lost " + total.framesLost + " in " + total.frameLossEvents + " events" +
                 " | " + describePacing(r) +
+                describeScreen(r) +
                 " | dropped " + r.frameLatencyStats.describeDrops(r.numFramesOut - total.totalFramesRendered) +
                 " | decode avg " + r.telemetry.getAverageDecoderLatency() + " ms" +
                 " | keyframes " + r.telemetry.keyframesReceived + ", largest " + r.telemetry.largestKeyframeBytes + " B" +
@@ -105,8 +106,6 @@ final class MediaCodecOverlayReport {
                 pacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ? "smoothest" : "mode " + pacing) +
                 (pacing == PreferenceConfiguration.FRAME_PACING_BALANCED ? " (release passes as outputs came out " +
                         r.balancedOnOutput + ", outputs queued for vsync " + r.balancedOnVsync + ")" : "") +
-                (r.refreshSlots.planned() > 0 ? ", refreshes claimed " + r.refreshSlots.planned() +
-                        ", shared " + r.refreshSlots.shared() : "") +
                 (r.sourceBeat.planned() > 0 ? ", in the game's own rhythm " + r.sourceBeat.planned() + ", " +
                         r.sourceBeat.held() + " held a refresh" : "") +
                 (r.vsyncPacer.externalHold != null ? ", Balanced on an external display: " +
@@ -120,6 +119,29 @@ final class MediaCodecOverlayReport {
                 ", ARR screen " + onOff(r.outputHasArrSupport) +
                 ", VRR " + onOff(r.prefs.vrr) +
                 ", vsync " + (refreshNs > 0 ? String.format(Locale.ROOT, "%.2f ms", refreshNs / 1e6) : "unknown");
+    }
+
+    /** Two parts of the row: what was planned for the screen, and what it did where the device says so. */
+    private static String describeScreen(MediaCodecDecoderRenderer r) {
+        long refreshNs;
+        synchronized (r.vsyncMonitor) {
+            refreshNs = r.vsyncIntervalNs;
+        }
+        String plan = describePlan(r.refreshSlots);
+        String screen = r.frameLatencyStats.describeScreen(refreshNs);
+        return (plan != null ? " | " + plan : "") + (screen != null ? " | " + screen : "");
+    }
+
+    /**
+     * What became of the pictures that got a refresh of their own. A picture whose refresh the next one
+     * took was never seen, however even the counts look, so the row says that first.
+     */
+    static String describePlan(RefreshSlots slots) {
+        long pictures = slots.planned() + slots.shared();
+        if (pictures == 0) return null;
+        return "planned for the screen " + pictures + ": " + slots.shared() + " nobody saw (the next one took their refresh), " +
+                slots.givenBack() + " of them to give a spare refresh back; " + slots.late() + " times no new one was ready, so " +
+                slots.repeated() + " refreshes showed the one before again";
     }
 
     private static String describeLowLatencyReleaseMode(MediaCodecDecoderRenderer r) {
@@ -180,11 +202,12 @@ final class MediaCodecOverlayReport {
         sb.append(flag);
     }
 
-    static String formatPacingDropsLine(String drops, long sharedSlots) {
+    /** neverSeen: pictures released to the screen whose refresh the next one took. */
+    static String formatPacingDropsLine(String drops, long neverSeen) {
         boolean hasDrops = drops != null && !drops.isEmpty() && !"none".equals(drops);
-        if (!hasDrops && sharedSlots <= 0) return null;
-        if (!hasDrops) return "Shared refresh slots: " + sharedSlots;
-        if (sharedSlots > 0) return "Discarded before display: " + drops + " | shared refresh " + sharedSlots;
+        if (!hasDrops && neverSeen <= 0) return null;
+        if (!hasDrops) return "Never seen: " + neverSeen + ", the next one took their refresh";
+        if (neverSeen > 0) return "Discarded before display: " + drops + " | never seen " + neverSeen;
         return "Discarded before display: " + drops;
     }
 

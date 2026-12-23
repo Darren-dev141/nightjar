@@ -568,11 +568,12 @@ final class MediaCodecVsyncPacer {
         boolean arrSupported = DisplayFrameRatePolicy.arrDisplay(display);
         float physicalRefreshRate = mode.getRefreshRate();
         r.reconfigure.updateUpscalingFrameRate(physicalRefreshRate);
-        long intervalNs;
+        long intervalNs, oldIntervalNs;
         synchronized (r.vsyncMonitor) {
             r.outputHasArrSupport = arrSupported;
             r.telemetry.phaseLockOff = adaptiveInUse() ? "adaptive screen" : null;
             intervalNs = (long) (1000000000.0 / physicalRefreshRate);
+            oldIntervalNs = r.vsyncIntervalNs;
             r.vsyncIntervalNs = intervalNs;
             r.vsyncPresentationDeadlineNs = display.getPresentationDeadlineNanos();
             reportedPresentationDeadlineNs = r.vsyncPresentationDeadlineNs;
@@ -589,6 +590,7 @@ final class MediaCodecVsyncPacer {
             previousTargetStamped = false;
             r.pyroWaveDisplayClock.reset(r.vsyncIntervalNs);
         }
+        if (oldIntervalNs != intervalNs) r.frameLatencyStats.onRefreshChange(oldIntervalNs);
         ExternalHold hold = externalHold;
         if (hold != null) hold.reset();
         if (arrSupported && r.prefs.vrr) {

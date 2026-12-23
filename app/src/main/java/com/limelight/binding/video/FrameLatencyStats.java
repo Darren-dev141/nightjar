@@ -86,6 +86,8 @@ class FrameLatencyStats {
     private boolean echoesDisplayTime;
     // Present intervals for the overlay's frame pacing lines; records only while the overlay is on.
     private final PresentJitter presentJitter = new PresentJitter();
+    // The whole stream's, for its row in the problem report.
+    private final ScreenTimes screenTimes = new ScreenTimes();
     // Lowest latency and Balanced: watches the display's queue through the waits of handed-off frames.
     private DisplayQueueWatch displayQueueWatch;
     // Self-detecting keepalive monitor for compositor stalls / post-handoff judder.
@@ -665,6 +667,16 @@ class FrameLatencyStats {
         return metrics.describeDrops(notShown);
     }
 
+    /** What the screen did with the stream's pictures, for the same row; null when nothing is known. */
+    synchronized String describeScreen(long vsyncNs) {
+        return screenTimes.describe(vsyncNs);
+    }
+
+    /** The screen had this refresh until now; the pictures after this are counted in the new one. */
+    synchronized void onRefreshChange(long oldVsyncNs) {
+        screenTimes.settle(oldVsyncNs);
+    }
+
     /** The local queue timestamp for a still-owned output buffer, or zero when untracked. */
     synchronized long getEnqueueTimeNsForOutput(int outputIndex) {
         Frame frame = outputTable.get(outputIndex);
@@ -715,6 +727,7 @@ class FrameLatencyStats {
                 && frame.releaseTimestampNs == renderNs) {
             echoesDisplayTime = true;
             metrics.discardPresentationTimes();
+            screenTimes.repeatsThePlan();
             presentJitter.clear();
             presentJitter.record(frame.releaseNs, true);
         }
@@ -731,6 +744,7 @@ class FrameLatencyStats {
             // Presented FPS and present-interval jitter use scanoutNs when known (Vulkan passes queuedNs as renderNs).
             long presentedNs = screenNs > 0 && screenNs >= frame.outputNs ? screenNs : renderNs;
             metrics.onFramePresented(presentedNs);
+            screenTimes.record(frame.releaseTimestampNs, presentedNs);
             if (frame.handoffNs == 0) {
                 metrics.addSample(2, frame.outputNs, renderNs);
                 metrics.addSample(3, clientStartNs(frame), renderNs);
@@ -815,6 +829,7 @@ class FrameLatencyStats {
         lastOutputNs = lastReleaseNs = 0;
         echoesDisplayTime = false;
         metrics.onDiscardPending();
+        screenTimes.pause();
         lastRenderRelease = null;
         presentJitter.clear();
     }
