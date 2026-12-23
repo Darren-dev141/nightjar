@@ -2596,7 +2596,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                             }
                             Service::Input => {
                                 self.clear_input_waits();
-                                let waited = self.gap.arrived(&self.controller);
+                                let waited = self.gap.arrived(&self.controller, Instant::now());
                                 let (_, mut path) = self.input_path();
                                 for input in waited {
                                     let _ = path.send(input);

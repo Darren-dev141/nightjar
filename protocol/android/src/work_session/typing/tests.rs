@@ -638,6 +638,24 @@ fn a_pen_that_lands_in_a_gap_arrives_as_a_click_before_the_letters() {
     phone.done();
 }
 
+/// Nobody polls while Work is paused, and no note shows.
+#[test]
+fn a_note_goes_on_where_it_stopped_when_the_person_comes_back_to_work() {
+    let mut phone = Phone::new(&[(LETTER, 1280)]);
+    phone.lose_input(&[(LETTER, 1280)]);
+    phone.types(A);
+    release_input(phone.handle).unwrap();
+    let left = Instant::now();
+    // The last poll can still be on its way.
+    phone.tick();
+    std::thread::sleep(Duration::from_secs(1));
+    phone.show();
+    let later = left + Duration::from_secs(6);
+    let note = SESSIONS.with(phone.handle, |state| state.settle_typing(later).1);
+    assert_eq!(note, Some(Some(TypingNote::Lost)));
+    phone.done();
+}
+
 #[test]
 fn letters_that_wait_are_gone_when_the_person_leaves() {
     let mut phone = Phone::new(&[(LETTER, 1280)]);

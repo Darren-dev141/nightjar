@@ -394,6 +394,29 @@ fn whoever_types_while_the_window_changes_hears_of_it_unless_it_has_another_size
     }
 }
 
+/// The window is black meanwhile and shows no note.
+#[test]
+fn a_note_goes_on_where_it_stopped_when_the_person_comes_back_to_work() {
+    let mut work = Work::with(&[&[10, 20], &[10, 20]]);
+    work.tell.send(Tell::EndInput).unwrap();
+    work.until(|rt| !rt.has_input_route());
+    // This one waits for the input.
+    work.types(&[A]);
+    let _ = work.rt.handle_release_input(&mut work.sink);
+    let left = Instant::now();
+    for _ in 0..10 {
+        work.polls();
+        assert_eq!(work.hears(), None);
+    }
+    work.goes_to(20);
+    work.has_input(20);
+    work.got(&[Got::Asked(20)]);
+    assert_eq!(work.hears(), Some(LostInput::Some));
+    let later = left + Duration::from_secs(6);
+    assert_eq!(work.rt.lost_input(later), Some(LostInput::Some));
+    work.end();
+}
+
 /// A click that waited too long is lost, and letters after it could go into the field before. Only
 /// the next click brings the input back, also if the PC's answer was on its way.
 #[test]

@@ -238,7 +238,7 @@ impl WorkSessionState {
         self.typing.blocked = None;
         let waited = {
             let controller = lock(&self.controller);
-            self.typing.gap.arrived(&controller)
+            self.typing.gap.arrived(&controller, now)
         };
         for input in waited {
             let _ = self.send_now(input, now);
