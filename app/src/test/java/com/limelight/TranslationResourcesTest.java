@@ -55,7 +55,7 @@ public class TranslationResourcesTest {
             "V-Sync", "OK", "Share / Misc", "PIN", "Co-op", "Enter", "Del", "Stereo",
             "Codec", "Back / Select", "Software", "Video", "Audio", "Jitter", "Offline",
             "PCs", "Streaming", "App", "Relay (DERP)", "Store", "Bitrate", "Debug",
-            "Headset", "Overlay", "Frame pacing", "Input-only", "Mouse", "X / West",
+            "Headset", "Overlay", "Frame pacing", "Mouse", "X / West",
             "Paddle 1", "Paddle 2", "Paddle 3", "Paddle 4", "Type", "Options", "Axes",
             "Compact", "Micro", "Direct", "Passphrase", "Home", "Upscaling", "Folder",
             "Layout", "Logs", "Link", "5.1 surround", "7.1 surround", "7.1.4 surround",
