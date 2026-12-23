@@ -7,6 +7,15 @@ use super::cache::Facts;
 
 const HOUR: u64 = 60 * 60;
 
+/// The longest time to beat that is believed. IGDB's times are averages of what players enter, and a
+/// single wrong entry gives a game 5,000 hours and more; the longest real ones stay far below this.
+const MOST: u64 = 2_000 * HOUR;
+
+/// A time to beat in seconds when it is one: not zero and not past [`MOST`].
+pub fn believed(seconds: Option<u64>) -> Option<u64> {
+    seconds.filter(|s| (1..=MOST).contains(s))
+}
+
 /// How long a game takes, by its usual time to beat ([`Facts::normally`], else the hasty time,
 /// else the complete one).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -42,10 +51,9 @@ impl Length {
 
     /// The bucket of a game, None when IGDB has no time for it.
     pub fn of(facts: &Facts) -> Option<Length> {
-        facts
-            .normally
-            .or(facts.hastily)
-            .or(facts.completely)
+        [facts.normally, facts.hastily, facts.completely]
+            .into_iter()
+            .find_map(believed)
             .map(Length::of_seconds)
     }
 
@@ -65,9 +73,9 @@ impl Length {
 }
 
 /// A time to beat in hours as people say it: under 10 to the half hour ("1.5"), else whole ("12").
-/// None for no time.
+/// None for no time, and for one nobody needs ([`believed`]): a record kept from before may hold it.
 pub fn hours(seconds: Option<u64>) -> Option<String> {
-    let seconds = seconds?;
+    let seconds = believed(seconds)?;
     let halves = (seconds + HOUR / 4) / (HOUR / 2);
     if halves == 0 {
         return Some("0.5".into());

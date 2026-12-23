@@ -363,6 +363,35 @@ fn hours_read_as_people_say_them() {
     assert_eq!(hours(Some(45 * H + 40 * 60)), Some("46".into()));
 }
 
+/// IGDB gives "Baldur's Gate 3" 20,338,705 seconds for everything: 5,650 hours, from one wrong entry.
+#[test]
+fn a_time_to_beat_nobody_needs_is_no_time() {
+    let wrong = 20_338_705;
+    let mut facts = Facts::default();
+    super::services::igdb_time_to_beat_answer(
+        &format!(
+            r#"[{{"game_id":7,"hastily":{},"normally":0,"completely":{wrong}}}]"#,
+            63 * H
+        ),
+        &mut facts,
+    )
+    .unwrap();
+    assert_eq!(
+        (facts.hastily, facts.normally, facts.completely),
+        (Some(63 * H), None, None)
+    );
+    // A record kept from before still holds it, and shows and filters without it.
+    let kept = Facts {
+        normally: Some(wrong),
+        completely: Some(3 * H),
+        ..Facts::default()
+    };
+    assert_eq!(hours(kept.normally), None);
+    assert_eq!(Length::of(&kept), Some(Length::Short));
+    assert_eq!(hours(Some(2_000 * H)), Some("2000".into()));
+    assert_eq!(hours(Some(2_000 * H + 1)), None);
+}
+
 #[test]
 fn the_genre_and_length_filters_show_only_matching_games() {
     let a = facts(&["Shooter", "Adventure"], Some(10 * H));

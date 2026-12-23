@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::cache::Facts;
 use super::job::{Request, Service};
+use super::library;
 use super::names::path_segment;
 
 pub const STEAMGRIDDB: &str = "https://www.steamgriddb.com/api/v2";
@@ -320,11 +321,12 @@ pub fn igdb_games(body: &str) -> Option<Vec<(u64, Facts)>> {
     )
 }
 
-/// `facts` with the time to beat of a `game_time_to_beats` answer (seconds; a zero is no time).
+/// `facts` with the time to beat of a `game_time_to_beats` answer (seconds; a zero is no time, and
+/// neither is one past what [`library::believed`] takes).
 pub fn igdb_time_to_beat_answer(body: &str, facts: &mut Facts) -> Option<()> {
     let entries: Vec<Value> = serde_json::from_str(body).ok()?;
     if let Some(entry) = entries.first() {
-        let seconds = |field: &str| entry.get(field).and_then(Value::as_u64).filter(|s| *s > 0);
+        let seconds = |field: &str| library::believed(entry.get(field).and_then(Value::as_u64));
         facts.hastily = seconds("hastily");
         facts.normally = seconds("normally");
         facts.completely = seconds("completely");
