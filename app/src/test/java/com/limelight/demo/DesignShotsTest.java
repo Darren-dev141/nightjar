@@ -192,7 +192,7 @@ public class DesignShotsTest {
         for (Map.Entry<String, String> entry : keys.entrySet()) {
             String value = entry.getValue();
             if ("true".equals(value) || "false".equals(value)) launch.putExtra(entry.getKey(), Boolean.parseBoolean(value));
-            else if ("app".equals(entry.getKey())) launch.putExtra("app", Integer.parseInt(value));
+            else if ("app".equals(entry.getKey()) || "apps".equals(entry.getKey())) launch.putExtra(entry.getKey(), Integer.parseInt(value));
             else launch.putExtra(entry.getKey(), value);
         }
         launch.putExtra("reduced", true);

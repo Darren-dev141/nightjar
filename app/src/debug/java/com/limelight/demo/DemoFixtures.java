@@ -99,10 +99,12 @@ public final class DemoFixtures {
 
     /** "--ez noapps true": PCs that list nothing. */
     public static boolean noApps;
+    /** "--ei apps 5": PCs that list only the first so many games, as most do before anybody adds one. */
+    public static int apps = TITLES.length;
 
     public static String appList() {
         StringBuilder xml = new StringBuilder("<root status_code=\"200\">");
-        for (int i = 0; i < TITLES.length; i++) {
+        for (int i = 0; i < Math.min(apps, TITLES.length); i++) {
             xml.append("<App><AppTitle>").append(TITLES[i]).append("</AppTitle><ID>")
                     .append(i + 1).append("</ID><IsHdrSupported>1</IsHdrSupported></App>");
         }

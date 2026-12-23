@@ -84,6 +84,7 @@ public final class DemoLauncherActivity extends Activity {
         DemoFixtures.fourthPc = getIntent().getBooleanExtra("fourth", false);
         DemoFixtures.noPcs = getIntent().getBooleanExtra("nopcs", false);
         DemoFixtures.noApps = getIntent().getBooleanExtra("noapps", false);
+        DemoFixtures.apps = getIntent().getIntExtra("apps", DemoFixtures.TITLES.length);
         DemoFixtures.noArt = getIntent().getBooleanExtra("noart", false);
         DemoFixtures.roleTiles = getIntent().getBooleanExtra("roles", false);
         DemoFixtures.sunshineHost = "sunshine".equals(getIntent().getStringExtra("host"));
