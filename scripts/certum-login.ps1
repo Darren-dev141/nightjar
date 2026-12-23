@@ -1,6 +1,6 @@
 # Logs a GitHub-hosted Windows runner in to Certum SimplySign, so that signtool can sign with
 # the maintainer's code signing certificate ("Open Source Developer Ramazan Kara"), whose key
-# stays in Certum's cloud. Used by Rubylight's rust-windows.yml and signing-check.yml and by
+# stays in Certum's cloud. Used by Rubylight's signing-check.yml and by
 # Nightjar's release.yml.
 #
 #   $env:CERTUM_USERNAME = <the Certum account's e-mail>
