@@ -34,6 +34,23 @@ public class ActionSheetTest {
         }
     }
 
+    /** On a handheld the ring around a row that leads to another page was cut down to its corners: the row has a frame of its own. */
+    @Test
+    public void everyRowLetsItsRingOut() {
+        try (var controller = Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup().visible()) {
+            ActionSheet sheet = new ActionSheet(controller.get(), "Menu");
+            View[] rows = {sheet.addAction(R.drawable.ic_play, "Play"), sheet.addPageAction(R.drawable.ic_settings, "Settings"),
+                    sheet.addAction(sheet.addGroup(), R.drawable.ic_play, "In a group")};
+            for (View row : rows) {
+                for (var at = (android.view.ViewGroup) row.getParent(); !(at instanceof ActionSheet.StillScroll);
+                     at = (android.view.ViewGroup) at.getParent()) {
+                    assertFalse(at.getClipChildren());
+                }
+            }
+            sheet.dismiss();
+        }
+    }
+
     /**
      * Emulator run, phone held upright: the stream menu's four toggles stacked into four full-width bars that took
      * half the screen. Too wide for one line, they form two columns of equal tiles; narrower still, they stack.

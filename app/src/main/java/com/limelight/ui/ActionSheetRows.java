@@ -271,11 +271,11 @@ final class ActionSheetRows {
         return shown;
     }
 
-    static MaterialButton wrapPageAction(android.view.ViewGroup content, Context context, MaterialButton button,
-                                         int spacing, boolean television) {
+    static MaterialButton wrapPageAction(android.view.ViewGroup content, Context context, MaterialButton button, int spacing) {
         content.removeView(button);
         android.widget.FrameLayout frame = new android.widget.FrameLayout(context);
-        if (television) frame.setClipChildren(false);
+        // The focus ring stands outside the row, and a controller works on every device.
+        frame.setClipChildren(false);
         frame.addView(button, new android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
         android.widget.ImageView chevron = new android.widget.ImageView(context);

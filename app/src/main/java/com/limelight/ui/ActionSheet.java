@@ -324,7 +324,7 @@ public final class ActionSheet extends BottomSheetDialog {
 
     /** An action that opens another page of this sheet, marked with a chevron at its end. */
     public MaterialButton addPageAction(int icon, CharSequence label) {
-        return ActionSheetRows.wrapPageAction(content, getContext(), addAction(icon, label), spacing, television);
+        return ActionSheetRows.wrapPageAction(content, getContext(), addAction(icon, label), spacing);
     }
 
     /** Give a page of full-width actions and its header 1.5 times the touch target on a TV. */
