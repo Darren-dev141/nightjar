@@ -568,7 +568,7 @@
     <string name="hevc_low_latency_auto_disabled_notice">フリーズを防ぐため、このデコーダーの HEVC の低遅延フラグを自動的にオフにしました。設定 → 詳細設定 で変更できます。</string>
     <string name="hub_sync_sheet_title">この PC 側の個別設定</string>
     <string name="hub_sync_sheet_summary">このデバイスやゲーム用に PC に保存された設定</string>
-    <string name="hub_override_explain">ホストの個別設定は、このデバイスでのこのゲーム → ゲーム → デバイス → PC のデフォルトの順に優先されます（%1$s）。</string>
+    <string name="hub_override_explain">ホストの個別設定は、このデバイスでのこのゲーム → ゲーム → デバイス → PC のデフォルトの順に優先されます。</string>
     <string name="party_audio_title">パーティーオーディオ</string>
     <string name="party_audio_loading">パーティーオーディオを読み込み中…</string>
     <string name="party_audio_waiting">PCを待っています…</string>

@@ -568,7 +568,7 @@
     <string name="hevc_low_latency_auto_disabled_notice">Opzioni HEVC a bassa latenza disattivate automaticamente per questo decoder per evitare blocchi. Modificabile in Impostazioni → Avanzate.</string>
     <string name="hub_sync_sheet_title">Impostato su questo PC</string>
     <string name="hub_sync_sheet_summary">Impostazioni salvate sul PC per questo dispositivo o un gioco</string>
-    <string name="hub_override_explain">Le personalizzazioni sull’host hanno la precedenza in quest’ordine: gioco su questo dispositivo, gioco, dispositivo, poi valori predefiniti del PC (%1$s).</string>
+    <string name="hub_override_explain">Le personalizzazioni sull’host hanno la precedenza in quest’ordine: gioco su questo dispositivo, gioco, dispositivo, poi valori predefiniti del PC.</string>
     <string name="party_audio_title">Audio di gruppo</string>
     <string name="party_audio_loading">Caricamento audio di gruppo…</string>
     <string name="party_audio_waiting">In attesa del PC…</string>

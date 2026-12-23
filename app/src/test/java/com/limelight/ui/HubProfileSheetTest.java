@@ -94,8 +94,9 @@ public class HubProfileSheetTest {
     public void listsWhatThePcHasSetForAllGamesAndForEachGame() {
         try (var controller = Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup().visible()) {
             Activity activity = controller.get();
-            // A game's settings for this device and for every device are two entries. A game the list doesn't have keeps its number.
-            sync(HOST_UUID, overrides(1042, "hdr max_bitrate", 1042, "codec", 77, "gamepad", 1043, "hevc_mode", 0, "stream_preset"));
+            // A game's settings for this device and for every device are two entries. A game the list doesn't have keeps its number, and
+            // so does a setting Nightjar doesn't have the PC's name.
+            sync(HOST_UUID, overrides(1042, "dd_hdr_option max_bitrate", 1042, "hevc_mode av1_mode", 77, "gamepad", 1043, "capture", 0, "stream_preset"));
             assertTrue(HubProfileSheet.hasContent(activity, HOST_UUID));
 
             ActionSheet sheet = HubProfileSheet.buildSheet(activity, pc());
@@ -106,13 +107,25 @@ public class HubProfileSheetTest {
             List<String> rows = new ArrayList<>();
             List<MaterialButton> buttons = buttons(sheet.getWindow().getDecorView());
             for (MaterialButton button : buttons) rows.add(button.getText().toString());
-            assertEquals(List.of(activity.getString(R.string.console_all_games_title) + "\nstream_preset", "Adventure\nhevc_mode",
-                    activity.getString(R.string.host_details_running_app, 77) + "\ngamepad", "Racing Game\nhdr, max_bitrate, codec"), rows);
+            assertEquals(List.of(activity.getString(R.string.console_all_games_title) + "\nPreset", "Adventure\ncapture",
+                    activity.getString(R.string.host_details_running_app, 77) + "\nEmulated controller", "Racing Game\nHDR, Bitrate, Video codec"), rows);
 
             buttons.get(3).performClick();
             ShadowLooper.idleMainLooper();
             TextView message = ShadowDialog.getLatestDialog().findViewById(android.R.id.message);
-            assertEquals(activity.getString(R.string.hub_override_explain, "hdr, max_bitrate, codec"), message.getText().toString());
+            assertEquals(activity.getString(R.string.hub_override_explain) + "\n\n• HDR\n• Bitrate\n• Video codec", message.getText().toString());
+            sheet.dismiss();
+        }
+    }
+
+    @Test @Config(qualifiers = "de")
+    public void theSettingsHaveNightjarsNamesInTheDevicesLanguage() {
+        try (var controller = Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup().visible()) {
+            sync(HOST_UUID, overrides(0, "dd_resolution_option dd_manual_resolution dd_refresh_rate_option stream_audio hevc_mode mouse_mode"));
+            ActionSheet sheet = HubProfileSheet.buildSheet(controller.get(), pc());
+            sheet.show();
+            assertEquals("Alle Spiele\nAuflösung, Bildwiederholrate, Audio, Videocodec, mouse_mode",
+                    buttons(sheet.getWindow().getDecorView()).get(0).getText().toString());
             sheet.dismiss();
         }
     }
@@ -145,7 +158,7 @@ public class HubProfileSheetTest {
             assertTrue(HubProfileSheet.hasContent(activity, HOST_UUID));
             ActionSheet sheet = HubProfileSheet.buildSheet(activity, pc());
             sheet.show();
-            assertTrue(containsText(sheet.getWindow().getDecorView(), "max_bitrate"));
+            assertTrue(containsText(sheet.getWindow().getDecorView(), "Bitrate"));
             sheet.dismiss();
         }
     }

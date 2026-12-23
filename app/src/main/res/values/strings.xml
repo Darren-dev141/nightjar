@@ -636,7 +636,7 @@
     <string name="hevc_low_latency_auto_disabled_notice">HEVC low-latency flags turned off automatically for this decoder to prevent freezes. Override in Settings → Advanced.</string>
     <string name="hub_sync_sheet_title">Set on this PC</string>
     <string name="hub_sync_sheet_summary">Settings saved on the PC for this device or a game</string>
-    <string name="hub_override_explain">Host overrides take precedence in order: game on this device, game, device, then PC defaults (%1$s).</string>
+    <string name="hub_override_explain">Host overrides take precedence in order: game on this device, game, device, then PC defaults.</string>
     <string name="party_audio_title">Party Audio</string>
     <string name="party_audio_loading">Loading party audio…</string>
     <string name="party_audio_waiting">Waiting for the PC…</string>

@@ -568,7 +568,7 @@
     <string name="hevc_low_latency_auto_disabled_notice">Cờ độ trễ thấp HEVC đã tự động tắt cho bộ giải mã này để tránh đứng hình. Có thể đổi trong Cài đặt → Nâng cao.</string>
     <string name="hub_sync_sheet_title">Đã đặt trên PC này</string>
     <string name="hub_sync_sheet_summary">Cài đặt lưu trên PC cho thiết bị này hoặc một trò chơi</string>
-    <string name="hub_override_explain">Ghi đè của máy chủ ưu tiên theo thứ tự: trò chơi trên thiết bị này, trò chơi, thiết bị, rồi mặc định PC (%1$s).</string>
+    <string name="hub_override_explain">Ghi đè của máy chủ ưu tiên theo thứ tự: trò chơi trên thiết bị này, trò chơi, thiết bị, rồi mặc định PC.</string>
     <string name="party_audio_title">Âm thanh nhóm</string>
     <string name="party_audio_loading">Đang tải âm thanh nhóm…</string>
     <string name="party_audio_waiting">Đang chờ PC…</string>

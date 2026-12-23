@@ -568,7 +568,7 @@
     <string name="hevc_low_latency_auto_disabled_notice">Прапорці низької затримки HEVC автоматично вимкнено для цього декодера, щоб запобігти зависанням. Змініть у Налаштування → Додатково.</string>
     <string name="hub_sync_sheet_title">Задано на цьому ПК</string>
     <string name="hub_sync_sheet_summary">Налаштування для цього пристрою або гри, збережені на ПК</string>
-    <string name="hub_override_explain">Перевизначення хоста застосовуються в порядку: гра на цьому пристрої, гра, пристрій, далі типові налаштування ПК (%1$s).</string>
+    <string name="hub_override_explain">Перевизначення хоста застосовуються в порядку: гра на цьому пристрої, гра, пристрій, далі типові налаштування ПК.</string>
     <string name="party_audio_title">Звук групи</string>
     <string name="party_audio_loading">Завантаження звуку групи…</string>
     <string name="party_audio_waiting">Очікування ПК…</string>

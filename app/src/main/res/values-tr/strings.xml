@@ -568,7 +568,7 @@
     <string name="hevc_low_latency_auto_disabled_notice">Donmaları önlemek için bu kod çözücüde HEVC düşük gecikme bayrakları otomatik kapatıldı. Ayarlar → Gelişmiş bölümünden değiştirebilirsiniz.</string>
     <string name="hub_sync_sheet_title">Bu bilgisayarda ayarlananlar</string>
     <string name="hub_sync_sheet_summary">Bu cihaz veya bir oyun için bilgisayara kaydedilen ayarlar</string>
-    <string name="hub_override_explain">Bilgisayardaki özel ayarlar şu sırayla geçerli olur: bu cihazda bu oyun, oyun, cihaz, ardından bilgisayar varsayılanları (%1$s).</string>
+    <string name="hub_override_explain">Bilgisayardaki özel ayarlar şu sırayla geçerli olur: bu cihazda bu oyun, oyun, cihaz, ardından bilgisayar varsayılanları.</string>
     <string name="party_audio_title">Parti Sesi</string>
     <string name="party_audio_loading">Parti sesi yükleniyor…</string>
     <string name="party_audio_waiting">Bilgisayar bekleniyor…</string>

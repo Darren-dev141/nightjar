@@ -568,7 +568,7 @@
     <string name="hevc_low_latency_auto_disabled_notice">Флаги низкой задержки HEVC автоматически отключены для этого декодера, чтобы избежать зависаний. Изменить можно в разделе «Настройки › Дополнительно».</string>
     <string name="hub_sync_sheet_title">Задано на этом ПК</string>
     <string name="hub_sync_sheet_summary">Настройки для этого устройства или игры, сохранённые на ПК</string>
-    <string name="hub_override_explain">Приоритет переопределений хоста: игра на этом устройстве, игра, устройство, затем настройки ПК (%1$s).</string>
+    <string name="hub_override_explain">Приоритет переопределений хоста: игра на этом устройстве, игра, устройство, затем настройки ПК.</string>
     <string name="party_audio_title">Групповой звук</string>
     <string name="party_audio_loading">Загрузка группового звука…</string>
     <string name="party_audio_waiting">Ожидание ПК…</string>

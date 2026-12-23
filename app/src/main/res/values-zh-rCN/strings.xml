@@ -568,7 +568,7 @@
     <string name="hevc_low_latency_auto_disabled_notice">为防止画面卡死，已自动为此解码器关闭 HEVC 低延迟标志。可在“设置 → 高级”中覆盖。</string>
     <string name="hub_sync_sheet_title">此电脑上的单独设置</string>
     <string name="hub_sync_sheet_summary">电脑上为此设备或某个游戏保存的设置</string>
-    <string name="hub_override_explain">电脑上的单独设置按以下顺序优先：此设备上的此游戏、此游戏、此设备、电脑默认设置（%1$s）。</string>
+    <string name="hub_override_explain">电脑上的单独设置按以下顺序优先：此设备上的此游戏、此游戏、此设备、电脑默认设置。</string>
     <string name="party_audio_title">派对音频</string>
     <string name="party_audio_loading">正在加载派对音频…</string>
     <string name="party_audio_waiting">正在等待电脑…</string>

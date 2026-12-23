@@ -568,7 +568,7 @@
     <string name="hevc_low_latency_auto_disabled_notice">화면 멈춤을 방지하기 위해 이 디코더의 HEVC 저지연 플래그를 자동으로 껐습니다. 설정 &gt; 고급에서 변경할 수 있습니다.</string>
     <string name="hub_sync_sheet_title">이 PC에서 지정한 설정</string>
     <string name="hub_sync_sheet_summary">이 기기나 게임에 맞게 PC에 저장된 설정</string>
-    <string name="hub_override_explain">PC의 개별 설정은 이 기기의 게임, 게임, 기기, PC 기본값 순서로 우선합니다(%1$s).</string>
+    <string name="hub_override_explain">PC의 개별 설정은 이 기기의 게임, 게임, 기기, PC 기본값 순서로 우선합니다.</string>
     <string name="party_audio_title">파티 오디오</string>
     <string name="party_audio_loading">파티 오디오 불러오는 중…</string>
     <string name="party_audio_waiting">PC를 기다리는 중…</string>

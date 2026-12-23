@@ -568,7 +568,7 @@
     <string name="hevc_low_latency_auto_disabled_notice">HEVC-Flags für niedrige Latenz wurden für diesen Decoder automatisch ausgeschaltet, damit das Bild nicht einfriert. Ändern unter Einstellungen → Erweitert.</string>
     <string name="hub_sync_sheet_title">Auf diesem PC festgelegt</string>
     <string name="hub_sync_sheet_summary">Auf dem PC gespeicherte Einstellungen für dieses Gerät oder ein Spiel</string>
-    <string name="hub_override_explain">Ausnahmen auf dem Host gelten in dieser Reihenfolge: Spiel auf diesem Gerät, Spiel, Gerät, dann PC-Standards (%1$s).</string>
+    <string name="hub_override_explain">Ausnahmen auf dem Host gelten in dieser Reihenfolge: Spiel auf diesem Gerät, Spiel, Gerät, dann PC-Standards.</string>
     <string name="party_audio_title">Party-Audio</string>
     <string name="party_audio_loading">Party-Audio wird geladen…</string>
     <string name="party_audio_waiting">Warten auf den PC…</string>

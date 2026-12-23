@@ -96,8 +96,45 @@ public final class HubProfileSheet {
     }
 
     private static void addSetRow(Activity activity, ActionSheet sheet, LinearLayout group, int icon, String game, Set<String> set) {
-        String settings = String.join(", ", set);
-        sheet.addAction(group, icon, ActionSheetRows.withNote(sheet.getContext(), game, settings)).setOnClickListener(v ->
-                Dialog.displayDialog(activity, game, activity.getString(R.string.hub_override_explain, settings), false));
+        // Two of the PC's settings can be one here: HEVC and AV1 are both the codec.
+        Set<String> names = new LinkedHashSet<>();
+        for (String setting : set) names.add(name(activity, setting));
+        sheet.addAction(group, icon, ActionSheetRows.withNote(sheet.getContext(), game, String.join(", ", names))).setOnClickListener(v ->
+                Dialog.displayDialog(activity, game, activity.getString(R.string.hub_override_explain) + "\n\n• " + String.join("\n• ", names), false));
+    }
+
+    /** What Nightjar calls one of the PC's settings that it has as well. Any other keeps the PC's own name for it. */
+    private static String name(Context context, String setting) {
+        int name = switch (setting) {
+            case "max_bitrate" -> R.string.title_seekbar_bitrate;
+            case "bitrate_adaptation" -> R.string.title_lower_bitrate;
+            case "hevc_mode", "av1_mode" -> R.string.title_video_format;
+            case "dd_hdr_option" -> R.string.title_enable_hdr;
+            case "rtx_hdr" -> R.string.title_rtx_hdr;
+            case "rtx_video" -> R.string.title_rtx_video;
+            case "dd_resolution_option", "dd_manual_resolution" -> R.string.title_resolution_list;
+            case "dd_refresh_rate_option", "dd_manual_refresh_rate" -> R.string.settings_category_refresh;
+            case "dd_activate_virtual_display" -> R.string.title_virtual_display;
+            case "dd_virtual_display_scale" -> R.string.title_virtual_display_dpi;
+            case "phase_lock" -> R.string.title_phase_lock;
+            case "fec_percentage" -> R.string.title_fec_choice;
+            case "stream_preset" -> R.string.game_preset_title;
+            case "stream_audio" -> R.string.settings_section_audio;
+            case "play_audio_on_pc" -> R.string.title_checkbox_host_audio;
+            case "audio_night_mode" -> R.string.stream_night_mode;
+            case "audio_headphone_surround" -> R.string.stream_headphone_surround;
+            case "stream_mic" -> R.string.stream_microphone;
+            case "controller" -> R.string.title_controllers;
+            case "gamepad" -> R.string.title_list_emulated_controller;
+            case "keyboard" -> R.string.settings_category_keyboard;
+            case "keyboard_layout" -> R.string.pc_keyboard_layout_title;
+            case "mouse" -> R.string.stream_tile_mouse;
+            case "client_cursor" -> R.string.title_checkbox_local_mouse_cursor;
+            case "native_touchpad" -> R.string.title_native_touchpad;
+            case "touch_mode" -> R.string.stream_touch_mode;
+            case "privacy_curtain_mode" -> R.string.stream_privacy_curtain;
+            default -> 0;
+        };
+        return name == 0 ? setting : context.getString(name);
     }
 }
