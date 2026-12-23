@@ -2233,7 +2233,7 @@ fn finish_pending_video_reply(
             state.clear_video_presentation();
             // It starts with a keyframe: what the old one still asked for would only restart it.
             state.keyframe_requested = false;
-            state.window_failing |= state.layout_renewal.accepted();
+            state.window_failing |= state.layout_renewal.accepted(&lock(&state.controller));
             if let Some(channels) = state.channels.as_mut() {
                 let mut controller = lock(&state.controller);
                 let _ = channels.sync(&mut controller);

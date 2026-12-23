@@ -108,7 +108,19 @@ impl LayoutRenewal {
     /// The host sent a new layout. True if the player has to hear that its only window
     /// keeps failing.
     #[must_use]
-    pub fn accepted(&mut self) -> bool {
+    pub fn accepted(&mut self, controller: &WindowController) -> bool {
+        let windows = controller
+            .snapshot()
+            .map_or(0, |layout| layout.surfaces.len());
+        if self
+            .last_end
+            .as_ref()
+            .is_some_and(|last| last.windows != windows)
+        {
+            // One came or went, as with a dialog. Nothing fails, so the next one is asked for
+            // at once.
+            self.asked = None;
+        }
         self.ended.clear();
         self.not_before = None;
         self.no_window = false;
@@ -867,7 +879,7 @@ mod tests {
         let mut round = |revision, at| {
             let two = [track_in(revision, 10), track_in(revision, 20)];
             let _layout = accept_tracks(&mut controller, stamp, revision, &two);
-            assert!(!renewal.accepted(), "another window is open");
+            assert!(!renewal.accepted(&controller), "another window is open");
             renewal.window_ended(shown(10, revision), &controller, after(at))
         };
         assert!(!round(2, 2), "the closed window is gone");
@@ -885,19 +897,44 @@ mod tests {
         let _splash = accept_tracks(&mut controller, stamp, 1, &[track_in(1, 10)]);
         assert!(!renewal.window_ended(shown(10, 1), &controller, now));
         let _main = accept_tracks(&mut controller, stamp, 2, &[track_in(2, 10)]);
-        assert!(!renewal.accepted());
+        assert!(!renewal.accepted(&controller));
         assert!(!renewal.window_ended(shown(10, 2), &controller, now));
         // Closed: nothing is said, and the next window starts afresh.
         assert!(renewal.refused(&controller, now));
         let _next = accept_tracks(&mut controller, stamp, 3, &[track_in(3, 10)]);
-        assert!(!renewal.accepted());
+        assert!(!renewal.accepted(&controller));
         assert!(!renewal.window_ended(shown(10, 3), &controller, now));
         // It came back and stopped again.
         let _back = accept_tracks(&mut controller, stamp, 4, &[track_in(4, 10)]);
-        assert!(!renewal.accepted());
+        assert!(!renewal.accepted(&controller));
         assert!(!renewal.window_ended(shown(10, 4), &controller, now));
         let _again = accept_tracks(&mut controller, stamp, 5, &[track_in(5, 10)]);
-        assert!(renewal.accepted());
+        assert!(renewal.accepted(&controller));
+    }
+
+    #[test]
+    fn dialogs_in_a_row_are_shown_without_a_growing_wait() {
+        let start = Instant::now();
+        let (mut controller, stamp) = attached_windows(7, Role::Control, 11);
+        let mut renewal = LayoutRenewal::default();
+        let _main = accept_tracks(&mut controller, stamp, 1, &[track_in(1, 10)]);
+        let mut now = start;
+        for revision in (2..12).step_by(2) {
+            // The dialog stops the picture of its window once.
+            assert!(!renewal.window_ended(shown(10, revision - 1), &controller, now));
+            now += LAST_WINDOW_SETTLE;
+            assert!(renewal.ask(now), "{revision}");
+            let both = [track_in(revision, 10), track_in(revision, 20)];
+            let _both = accept_tracks(&mut controller, stamp, revision, &both);
+            assert!(!renewal.accepted(&controller));
+            // Two seconds later it is closed.
+            now += Duration::from_secs(2);
+            assert!(!renewal.window_ended(shown(20, revision), &controller, now));
+            assert!(renewal.ask(now), "{revision}");
+            let main = [track_in(revision + 1, 10)];
+            let _main = accept_tracks(&mut controller, stamp, revision + 1, &main);
+            assert!(!renewal.accepted(&controller));
+        }
     }
 
     #[test]
@@ -929,7 +966,7 @@ mod tests {
             assert!(renewal.ask(now));
         }
         let _video = accept_tracks(&mut controller, stamp, 2, &[track(30)]);
-        assert!(!renewal.accepted() && !renewal.no_window());
+        assert!(!renewal.accepted(&controller) && !renewal.no_window());
         assert!(!renewal.refused(&controller, now), "a window is open");
     }
 

@@ -1589,7 +1589,7 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
                 self.video_keyframe_needed_on_resume = false;
                 // The host starts every new subscription with a keyframe.
                 self.lost_pictures.clear();
-                if self.layout_renewal.accepted() {
+                if self.layout_renewal.accepted(&self.controller) {
                     self.tell_window_keeps_failing();
                 }
                 if pending.request_gen >= self.video_request_gen {
