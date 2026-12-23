@@ -211,6 +211,18 @@ final class MediaCodecVsyncPacer {
      * is timed by it.
      */
     static final long TURN_ROOM_NS = 2_000_000L;
+    /**
+     * What the way from here to the compositor takes on top of the deadline Android names: handed over
+     * later than that, an output comes a refresh later than planned. At 120 Hz that was so for 98 in 100
+     * up to 0.2 ms before the deadline, 60 up to 0.4, 11 up to 0.6 and 3 up to 0.8 on a handheld (Android
+     * 13), and for 64, 29, 16 and 2 on a phone (Android 17). At 60 Hz the phone needs less, the handheld
+     * about a millisecond in a stream; more than this half would only help there. Android doesn't tell
+     * the app, it reports the time asked for as the time shown. The PC is told of it too, or the reserve
+     * would stand for outputs that only just miss this earlier time. A game at the stream's own speed pays
+     * for it at 60 Hz: 1 to 1.5 ms in Smoothest while it drifts past the deadline, because the reserve
+     * comes earlier, and by a model about half a millisecond over whole passes.
+     */
+    static final long TURN_HANDOFF_NS = 500_000L;
     private volatile long reportedRoomNs;
 
     private static final long SAFE_LATCH_BOUND = 1L << 59;
@@ -489,7 +501,9 @@ final class MediaCodecVsyncPacer {
             int refreshes = r.heldAnchorRefreshes;
             if (refreshes <= 1 || anchorNs == 0 || heldAnchorGen != displayTimingGen) {
                 intervalNs = r.vsyncIntervalNs;
-                if (!scheduled && refreshSlotsActive && wantsTurns()) roomNs = Math.min(TURN_ROOM_NS, intervalNs / 2);
+                if (!scheduled && refreshSlotsActive && wantsTurns()) {
+                    roomNs = Math.min(TURN_ROOM_NS + turnHandoffNs(intervalNs), intervalNs / 2);
+                }
                 slackNs = latchSlackNs(readyNs, r.vsyncTimeNs, intervalNs, r.vsyncPresentationDeadlineNs + roomNs);
             } else {
                 FramePacingPolicy.heldReportGrid(r.vsyncTimeNs, r.vsyncIntervalNs, anchorNs, refreshes, heldReportGridOut);
@@ -1148,7 +1162,7 @@ final class MediaCodecVsyncPacer {
                     r.vsyncTimeNs != 0 && r.vsyncIntervalNs > 0;
             vsyncNs = r.vsyncTimeNs;
             intervalNs = r.vsyncIntervalNs;
-            deadlineNs = r.vsyncPresentationDeadlineNs;
+            deadlineNs = r.vsyncPresentationDeadlineNs + turnHandoffNs(intervalNs);
         }
         int fpsMilliHz = r.streamFrameRateMilliHz;
         if (!grid || fpsMilliHz < 1000 || fpsMilliHz > 1_000_000 ||
@@ -1175,7 +1189,7 @@ final class MediaCodecVsyncPacer {
                     r.vsyncTimeNs != 0 && r.vsyncIntervalNs > 0;
             vsyncNs = r.vsyncTimeNs;
             intervalNs = r.vsyncIntervalNs;
-            deadlineNs = r.vsyncPresentationDeadlineNs;
+            deadlineNs = r.vsyncPresentationDeadlineNs + (slot == refreshSlot ? turnHandoffNs(intervalNs) : 0);
         }
         int fpsMilliHz = r.streamFrameRateMilliHz;
         if (!grid || fpsMilliHz < 1000 || fpsMilliHz > 1_000_000 ||
@@ -1212,6 +1226,15 @@ final class MediaCodecVsyncPacer {
         return r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ||
                 r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_BALANCED &&
                         intervalNs <= VsyncTimeline.MAX_SHORT_TURN_NS;
+    }
+
+    /**
+     * Where the reserve stays too: a repeat in sight is worth a wait there. In Balanced below 120 Hz it cost a game that
+     * drifts past the latch 2 ms (60 Hz, the reserve by the clock). Only where the PC is steered: it brings the outputs
+     * that much earlier, so that hardly one waits a refresh longer for it.
+     */
+    private long turnHandoffNs(long intervalNs) {
+        return r.hostPhaseLock && keepsReserve(intervalNs) ? TURN_HANDOFF_NS : 0;
     }
 
     private long stampRefreshSlot(long releaseNs, long vsyncNs, long intervalNs, long deadlineNs,

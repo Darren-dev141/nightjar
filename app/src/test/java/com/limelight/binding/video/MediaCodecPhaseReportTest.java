@@ -552,11 +552,12 @@ public class MediaCodecPhaseReportTest {
                     try {
                         renderer.onFrameTimeline(VSYNC_NS, VSYNC_NS + period, VSYNC_NS + period - DEADLINE_NS / 2);
                         long latch = VSYNC_NS + period - DEADLINE_NS / 2;
-                        // Half a millisecond before the latch: with a real deadline 2 ms earlier it would wait for the next refresh.
-                        long stamp = releaseOutput(renderer, 0, latch - 500_000L);
-                        long room = pacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY ? 0 :
-                                Math.min(MediaCodecVsyncPacer.TURN_ROOM_NS, period / 2);
-                        long slack = Math.floorMod(500_000L - room, period);
+                        // 0.7 ms before the latch: with a real deadline 2 ms earlier it would wait for the next refresh.
+                        long stamp = releaseOutput(renderer, 0, latch - 700_000L);
+                        // The half millisecond on top is for the way to the compositor; Balanced counts it from 120 Hz on.
+                        long room = pacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY ? 0 : Math.min(period / 2,
+                                pacing == PreferenceConfiguration.FRAME_PACING_BALANCED && hz < 120 ? 2_000_000L : 2_500_000L);
+                        long slack = Math.floorMod(700_000L - room, period);
                         assertEquals(what, 1, SlackBridge.slacks.size());
                         assertEquals(what, slack, SlackBridge.slacks.get(0), 2);
                         assertEquals(what, room, renderer.vsyncPacer.reportedRoomNs());
@@ -576,7 +577,7 @@ public class MediaCodecPhaseReportTest {
 
     /**
      * The reserve stays while outputs need it in Smoothest on every screen and in Balanced from 120 Hz on. On a slower
-     * one Balanced hands every output over with the very time the rule by the clock gives it (8.1.0). The PC is told
+     * one Balanced hands every output over with the very time the rule by the clock gives it. The PC is told
      * the earlier deadline on all of them. The screen's own mode decides, also when it changes under a running stream.
      */
     @Test public void smoothestKeepsTheReserveOnEveryScreenAndBalancedOnlyFrom120HzOn() throws Exception {
@@ -607,10 +608,13 @@ public class MediaCodecPhaseReportTest {
                             long ahead = i == 20 || i == 80 ? -1_000_000L : 1_000_000L;
                             long ready = tick + period - DEADLINE_NS - ahead;
                             long stamp = releaseOutput(renderer, index++, ready);
-                            clock.plan(ready, renderer.vsyncTimeNs, period, renderer.vsyncPresentationDeadlineNs, false, slot);
+                            long handoff = keeps ? MediaCodecVsyncPacer.TURN_HANDOFF_NS : 0;
+                            long deadline = renderer.vsyncPresentationDeadlineNs + handoff;
+                            clock.plan(ready, renderer.vsyncTimeNs, period, deadline, false, slot);
                             if (!keeps) assertEquals(what + i, slot.targetNs, stamp);
                             else if (stamp != slot.targetNs) moved++;
-                            assertEquals(what + i, Math.floorMod(ahead - MediaCodecVsyncPacer.TURN_ROOM_NS, period), SlackBridge.slacks.get(i), 2);
+                            assertEquals(what + i, Math.floorMod(ahead - MediaCodecVsyncPacer.TURN_ROOM_NS - handoff, period),
+                                    SlackBridge.slacks.get(i), 2);
                         }
                         assertEquals(what + "reserves given back", keeps ? 1 : 2, renderer.refreshSlots.givenBack() - before);
                         assertEquals(what + "still in reserve", keeps, moved > 100);
