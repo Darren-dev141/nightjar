@@ -428,6 +428,28 @@ public class PictureSheetTest {
         });
     }
 
+    @Test public void aSearchThatFailedLeavesTheWordsOfTheGamesListed() throws Exception {
+        onPage(controller -> {
+            open(controller.get());
+            until("the covers", () -> find("Cover 1 by Alex") != null);
+            find("Hades (2020)").performClick();
+            ShadowLooper.idleMainLooper();
+            answers = url -> new GameInfoModel.Reply(0, "", null);
+            EditText name = field(shown().getWindow().getDecorView());
+            name.setText("Portal");
+            searchButton(name);
+            until("no answer", () -> find(R.string.picture_offline) != null);
+
+            // Back to the covers, and to the search again.
+            shown().onBackPressed();
+            ShadowLooper.idleMainLooper();
+            find("Hades (2020)").performClick();
+            ShadowLooper.idleMainLooper();
+            assertNotNull("the games found before", find("Hades II"));
+            assertEquals("Hades", field(shown().getWindow().getDecorView()).getText().toString());
+        });
+    }
+
     /** The end of the list is in sight here, so the next page is wanted all the time. */
     @Test public void aPageThatFailsIsNotAskedForAgainBeforeSteamGridDbSaysSo() throws Exception {
         answers = url -> {

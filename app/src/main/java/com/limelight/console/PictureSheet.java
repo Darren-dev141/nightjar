@@ -513,8 +513,6 @@ public final class PictureSheet {
         }
 
         private void searchFor(String typed, LinearLayout results) {
-            words = typed;
-            steam = null;
             results.removeAllViews();
             sheet.addNote(results, activity.getString(R.string.picture_searching), false);
             find(typed, null, answer -> {
@@ -523,6 +521,9 @@ public final class PictureSheet {
                     sheet.addNote(results, activity.getString(words(answer.trouble)), true);
                     return;
                 }
+                // Only now: after a search that failed, the page still names the games it lists.
+                words = typed;
+                steam = null;
                 games = answer.got.games;
                 fillResults(results, games);
             });
