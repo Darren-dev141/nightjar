@@ -1307,6 +1307,30 @@ fn verify_staging_dir(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The folder in the temp folder that holds every PC's copied files, one folder each.
+fn staging_base_name() -> String {
+    // Linux & macOS (Unix): namespace staging base directory by effective UID on shared /tmp.
+    #[cfg(unix)]
+    {
+        // SAFETY: `geteuid` is always safe and returns the effective UID of this process.
+        let uid = unsafe { libc::geteuid() };
+        format!("nightjar-clipboard-files-{uid}")
+    }
+    // Windows (non-Unix): %TEMP% is already per-user.
+    #[cfg(not(unix))]
+    "nightjar-clipboard-files".to_owned()
+}
+
+/// Whether these copied files came from a PC: a stream put them here. Split screen does not send
+/// them on, or one PC's files would reach the other.
+pub fn came_from_a_pc(paths: &[PathBuf]) -> bool {
+    let base = staging_base_name();
+    paths.iter().any(|path| {
+        path.ancestors()
+            .any(|folder| folder.file_name() == Some(base.as_ref()))
+    })
+}
+
 /// RAII temp-staging directory on Nightjar Desktop for host-copied files.
 pub struct ClientStagingGuard {
     dir: PathBuf,
@@ -1317,17 +1341,7 @@ impl ClientStagingGuard {
         if !is_hex_id(offer_id, 16, 128) {
             return Err("invalid offer id".into());
         }
-        // Linux & macOS (Unix): namespace staging base directory by effective UID on shared /tmp.
-        #[cfg(unix)]
-        let base_name = {
-            // SAFETY: `geteuid` is always safe and returns the effective UID of this process.
-            let uid = unsafe { libc::geteuid() };
-            format!("nightjar-clipboard-files-{uid}")
-        };
-        // Windows (non-Unix): %TEMP% is already per-user.
-        #[cfg(not(unix))]
-        let base_name = "nightjar-clipboard-files".to_owned();
-        let base = std::env::temp_dir().join(base_name);
+        let base = std::env::temp_dir().join(staging_base_name());
         match create_private_dir(&base) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}

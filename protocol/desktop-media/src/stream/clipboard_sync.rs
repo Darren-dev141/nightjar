@@ -21,7 +21,7 @@ use rubylight_protocol::clipboard_sync::{
     MIME_FILE_OFFER, MIME_PNG, content_hash_file_offer, content_hash_rgba, content_hash_text,
 };
 
-use crate::clipboard_files::{ClientStagingGuard, LocalFileOffer};
+use crate::clipboard_files::{ClientStagingGuard, LocalFileOffer, came_from_a_pc};
 use crate::strings::tr;
 use crate::workstation::clipboard::exclude_browser_code;
 
@@ -380,6 +380,8 @@ pub struct Sync<C> {
     baseline_file_hash: Option<u64>,
     /// False once a remote clipboard write overwrites the startup clipboard.
     baseline_valid: bool,
+    /// The stream is or was a side of a split screen ([`Self::beside_another_pc`]).
+    split_side: bool,
 }
 
 const TOLD_LARGE: u8 = 1;
@@ -446,10 +448,18 @@ impl<C: Clipboard> Sync<C> {
                 local_seq: 0,
                 baseline_file_hash: None,
                 baseline_valid: true,
+                split_side: false,
             },
             hello,
             startup_actions,
         )
+    }
+
+    /// The stream shares the window with another PC's: files a PC copied stay here from now on. That
+    /// holds until this stream ends, for the side that is left too, as the clipboard may still hold
+    /// what the other PC copied.
+    pub fn beside_another_pc(&mut self) {
+        self.split_side = true;
     }
 
     /// Clears any tracked in-flight upload hash (e.g., if the async worker could not dispatch).
@@ -482,8 +492,10 @@ impl<C: Clipboard> Sync<C> {
                 return Step::default();
             }
             let paths = match self.clipboard.read_files() {
-                Ok(paths) if !paths.is_empty() => paths,
-                Ok(_) => return Step::default(),
+                Ok(paths) if paths.is_empty() || (self.split_side && came_from_a_pc(&paths)) => {
+                    return Step::default();
+                }
+                Ok(paths) => paths,
                 Err(error) => {
                     eprintln!("nightjar: clipboard sync: could not read copied files: {error}");
                     return Step::default();
@@ -1745,6 +1757,30 @@ mod tests {
             ref_step.sends[0],
             ClientMessage::ClipboardSync(Frame { kind: KIND_REF, .. })
         ));
+    }
+
+    /// Split screen: both sides hear of the one clipboard, and the files on it are the other PC's.
+    #[test]
+    fn files_one_pc_copied_never_go_to_the_other() {
+        let staging = ClientStagingGuard::create("0123456789abcdef0123456789abcdef").unwrap();
+        let theirs = staging.safe_join("doc.txt").unwrap();
+        std::fs::write(&theirs, b"from the other PC").unwrap();
+        let mut fake = Fake {
+            file_paths: vec![theirs],
+            ..Fake::default()
+        };
+        let (mut sync, _, _) = Sync::start_with_caps(&mut fake, true, true, true);
+        let offered = |step: Step| {
+            matches!(
+                step.actions.as_slice(),
+                [AsyncAction::PrepareLocalFiles { .. }]
+            )
+        };
+        assert!(offered(sync.changed(Instant::now())), "a stream alone");
+        sync.beside_another_pc();
+        assert_eq!(sync.changed(Instant::now()), Step::default());
+        sync.clipboard.file_paths = vec![std::env::temp_dir().join("own.txt")];
+        assert!(offered(sync.changed(Instant::now())), "copied here");
     }
 
     #[test]

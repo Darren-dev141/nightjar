@@ -231,6 +231,11 @@ impl Streaming {
                 }
             }
         }
+        if view.is_some()
+            && let Some(sync) = self.clipboard_sync.as_mut()
+        {
+            sync.beside_another_pc();
+        }
         if moved {
             // The picture moves or grows: draw it again where it now is, and let input follow it.
             self.mobile.last_video_rect = None;
