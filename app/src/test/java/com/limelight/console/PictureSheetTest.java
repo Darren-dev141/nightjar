@@ -389,7 +389,18 @@ public class PictureSheetTest {
         return new ArrayList<>(asked);
     }
 
-    /** Android sends an Enter after a search button nobody took. A real Enter key comes as a press, repeats and a release. */
+    /**
+     * The search button of the on-screen keyboard. Nobody took it? Then Android sends an Enter key, which this window
+     * would lose: it has no focus here.
+     */
+    private static void searchButton(EditText name) {
+        if (shadowOf(name).getOnEditorActionListener().onEditorAction(name, EditorInfo.IME_ACTION_SEARCH, null)) return;
+        long now = SystemClock.uptimeMillis();
+        name.dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0));
+        name.dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0));
+    }
+
+    /** A real Enter key comes as a press, repeats and a release. */
     @Test public void oneSearchIsOneQuestion() throws Exception {
         onPage(controller -> {
             open(controller.get());
@@ -398,7 +409,7 @@ public class PictureSheetTest {
             ShadowLooper.idleMainLooper();
             EditText name = field(shown().getWindow().getDecorView());
             List<String> once = Collections.singletonList("https://www.steamgriddb.com/api/v2/search/autocomplete/Hades");
-            assertEquals(once, questions(name, () -> name.onEditorAction(EditorInfo.IME_ACTION_SEARCH)));
+            assertEquals(once, questions(name, () -> searchButton(name)));
             assertEquals(once, questions(name, () -> {
                 long now = SystemClock.uptimeMillis();
                 for (int repeat = 0; repeat < 3; repeat++) {
