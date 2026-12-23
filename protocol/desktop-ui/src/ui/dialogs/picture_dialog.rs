@@ -23,6 +23,8 @@ const LEAST_COVER: f32 = 80.0;
 const GAP: f32 = space::M;
 /// The most of it that shows at a time.
 const TALLEST: f32 = 640.0;
+/// The least: one row and its ring, where a controller's keyboard takes the rest of a small window.
+const SHORTEST: f32 = CONTROL_HEIGHT + 3.0 * space::S;
 /// Covers load a view ahead of what shows and are let go further away.
 const LOAD_WITHIN: f32 = 1.0;
 const KEEP_WITHIN: f32 = 2.5;
@@ -617,7 +619,8 @@ fn room_left(ui: &Ui, foot: f32) -> f32 {
     let edges = 2.0 * (DIALOG_MARGIN + space::M) + safe.top + safe.bottom;
     let buttons = space::L + Size::CONTROL.height + ui.spacing().item_spacing.y;
     let keyboard = safe_area::keyboard_inset_bottom(ctx);
-    (ctx.content_rect().height() - edges - keyboard - above - buttons - foot).clamp(120.0, TALLEST)
+    (ctx.content_rect().height() - edges - keyboard - above - buttons - foot)
+        .clamp(SHORTEST, TALLEST)
 }
 
 /// A page's list: it scrolls after the focus, and leaves room for its ring at every edge.

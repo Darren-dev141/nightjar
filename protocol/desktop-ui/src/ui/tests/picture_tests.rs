@@ -229,6 +229,27 @@ fn a_search_leads_back_to_its_row() {
     assert!(f.no_dialog());
 }
 
+/// A PC at the TV, 1080p at twice the size: the controller's keyboard takes half the window.
+#[test]
+fn both_pages_stay_in_a_small_window_with_a_controllers_keyboard() {
+    let fake = found();
+    let mut f = page(PLAYED_GAME, Some(&fake));
+    f.size = vec2(960.0, 540.0);
+    f.l.input_source = crate::input_source::InputSource::Pad(crate::glyphs::Style::Xbox);
+    f.settle();
+    let mut f = opened(f);
+    until(&mut f, |c| c.listing == Listing::Covers);
+    assert_fits(&f, "the choices", true);
+    f.press(Key::ArrowDown);
+    f.press(Key::Enter);
+    assert!(
+        choice(&f).search.is_some() && shows(&f, "Space"),
+        "{:?}",
+        f.drawn
+    );
+    assert_fits(&f, "the search", true);
+}
+
 #[test]
 fn the_way_to_the_key_comes_back_to_the_dialog() {
     let fake = found();
