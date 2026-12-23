@@ -1,60 +1,264 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f8f9fd" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#14161f" media="(prefers-color-scheme: dark)">
-  <title>Privacy, clearly explained · Nightjar</title>
-  <meta name="description" content="How Nightjar handles your stream, saved hosts, diagnostics, network checks, backups and shared reports.">
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Nightjar">
-  <meta property="og:title" content="Privacy, clearly explained · Nightjar">
-  <meta property="og:description" content="How Nightjar handles your stream, saved hosts, diagnostics, network checks, backups and shared reports.">
-  <meta property="og:image" content="assets/og.png">
-  <meta property="og:image:alt" content="Nightjar — Stream your PC to Android.">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:locale" content="en_US">
-  <meta name="twitter:card" content="summary_large_image">
-  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png">
-  <link rel="stylesheet" href="assets/site.css">
-  <script src="assets/site.js" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightjar privacy · Rubylight</title>
+<meta name="description" content="This policy covers Nightjar for Android, Android TV and Fire TV, and Nightjar for Windows, Linux, macOS, iPhone, iPad, Apple TV and LG TVs.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Rubylight">
+<meta property="og:title" content="Nightjar privacy · Rubylight">
+<meta property="og:description" content="This policy covers Nightjar for Android, Android TV and Fire TV, and Nightjar for Windows, Linux, macOS, iPhone, iPad, Apple TV and LG TVs.">
+<meta property="og:url" content="https://rubylight.de/docs/nightjar/privacy/">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://rubylight.de/og/en.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A paper house at night. In one room a game lights up the television.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://rubylight.de/docs/nightjar/privacy/">
+<noscript><meta http-equiv="refresh" content="0; url=https://rubylight.de/docs/nightjar/privacy/"></noscript>
+<script>const to="https://rubylight.de/docs/nightjar/privacy/",moved={"stream":"https://rubylight.de/docs/nightjar/privacy/#network-connections","device":"https://rubylight.de/docs/nightjar/privacy/#what-stays-on-your-device","network":"https://rubylight.de/docs/nightjar/privacy/#network-connections","reports":"https://rubylight.de/docs/nightjar/privacy/#sharing-a-problem-or-crash-report","deletion":"https://rubylight.de/docs/nightjar/privacy/#backups-and-deletion","website":"https://rubylight.de/privacy/"};fetch('https://rubylight.de/health',{cache:'no-store',signal:AbortSignal.timeout?.(6000)}).then(a=>a.ok?location.replace(moved[location.hash.slice(1)]??to+location.hash):Promise.reject()).catch(()=>document.documentElement.classList.add('off'))</script>
+<style>:root{color-scheme:light dark}body{max-width:42rem;margin:0 auto;padding:clamp(2rem,9vh,6rem) 1.25rem;font:1.0625rem/1.6 system-ui,sans-serif;overflow-wrap:anywhere}h1{line-height:1.2}main{margin-top:3rem;border-top:1px solid;padding-top:1rem}table{display:block;overflow-x:auto}.away{display:none}.off .away{display:block}</style>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
-  <header class="site-header wrap">
-    <a class="brand" href="index.html" aria-label="Nightjar home"><img src="assets/launcher.png" alt="" width="32" height="32">NIGHTJAR</a>
-    <nav class="main-nav" aria-label="Main navigation">
-      <a href="index.html#features">Features</a>
-      <a href="index.html#setup">Setup</a>
-      <a href="docs.html">Docs</a>
-      <a href="download.html">Download</a>
-    </nav>
-    <nav class="language-nav" aria-label="Language">
-      <a href="index.html" lang="en" hreflang="en" aria-label="English" aria-current="true">EN</a>
-      <a href="de/index.html" lang="de" hreflang="de" aria-label="Deutsch">DE</a>
-    </nav>
-  </header>
-  <main id="main" tabindex="-1">
-    <section class="page-heading wrap"><h1>Your stream.<br><span>Your privacy.</span></h1><p class="lead">What the app stores. Where it connects. What you control.</p><p class="policy-source">For Nightjar for Android. See the <a href="https://github.com/RamazanKara/nightjar/blob/main/docs/PRIVACY.md">repository privacy policy</a> for the current source version and full details.</p></section>
-    <div class="wrap reading-layout">
-      <aside class="page-aside"><p class="small-heading">On this page</p><nav aria-label="Privacy topics"><a href="#stream">Your stream</a><a href="#device">On your device</a><a href="#network">Network connections</a><a href="#reports">Sharing reports</a><a href="#deletion">Backups and deletion</a><a href="#website">This website</a></nav></aside>
-      <div class="reading-content">
-        <section id="stream"><h2>Directly between you and your PC.</h2><p>Nightjar streams your PC’s desktop, apps, video and audio to your Android device. Your controls, and the clipboard text and files you choose to share, go to your PC.</p><p>Nightjar runs no streaming relay, advertising service, analytics service or automatic crash-report upload service.</p></section>
-        <section id="device"><h2>What stays on your device</h2><p>The app stores saved and paired hosts: their names, addresses, identifiers and host certificates. It stores the client certificate and private key for pairing, a locally generated client identifier, app and per-PC settings, controller mappings, and cached app lists and artwork.</p><p>If you list a home Wi-Fi for named profiles, its name is stored on your device to tell home Wi-Fi from other Wi-Fi when a stream starts. Android shows the Wi-Fi name only to apps with location access, so the app asks for it when you add the Wi-Fi you are on. No location is read, and Wi-Fi names are never sent, logged or included in reports. Without the access, every Wi-Fi counts as other Wi-Fi.</p><p>A short, redacted event log stays in memory. A redacted record of the latest crash or abnormal exit is saved locally. Enabling latency logging saves a local CSV file. Preparing a problem report creates a temporary local file.</p><p>These records include diagnostic fields such as the app version, Android version, device model, decoder settings, timing measurements and crash details.</p><p>During a stream, Nightjar reads this device’s Wi-Fi band, channel, signal strength, link speed and Wi-Fi standard for the Debug overlay and the stream health report. It does not read the network name or access point address. The reading stays in memory and is sent nowhere.</p></section>
-        <section id="network"><h2>Network connections</h2><p>Your stream, input and clipboard transfers travel between your device and the PC you connect to. Pairing exchanges identity information with that PC. Host discovery uses your local network.</p><p><strong>Scan QR code</strong> asks for the camera only when you tap it, to read the pairing code on your PC’s screen. No picture is saved or sent.</p><p><strong>Clipboard sync</strong> (off by default) sends text you copy while the stream is in front to your PC and brings the PC’s copied text here. Clipboard images, <strong>Files</strong>, <strong>Shared folders</strong> and <strong>USB devices</strong> move only what you pick, between your device and that PC.</p><p>Automatic update checks ask GitHub’s public API for the latest Nightjar release, and the latest Rubylight release for your PC’s host, at most twice a day. GitHub receives your public IP address. Nothing is installed without your choice.</p><p>The app also uses public servers for external-address discovery and connection-failure checks. <strong>Test the network</strong>, on the screen of a stream that could not start, asks Moonlight’s public port-test server whether a firewall blocks the streaming ports. On Android the same check also runs by itself after some failed connections; on Windows, Linux and macOS it runs only when you choose it. It never runs during a stream. Those servers receive your public IP address and network protocol traffic. They do not receive your stream, clipboard or problem reports.</p><p>The <a href="https://github.com/RamazanKara/nightjar/blob/main/docs/PRIVACY.md">source policy lists the network-check endpoints</a>. Their operators set their own retention practices.</p><p>Opening a help or source link contacts the website you choose. That website and your browser apply their own privacy practices.</p></section>
-        <section id="reports"><h2>You choose when to share.</h2><p>Problem and crash reports are not sent automatically. A report is shared after you choose <strong>Share</strong> and select a receiving app in Android’s share sheet. Canceling the sheet shares nothing.</p><p>Reports omit addresses, user-assigned host names, PINs, credentials and free-text diagnostic details. The receiving app controls what happens to the report afterward.</p><p>The latency benchmark’s <strong>Share results</strong> works the same way. The text lists the device model and codename, SoC, hardware and board names, GPU, Android version, the Nightjar version, decoder names and timings, and the latest latency test. It leaves out PC names, addresses, serial numbers, the build fingerprint and account data. <strong>Open report form</strong> copies the text and opens a public GitHub issue form that contains no device data until you paste it. If you post it, the issue is public and the maintainers copy the results into the <a href="devices.html">device results</a> table on this site.</p></section>
-        <section id="deletion"><h2>Backups and deletion</h2><p>Android backup and device transfer are enabled. Your Android settings control backup and transfer of eligible app data, including saved hosts and optional latency files. Client certificates, private keys, the client identifier and preferences are excluded. Crash records and temporary reports stay outside Android backup.</p><ul><li>Remove a saved PC in Nightjar to delete its saved-host entry, per-PC and per-game settings, hidden-app choices and cached library/artwork.</li><li>Revoke pairing on the PC to remove that device’s access.</li><li>Clear the app’s storage or uninstall it to remove local data.</li><li>Delete exported launcher entries, logs, shared reports and Android backups separately in the app or service holding them.</li></ul><p>Nightjar has no developer-hosted user account to delete. For policy questions, use the contact details on the Nightjar store listing.</p></section>
-        <section id="website"><h2>This website</h2><p>This site serves its own images, styles and scripts. It sets no cookies, uses no external fonts and runs no analytics or trackers. Your browser connects to GitHub Pages to load the site. Release, host and repository links open GitHub.</p></section>
-      </div>
-    </div>
-  </main>
-  <footer class="site-footer wrap">
-    <div><a class="brand" href="index.html">NIGHTJAR</a><p>Your PC. Your stream.</p></div>
-    <nav aria-label="Footer navigation"><a href="docs.html">Documentation</a><a href="devices.html">Device results</a><a href="privacy.html">Privacy</a><a href="https://github.com/RamazanKara/nightjar">Source code</a><a href="https://ramazankara.github.io/Rubylight/">Rubylight host</a></nav>
-    <p class="footer-note">For Android, Windows, Linux and macOS. Free and open source.</p>
-  </footer>
+<h1>This page has moved</h1>
+<p>It is now at <a href="https://rubylight.de/docs/nightjar/privacy/">rubylight.de/docs/nightjar/privacy/</a>.</p>
+<p class="away">rubylight.de doesn’t answer at the moment. Try it again in a few minutes, or go to <a href="https://github.com/RamazanKara/Rubylight/blob/main/client/docs/PRIVACY.md">GitHub</a>.</p>
+<main>
+<h1>Nightjar privacy</h1>
+<p>This policy covers Nightjar for Android, Android TV and Fire TV, and
+Nightjar for Windows, Linux, macOS, iPhone, iPad, Apple TV and LG TVs. The
+sections up to <a href="#backups-and-deletion">Backups and deletion</a> describe the
+Android app; <a href="#nightjar-for-windows-and-linux">Nightjar for Windows and Linux</a>
+covers the desktop client. On iPhone, iPad, Apple TV and LG TVs the app works
+as on a computer; what is different there is on the
+<a href="https://rubylight.de/privacy/#nightjar">website's privacy page</a>.</p>
+<p>Nightjar streams your PC's desktop, apps, video and audio directly to your
+device. Your controls and any clipboard text you choose to send go to your PC.
+Nightjar does not operate a streaming relay, advertising service, analytics
+service or automatic crash-report upload service, and has no user accounts.</p>
+<h2 id="what-stays-on-your-device">What stays on your device</h2>
+<p>Nightjar stores saved and paired hosts, including their names, addresses,
+identifiers and host certificates. It also stores the client certificate and
+private key used for pairing, a locally generated client identifier, app and
+per-PC settings, controller mappings, and cached app lists and artwork.</p>
+<p>If you list a home Wi-Fi for named profiles, Nightjar stores that Wi-Fi name
+on this device to tell your home Wi-Fi from other Wi-Fi when a stream starts.
+Android shows the name of the Wi-Fi you are on only to apps with location
+access, so Nightjar asks for location access when you add the Wi-Fi you are
+on, after explaining why. Nightjar reads no location with it, reads the Wi-Fi
+name only on the Profiles screen and when a stream starts while a home Wi-Fi is
+listed, and never sends, logs or includes Wi-Fi names in reports. Without the
+access, every Wi-Fi counts as other Wi-Fi. Turn it off in Android's app
+settings at any time, and remove listed names under <strong>Settings → Profiles</strong>.</p>
+<p><strong>Stream tips</strong> (on by default) keep one short record for each longer stream:
+its length, codec, resolution, frame rate and bitrate, how quickly and evenly
+pictures came, and whether pictures were lost or the device got hot. The
+network, screen and decoder are stored as short marks instead of names or
+addresses. The PC is stored as a mark on a computer and by its identifier on
+Android, beside the setting a tip changed so that it can be undone. The records
+stay on this device for at most 90 days and are never sent, backed up, synced or
+put into reports. Turning <strong>Stream tips</strong> off deletes them.</p>
+<p>A short, redacted event log is kept in memory. A redacted record of the latest
+crash or abnormal exit is saved locally. Frame-timing measurements are saved in
+a local CSV file that you can export. Preparing a problem report creates a temporary
+local file. These records can include the app version, Android version, device
+model, decoder settings, timing measurements and crash details.</p>
+<p>During a stream, Nightjar reads this device's Wi-Fi band, channel, signal
+strength, link speed and Wi-Fi standard for the Debug overlay and the stream
+health report. It does not read the network name or access point address. The
+reading stays in memory and is sent nowhere; <strong>Copy</strong> in the stream health
+report includes it in the text you copy.</p>
+<h2 id="network-connections">Network connections</h2>
+<p>Stream content, input and clipboard transfers are between your device and the
+PC you connect to. When you turn on <strong>Microphone forwarding</strong>, Nightjar asks
+for microphone access and, during a stream, sends your microphone, encrypted, to
+that PC only. It is not recorded or stored on your device, and it stops when you
+mute it in the Control Center or the stream ends. Pairing exchanges identity
+information with that PC. Host discovery also uses your local network.</p>
+<p><strong>Guests.</strong> On a PC that offers guests, the device playing reads every few
+seconds during a stream which devices joined its game or want to; their device
+names come from the PC and stay in memory for the stream. A device that joins
+as a guest sees and hears everything the stream shows.</p>
+<p><strong>Scan QR code</strong> in Add PC asks for camera access only when you tap it. The
+camera reads the pairing code on your PC's screen; no picture is saved or
+sent. Without the access, type the PC's address instead.</p>
+<p><strong>Clipboard sync</strong> (off by default) reads this device's clipboard while the
+stream is in front and sends copied text to the PC you stream from, and puts
+the PC's copied text on this device's clipboard. Clipboard images, <strong>Files</strong>,
+<strong>Shared folders</strong> and <strong>USB devices</strong> move only what you pick, and only
+between this device and that PC, over the paired connection. Downloaded files
+are saved where you choose or in Downloads; Nightjar keeps no copy of them.
+See <a href="https://rubylight.de/docs/nightjar/sharing/">sharing</a>.</p>
+<p><strong>Check for updates automatically</strong> (not in the Google Play build) asks
+GitHub's public API for Nightjar's latest release when the app opens, at most
+twice a day, and when a Rubylight PC does not report its own updates, the same
+setting asks that API for the latest Rubylight release to tell you that your
+PC's host has an update. GitHub receives your public IP address. Nothing is
+installed without your choice. The Google Play build never asks GitHub; it shows
+a host update only when the Rubylight PC reports one itself.</p>
+<p>If <strong>Hardware metrics</strong> is on (Rubylight's default) on a host that supports it
+(Rubylight 3.0), Nightjar can request host CPU usage and available AMD GPU
+readings, including GPU names, utilization, clocks, temperatures, power, fans and VRAM use. This
+uses the paired streaming HTTPS connection during this device's active video
+stream while its foreground performance overlay is visible. Polling stops
+when the overlay is hidden, the app is paused or in picture in picture, or the
+stream ends. These readings are held in memory for the overlay and are not
+sent to an analytics service. <strong>Copy stats</strong> includes available hardware
+readings and GPU names in the text you choose to copy or share.</p>
+<p>The locally generated client identifier is sent with every host HTTP request,
+including polling an unpaired host over unencrypted HTTP. Hosts can use this
+identifier to recognize this installation across requests.</p>
+<p>The app also makes public network checks. While <strong>Play over the internet</strong>
+is on, it can contact <code>stun.<wbr>moonlight-stream.org</code> for a PC reached on your
+local network to find an external network address for it; with that setting
+off it never does, and such a PC simply has no remote address (local and
+manual addresses still work). Moonlight's port-test server
+<code>android.<wbr>conntest.<wbr>moonlight-stream.org</code> diagnoses connection failures. The
+port test runs when you choose <strong>Test the network</strong> on the screen of a
+stream that could not start, and — unless you turn <strong>Test the network
+automatically after a failure</strong> off under Settings → Streaming →
+Connection (on by default) — by itself after some failed connections, such
+as a stream that stops or cannot start or a PC you add by address that
+cannot be reached. It never runs during a stream. Those servers receive
+your public IP address and network protocol traffic. They do not receive
+your stream, clipboard or problem reports. Their operators' retention
+practices apply.</p>
+<p><strong>Play over the internet</strong> (on by default, Settings → Streaming → Connection)
+acts only for a PC that offers it and that gave this device its key. A paired
+PC gives the key over the encrypted connection the two paired with, at home
+and also through a VPN such as Tailscale. An invite link from a friend brings
+one along.</p>
+<p>To find such a PC, Nightjar asks public servers. It doesn't wait until every
+other way has failed: from another network than the PC's, it asks them as
+early as one second after it starts looking, while the PC's own addresses
+(local network, VPN, IPv6 or a forwarded port) are still being tried. If the
+PC answers at one of those within that second, this search asks none of them.
+While you're on a network that may be the PC's, one attempt at its own
+addresses has to fail first. A PC that is asleep or switched off doesn't
+answer, so the servers are asked for it too, at home as well, and again about
+every two minutes while Nightjar is open and looking for it.</p>
+<p>The servers are <code>stun.<wbr>moonlight-stream.org</code> and <code>stun.cloudflare.com</code>, which
+tell this device its public address, and the Mainline DHT, where it meets the
+PC: a public peer-to-peer directory that BitTorrent apps also use (joined
+through <code>router.<wbr>bittorrent.com</code>, <code>dht.<wbr>transmissionbt.com</code>,
+<code>router.utorrent.com</code> and <code>dht.libtorrent.org</code>). Nightjar only reads and
+leaves encrypted notes there; nothing is downloaded or shared through it.
+Directory nodes, run by anyone, see your public IP address and store notes
+encrypted with keys only this device and the PC hold; they cannot read them.
+A node that sees a note published can link that device's notes within the
+same hour, but not across hours: the signing key changes every hour and
+only this device and the PC can derive the next one. Notes published by
+older versions keep their one static signing key until they expire, so
+those stay linkable across hours until then. The stream then goes directly
+between this device and the PC, sealed with those keys. No server of the
+Nightjar project is involved. Turn the setting off to never contact them.</p>
+<p>Opening a help or source link contacts the website you choose to visit. The
+site and your browser apply their own privacy practices.</p>
+<p><strong>Artwork and game info</strong> (Settings → Advanced, off until you enter a key).
+With a SteamGridDB API key, Nightjar sends the names (or Steam app ids) of
+games your PC has no cover for to <code>www.steamgriddb.com</code> and downloads the cover
+it finds. With an IGDB client ID and secret (a Twitch developer app), it asks
+<code>id.twitch.tv</code> for an access token and sends your games' names or Steam app ids
+to <code>api.igdb.com</code> for their genres, themes and time to beat. The keys stay on
+this device, in a file of their own (<code>game_info_keys.json</code> beside the desktop
+settings; a preferences file of its own on Android), never in shared settings,
+profiles or logs, and the token only in memory. What came back is kept in the
+app's cache folder (<code>game-info</code>) for up to 30 days. Those services see your
+public IP address and the game names; their own terms and privacy policies
+apply. Clear the fields to stop it.</p>
+<h2 id="sharing-a-problem-or-crash-report">Sharing a problem or crash report</h2>
+<p>Nightjar does not automatically send problem or crash reports. A report is
+shared only after you choose Share and select a receiving app in Android's
+share sheet, or choose <strong>Send to PC</strong>, which copies it into the file-transfer
+folder of the paired PC you pick. Canceling either does not share the report. The report omits
+addresses, user-assigned host names, PINs, credentials and free-text diagnostic
+details. The receiving app controls what happens to the report afterward.</p>
+<p>The latency benchmark's <strong>Share results</strong> works the same way: nothing is sent
+unless you copy or share the text yourself. The text lists the device's
+manufacturer, model and codename, SoC maker and model, hardware and board
+names, GPU name, Android version and API level, the Nightjar version, the
+decoder names, timings and low-latency switches from the decoder benchmark,
+and the display, audio and timing figures of the latest latency test. It leaves
+out PC names, addresses, serial numbers, the build fingerprint, account data
+and anything about your streams. See
+<a href="https://rubylight.de/docs/nightjar/devices/#what-is-left-out">device results</a>.</p>
+<p><strong>Open report form</strong> copies that text and opens the public GitHub issue form
+for device results in your browser. The link carries no device data, and the
+form holds none until you paste the text. If you post it, the issue is public on
+GitHub under your account, and the maintainers copy the results into the
+public device table on the Nightjar website. GitHub's own privacy practices
+apply to the issue. Nightjar makes no network request for this.</p>
+<h2 id="backups-and-deletion">Backups and deletion</h2>
+<p>Android backup and device transfer are enabled. Depending on your Android
+settings, eligible app data, including local latency files, may be backed up
+or transferred by Android. The saved-host database is excluded entirely, as
+are client certificates, private keys, the client identifier, preferences,
+the synced-profile caches (<code>hub_sync</code>) and WebView data (<code>app_webview</code>).
+Crash records and temporary report files are kept outside Android backup.</p>
+<p>Remove a saved PC in Nightjar to remove its saved-host entry, per-PC and
+per-game settings, hidden-app choices, cached app list and artwork. Revoke
+pairing on the PC to remove that device's access there. Clear Nightjar's app storage
+or uninstall it to remove its local data. Separately delete any exported logs,
+shared reports or Android backups using the app or service holding them.</p>
+<p>Nightjar has no developer-hosted user account to delete. For questions about
+this policy, open an issue in the
+<a href="https://github.com/RamazanKara/nightjar/issues" rel="noopener">Nightjar repository</a> or use
+the contact details on the Nightjar store listing.</p>
+<h2 id="nightjar-for-windows-and-linux">Nightjar for Windows and Linux</h2>
+<p>The desktop client stores its settings, paired PCs (names, addresses,
+identifiers and host certificates), its client certificate and private key,
+controller layouts, cached app lists and cover art, and its logs in
+<code>%APPDATA%\Nightjar\<wbr>config</code> on Windows, <code>~/.config/nightjar</code> on Linux
+(<code>~/.var/<wbr>app/<wbr>io.<wbr>github.<wbr>ramazankara.<wbr>nightjar/<wbr>config/<wbr>nightjar</code> in the Flatpak)
+or <code>~/Library/<wbr>Application Support/Nightjar</code> on macOS.
+Screenshots you take with F12 and statistics you export are saved there too.
+<strong>Stream tips</strong> keep their records in <code>tips.json</code> there, as described for Android
+above; turning the setting off deletes the file.
+The log keeps the last two runs and stays on the computer until you attach it
+to a report yourself. If you list a home Wi-Fi for named profiles, its name is
+stored in the settings and compared on this computer when a stream starts; it
+is never sent.</p>
+<p>Stream content, input, clipboard text, files, shared-folder transfers, USB
+traffic and the microphone go only between this computer and the PC you
+stream from, as on Android. The one opt-in exception is <strong>MCP Computer Use</strong>
+(disabled by default): when you explicitly enable the local MCP bridge and
+connect a local MCP client, that MCP client receives screen captures and
+clipboard contents from your session and may forward them to the external AI
+provider you configure. <strong>AI troubleshooting</strong> (disabled by default, separate
+from MCP Computer Use) lets an AI assistant on this computer read stream
+measurements and settings for one hour each time you allow it, and the log, with
+the names, addresses and paths Nightjar recognizes removed, only if you turn that
+on for this access; it usually passes those to its provider too. Apart from your PCs, the desktop client contacts:</p>
+<ul>
+<li><code>api.github.com</code> on Windows, a Mac, an iPhone, an iPad, an Apple TV and in the AppImage,
+when Nightjar starts and at most every twelve hours, to check
+for a newer Nightjar release when <strong>Check for updates automatically</strong> is on,
+and once each time you choose <strong>Check now</strong> under <strong>Check for updates now</strong>.
+Nothing is downloaded until you choose <strong>Update now</strong>, which fetches the release from
+<code>github.com</code> and GitHub's asset storage (<code>release-assets.<wbr>githubusercontent.com</code>,
+<code>objects.<wbr>githubusercontent.com</code>).</li>
+<li><code>stun.<wbr>moonlight-stream.org</code>, only while <strong>Play over the internet</strong> is on,
+to learn this network's public IPv4 address, so a PC on your home network
+can be reached from outside it. With that setting off, no such PC gets a
+remote address this way (local and manual addresses still work).</li>
+<li>The servers and the public directory named above under <strong>Play over the
+internet</strong>, only while that setting is on, to find a PC that does not answer
+directly, as described there.</li>
+<li><code>qt.<wbr>conntest.<wbr>moonlight-stream.org</code>, Moonlight's port-test server, only when
+you choose <strong>Test the network</strong> on the card of a stream that could not
+start; never during a stream. It tries TCP ports 47984, 47989 and 48010 and
+UDP ports 47998 to 48000 and 48010, after port 443 as a reference, to tell
+whether a firewall blocks streaming.</li>
+</ul>
+<p>All of them receive your public IP address. To remove the desktop client's data on
+Windows, choose "Remove them too" in the uninstaller: it deletes everything in
+<code>%APPDATA%\Nightjar\<wbr>config</code> except the <code>screenshots</code> and <code>statistics</code>
+folders, which hold your own files; delete those yourself. On Linux, delete
+<code>~/.config/nightjar</code> (or the Flatpak's folder above); on macOS, delete
+<code>~/Library/<wbr>Application Support/Nightjar</code>. Revoke pairing on the PC to remove
+this computer's access there.</p>
+</main>
 </body>
 </html>
