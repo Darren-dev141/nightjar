@@ -533,6 +533,35 @@ public class GameRecoveryHoldTest {
         return file;
     }
 
+    // Retroid, Android 13, 2026-12-23: a shortcut's stream finished first and the next one got a task of its own. The two
+    // held pictures slid past each other, though the start asked for no animation.
+    @Test public void aHeldPictureStaysInItsTaskSoThatNothingSlides() throws Exception {
+        // {alone in its task, split screen, picture-in-picture, holds a picture, replaced in place}
+        boolean[][] drops = {
+                {true, false, false, true, true},
+                {true, true, false, true, true},
+                {false, false, false, true, false},
+                {true, false, true, true, false},
+                {true, false, false, false, false},
+        };
+        for (boolean[] drop : drops) {
+            String condition = "root " + drop[0] + ", split " + drop[1] + ", pip " + drop[2] + ", held " + drop[3];
+            Game game = establishedGame();
+            showPicture(game, drop[3] ? PixelCopy.SUCCESS : PixelCopy.ERROR_SOURCE_NO_DATA);
+            placeWindow(game, drop[0], drop[1], drop[2]);
+            StartOrder order = new StartOrder(game);
+            try {
+                assertTrue(condition, game.streamRecovery.tryAutomaticRecovery());
+                Intent next = awaitRecoveryLaunch(game, 1);
+                assertHandOff(condition, game, order, next, drop[4]);
+                assertEquals(condition, drop[3], (next.getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION) != 0);
+            } finally {
+                order.close();
+                cleanupRecovery(game);
+            }
+        }
+    }
+
     /** One Android for each of StreamTheme's three definitions, of which the newest that fits counts alone. */
     @Test
     @Config(sdk = {25, 29, 34})

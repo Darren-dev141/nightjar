@@ -275,7 +275,10 @@ final class GameRecovery {
         }
         boolean multiWindow = game.isInMultiWindowMode();
         boolean pictureInPicture = game.isInPictureInPictureMode();
-        boolean inPlace = handsOffInPlace(game.isTaskRoot(), multiWindow, pictureInPicture);
+        // The next screen shows the picture this one holds, so nothing may move between the two. Android slides from one
+        // task to another whatever the app asks for, and leaves out only an animation inside a task.
+        boolean held = RecoveryHold.goesWith(next);
+        boolean inPlace = handsOffInPlace(game.isTaskRoot(), multiWindow || held, pictureInPicture);
         Intent start = handOffIntent(next, game.getComponentName(), inPlace);
         if (inPlace) {
             game.startActivity(start);
@@ -284,6 +287,7 @@ final class GameRecovery {
             game.finishNow();
             game.startActivity(start);
         }
+        if (held) game.overridePendingTransition(0, 0);
     }
 
     /** Whether {@link #handOff} starts the next screen in this stream's own task before this one finishes. */
@@ -942,11 +946,10 @@ final class GameRecovery {
                         return;
                     }
                     game.recoveryHandoffInProgress = false;
-                    boolean held = hold != null && hold.picture != null;
-                    if (held) hold.handOver(retry.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
+                    if (hold != null && hold.picture != null) {
+                        hold.handOver(retry.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
+                    }
                     handOff(retry);
-                    // The next screen shows the same picture: no slide from one to the other.
-                    if (held) game.overridePendingTransition(0, 0);
                 });
             }, "Automatic stream recovery").start();
         };

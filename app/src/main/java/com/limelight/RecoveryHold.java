@@ -48,6 +48,11 @@ final class RecoveryHold {
         }, remainingMs());
     }
 
+    /** Whether {@code start} is the reconnect that a held picture was handed to. */
+    static boolean goesWith(Intent start) {
+        return start.hasExtra(EXTRA_ID);
+    }
+
     /**
      * From every stream screen as it starts, with the intent that started it: whatever waits here goes, and only the
      * reconnect it was meant for gets it. Null for any other.
