@@ -17,6 +17,9 @@ const NONE_CAME: &str = en(
     "Work is connected, but no picture has come from the PC yet. Nightjar keeps waiting. If none comes, disconnect and connect again.",
 );
 
+pub const WINDOW_KEEPS_FAILING: &str =
+    en("The PC can’t show one of your windows right now. Nightjar keeps trying.");
+
 pub fn words(why: NoPicture) -> &'static str {
     match why {
         NoPicture::Refused => REFUSED,
@@ -30,6 +33,7 @@ pub fn words(why: NoPicture) -> &'static str {
 pub fn is_note(notice: &str) -> bool {
     [
         NO_WINDOW_OPEN,
+        WINDOW_KEEPS_FAILING,
         REFUSED,
         USELESS_ANSWER,
         NOT_SHOWN,

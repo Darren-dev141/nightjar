@@ -3888,6 +3888,34 @@ fn a_pc_that_refuses_its_desktop_is_named_until_it_agrees() {
     assert_eq!(host.join().unwrap(), [1, 2, 3, 4]);
 }
 
+/// It used to stay on the page until Work ended.
+#[test]
+fn the_note_about_a_failing_window_goes_once_every_window_goes_on() {
+    let mut pc = Pc::new();
+    pc.status(WorkPhase::Active, true);
+    let (port, answer, host) = slow_pc(&pc.identity, "failing_tok");
+    let ticket = control_ticket("failing_tok", 7, "apps", port);
+    pc.ticket(1, SessionAction::Start {}, ticket);
+    answer.send(true).unwrap();
+    work_until(&mut pc, shows_the_pcs_window);
+    assert!(shows_the_pcs_window(&pc));
+
+    let id = pc.id;
+    for (notice, stays) in [
+        (picture_note::WINDOW_KEEPS_FAILING, false),
+        ("Something else", true),
+    ] {
+        let work = pc.hosts.get_mut(id).unwrap().native.work.as_mut();
+        work.unwrap().status_notice = Some(notice.to_owned());
+        let _ = pc.drain();
+        assert_eq!(pc.work().unwrap().status_notice.is_some(), stays);
+    }
+
+    pc.coord.shutdown();
+    drop(answer);
+    assert_eq!(host.join().unwrap(), [1]);
+}
+
 /// Work without a window asks for the next one every second. The lists must not end that.
 #[test]
 fn lists_that_arrive_while_work_has_no_window_do_not_hide_the_next_one() {

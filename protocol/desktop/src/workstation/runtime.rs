@@ -73,6 +73,7 @@ use super::files::{
     clipboard_upload_file, create_private_staging_file, direct_download_file, direct_upload_file,
     remove_staging_file,
 };
+use super::picture_note;
 use super::present::WindowedWorkVideoSink;
 #[cfg(test)]
 use super::webauthn::WorkWebAuthnBackend;
@@ -1614,9 +1615,12 @@ impl<B: NativeWindowBackend> WorkSessionRuntime<B> {
     }
 
     fn tell_window_keeps_failing(&mut self) {
-        self.window_notice = Some(en(
-            "The PC can’t show one of your windows right now. Nightjar keeps trying.",
-        ));
+        self.window_notice = Some(picture_note::WINDOW_KEEPS_FAILING);
+    }
+
+    /// Whether every window shows its picture again and none keeps failing.
+    pub fn windows_go_on(&self, now: Instant) -> bool {
+        self.lost_pictures.is_empty() && self.layout_renewal.windows_go_on(now)
     }
 
     /// Whether Work goes on without a window. The next one that opens shows by itself.

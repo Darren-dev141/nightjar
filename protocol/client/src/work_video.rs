@@ -27,6 +27,8 @@ const KEYFRAME_REQUEST_MIN: Duration = Duration::from_secs(1);
 const KEYFRAME_REQUEST_MAX: Duration = Duration::from_secs(30);
 /// A window that the host stops again within this time after it came back keeps failing.
 const WINDOW_KEEPS_FAILING: Duration = Duration::from_secs(120);
+/// After this long without a stopped window none of them keeps failing any more.
+const WINDOWS_GO_ON: Duration = Duration::from_secs(10);
 /// A program often closes its splash window a moment before its main window opens.
 const LAST_WINDOW_SETTLE: Duration = Duration::from_millis(250);
 /// How often to ask for a window while none is open.
@@ -125,6 +127,15 @@ impl LayoutRenewal {
         self.not_before = None;
         self.no_window = false;
         std::mem::take(&mut self.maybe_failing)
+    }
+
+    /// Whether no window keeps failing, so that a message about one is out of date.
+    pub fn windows_go_on(&self, now: Instant) -> bool {
+        self.ended.is_empty()
+            && self
+                .last_end
+                .as_ref()
+                .is_none_or(|last| now.saturating_duration_since(last.at) >= WINDOWS_GO_ON)
     }
 
     /// The host refused a layout. True if no window is left, so Work waits for one.
@@ -903,6 +914,28 @@ mod tests {
         assert!(!round(4, 5), "the player knows");
         assert!(!round(5, 200), "it held for a while");
         assert!(round(6, 201));
+    }
+
+    #[test]
+    fn the_message_about_a_failing_window_is_out_of_date_once_all_go_on() {
+        let start = Instant::now();
+        let after = |secs| start + Duration::from_secs(secs);
+        let (mut controller, stamp) = attached_windows(7, Role::Control, 11);
+        let mut renewal = LayoutRenewal::default();
+        let two = |layout| [track_in(layout, 10), track_in(layout, 20)];
+        let _first = accept_tracks(&mut controller, stamp, 1, &two(1));
+        let _ = renewal.window_ended(shown(10, 1), &controller, start);
+        assert!(!renewal.windows_go_on(after(60)), "it is still stopped");
+        let _back = accept_tracks(&mut controller, stamp, 2, &two(2));
+        assert!(!renewal.accepted(&controller));
+        assert!(!renewal.windows_go_on(after(9)), "it may stop again");
+        assert!(renewal.windows_go_on(after(10)));
+
+        // It was closed, so nothing fails.
+        let _ = renewal.window_ended(shown(10, 2), &controller, after(20));
+        let _gone = accept_tracks(&mut controller, stamp, 3, &[track_in(3, 20)]);
+        assert!(!renewal.accepted(&controller));
+        assert!(renewal.windows_go_on(after(20)));
     }
 
     #[test]

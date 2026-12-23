@@ -1596,6 +1596,7 @@ impl WorkCoordinator {
             .map(picture_note::words)
             .or(rt.no_window_open().then_some(NO_WINDOW_OPEN));
         let old_layout_goes_on = rt.old_layout_goes_on(Instant::now());
+        let windows_go_on = rt.windows_go_on(Instant::now());
         let transfers = rt.file_transfer_snapshots();
         let offers: Vec<WorkFileOffer> = rt
             .media_clipboard()
@@ -1638,6 +1639,11 @@ impl WorkCoordinator {
             if let Some(notice) = window_notice {
                 work.status_notice = Some(notice.to_owned());
                 launcher.toast(notice);
+                changed = true;
+            } else if windows_go_on
+                && work.status_notice.as_deref() == Some(picture_note::WINDOW_KEEPS_FAILING)
+            {
+                work.status_notice = None;
                 changed = true;
             }
             if picture_note != std::mem::replace(&mut self.told_picture_note, picture_note) {
