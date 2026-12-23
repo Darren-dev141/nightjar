@@ -7,7 +7,6 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.PersistableBundle;
 import android.os.SystemClock;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -1094,9 +1093,7 @@ final class GameHostActions {
                     }
                     if (!send) {
                         ClipData clip = ClipData.newPlainText(BuildConfig.BRAND_NAME, incoming);
-                        PersistableBundle extras = new PersistableBundle();
-                        extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
-                        clip.getDescription().setExtras(extras);
+                        com.limelight.utils.PcClips.mark(clip);
                         try {
                             clipboard.setPrimaryClip(clip);
                         } catch (RuntimeException e) {
@@ -1197,9 +1194,7 @@ final class GameHostActions {
         }
         try {
             ClipData clip = ClipData.newUri(game.getContentResolver(), BuildConfig.BRAND_NAME, ClipboardImages.share(game, image));
-            PersistableBundle extras = new PersistableBundle();
-            extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
-            clip.getDescription().setExtras(extras);
+            com.limelight.utils.PcClips.mark(clip);
             clipboard.setPrimaryClip(clip);
         } catch (RuntimeException e) {
             ClipboardImages.discard(image);

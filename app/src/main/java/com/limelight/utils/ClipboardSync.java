@@ -6,7 +6,6 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.PersistableBundle;
 
 import com.limelight.BuildConfig;
 import com.limelight.LimeLog;
@@ -152,12 +151,24 @@ public final class ClipboardSync {
         return forStream(context, say, false, null);
     }
 
-    /** For the stream: the Rust engine, Android clipboard, and optional live PNG image sync. */
+    /** For a stream alone: the Rust engine, Android clipboard, and optional live PNG image sync. */
     public static ClipboardSync forStream(
             Context context,
             Consumer<String> say,
             boolean imagesEnabled,
             ImageTransport imageTransport) {
+        return forStream(context, say, imagesEnabled, imageTransport, false);
+    }
+
+    /**
+     * For the stream. {@code splitSide}: it is a side of a split screen, and what any PC copied stays on this device.
+     */
+    public static ClipboardSync forStream(
+            Context context,
+            Consumer<String> say,
+            boolean imagesEnabled,
+            ImageTransport imageTransport,
+            boolean splitSide) {
         Bridge bridge = new Bridge() {
             @Override public int start(String current) { return MoonBridge.clipboardSyncStart(current); }
             @Override public int start(String current, boolean images) {
@@ -180,7 +191,7 @@ public final class ClipboardSync {
         return new ClipboardSync(
                 context,
                 bridge,
-                new AndroidClipboard(context),
+                new AndroidClipboard(context, splitSide),
                 say,
                 imagesEnabled,
                 imageTransport,
@@ -510,10 +521,16 @@ public final class ClipboardSync {
     static final class AndroidClipboard implements Clipboard {
         private final Context context;
         private final ClipboardManager manager;
+        private final boolean splitSide;
         private ClipboardManager.OnPrimaryClipChangedListener listener;
 
         AndroidClipboard(Context context) {
+            this(context, false);
+        }
+
+        AndroidClipboard(Context context, boolean splitSide) {
             this.context = context;
+            this.splitSide = splitSide;
             manager = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
         }
 
@@ -532,7 +549,9 @@ public final class ClipboardSync {
             if (manager == null) return new ClipSnapshot(null, null);
             ClipData clip = manager.getPrimaryClip();
             if (clip == null) return new ClipSnapshot(null, null);
-            if (BrowserInviteClipboard.containsCode(clip.getDescription())) {
+            // An invitation is never the PC's to have. In split screen neither is a PC's copy: the other side wrote it.
+            if (BrowserInviteClipboard.containsCode(clip.getDescription())
+                    || (splitSide && PcClips.isFromPc(clip.getDescription()))) {
                 return new ClipSnapshot("", null);
             }
             String text = (clip.getItemCount() == 0 || clip.getItemAt(0).getText() == null)
@@ -544,9 +563,7 @@ public final class ClipboardSync {
         public boolean write(String text) {
             if (manager == null) return false;
             ClipData clip = ClipData.newPlainText(BuildConfig.BRAND_NAME, text);
-            PersistableBundle extras = new PersistableBundle();
-            extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
-            clip.getDescription().setExtras(extras);
+            PcClips.mark(clip);
             try {
                 manager.setPrimaryClip(clip);
                 return true;
@@ -567,9 +584,7 @@ public final class ClipboardSync {
             try {
                 Uri uri = ClipboardImages.share(context, pngFile);
                 ClipData clip = ClipData.newUri(context.getContentResolver(), BuildConfig.BRAND_NAME, uri);
-                PersistableBundle extras = new PersistableBundle();
-                extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
-                clip.getDescription().setExtras(extras);
+                PcClips.mark(clip);
                 if (beforeSet != null) beforeSet.accept(uri);
                 manager.setPrimaryClip(clip);
                 return uri;

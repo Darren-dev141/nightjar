@@ -176,7 +176,9 @@ final class GameConnection {
                 game,
                 text -> game.messages.alert(text, Toast.LENGTH_LONG),
                 conn.hasImageClipboard(),
-                transport);
+                transport,
+                // Also for the side that is left when the other ends: what that PC copied may still be here.
+                game instanceof GameSplitSide);
         game.clipboardSync.connectionStarted(game.hasWindowFocus());
     }
 

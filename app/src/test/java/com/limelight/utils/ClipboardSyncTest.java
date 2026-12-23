@@ -127,6 +127,30 @@ public class ClipboardSyncTest {
         assertEquals("ordinary text", local.read());
     }
 
+    /** Split screen: each side syncs from a process of its own, and both read this device's one clipboard. */
+    @Test
+    public void whatOnePcCopiedNeverGoesToTheOther() {
+        ClipboardManager manager = context.getSystemService(ClipboardManager.class);
+        ClipboardSync.AndroidClipboard first = new ClipboardSync.AndroidClipboard(context, true);
+        FakeBridge otherPc = new FakeBridge();
+        ClipboardSync other = new ClipboardSync(context, otherPc, new ClipboardSync.AndroidClipboard(context, true), messages::add);
+        other.connectionStarted(true);
+        assertTrue(first.write("copied on the first PC"));
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        other.focusChanged(true);
+        assertTrue("sent on: " + otherPc.sent, otherPc.sent.isEmpty());
+        assertEquals("it is on this device", "copied on the first PC", manager.getPrimaryClip().getItemAt(0).getText().toString());
+        assertEquals("a stream alone reads it as ever", "copied on the first PC", new ClipboardSync.AndroidClipboard(context).read());
+        ClipData image = ClipData.newRawUri("image", android.net.Uri.parse("content://sample/image"));
+        PcClips.mark(image);
+        manager.setPrimaryClip(image);
+        assertNull(first.readSnapshot(true).clip);
+        manager.setPrimaryClip(ClipData.newPlainText("Example", "copied here"));
+        other.focusChanged(true);
+        assertEquals(Collections.singletonList("copied here"), otherPc.sent);
+        other.stop();
+    }
+
     // Only a focused app may read the clipboard: the start waits for focus.
     @Test
     public void withoutFocusItStartsOnceFocusComes() {
