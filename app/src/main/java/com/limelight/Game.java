@@ -633,11 +633,18 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
         if (!playedOnWhilePaused) return;
         playedOnWhilePaused = false;
         lifecycle.onPause();
+        // Its controllers played on without the focus; off screen nothing else stops them and their rumble.
+        if (controllerHandler != null) controllerHandler.setInputEnabled(false);
     }
 
     /** Whether the stream plays on while it is paused but on screen: a split screen side under its own Control Center. */
     protected boolean playsWhilePaused() {
         return false;
+    }
+
+    /** Whether the controllers play and rumble: with the focus. A split screen side's do without it too. */
+    protected boolean controllersPlay(boolean hasFocus) {
+        return hasFocus;
     }
 
     @Override

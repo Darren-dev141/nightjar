@@ -498,7 +498,7 @@ final class GameTouchInput {
         game.grabbedInput = grab;
         syncCursorVisibility();
         if (game.controllerHandler != null) {
-            game.controllerHandler.setInputEnabled(grab && game.hasWindowFocus());
+            game.controllerHandler.setInputEnabled(grab && game.controllersPlay(game.hasWindowFocus()));
         }
         if (grab && game.modernController != null) game.modernController.refreshGyro();
     }

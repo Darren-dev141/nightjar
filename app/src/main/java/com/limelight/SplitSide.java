@@ -238,6 +238,11 @@ final class SplitSide implements ServiceConnection {
         return asks != SplitScreenService.NO_SIDE;
     }
 
+    /** The selector or a side's question has every key and controller now. */
+    boolean inputTaken() {
+        return !alone && (aSideAsks() || selector && peer != null);
+    }
+
     /** Both sides are there: neither is alone, nor still on its way. */
     boolean hasPeer() {
         return !alone && peer != null;
@@ -280,6 +285,7 @@ final class SplitSide implements ServiceConnection {
 
     private void readState(Bundle data) {
         data.setClassLoader(Messenger.class.getClassLoader());
+        boolean taken = inputTaken();
         peer = data.getParcelable(SplitScreenService.KEY_PEER);
         int newShare = data.getInt(SplitScreenService.KEY_SHARE, share);
         boolean newSelector = data.getBoolean(SplitScreenService.KEY_SELECTOR, false);
@@ -315,6 +321,7 @@ final class SplitSide implements ServiceConnection {
         panel = data.getInt(SplitScreenService.KEY_PANEL, SplitScreenService.NO_SIDE);
         driver = data.getInt(SplitScreenService.KEY_DRIVER, SplitScreenService.NO_SIDE);
         asks = data.getInt(SplitScreenService.KEY_ASKS, SplitScreenService.NO_SIDE);
+        if (inputTaken() != taken) game.splitInputTaken(!taken);
         if (panel == 1 - side) game.menuActions.closeStreamMenu();
         game.splitStateChanged();
     }

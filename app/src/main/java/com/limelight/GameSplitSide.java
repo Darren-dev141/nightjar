@@ -101,6 +101,22 @@ public abstract class GameSplitSide extends Game {
         return split != null && !split.alone();
     }
 
+    /** Android gives one window the focus; the side without it plays all the same, on what the other hands over. */
+    @Override
+    protected boolean controllersPlay(boolean hasFocus) {
+        if (split == null || split.alone()) return hasFocus;
+        return foreground && !split.inputTaken();
+    }
+
+    /** The selector or a side's question takes every key and controller, or gives them back. What is held goes up: its release never comes here. */
+    void splitInputTaken(boolean taken) {
+        if (taken) {
+            keyboardInput.releaseKeyboardInput();
+            touchInput.releaseMouseButtons();
+        }
+        if (controllerHandler != null) controllerHandler.setInputEnabled(grabbedInput && controllersPlay(hasWindowFocus()));
+    }
+
     @Override
     public android.view.Window dialogWindow() {
         return splitStage == null ? null : splitStage.window();

@@ -385,7 +385,10 @@ final class GameLifecycle {
             }
         }
         if (game.controllerHandler != null) {
-            game.controllerHandler.setInputEnabled(hasFocus && game.grabbedInput);
+            boolean play = game.controllersPlay(hasFocus);
+            // Whatever has the focus now may keep the release of what is held.
+            if (play && !hasFocus) game.controllerHandler.releaseInput();
+            game.controllerHandler.setInputEnabled(play && game.grabbedInput);
         }
         if (hasFocus && game.modernController != null) game.modernController.refreshGyro();
         if (game.audioHapticsEngine != null) {
