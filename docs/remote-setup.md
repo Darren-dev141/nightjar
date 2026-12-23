@@ -20,7 +20,7 @@ Long-press a saved PC, choose **PC settings…**, then **Play away from home**. 
 
 **Settings → Streaming → Play over the internet** (on by default) reaches a PC without a VPN or port forwarding when its host offers it (Rubylight with Play over the internet on). Away from home, Nightjar tries the local network, the PC's IPv6 address and a forwarded port, and, if none of them answers within a second, also a direct path that both sides punch through their routers, found through public servers and a public peer-to-peer directory that holds only encrypted notes ([Privacy](PRIVACY.md)). Connect once at home or through a VPN such as Tailscale first, so the PC can give this device its key. While Nightjar still looks, the PC's line says so. The PC's line names the path in use. When none works, Nightjar says what to do from where you are: set the PC up once you're home, check your VPN, turn on **Play over the internet**, wake the PC, or try another network. The paths it tried and why each failed are in **View details** on desktop and in the message you get when you open the PC on Android.
 
-A VPN still works where this cannot: two routers that both change ports per destination can't be punched through. Turn the setting off to never look up or punch a path.
+A VPN still works where this cannot: two routers that both change ports per destination can't be punched through, and on a Windows PC that runs Rubylight itself, Rubylight holds the ports the direct path to another PC needs. Turn the setting off to never look up or punch a path.
 
 ## Wake the PC from away
 

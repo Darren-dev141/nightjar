@@ -91,9 +91,16 @@ fn a_network_named_again_right_after_the_start_costs_no_more_than_a_round() {
     let id = "away-network-named";
     let pc = UdpSocket::bind("127.0.0.1:0").unwrap();
     let (dir, mgr) = away(id, reply(pc.local_addr().unwrap(), [1; 16], closed_port()));
-    mgr.poll_host(id, true);
-    assert!(internet::active(id));
-    mgr.reset_network_state(true, 0);
+    // During the first round, not after it: Windows takes two seconds to say that an address
+    // refuses, and by then the path has asked its servers.
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| mgr.poll_host(id, true));
+        while !internet::active(id) && !first.is_finished() {
+            std::thread::yield_now();
+        }
+        assert!(internet::active(id));
+        mgr.reset_network_state(true, 0);
+    });
     assert!(!internet::active(id));
     mgr.poll_host(id, true);
     assert!(internet::active(id), "{:?}", internet::so_far(id));
