@@ -1252,11 +1252,18 @@ impl App {
             || needs_visual_or_exit
     }
 
-    fn poll_stream_event(&mut self, event: &SDL_Event) -> bool {
-        let kind = SDL_EventType(unsafe { event.r#type });
-        if kind.0 == self.wake_event {
+    /// What every event from SDL's queue passes first, in the launcher and in a stream.
+    fn note_polled(&mut self, event: &SDL_Event) {
+        // SAFETY: reading the event type.
+        if unsafe { event.r#type } == self.wake_event {
             self.wake_relay_dirty = true;
         }
+        self.pads.note_joystick(event);
+    }
+
+    fn poll_stream_event(&mut self, event: &SDL_Event) -> bool {
+        let kind = SDL_EventType(unsafe { event.r#type });
+        self.note_polled(event);
         let pad_allowed = self.stream_controllers_allowed();
         let pad_event_active = pad_allowed
             && matches!(
@@ -1280,9 +1287,7 @@ impl App {
     }
 
     fn poll_launcher_event(&mut self, event: &SDL_Event) -> bool {
-        if unsafe { event.r#type } == self.wake_event {
-            self.wake_relay_dirty = true;
-        }
+        self.note_polled(event);
         let controller_test =
             self.launcher.screen == Screen::Controllers && self.launcher.controller_test;
         let woke = launcher_event_wakes_frame(event, controller_test, self.stick_nav.any_held());

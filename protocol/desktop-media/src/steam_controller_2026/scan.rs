@@ -321,6 +321,7 @@ impl Sc26Manager {
                 SyncDrainOutcome::Alive => {
                     let c = &mut self.controllers[pos];
                     if c.linked {
+                        eprintln!("nightjar: {}", c.arrival_line());
                         c.chord.prev_live_buttons = c.prev_local_buttons;
                     }
                 }
@@ -521,6 +522,9 @@ impl Sc26Manager {
                         controller.chord.prev_live_buttons = controller.prev_local_buttons;
                     }
                     self.permission_notice = None;
+                    if linked {
+                        eprintln!("nightjar: {}", controller.arrival_line());
+                    }
                     self.controllers.push(controller);
                 }
                 WorkerEvent::Linked {

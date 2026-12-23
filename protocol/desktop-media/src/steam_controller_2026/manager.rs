@@ -309,6 +309,7 @@ impl Sc26Manager {
         c.prev_local_pad_clicks = 0;
         c.suppressed_pad_clicks = 0;
         c.chord = Sc26ChordState::default();
+        eprintln!("nightjar: {}", c.arrival_line());
         drained.linked_any = true;
     }
 

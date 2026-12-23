@@ -332,6 +332,17 @@ impl Sc26Controller {
         }
     }
 
+    /// The log line for a controller that connected, as [`crate::gamepad`] writes it for SDL's.
+    pub(super) fn arrival_line(&self) -> String {
+        format!(
+            "controller {}: {:?} {:04x}:{:04x}, type steam, read by Nightjar's own driver",
+            sc26_joystick_id(self.index).0,
+            sc26_hid::product_name(self.info.pid),
+            self.info.vid,
+            self.info.pid
+        )
+    }
+
     pub(super) fn key(&self) -> String {
         if self.is_ble() {
             format!("ble:{:04x}:{:04x}", self.info.vid, self.info.pid)

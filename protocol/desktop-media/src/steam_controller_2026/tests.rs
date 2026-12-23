@@ -208,6 +208,14 @@ fn connects_sends_attributes_before_arrival_and_resends_on_reconnect() {
 
     assert!(mgr.scan(&registry, &[], false, 16, true).is_empty());
     assert_eq!(mgr.count(), 1);
+    assert_eq!(
+        mgr.controllers[0].arrival_line(),
+        format!(
+            "controller {}: {:?} 28de:1302, type steam, read by Nightjar's own driver",
+            sc26_joystick_id(0).0,
+            nightjar_policy::sc26_hid::product_name(SC26_USB_PRODUCT_ID)
+        )
+    );
     let probes_after_scan = state.lock().unwrap().sent_features.len();
     mgr.probe_needed();
     mgr.announce_all(mgr.active_mask(), true, &mut q);
