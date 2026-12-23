@@ -4414,6 +4414,7 @@ public final class WorkHostState {
     private void parseDisplays(Json.Obj json) {
         if (json.has("revision")) displaysRevision = json.getUnsignedLong("revision");
         if (json.has("generation")) generation = json.getUnsignedLong("generation");
+        takeNewerRevision(json);
         List<Display> next = new ArrayList<>();
         Json.Arr raw = json.optArray("displays");
         for (int i = 0; raw != null && i < raw.length(); i++) {
@@ -4435,6 +4436,7 @@ public final class WorkHostState {
     private void parseApps(Json.Obj json) {
         if (json.has("revision")) appsRevision = json.getUnsignedLong("revision");
         if (json.has("generation")) generation = json.getUnsignedLong("generation");
+        takeNewerRevision(json);
         List<App> next = new ArrayList<>();
         Json.Arr raw = json.optArray("apps");
         for (int i = 0; raw != null && i < raw.length(); i++) {
@@ -4488,10 +4490,17 @@ public final class WorkHostState {
             next.add(new BrowserGrant(item.getUnsignedLong("expires_unix_ms"), lastUsed));
         }
         browserGrants = Collections.unmodifiableList(next);
-        if (json.has("revision")) {
-            long fresh = json.getUnsignedLong("revision");
-            if (Long.compareUnsigned(fresh, revision) > 0) revision = fresh;
-        }
+        takeNewerRevision(json);
+    }
+
+    /**
+     * The PC counts on with every program started and every display changed, and refuses End, Disconnect,
+     * Restart and Hand off from a device that names an older number. An older answer never lowers it.
+     */
+    private void takeNewerRevision(Json.Obj json) {
+        if (!json.has("revision")) return;
+        long fresh = json.getUnsignedLong("revision");
+        if (Long.compareUnsigned(fresh, revision) > 0) revision = fresh;
     }
 
     private static int clamp(int value, int min, int max) {

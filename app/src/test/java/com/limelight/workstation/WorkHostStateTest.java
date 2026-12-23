@@ -229,6 +229,29 @@ public class WorkHostStateTest {
         assertEquals("opaque-attachment", body(2).getString("attachment"));
     }
 
+    /** The PC counts each program start and display change, and refuses to end Work for a device behind it. */
+    @Test
+    public void endNamesTheStateThePcAnsweredWithLast() {
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        WorkHostState state = state();
+        state.applyStatusJson(Json.parseObject(STATUS_JSON));
+        state.start();
+
+        transport.reply("pc", "workstation.apps",
+                NativeApiFixtures.ok(APPS_JSON.replace("\"revision\":4", "\"revision\":9")));
+        state.launchApp(101);
+        state.end(true);
+        assertEquals("a program was started", 9, body(2).getUnsignedLong("expected_revision"));
+
+        state.applyDisplaysJson(Json.parseObject(
+                DISPLAYS_JSON.replace("\"revision\":5", "\"revision\":11")));
+        assertEquals("a display was changed", 11, state.revision());
+
+        state.applyAppsJson(Json.parseObject(APPS_JSON));
+        state.applyDisplaysJson(Json.parseObject(DISPLAYS_JSON));
+        assertEquals("an older answer counts nothing back", 11, state.revision());
+    }
+
     @Test
     public void actionsNeedingAnAttachmentFailLocallyWithoutContactingTheHost() {
         WorkHostState state = state();
