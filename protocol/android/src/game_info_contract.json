@@ -2,17 +2,22 @@
   {
     "name": "a cleaned name and the key of a game with a Steam id",
     "request": {"op": "clean", "name": "DOOM Eternal™ (PC)", "game_id": "steam:782330"},
-    "response": {"ok": {"clean": "DOOM Eternal", "key": "steam:782330", "steam": 782330}}
+    "response": {"ok": {"clean": "DOOM Eternal", "key": "steam:782330", "steam": 782330, "game": true}}
   },
   {
     "name": "a cleaned name and the key of a game known by name only",
     "request": {"op": "clean", "name": "Mafia: Definitive Edition", "game_id": null},
-    "response": {"ok": {"clean": "Mafia", "key": "name:mafia", "steam": null}}
+    "response": {"ok": {"clean": "Mafia", "key": "name:mafia", "steam": null, "game": true}}
   },
   {
     "name": "a Steam store entry names the app id when the game id does not",
     "request": {"op": "clean", "name": "Hades", "game_id": "custom:7", "store": {"source": "steam", "id": "1145360"}},
-    "response": {"ok": {"clean": "Hades", "key": "steam:1145360", "steam": 1145360}}
+    "response": {"ok": {"clean": "Hades", "key": "steam:1145360", "steam": 1145360, "game": true}}
+  },
+  {
+    "name": "an entry of the PC that is no game",
+    "request": {"op": "clean", "name": "Desktop", "game_id": null},
+    "response": {"ok": {"clean": "Desktop", "key": "name:desktop", "steam": null, "game": false}}
   },
   {
     "name": "a record still holds while no new key was added",

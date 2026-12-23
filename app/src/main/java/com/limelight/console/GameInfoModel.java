@@ -108,11 +108,14 @@ public final class GameInfoModel {
         public final String key;
         /** The Steam app id, or null. */
         public final Long steam;
+        /** False for an entry of the PC that is no game, such as its desktop: never looked up by itself. */
+        public final boolean game;
 
-        Cleaned(String clean, String key, Long steam) {
+        Cleaned(String clean, String key, Long steam, boolean game) {
             this.clean = clean;
             this.key = key;
             this.steam = steam;
+            this.game = game;
         }
     }
 
@@ -124,7 +127,8 @@ public final class GameInfoModel {
             request.put("store", new JSONObject().put("source", storeSource).put("id", storeId));
         }
         JSONObject ok = ask(request);
-        return new Cleaned(ok.getString("clean"), ok.getString("key"), ok.isNull("steam") ? null : ok.getLong("steam"));
+        return new Cleaned(ok.getString("clean"), ok.getString("key"), ok.isNull("steam") ? null : ok.getLong("steam"),
+                ok.getBoolean("game"));
     }
 
     static boolean fresh(JSONObject record, long nowSecs, Keys keys, boolean wantArt, boolean wantInfo) throws JSONException {

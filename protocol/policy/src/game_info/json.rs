@@ -2,7 +2,8 @@
 //! Every request is an object with an `op`; every answer is `{"ok": ...}` or `{"error": "invalid",
 //! "detail": why}`. The app's `GameInfoModelTest` and this module's test read the same contract file.
 //!
-//! - `{"op": "clean", "name": n, "game_id": id | null, "store": {"source", "id"} | null}`: `{"clean": text, "key": key, "steam": id | null}`
+//! - `{"op": "clean", "name": n, "game_id": id | null, "store": {"source", "id"} | null}`: `{"clean": text, "key": key, "steam": id | null,
+//!   "game": bool}`; `game` is false for an entry never looked up by itself, such as the desktop
 //! - `{"op": "start", "game": {"name", "steam"}, "keys": {...}, "wants": {...}, "session": s | null,
 //!   "wall_secs": t, "now_ms": t}`: `{"job": job, "step": step}`
 //! - `{"op": "next", "job": job, "reply": {"status", "body", "retry_after"} | null, "now_ms": t}`:
@@ -105,7 +106,8 @@ fn answer(call: Call) -> Value {
                 game_id.as_deref(),
                 store.as_ref().map(|s| (s.source.as_str(), s.id.as_str())),
             );
-            json!({"clean": names::clean(&name), "key": names::key(&name, steam), "steam": steam})
+            let game = steam.is_some() || !names::is_no_game(&name);
+            json!({"clean": names::clean(&name), "key": names::key(&name, steam), "steam": steam, "game": game})
         }
         Call::Start {
             game,

@@ -163,6 +163,55 @@ pub fn best<S: AsRef<str>>(query: &str, candidates: &[S]) -> Option<usize> {
     found.map(|(at, _)| at)
 }
 
+/// Whether `name` is an entry a PC lists that is no game: its desktop, a display of its own, Steam's
+/// Big Picture, a work session. The apps never look one up by themselves: what a search finds for
+/// "Desktop" is some game that has the word in its name. A person may still choose such a picture.
+/// The desktops are those of Android's `PadVisibility.isDesktopAppName`.
+pub fn is_no_game(name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    if matches!(
+        name.as_str(),
+        "desktop"
+            | "windows desktop"
+            | "remote desktop"
+            | "virtual desktop"
+            | "virtual display"
+            | "pc desktop"
+            | "mstsc"
+            | "mstsc.exe"
+            | "explorer"
+            | "explorer.exe"
+            | "steam"
+            | "big picture"
+            | "steam big picture"
+            | "work"
+            | "workstation"
+    ) {
+        return true;
+    }
+    // "Desktop 1", "Desktop (virtual display)" and "Virtual display 2" are desktops, "Desktop Dungeons" is a game.
+    ["desktop", "virtual display "].into_iter().any(|entry| {
+        name.strip_prefix(entry).is_some_and(|rest| {
+            let rest = rest.trim();
+            rest.starts_with(|c: char| {
+                c.is_ascii_digit() || matches!(c, '(' | '-' | '–' | '—' | '#' | ':')
+            }) || [
+                "display",
+                "monitor",
+                "screen",
+                "primary",
+                "secondary",
+                "only",
+                "mode",
+                "session",
+                "stream",
+            ]
+            .into_iter()
+            .any(|word| rest.starts_with(word))
+        })
+    })
+}
+
 /// The key a game's [`super::cache::Record`] is kept under: its Steam app id when the host gave
 /// one (the same game on every host and under every name), else its [`normalize`]d name.
 pub fn key(name: &str, steam: Option<u64>) -> String {

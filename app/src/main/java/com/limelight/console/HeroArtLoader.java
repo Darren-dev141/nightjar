@@ -123,7 +123,7 @@ final class HeroArtLoader {
     boolean mayHave(ComputerDetails host, NvApp app, ConsoleSnapshot.Source source) {
         if (released || app == null) return false;
         return host != null && source != null && source.heroPath != null && !source.heroPath.isEmpty()
-                && !missingHostHeroes.contains(keyOf(host, app, source)) || GameInfo.coverWanted(context);
+                && !missingHostHeroes.contains(keyOf(host, app, source)) || GameInfo.coverWanted(context, app);
     }
 
     /** Cancels pending UI deliveries and clears queued callback references when the hosting screen goes away. */
@@ -149,7 +149,7 @@ final class HeroArtLoader {
         }
         boolean tryHost = host != null && source != null && source.heroPath != null && !source.heroPath.isEmpty()
                 && !missingHostHeroes.contains(key);
-        boolean checkInfoHero = GameInfo.coverWanted(context);
+        boolean checkInfoHero = GameInfo.coverWanted(context, app);
         if (!tryHost && !checkInfoHero) return;
 
         synchronized (inFlight) {

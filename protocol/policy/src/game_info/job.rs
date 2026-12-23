@@ -6,6 +6,8 @@
 //! by its cleaned name, then the cover, hero and logo wanted. Then IGDB, when there are its client
 //! ID and secret and facts are wanted: a token when none is held, the game through its Steam id
 //! (`external_games`), else by name, then its time to beat.
+//!
+//! An entry that is no game ([`Game::is_no_game`]) ends as not found without any request.
 
 use serde::{Deserialize, Serialize};
 
@@ -192,6 +194,14 @@ pub struct Game {
     pub name: String,
     #[serde(default)]
     pub steam: Option<u64>,
+}
+
+impl Game {
+    /// Whether this is an entry of the PC rather than a game ([`names::is_no_game`]). What Steam
+    /// numbers is a game, whatever it is called.
+    pub fn is_no_game(&self) -> bool {
+        self.steam.is_none() && names::is_no_game(&self.name)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -402,6 +412,10 @@ impl Job {
         if !art {
             return self.info_start();
         }
+        if self.game.is_no_game() {
+            self.record.art = Outcome::NotFound;
+            return self.info_start();
+        }
         if self.session.art_refused {
             self.record.art = Outcome::Failed;
             return self.info_start();
@@ -414,6 +428,10 @@ impl Job {
 
     fn info_start(&mut self) -> Stage {
         if !self.wants.facts || !self.keys.info() {
+            return Stage::Done;
+        }
+        if self.game.is_no_game() {
+            self.record.info = Outcome::NotFound;
             return Stage::Done;
         }
         if self.session.info_refused {

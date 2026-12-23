@@ -72,6 +72,17 @@ public final class GameInfo {
         return keys(context).art();
     }
 
+    /** {@link #coverWanted} for this game: an entry of the PC that is no game, such as its desktop, is never looked up. */
+    static boolean coverWanted(Context context, NvApp app) {
+        if (!coverWanted(context)) return false;
+        Game game = Game.of(app);
+        try {
+            return GameInfoModel.clean(game.name, game.gameId, game.storeSource, game.storeId).game;
+        } catch (JSONException | RuntimeException | LinkageError e) {
+            return false;
+        }
+    }
+
     /** True when both IGDB keys are set: facts are looked up. */
     public static boolean factsWanted(Context context) {
         return keys(context).info();

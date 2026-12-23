@@ -9,6 +9,7 @@ import static org.junit.Assert.assertTrue;
 import android.app.Application;
 import android.content.Context;
 
+import com.limelight.binding.input.pad.PadVisibility;
 import com.limelight.nvstream.jni.NightjarJni;
 
 import org.json.JSONArray;
@@ -55,7 +56,7 @@ public class GameInfoModelTest {
 
     @Test
     public void cleanSendsTheContractsRequestAndReadsItsAnswer() throws Exception {
-        for (int nth = 0; nth < 3; nth++) {
+        for (int nth = 0; nth < 4; nth++) {
             JSONObject c = caseOf("clean", nth);
             JSONObject request = c.getJSONObject("request");
             GameInfoModel.Cleaned cleaned = GameInfoModel.clean(request.getString("name"),
@@ -66,7 +67,19 @@ public class GameInfoModelTest {
             assertEquals(ok.getString("clean"), cleaned.clean);
             assertEquals(ok.getString("key"), cleaned.key);
             assertEquals(ok.isNull("steam") ? null : (Long) ok.getLong("steam"), cleaned.steam);
+            assertEquals(ok.getBoolean("game"), cleaned.game);
         }
+    }
+
+    /** What hides the touch controls over a desktop and what is never looked up are the same entries. */
+    @Test
+    public void everyDesktopIsAnEntryThatIsNoGame() throws Exception {
+        for (String name : new String[] {"Desktop", "Desktop 1", "Desktop (Virtual Display)", "Windows Desktop", "Remote Desktop",
+                "Virtual Display", "Virtual Display 2", "Virtual Desktop", "PC desktop", "mstsc.exe", "Explorer", "Desktop only",
+                "Cyberpunk 2077", "Desktop Dungeons", "Desktop Goose"}) {
+            assertEquals(name, PadVisibility.isDesktopAppName(name), !GameInfoModel.clean(name, null, null, null).game);
+        }
+        assertFalse(GameInfoModel.clean("Steam Big Picture", null, null, null).game);
     }
 
     @Test
@@ -333,6 +346,19 @@ public class GameInfoModelTest {
         assertNull(new GameInfo(temp(), request -> {
             throw new AssertionError("IGDB is off");
         }, () -> new GameInfoModel.Keys("k", "", ""), false).resolve(DOOM, false, true));
+    }
+
+    @Test
+    public void thePcsDesktopIsNeverLookedUpByItself() throws Exception {
+        GameInfo info = new GameInfo(temp(), request -> {
+            throw new AssertionError("a search for \"Desktop\" finds other games");
+        }, () -> new GameInfoModel.Keys("k", "i", "s"), false);
+        for (String entry : new String[] {"Desktop", "Steam Big Picture"}) {
+            GameInfo.Entry found = info.resolve(new GameInfo.Game(entry, null, null, null), true, true);
+            assertEquals("not_found", found.record.getString("art"));
+            assertEquals("not_found", found.record.getString("info"));
+            assertNull(found.image);
+        }
     }
 
     private static JSONObject facts(String genre, long seconds) throws Exception {

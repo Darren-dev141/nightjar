@@ -96,6 +96,43 @@ fn a_record_key_prefers_the_steam_id() {
 }
 
 #[test]
+fn the_entries_every_pc_has_are_no_games() {
+    for name in [
+        "Desktop",
+        " desktop ",
+        "Desktop 1",
+        "Desktop (Virtual Display)",
+        "Desktop - Monitor 2",
+        "Desktop only",
+        "Windows Desktop",
+        "Remote Desktop",
+        "Virtual Desktop",
+        "Virtual Display",
+        "Virtual Display 2",
+        "mstsc.exe",
+        "Steam",
+        "Steam Big Picture",
+        "Big Picture",
+        "Workstation",
+    ] {
+        assert!(is_no_game(name), "{name}");
+    }
+    for name in [
+        "",
+        "Desktop Dungeons",
+        "Desktop Goose",
+        "Desktopia: A Desktop Village Simulator",
+        "Virtual Displays",
+        "Explorers",
+        "SteamWorld Dig",
+        "Workers & Resources: Soviet Republic",
+        "Hades",
+    ] {
+        assert!(!is_no_game(name), "{name}");
+    }
+}
+
+#[test]
 fn a_search_term_is_safe_in_a_path() {
     assert_eq!(
         path_segment("Half-Life 2: Episode One"),
@@ -531,6 +568,29 @@ fn without_keys_nothing_is_asked() {
         (done.record.art, done.record.info),
         (Outcome::Skipped, Outcome::Skipped)
     );
+}
+
+#[test]
+fn an_entry_that_is_no_game_is_never_looked_up() {
+    let look_up = |name: &str, steam: Option<u64>, serve: fn(&Request) -> Option<Reply>| {
+        let game = Game {
+            name: name.into(),
+            steam,
+        };
+        run(Job::new(game, keys(true, true), ALL, None, 5), serve)
+    };
+    for name in ["Desktop", "Steam Big Picture", "Virtual Display"] {
+        let (done, sent) = look_up(name, None, |_| panic!("asked"));
+        assert!(sent.is_empty(), "{name}");
+        assert_eq!(
+            (done.record.art, done.record.info),
+            (Outcome::NotFound, Outcome::NotFound),
+            "{name}"
+        );
+    }
+    // What Steam numbers is a game, whatever its name.
+    let (_, sent) = look_up("Desktop", Some(9), |_| status(404));
+    assert!(!sent.is_empty());
 }
 
 #[test]

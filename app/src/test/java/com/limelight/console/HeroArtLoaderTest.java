@@ -213,6 +213,22 @@ public class HeroArtLoaderTest {
         assertEquals("a host 404 must still allow a later SteamGridDB lookup", 1, queued.size());
     }
 
+    /** The stage holds the cover back while wide art may come. For the PC's desktop none is ever looked up, so its tile shows at once. */
+    @Test
+    public void withASteamGridDbKeyOnlyGamesAreWaitedFor() {
+        GameInfo.keyPrefs(context).edit().putString(GameInfo.KEY_STEAMGRIDDB, "test").commit();
+        HeroArtLoader loader = new HeroArtLoader(context, "test-uid");
+        List<Runnable> queued = new ArrayList<>();
+        loader.setTestHooks(queued::add, null);
+        assertTrue(loader.mayHave(host(), new NvApp("Hades II", 77, false), null));
+        for (String entry : new String[] {"Desktop", "Steam Big Picture", "Virtual Display"}) {
+            NvApp app = new NvApp(entry, 1, false);
+            assertFalse(entry, loader.mayHave(host(), app, null));
+            loader.load(host(), app, null, bmp -> { });
+        }
+        assertTrue(queued.isEmpty());
+    }
+
     @Test
     public void concurrentCallersForSameKeyAllReceiveDecodedBitmap() {
         HeroArtLoader loader = new HeroArtLoader(context, "test-uid");
