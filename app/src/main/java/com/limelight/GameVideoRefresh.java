@@ -56,8 +56,9 @@ final class GameVideoRefresh {
     // vendor's system can leave an old value in the setting that holds nobody back.
     private float userLimitHz;
     private int userLimitDisplayId = Display.INVALID_DISPLAY;
-    // Whether the setting really holds the video's screen: one that ran above it isn't held, whatever keeps it low later.
-    private final UserLimitProof userLimitProof = new UserLimitProof();
+    // Whether the setting really holds the device's screen: one that ran above it isn't held, whatever keeps it low later.
+    // For the whole process, because a reconnect starts a new stream screen, perhaps while the display idles at 60 Hz.
+    static UserLimitProof userLimitProof = new UserLimitProof();
     private String callbackProbeTarget;
     private boolean rememberedProbe;
     private long startupDeadlineMs;
@@ -318,7 +319,7 @@ final class GameVideoRefresh {
         output.clearAutoCompositorKeepalive();
         stopRefreshHeartbeat();
         resetRefreshRecovery();
-        if (refreshSwitchMonitor != null) refreshSwitchMonitor.poll(0, null, null, false);
+        if (refreshSwitchMonitor != null) refreshSwitchMonitor.poll(0, null, null, false, 0f);
         output.arrHalfRate.reset();
         invalidateHdrCapabilitiesCache(Display.INVALID_DISPLAY);
         game.messages.status("refresh", null);
@@ -347,7 +348,7 @@ final class GameVideoRefresh {
         noteScreenRate(nowMs, display);
         if (userLimit() > 0f) keepUserLimit(userLimitProof.limitHz(), display);
         Float voteHz = game.surfaceCreated && !game.useArr ? game.appSurfaceFrameRateVote : null;
-        String text = refreshSwitchMonitor.poll(nowMs, display, voteHz, output.appSurfaceSeamlessOnly);
+        String text = refreshSwitchMonitor.poll(nowMs, display, voteHz, output.appSurfaceSeamlessOnly, userLimitProof.limitHz());
         RefreshSwitchDiagnosis.Result settled = refreshSwitchMonitor.lastSettled();
         if (text == null && voteHz != null && userLimit() > 0f && Math.abs(voteHz - baseSurfaceFrameRate()) < 0.01f) {
             // The screen follows the lower vote now. Why it's lower, and the way out, stay on the status line, but not
@@ -367,8 +368,7 @@ final class GameVideoRefresh {
         if (display == null) return;
         // Newer Android doesn't hold external screens to the user's limit.
         boolean external = game.externalPresentation != null || display.getDisplayId() != Display.DEFAULT_DISPLAY;
-        userLimitProof.note(nowMs, display.getDisplayId(), external,
-                RefreshSwitchMonitor.userLimitHz(game), display.getMode().getRefreshRate());
+        userLimitProof.note(nowMs, external, RefreshSwitchMonitor.userLimitHz(game), display.getMode().getRefreshRate());
     }
 
     /** Votes again when the limit is new, or was changed while the stream runs. */

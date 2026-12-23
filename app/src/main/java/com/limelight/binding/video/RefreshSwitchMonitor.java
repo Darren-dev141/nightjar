@@ -35,9 +35,10 @@ public final class RefreshSwitchMonitor {
     /**
      * @param voteHz the rate last voted on the video surface, null or 0 when there is no vote to
      *               follow (none made yet, or the zero vote that leaves ARR in charge)
+     * @param userLimitHz the user's refresh rate setting if it holds this screen, else 0 ({@link UserLimitProof})
      * @return the status line text, or null when the screen follows the vote or it is too soon to say
      */
-    public String poll(long nowMs, Display display, Float voteHz, boolean seamlessOnly) {
+    public String poll(long nowMs, Display display, Float voteHz, boolean seamlessOnly, float userLimitHz) {
         if (voteHz == null || voteHz <= 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.R || display == null) {
             watcher.observe(nowMs, null);
             lastSettled = null;
@@ -51,7 +52,7 @@ public final class RefreshSwitchMonitor {
             return null;
         }
         RefreshSwitchDiagnosis.Result result = RefreshSwitchDiagnosis.diagnose(Build.VERSION.SDK_INT, voteHz,
-                seamlessOnly, active, modes(display), conditions(context));
+                seamlessOnly, active, modes(display), conditions(context, userLimitHz));
         RefreshSwitchDiagnosis.Result settled = watcher.observe(nowMs, result);
         lastSettled = settled;
         if (settled == null) {
@@ -91,6 +92,10 @@ public final class RefreshSwitchMonitor {
 
     /** What may hold the screen below a vote: battery saver, critical heat, the user's peak refresh setting. */
     public static RefreshSwitchDiagnosis.Conditions conditions(Context context) {
+        return conditions(context, userLimitHz(context));
+    }
+
+    private static RefreshSwitchDiagnosis.Conditions conditions(Context context, float userLimitHz) {
         boolean batterySaver = false;
         boolean thermalCritical = false;
         PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
@@ -100,7 +105,7 @@ public final class RefreshSwitchMonitor {
                 thermalCritical = power.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_CRITICAL;
             }
         }
-        return new RefreshSwitchDiagnosis.Conditions(batterySaver, thermalCritical, userLimitHz(context));
+        return new RefreshSwitchDiagnosis.Conditions(batterySaver, thermalCritical, userLimitHz);
     }
 
     /** The user's Smooth display or refresh rate choice as Android goes by it, 0 when there is none or it can't be read. */

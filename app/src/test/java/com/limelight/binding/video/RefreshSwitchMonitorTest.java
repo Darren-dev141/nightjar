@@ -54,58 +54,58 @@ public class RefreshSwitchMonitorTest {
 
     @Test public void aScreenThatStaysIsExplainedOnlyAfterTheSettleTime() {
         RefreshSwitchMonitor monitor = new RefreshSwitchMonitor(context);
-        assertNull(monitor.poll(1_000, display, 120f, true));
-        assertNull(monitor.poll(1_000 + SETTLE - 1, display, 120f, true));
+        assertNull(monitor.poll(1_000, display, 120f, true, 0f));
+        assertNull(monitor.poll(1_000 + SETTLE - 1, display, 120f, true, 0f));
         assertEquals(context.getString(R.string.refresh_diag_unexplained, "120", "60", "60, 90, 120"),
-                monitor.poll(1_000 + SETTLE, display, 120f, true));
+                monitor.poll(1_000 + SETTLE, display, 120f, true, 0f));
         // Still the same text on the next poll: the overlay keeps it until the screen follows.
-        assertNotNull(monitor.poll(1_000 + SETTLE + 1_000, display, 120f, true));
+        assertNotNull(monitor.poll(1_000 + SETTLE + 1_000, display, 120f, true, 0f));
     }
 
     @Test public void theTextGoesWhenTheScreenFollowsOrTheVoteIsWithdrawn() {
         RefreshSwitchMonitor monitor = new RefreshSwitchMonitor(context);
-        monitor.poll(0, display, 120f, true);
-        assertNotNull(monitor.poll(SETTLE, display, 120f, true));
+        monitor.poll(0, display, 120f, true, 0f);
+        assertNotNull(monitor.poll(SETTLE, display, 120f, true, 0f));
         FakePanel.setActive(mode(3, 120f, 60f, 90f));
-        assertNull(monitor.poll(SETTLE + 1_000, display, 120f, true));
+        assertNull(monitor.poll(SETTLE + 1_000, display, 120f, true, 0f));
 
         FakePanel.setActive(mode(1, 60f, 90f, 120f));
-        monitor.poll(10_000, display, 120f, true);
-        assertNotNull(monitor.poll(10_000 + SETTLE, display, 120f, true));
-        assertNull("No vote, nothing to follow", monitor.poll(20_000, display, null, true));
+        monitor.poll(10_000, display, 120f, true, 0f);
+        assertNotNull(monitor.poll(10_000 + SETTLE, display, 120f, true, 0f));
+        assertNull("No vote, nothing to follow", monitor.poll(20_000, display, null, true, 0f));
         assertNull(monitor.lastSettled());
-        assertNull("The zero vote leaves the rate to ARR", monitor.poll(21_000, display, 0f, true));
+        assertNull("The zero vote leaves the rate to ARR", monitor.poll(21_000, display, 0f, true, 0f));
         assertNull(monitor.lastSettled());
     }
 
     @Test public void lastSettledTracksTheSettledDiagnosisAndClearsOnRecovery() {
         RefreshSwitchMonitor monitor = new RefreshSwitchMonitor(context);
         assertNull(monitor.lastSettled());
-        assertNull(monitor.poll(0, display, 120f, false));
+        assertNull(monitor.poll(0, display, 120f, false, 0f));
         assertNull(monitor.lastSettled());
-        assertNotNull(monitor.poll(SETTLE, display, 120f, false));
+        assertNotNull(monitor.poll(SETTLE, display, 120f, false, 0f));
         assertNotNull(monitor.lastSettled());
         assertEquals(RefreshSwitchDiagnosis.Cause.UNEXPLAINED, monitor.lastSettled().cause);
         assertEquals(120f, monitor.lastSettled().voteHz, 0f);
         assertEquals(60f, monitor.lastSettled().activeHz, 0f);
         FakePanel.setActive(mode(3, 120f, 60f, 90f));
-        assertNull(monitor.poll(SETTLE + 1_000, display, 120f, false));
+        assertNull(monitor.poll(SETTLE + 1_000, display, 120f, false, 0f));
         assertNull(monitor.lastSettled());
     }
 
     @Test public void holdingRateSkipsModeListAndConditionReadsWhileClearingState() {
         RefreshSwitchMonitor monitor = new RefreshSwitchMonitor(context);
-        assertNull(monitor.poll(0, display, 120f, true));
-        assertNotNull(monitor.poll(SETTLE, display, 120f, true));
+        assertNull(monitor.poll(0, display, 120f, true, 0f));
+        assertNotNull(monitor.poll(SETTLE, display, 120f, true, 0f));
         assertNotNull(monitor.lastSettled());
 
         FakePanel.setActive(mode(3, 120f, 60f, 90f));
         FakePanel.supportedModesCalls = 0;
-        assertNull(monitor.poll(SETTLE + 1_000, display, 120f, true));
+        assertNull(monitor.poll(SETTLE + 1_000, display, 120f, true, 0f));
         assertNull(monitor.lastSettled());
         assertEquals("Holding rate must skip reading supported modes", 0, FakePanel.supportedModesCalls);
         // A whole multiple (120 Hz screen for 60 Hz vote) also holds without polling modes.
-        assertNull(monitor.poll(SETTLE + 2_000, display, 60f, true));
+        assertNull(monitor.poll(SETTLE + 2_000, display, 60f, true, 0f));
         assertEquals(0, FakePanel.supportedModesCalls);
     }
 
@@ -165,9 +165,9 @@ public class RefreshSwitchMonitorTest {
     @Test public void aVoteThatMayBlankNamesTheMatchContentFrameRateSetting() {
         FakePanel.set(mode(1, 60f), mode(1, 60f), mode(2, 120f));
         RefreshSwitchMonitor monitor = new RefreshSwitchMonitor(context);
-        assertNull(monitor.poll(0, display, 120f, false));
+        assertNull(monitor.poll(0, display, 120f, false, 0f));
         assertEquals(context.getString(R.string.refresh_diag_needs_match_setting, "120", "60", "60, 120"),
-                monitor.poll(SETTLE, display, 120f, false));
+                monitor.poll(SETTLE, display, 120f, false, 0f));
     }
 
     @Test public void anyModeHdrTypesCoverTheScreensModes() {
@@ -196,14 +196,15 @@ public class RefreshSwitchMonitorTest {
     @Test @Config(sdk = 29)
     public void beforeAndroid11ThereIsNoVoteToFollow() {
         RefreshSwitchMonitor monitor = new RefreshSwitchMonitor(context);
-        assertNull(monitor.poll(0, display, 120f, true));
-        assertNull(monitor.poll(SETTLE * 2, display, 120f, true));
+        assertNull(monitor.poll(0, display, 120f, true, 0f));
+        assertNull(monitor.poll(SETTLE * 2, display, 120f, true, 0f));
     }
 
     private String settled(float vote) {
         RefreshSwitchMonitor monitor = new RefreshSwitchMonitor(context);
-        assertNull(monitor.poll(0, display, vote, true));
-        return monitor.poll(SETTLE, display, vote, true);
+        float userLimitHz = RefreshSwitchMonitor.userLimitHz(context);
+        assertNull(monitor.poll(0, display, vote, true, userLimitHz));
+        return monitor.poll(SETTLE, display, vote, true, userLimitHz);
     }
 
     /** Builds a Display.Mode whatever this API level's hidden constructor looks like. */

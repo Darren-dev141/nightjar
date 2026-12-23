@@ -45,6 +45,12 @@ import static org.junit.Assert.*;
 @Config(sdk = 35, application = Application.class, shadows = GameFrameRateTest.ReconfigureBridge.class,
         instrumentedPackages = "com.limelight.nvstream.jni")
 public class GameWindowRefreshModeTest {
+    /** Each test is a process of its own for what the last streams showed about Android's limit. */
+    @org.junit.Before
+    public void forgetTheScreensOfEarlierStreams() {
+        GameVideoRefresh.userLimitProof = new com.limelight.binding.video.UserLimitProof();
+    }
+
     @Test
     @Config(sdk = 35, shadows = {GameFrameRateTest.FrameRateSurface.class, RefreshSwitchMonitorTest.FakePanel.class})
     public void android15PhonePinsWindowModeAndDisablesPowerSavingsThrottleEvenWhenAlreadyAt120Hz() {
@@ -507,6 +513,12 @@ public class GameWindowRefreshModeTest {
         fx.activity.videoOutput.refresh.pollRefreshSwitchTick();
     }
 
+    /** The next look, a second later. */
+    private static void lookAgain(PanelFixture fx) {
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1));
+        fx.activity.videoOutput.refresh.pollRefreshSwitchTick();
+    }
+
     private static void assertAsks(PanelFixture fx, float hz, int modeId, String because) {
         GameFrameRateTest.FrameRateSurface vote = Shadow.extract(fx.surface);
         assertEquals(because, hz, vote.frameRate, 0f);
@@ -641,19 +653,55 @@ public class GameWindowRefreshModeTest {
         // An old value nobody goes by, on a phone that drops to 60 Hz when nobody touches it (#168).
         Display.Mode m60 = RefreshSwitchMonitorTest.mode(1, 60f, 120f), m120 = RefreshSwitchMonitorTest.mode(2, 120f, 60f);
         userLimit(60f);
-        try (PanelFixture fx = PanelFixture.openForRecovery(120, 0f, m120, m60, m120)) {
-            begin(fx);
-            fx.activity.videoOutput.refresh.pollRefreshSwitchTick();
-            RefreshSwitchMonitorTest.FakePanel.set(m60, m60, m120);
-            for (int i = 0; i < 2; i++) {
-                settle(fx);
-                assertAsks(fx, 120f, 2, "a touch brings 120 Hz back");
+        try {
+            try (PanelFixture fx = PanelFixture.openForRecovery(120, 0f, m120, m60, m120)) {
+                begin(fx);
+                lookAgain(fx);
+                // A look at a monitor says nothing about the phone's own screen.
+                fx.activity.externalPresentation = onAnotherDisplay(fx.activity);
+                lookAgain(fx);
+                fx.activity.externalPresentation = null;
+                assertStaysAt120AsWithoutALimit(fx, m60, m60, m120);
             }
-            // Nor after a reconnect.
-            ReflectionHelpers.callInstanceMethod(fx.activity.videoOutput, "stopRefreshSwitchPolling");
-            begin(fx);
+            // A reconnect starts a new stream screen, here while the display idles at 60 Hz.
+            try (PanelFixture fx = PanelFixture.openForRecovery(120, 0f, m60, m60, m120)) {
+                begin(fx);
+                assertStaysAt120AsWithoutALimit(fx, m60, m60, m120);
+
+                // Set anew, it counts again.
+                userLimit(0f);
+                lookAgain(fx);
+                userLimit(60f);
+                settle(fx);
+                assertAsks(fx, 60f, 1, "the new setting holds the screen");
+            }
+        } finally {
+            userLimit(0f);
+        }
+    }
+
+    private static void assertStaysAt120AsWithoutALimit(PanelFixture fx, Display.Mode now, Display.Mode... modes) {
+        RefreshSwitchMonitorTest.FakePanel.set(now, modes);
+        StreamMessages messages = ReflectionHelpers.getField(fx.activity, "messages");
+        for (int i = 0; i < 2; i++) {
             settle(fx);
-            assertAsks(fx, 120f, 2, "after a reconnect");
+            assertAsks(fx, 120f, 2, "a touch brings 120 Hz back");
+            assertFalse(messages.notes().toString(), messages.notes().contains(limitNote(fx, "120", "60", "60")));
+        }
+        assertNotNull("the recovery for idle drops acts", fx.activity.videoOutput.refresh.refreshHeartbeat);
+    }
+
+    @Test
+    @Config(sdk = 35, shadows = {GameFrameRateTest.FrameRateSurface.class, RefreshSwitchMonitorTest.FakePanel.class})
+    public void aMomentAboveTheLimitDoesntUndoIt() {
+        // Android's lock screen with the fingerprint sensor under the display, just before the stream comes back.
+        Display.Mode[] modes = tabletModes();
+        userLimit(120f);
+        try (PanelFixture fx = PanelFixture.openForRecovery(165, 165f, modes[4], modes)) {
+            begin(fx);
+            RefreshSwitchMonitorTest.FakePanel.set(modes[1], modes);
+            settle(fx);
+            assertAsks(fx, 120f, 3, "the highest rate within the limit all the same");
         } finally {
             userLimit(0f);
         }
