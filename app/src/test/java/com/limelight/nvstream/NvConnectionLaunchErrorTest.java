@@ -73,6 +73,23 @@ public class NvConnectionLaunchErrorTest {
         assertEquals(List.of(context.getString(R.string.guest_denied)), result.messages);
     }
 
+    @Test public void anotherAccountAtThePcIsSaidInTheAppsOwnWords() throws Exception {
+        String words = "Somebody else is signed in to Windows now.";
+        NvConnectionRecoveryTest.FakeHost.resumeFailure = new HostHttpResponseException(503, words, "other_account");
+        Result result = launch(Confirmation.UNEXPECTED);
+        assertEquals(R.string.startup_other_account, result.messageId);
+        assertEquals(List.of(context.getString(R.string.startup_other_account)), result.messages);
+        // Refused for good: nothing tries again by itself.
+        assertEquals(List.of(0), result.portFlags);
+        // An older PC names no reason, a newer one may name another: its words, as before.
+        for (String refusal : new String[] {"", "tomorrow"}) {
+            NvConnectionRecoveryTest.FakeHost.resumeFailure = new HostHttpResponseException(503, words, refusal);
+            result = launch(Confirmation.UNEXPECTED);
+            assertEquals(R.string.startup_host_message, result.messageId);
+            assertEquals(List.of(context.getString(R.string.startup_host_message, words, 503)), result.messages);
+        }
+    }
+
     @Test public void cancellingTheConfirmationIsNotAHostFailure() throws Exception {
         NvConnectionRecoveryTest.FakeHost.resumeFailure = new HostHttpResponseException(410, REPLACE);
         Result result = launch(Confirmation.CANCEL);

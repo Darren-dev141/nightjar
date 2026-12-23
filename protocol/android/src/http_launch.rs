@@ -288,6 +288,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn java_hears_the_reason_the_host_names_and_the_hosts_answer_as_before() {
+        let (code, message) = (503, "Somebody else is signed in".to_owned());
+        let read = |error: &Error| serde_json::from_str::<Value>(&error_json(error)).unwrap();
+        let mut named = read(&Error::OtherAccount {
+            code,
+            message: message.clone(),
+        });
+        let plain = read(&Error::Status { code, message });
+        assert_eq!(plain["error"]["error_code"], 503);
+        assert_eq!(plain["error"].get("refusal"), None);
+        let reason = named["error"].as_object_mut().unwrap().remove("refusal");
+        assert_eq!(reason, Some(json!("other_account")));
+        assert_eq!(named, plain);
+    }
+
+    #[test]
     fn the_launch_json_asks_for_the_curtain_only_when_it_says_so() {
         let key = "00112233445566778899AABBCCDDEEFF";
         let asked = json!({"ri_key_hex": key, "launch_curtain": true});

@@ -44,7 +44,7 @@ pub(crate) fn error_json(error: &Error) -> String {
         Error::Io(_) => "network",
         Error::Tls(_) => "tls",
         Error::CertificateMismatch => "certificate_mismatch",
-        Error::Status { .. } => "status",
+        Error::Status { .. } | Error::OtherAccount { .. } => "status",
         Error::NotFound(_) => "not_found",
         Error::Api { .. } => "api",
         Error::Malformed(_) => "malformed",
@@ -60,9 +60,12 @@ pub(crate) fn error_json(error: &Error) -> String {
     if let Some(status) = error.http_status() {
         body["http_status"] = json!(status);
     }
-    if let Error::Status { code, message } = error {
+    if let Error::Status { code, message } | Error::OtherAccount { code, message } = error {
         body["error_code"] = json!(code);
         body["error_message"] = json!(message);
+    }
+    if let Error::OtherAccount { .. } = error {
+        body["refusal"] = json!(rubylight_protocol::session_switch::OTHER_ACCOUNT);
     }
     if let Some(api) = error.api_error() {
         body["code"] = serde_json::to_value(api.code).unwrap_or(Value::Null);

@@ -15,6 +15,21 @@ import static org.junit.Assert.assertTrue;
 
 public class NvHTTPTest {
     @Test
+    public void aRefusalKeepsTheReasonThePcNames() throws Exception {
+        for (String named : new String[] {"", ",\"refusal\":\"other_account\""}) {
+            try {
+                NvHttpJson.unwrapOkObj("{\"error\":{\"kind\":\"status\",\"message\":\"host error 503: No\","
+                        + "\"http_status\":503,\"error_code\":503,\"error_message\":\"No\"" + named + "}}", true);
+                org.junit.Assert.fail();
+            } catch (HostHttpResponseException refused) {
+                assertEquals(503, refused.getErrorCode());
+                assertEquals("No", refused.getErrorMessage());
+                assertEquals(!named.isEmpty(), refused.isOtherAccount());
+            }
+        }
+    }
+
+    @Test
     public void liveServerInfoAddsMetadataWithoutReplacingTheManagersConfirmedEndpoint() throws Exception {
         String xml = "<root status_code=\"200\"><uniqueid>stable</uniqueid>"
                 + "<state>MJOLNIR_STATE_SERVER_FREE</state><GfeVersion>3.23.0.74</GfeVersion>"

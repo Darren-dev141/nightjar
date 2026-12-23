@@ -2309,7 +2309,9 @@ fn describe_files_http_error(error: &nightjar_core::http::Error) -> String {
         Error::Status { code: 403, .. } => {
             en("This device does not have permission for workstation files.").into()
         }
-        Error::Status { .. } => en("The host rejected the files request.").into(),
+        Error::Status { .. } | Error::OtherAccount { .. } => {
+            en("The host rejected the files request.").into()
+        }
         Error::NotFound(_) => en("Workstation files are not available on this host.").into(),
         Error::Api { status: 401, .. } => en("This PC is not paired.").into(),
         Error::Api { status: 403, .. } => {

@@ -88,6 +88,13 @@ pub enum Error {
         code: i32,
         message: String,
     },
+    /// [`Error::Status`] for a launch the host names a reason for
+    /// (`rubylight_protocol::session_switch::OTHER_ACCOUNT`): this device came back by itself, and
+    /// another account is signed in to Windows now.
+    OtherAccount {
+        code: i32,
+        message: String,
+    },
     /// HTTP 404.
     NotFound(String),
     /// A non-2xx answer from the native API, with the host's error body. `status` is the HTTP
@@ -113,7 +120,9 @@ impl std::fmt::Display for Error {
             Error::Io(e) => write!(f, "{e}"),
             Error::Tls(e) => write!(f, "TLS: {e}"),
             Error::CertificateMismatch => f.write_str("Server certificate mismatch"),
-            Error::Status { code, message } => write!(f, "host error {code}: {message}"),
+            Error::Status { code, message } | Error::OtherAccount { code, message } => {
+                write!(f, "host error {code}: {message}")
+            }
             Error::NotFound(url) => write!(f, "not found: {url}"),
             Error::Api { error, .. } => f.write_str(&error.message),
             Error::Malformed(e) => f.write_str(e),
@@ -177,7 +186,9 @@ impl Error {
     pub fn http_status(&self) -> Option<u16> {
         match self {
             Error::Api { status, .. } => Some(*status),
-            Error::Status { code, .. } => u16::try_from(*code).ok(),
+            Error::Status { code, .. } | Error::OtherAccount { code, .. } => {
+                u16::try_from(*code).ok()
+            }
             Error::NotFound(_) => Some(404),
             _ => None,
         }

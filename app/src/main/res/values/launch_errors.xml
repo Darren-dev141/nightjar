@@ -5,6 +5,8 @@
     <string name="startup_launch_cancelled">Launch cancelled.</string>
     <string name="startup_confirmation_timed_out">You didn’t confirm in time. Start it again.</string>
     <string name="startup_confirmation_rejected">The PC’s session changed before you confirmed. Start it again.</string>
+    <string name="startup_other_account_title">Someone else is signed in</string>
+    <string name="startup_other_account">The PC switched to another Windows account. Start the game again if you want to stream there.</string>
     <string name="decoder_setup_rejected">This device’s video decoder (%1$s) could not start %2$s at %3$dx%4$d, %5$d FPS: %6$s. The PC is not the cause. In Settings, try H.264, a lower resolution or a lower frame rate. If it keeps happening, use Report a problem.</string>
     <string name="decoder_setup_none">This device has no video decoder for %1$s. Choose another video codec in Settings.</string>
     <string name="startup_not_started">The stream could not start (error %1$s). Try again. If it keeps happening, update Nightjar and the PC’s streaming app.</string>

@@ -318,7 +318,8 @@ pub fn launch_confirming(
                 if opts.resume_only || opts.join_running || !is_confirmation_required(target, &err)
                 {
                     return Err(match err {
-                        http::Error::Status { code, message } => {
+                        http::Error::Status { code, message }
+                        | http::Error::OtherAccount { code, message } => {
                             LaunchFlowError::HostStatus { code, message }
                         }
                         other => LaunchFlowError::Http(other),

@@ -4,6 +4,8 @@
     <string name="startup_launch_cancelled">已取消启动。</string>
     <string name="startup_confirmation_timed_out">未及时确认。请重新启动。</string>
     <string name="startup_confirmation_rejected">在你确认之前，电脑的会话已更改。请重新启动。</string>
+    <string name="startup_other_account_title">其他人已登录</string>
+    <string name="startup_other_account">电脑已切换到另一个 Windows 账户。如果想在该账户中串流，请重新启动游戏。</string>
     <string name="decoder_setup_rejected">此设备的视频解码器（%1$s）无法启动 %2$s（%3$dx%4$d，%5$d FPS）：%6$s。原因不在电脑。请在设置中尝试 H.264、更低的分辨率或更低的帧率。如果问题仍然存在，请使用“报告问题”。</string>
     <string name="decoder_setup_none">此设备没有 %1$s 的视频解码器。请在设置中选择其他视频编解码器。</string>
     <string name="pyrowave_link_notice">PyroWave 在 %1$dx%2$d、%3$d fps 下需要 %4$d Mbps；这可能超过此链路可承载的 %5$d Mbps。请降低分辨率或帧率，或改用 HEVC 或 AV1。</string>

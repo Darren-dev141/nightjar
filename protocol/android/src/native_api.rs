@@ -414,7 +414,7 @@ pub fn error_envelope(error: &Error) -> String {
         Error::Io(_) => "network",
         Error::Tls(_) => "tls",
         Error::CertificateMismatch => "certificate_mismatch",
-        Error::Status { .. } => "status",
+        Error::Status { .. } | Error::OtherAccount { .. } => "status",
         Error::NotFound(_) => "not_found",
         Error::Api { .. } => "api",
         Error::Malformed(_) => "malformed",

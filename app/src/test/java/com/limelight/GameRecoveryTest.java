@@ -421,6 +421,31 @@ public class GameRecoveryTest {
         }
     }
 
+    /** The PC answered, so nothing is wrong with the connection: a heading of its own, and no network test. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void anotherAccountAtThePcReadsAsWhatHappenedNotAsAFault() {
+        for (boolean exhausted : new boolean[] {true, false}) {
+            Game game = recoveryGame();
+            game.conn = new MuteConnection() {
+                @Override public int getStartupFailureMessage() { return R.string.startup_other_account; }
+            };
+            try {
+                game.streamRecovery.showStartupFailure(game.getString(R.string.startup_other_account), false, exhausted);
+                android.app.Dialog dialog = game.streamMenu;
+                assertEquals(game.getString(R.string.startup_other_account_title),
+                        dialog.<android.widget.TextView>findViewById(R.id.conn_error_title).getText().toString());
+                assertEquals(android.view.View.VISIBLE, dialog.findViewById(R.id.conn_retry).getVisibility());
+                assertEquals(game.getString(R.string.pair_try_again),
+                        dialog.<android.widget.TextView>findViewById(R.id.conn_retry).getText().toString());
+                assertEquals(android.view.View.GONE, dialog.findViewById(R.id.conn_test).getVisibility());
+                assertEquals(android.view.View.GONE, dialog.findViewById(R.id.conn_settings).getVisibility());
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
     /** A router may forward another port to the PC, whose stream still uses the ports beside its own. */
     @Test
     @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")

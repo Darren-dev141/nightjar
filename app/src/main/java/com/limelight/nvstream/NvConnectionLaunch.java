@@ -202,6 +202,7 @@ final class NvConnectionLaunch {
             int messageId = ((NvConnection.LocalLaunchFailure) e).messageId;
             return new LaunchFailure(messageId, context.getString(messageId));
         }
+        if (e.isOtherAccount()) return new LaunchFailure(R.string.startup_other_account, context.getString(R.string.startup_other_account));
         String reason = e.getErrorMessage() == null ? "" : e.getErrorMessage().trim();
         // A guest's refusal is a person's answer: no error number, and no settings of a PC that may be a friend's.
         int guestText = NativeGuests.noticeText(reason);

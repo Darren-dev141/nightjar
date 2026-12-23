@@ -11,10 +11,23 @@ public class HostHttpResponseException extends IOException {
     
     private int errorCode;
     private String errorMsg;
+    private final String refusal;
     
     public HostHttpResponseException(int errorCode, String errorMsg) {
+        this(errorCode, errorMsg, "");
+    }
+
+    /** {@code refusal} is the reason the PC names for a refused launch; empty for any other answer, and from an older PC. */
+    public HostHttpResponseException(int errorCode, String errorMsg, String refusal) {
         this.errorCode = errorCode;
         this.errorMsg = errorMsg;
+        this.refusal = refusal;
+    }
+
+    /** This device came back by itself, and another account is signed in to Windows now. */
+    public boolean isOtherAccount() {
+        // rubylight_protocol::session_switch::OTHER_ACCOUNT
+        return "other_account".equals(refusal);
     }
     
     public int getErrorCode() {

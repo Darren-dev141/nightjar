@@ -613,9 +613,21 @@ pub struct Launched {
     pub warning: Option<LaunchWarning>,
 }
 
+/// The reason the host names for refusing, if this client knows it.
+fn refused(text: &str, error: Error) -> Error {
+    use rubylight_protocol::session_switch::{OTHER_ACCOUNT, REFUSAL};
+    let named = || xml::parse(text).ok()?.find_text(REFUSAL);
+    match error {
+        Error::Status { code, message } if named().as_deref() == Some(OTHER_ACCOUNT) => {
+            Error::OtherAccount { code, message }
+        }
+        other => other,
+    }
+}
+
 /// Reads a launch (`resume` false) or resume reply; None when the host answered 0.
 pub fn parse_launch_reply(text: &str, resume: bool) -> Result<Option<Launched>, Error> {
-    let root = xml::parse_reply(text)?;
+    let root = xml::parse_reply(text).map_err(|error| refused(text, error))?;
     let field = if resume { "resume" } else { "gamesession" };
     if root.required_text(field)? == "0" {
         return Ok(None);

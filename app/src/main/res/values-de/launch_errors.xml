@@ -4,6 +4,8 @@
     <string name="startup_launch_cancelled">Start abgebrochen.</string>
     <string name="startup_confirmation_timed_out">Du hast nicht rechtzeitig bestätigt. Starte es erneut.</string>
     <string name="startup_confirmation_rejected">Die Sitzung auf dem PC hat sich geändert, bevor du bestätigt hast. Starte es erneut.</string>
+    <string name="startup_other_account_title">Jemand anderes ist angemeldet</string>
+    <string name="startup_other_account">Der PC hat zu einem anderen Windows-Konto gewechselt. Starte das Spiel erneut, wenn du dort streamen möchtest.</string>
     <string name="decoder_setup_rejected">Der Videodecoder dieses Geräts (%1$s) konnte %2$s mit %3$dx%4$d bei %5$d FPS nicht starten: %6$s. Der PC ist nicht die Ursache. Probiere in den Einstellungen H.264, eine niedrigere Auflösung oder eine niedrigere Bildrate. Wenn es weiter auftritt, nutze „Problem melden“.</string>
     <string name="decoder_setup_none">Dieses Gerät hat keinen Videodecoder für %1$s. Wähle in den Einstellungen einen anderen Videocodec.</string>
     <string name="pyrowave_link_notice">PyroWave bei %1$dx%2$d mit %3$d FPS verlangt %4$d Mbit/s; das ist vielleicht mehr, als diese Verbindung schafft (%5$d Mbit/s). Senke die Auflösung oder Bildrate oder nutze HEVC oder AV1.</string>

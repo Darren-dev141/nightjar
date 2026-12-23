@@ -4,6 +4,8 @@
     <string name="startup_launch_cancelled">Başlatma iptal edildi.</string>
     <string name="startup_confirmation_timed_out">Zamanında onaylamadınız. Yeniden başlatın.</string>
     <string name="startup_confirmation_rejected">Siz onaylamadan önce bilgisayardaki oturum değişti. Yeniden başlatın.</string>
+    <string name="startup_other_account_title">Başka biri oturum açmış</string>
+    <string name="startup_other_account">Bilgisayar başka bir Windows hesabına geçti. O hesapta yayın yapmak istiyorsanız oyunu yeniden başlatın.</string>
     <string name="decoder_setup_rejected">Bu cihazın video kod çözücüsü (%1$s), %2$s biçimini %3$dx%4$d ve %5$d FPS ile başlatamadı: %6$s. Sorunun nedeni bilgisayar değil. Ayarlar’da H.264, daha düşük bir çözünürlük veya daha düşük bir kare hızı deneyin. Sorun sürerse “Sorun bildir” seçeneğini kullanın.</string>
     <string name="decoder_setup_none">Bu cihazda %1$s için video kod çözücü yok. Ayarlar’dan başka bir video kodeği seçin.</string>
     <string name="pyrowave_link_notice">PyroWave %1$dx%2$d, %3$d fps için %4$d Mbps istiyor; bu, bu bağlantının taşıdığından (%5$d Mbps) fazla olabilir. Çözünürlüğü veya kare hızını düşürün ya da HEVC veya AV1 kullanın.</string>

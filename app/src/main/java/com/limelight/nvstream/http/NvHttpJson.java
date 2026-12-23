@@ -96,7 +96,7 @@ final class NvHttpJson {
             }
             if ("status".equals(kind)) {
                 int code = err.has("error_code") ? err.getInt("error_code") : err.optInt("http_status", 500);
-                throw new HostHttpResponseException(code, err.optString("error_message", msg));
+                throw new HostHttpResponseException(code, err.optString("error_message", msg), err.optString("refusal"));
             }
             if (err.has("http_status")) throw new HostHttpResponseException(err.getInt("http_status"), msg);
             throw new IOException(msg);

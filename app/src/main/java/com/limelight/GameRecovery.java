@@ -1037,7 +1037,7 @@ final class GameRecovery {
                 || reason == R.string.continue_here_browser_stream || reason == R.string.stream_stop_timeout
                 || reason == R.string.startup_resume_failed || reason == R.string.startup_launch_failed
                 || reason == R.string.startup_session_owner || reason == R.string.startup_app_minimized
-                || reason == R.string.startup_quit_failed
+                || reason == R.string.startup_quit_failed || reason == R.string.startup_other_account
                 || reason == R.string.guest_denied || reason == R.string.guest_unanswered
                 || reason == R.string.guest_full || reason == R.string.guest_removed
                 || reason == R.string.guest_time_ended) return Actions.RETRY;
@@ -1050,8 +1050,10 @@ final class GameRecovery {
 
     void showStartupFailure(String message, boolean decoderFailed, boolean exhausted) {
         int reason = game.conn == null ? 0 : game.conn.getStartupFailureMessage();
-        showFailure(exhausted ? R.string.conn_terminated_title : R.string.conn_error_title,
-                message, startupActions(reason, decoderFailed, exhausted));
+        // The PC did answer: nothing is wrong with the connection.
+        int title = reason == R.string.startup_other_account ? R.string.startup_other_account_title
+                : exhausted ? R.string.conn_terminated_title : R.string.conn_error_title;
+        showFailure(title, message, startupActions(reason, decoderFailed, exhausted));
     }
 
     /** A guest's place in the game ended: what happened, and Reconnect only where asking again can lead anywhere. */
