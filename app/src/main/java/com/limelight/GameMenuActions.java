@@ -350,6 +350,7 @@ final class GameMenuActions {
         hostActions.refreshSessionDisplays();
         hostActions.quickSuspend.refresh();
         hostActions.frameGeneration.refresh();
+        readOtherPcs();
         doctor.watchProblems();
     }
 
@@ -436,7 +437,7 @@ final class GameMenuActions {
         options.quickSuspendPaused = hostActions.quickSuspend.paused();
         options.splitScreenOffered = game.app.getRole() == com.limelight.nvstream.http.NvApp.Role.STREAM && !DualScreen.isSecond(game.getIntent())
                 && game.externalPresentation == null
-                && (splitSide() != null ? !splitSide().split.alone() : GameSplitSide.available(game) && anotherPairedPc());
+                && (splitSide() != null ? !splitSide().split.alone() : GameSplitSide.available(game) && anotherPcOffered());
         options.split = splitSide() != null && !splitSide().split.alone() ? splitSide().splitOptions() : null;
         options.micButtonAvailable = game.micButton != null;
         options.micButtonShown = game.micButton != null && game.prefConfig.micButton;
@@ -924,26 +925,46 @@ final class GameMenuActions {
                 game.connected, DualScreen.isSecond(game.getIntent()));
     }
 
-    // Read once a stream: whether another PC is paired, for a second side.
+    // Whether another PC is paired, for a second side; null until the saved PCs were read, once a stream.
     private Boolean anotherPairedPc;
+    private boolean readingOtherPcs;
 
-    private boolean anotherPairedPc() {
-        if (anotherPairedPc == null) {
-            anotherPairedPc = false;
-            String here = game.getIntent().getStringExtra(Game.EXTRA_PC_UUID);
-            com.limelight.computers.ComputerDatabaseManager database = null;
-            try {
-                database = new com.limelight.computers.ComputerDatabaseManager(game);
-                for (ComputerDetails pc : database.getAllComputers()) {
-                    if (pc.serverCert != null && pc.uuid != null && !pc.uuid.equals(here)) anotherPairedPc = true;
-                }
-            } catch (RuntimeException e) {
-                com.limelight.LimeLog.warning("Split screen: the saved PCs could not be read: " + e.getMessage());
-            } finally {
-                if (database != null) database.close();
+    // The saved PCs are a file: they are read beside the stream, and the menu shows the offer once it knows.
+    // Returns the thread that reads, for its test; null when there is nothing left to read.
+    Thread readOtherPcs() {
+        if (anotherPairedPc != null || readingOtherPcs || splitSide() != null) return null;
+        readingOtherPcs = true;
+        String here = game.getIntent().getStringExtra(Game.EXTRA_PC_UUID);
+        android.content.Context context = game.getApplicationContext();
+        Thread reader = new Thread(() -> {
+            boolean another = anotherPairedPc(context, here);
+            game.runOnUiThread(() -> {
+                readingOtherPcs = false;
+                anotherPairedPc = another;
+                if (another) refreshStreamMenu();
+            });
+        }, "Split screen PCs");
+        reader.start();
+        return reader;
+    }
+
+    boolean anotherPcOffered() {
+        return Boolean.TRUE.equals(anotherPairedPc);
+    }
+
+    private static boolean anotherPairedPc(android.content.Context context, String here) {
+        com.limelight.computers.ComputerDatabaseManager database = null;
+        try {
+            database = new com.limelight.computers.ComputerDatabaseManager(context);
+            for (ComputerDetails pc : database.getAllComputers()) {
+                if (pc.serverCert != null && pc.uuid != null && !pc.uuid.equals(here)) return true;
             }
+        } catch (RuntimeException e) {
+            com.limelight.LimeLog.warning("Split screen: the saved PCs could not be read: " + e.getMessage());
+        } finally {
+            if (database != null) database.close();
         }
-        return anotherPairedPc;
+        return false;
     }
 
     /** Split screen from the stream menu: a second PC beside this one, which keeps its game on the first side. */

@@ -236,4 +236,25 @@ public class SplitScreenTest {
             org.junit.Assert.assertArrayEquals(new int[] {step[2], step[2]}, heard);
         }
     }
+
+    /** The saved PCs are a file: the stream's own thread never waits for them, and the menu learns of them after. */
+    @Test
+    public void theOtherPcsAreReadBesideTheStream() throws Exception {
+        android.app.Application app = org.robolectric.RuntimeEnvironment.getApplication();
+        com.limelight.computers.ComputerDatabaseManager database = new com.limelight.computers.ComputerDatabaseManager(app);
+        ComputerDetails other = new ComputerDetails();
+        other.uuid = "other-pc";
+        other.name = "Other PC";
+        other.serverCert = com.limelight.nativeapi.NativeApiFixtures.certificate();
+        database.updateComputer(other);
+        database.close();
+        Game game = org.robolectric.Robolectric.buildActivity(Game.class, new Intent().putExtra(Game.EXTRA_PC_UUID, "this-pc")).get();
+        GameMenuActions menu = new GameMenuActions(game);
+        Thread reader = menu.readOtherPcs();
+        assertFalse("not on the caller's thread", menu.anotherPcOffered());
+        reader.join(10_000);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertTrue(menu.anotherPcOffered());
+        assertNull("read once a stream", menu.readOtherPcs());
+    }
 }
