@@ -702,7 +702,7 @@ The App section is in the main settings only.
 
 | Setting | Tier | Default | Choices | Notes |
 | --- | --- | --- | --- | --- |
-| Theme<br>`theme` | Main | Dark | System, Dark, OLED black, Light | System follows the system's light or dark setting; Light keeps the day palette even when the system is dark; OLED black uses pure black surfaces. Applies at once. |
+| Theme<br>`theme` | Main | Dark | System, Dark, OLED black, Light | System follows the system's light or dark setting; Light keeps the day palette even when the system is dark; OLED black uses pure black backgrounds. Applies at once. |
 | Language<br>`language` | Main | System default | System default, English, Deutsch, Español, Français, Italiano, 日本語, 한국어, Polski, Português (Brasil), Русский, Türkçe, Українська, Tiếng Việt, 简体中文, 繁體中文 | The launcher and the Control Center. System default uses the operating system's language when Nightjar has it, else English. Each language is listed by its own name, or by its English name where the fonts in use can't draw it. |
 | Startup screen<br>`open_on_start` | Main | Home | Home, Show my PCs, Continue my last game, A chosen game | Home starts on Home; Show my PCs on the list of PCs. The two game choices open with a 3-second countdown into the game. Choose the game with **Open this when Nightjar starts** in its menu; A chosen game is listed once a game is chosen, and shows its title. |
 | Quick resume<br>`quick_resume` | More | Off | On, Off | Selecting a PC that runs a game returns straight to the game. |

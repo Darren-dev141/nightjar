@@ -500,8 +500,8 @@
     <color name="nj_oled_sky_top">#000000</color>
     <color name="nj_oled_sky_mid">#000000</color>
     <color name="nj_oled_sky_bottom">#000000</color>
-    <color name="nj_oled_tint_group_fill">#000000</color>
-    <color name="nj_oled_tint_group_on_sky_fill">#000000</color>
+    <color name="nj_oled_tint_group_fill">#131217</color>
+    <color name="nj_oled_tint_group_on_sky_fill">#131217</color>
     <color name="nj_oled_tint_fade">#000000</color>
     <color name="nj_oled_cover_placeholder">#131217</color>
     <dimen name="nj_day_glass_chrome_live_blur">0dp</dimen>

@@ -84,13 +84,14 @@ roles! {
 }
 
 /// OLED black: the night palette on black, as Android's `OledBlackTheme` makes every surface
-/// black. The steps a hover and a press climb to stay grey enough to see.
+/// black. The steps a hover and a press climb to stay grey enough to see, and a group of rows keeps
+/// night's own surface (`shade::TINT_GROUP_FILL`): black on black, only its hairline showed.
 const OLED: [Color32; COUNT] = {
     let mut p = NORMAL;
     p[Index::NIGHT as usize] = t::OLED_COLOR_CANVAS;
     p[Index::SURFACE_LOWEST as usize] = t::OLED_COLOR_CANVAS;
     p[Index::SURFACE_LOW as usize] = t::OLED_COLOR_CANVAS;
-    p[Index::SURFACE as usize] = t::OLED_TINT_GROUP_FILL;
+    p[Index::SURFACE as usize] = t::OLED_COLOR_CANVAS;
     p
 };
 
