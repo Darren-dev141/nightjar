@@ -14,13 +14,28 @@ impl Hosts {
         (out, changed)
     }
 
+    /// Applies queued events while a stream covers the launcher. Returns those `wanted` and whether
+    /// any came. The others wait for the launcher's next look, as they do while nobody drains; so
+    /// does saving the stored hosts, which no frame of a stream has to wait for.
+    pub fn drain_behind_stream(
+        &mut self,
+        ctx: &egui::Context,
+        wanted: impl Fn(&Event) -> bool,
+    ) -> (Vec<Event>, bool) {
+        let (mut waiting, unsaved) = std::mem::take(&mut self.kept);
+        let (events, changed, drained_any) = self.drain_tracked(ctx);
+        let (taken, others): (Vec<_>, Vec<_>) = events.into_iter().partition(wanted);
+        waiting.extend(others);
+        self.kept = (waiting, unsaved || changed);
+        (taken, drained_any)
+    }
+
     /// Like [`Self::drain`], also returning `drained_any` (`true` whenever any worker event was
     /// processed, including non-persisted updates like `Info`, `Apps`, `Art`, `ArtSharper`,
     /// `ArtFailed`, `ArtAway`, `GameInfo`, `Native`, and `FoundationProbe`).
     pub fn drain_tracked(&mut self, ctx: &egui::Context) -> (Vec<Event>, bool, bool) {
-        let mut out = Vec::new();
-        let mut changed = false;
-        let mut drained_any = false;
+        let (mut out, mut changed) = std::mem::take(&mut self.kept);
+        let mut drained_any = changed || !out.is_empty();
         while let Ok(event) = self.events.try_recv() {
             drained_any = true;
             let mut resolved = None;
@@ -1710,6 +1725,45 @@ mod drain_tracked_tests {
         // Next drain with empty channel reports drained_any == false again.
         let (_, _, drained_any) = hosts.drain_tracked(&ctx);
         assert!(!drained_any);
+    }
+
+    /// The Control Center's second-PC form reads the PCs' answers while a stream plays: the end of
+    /// a quit the launcher asked for must still reach the launcher.
+    #[test]
+    fn what_a_stream_does_not_want_waits_for_the_launcher() {
+        let ctx = egui::Context::default();
+        let mut hosts = Hosts::without_discovery(
+            vec![HostRecord {
+                unique_id: "uid-1".into(),
+                name: "TestPC".into(),
+                address: "127.0.0.1".into(),
+                http_port: 47989,
+                ..Default::default()
+            }],
+            Arc::new(|| {}),
+        );
+        let id = hosts.list[0].id;
+        let quit = |hosts: &Hosts| {
+            hosts
+                .sender
+                .send(Event::Quit { id, result: Ok(()) })
+                .unwrap();
+        };
+        quit(&hosts);
+        let (taken, news) = hosts.drain_behind_stream(&ctx, |_| false);
+        assert!(taken.is_empty() && news);
+        let (taken, news) = hosts.drain_behind_stream(&ctx, |_| false);
+        assert!(taken.is_empty() && !news, "an answer is news once");
+        // A side that starts waits for its own quit, and takes only what came for it.
+        quit(&hosts);
+        let (taken, _) = hosts.drain_behind_stream(&ctx, |e| matches!(e, Event::Quit { .. }));
+        assert_eq!(taken.len(), 1);
+        hosts.kept.1 = true;
+        let (events, changed, drained_any) = hosts.drain_tracked(&ctx);
+        assert!(matches!(events[..], [Event::Quit { id: of, .. }] if of == id));
+        assert!(changed && drained_any, "the stored hosts are saved now");
+        let (events, changed, drained_any) = hosts.drain_tracked(&ctx);
+        assert!(events.is_empty() && !changed && !drained_any);
     }
 
     #[test]

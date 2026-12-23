@@ -136,6 +136,9 @@ pub struct Hosts {
     identity_store: Option<IdentityStore>,
     events: Receiver<Event>,
     sender: Sender<Event>,
+    /// What the PCs answered while a stream covered the launcher, kept for its next look, and
+    /// whether the stored hosts changed meanwhile ([`Self::drain_behind_stream`]).
+    kept: (Vec<Event>, bool),
     waker: Waker,
     next_id: u64,
     pairing: Option<(u64, Arc<PooledHostClient>)>,
@@ -350,6 +353,7 @@ impl Hosts {
             identity_store: None,
             events,
             sender,
+            kept: (Vec::new(), false),
             waker,
             next_id: 1,
             pairing: None,

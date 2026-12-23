@@ -191,6 +191,27 @@ fn for_both(kind: SDL_EventType) -> bool {
     )
 }
 
+/// The PCs the Control Center can add beside the one streamed (`current`), with their games once
+/// read.
+fn add_hosts(list: &[hosts::Host], current: u64) -> Vec<ui::split_screen::AddHost> {
+    list.iter()
+        .filter(|h| h.id != current && h.paired())
+        .map(|h| ui::split_screen::AddHost {
+            id: h.id,
+            name: h.record.name.clone(),
+            games: match &h.apps {
+                Apps::Loaded(apps) => Some(
+                    apps.iter()
+                        .filter(|a| !a.is_control_action())
+                        .map(|a| (a.id, a.name.clone()))
+                        .collect(),
+                ),
+                _ => None,
+            },
+        })
+        .collect()
+}
+
 /// A fresh set of controllers for a side, with the app's mappings and that side's settings.
 fn side_pads(main: &Gamepads, settings: &config::Settings) -> Gamepads {
     let mut pads = Gamepads::default();
@@ -223,12 +244,12 @@ impl App {
             return;
         }
         let current = s.host_id;
-        // The PCs' answers arrive while the form is open: their games show as they are read.
-        let (_, changed, _) = self.hosts.drain_tracked(&self.gui.ctx);
-        if changed {
-            self.save_hosts();
-        }
-        let mut view = self.overlay.split_add.take().unwrap_or_default();
+        // The PCs' answers arrive while the form is open: their games show as they are read. What
+        // the launcher asked for before (a quit, a pairing, an invitation) still reaches it.
+        let (_, news) = self.hosts.drain_behind_stream(&self.gui.ctx, |_| false);
+        let open = self.overlay.split_add.take();
+        let stale = news || open.is_none();
+        let mut view = open.unwrap_or_default();
         // Nothing was read of the other PCs while this stream played: what the picked one runs now
         // decides whether its game starts, resumes or asks first.
         if let Some(host) = view.host
@@ -237,25 +258,9 @@ impl App {
             view.asked = Some(host);
             self.hosts.poll_one(host);
         }
-        view.hosts = self
-            .hosts
-            .list
-            .iter()
-            .filter(|h| h.id != current && h.paired())
-            .map(|h| ui::split_screen::AddHost {
-                id: h.id,
-                name: h.record.name.clone(),
-                games: match &h.apps {
-                    Apps::Loaded(apps) => Some(
-                        apps.iter()
-                            .filter(|a| !a.is_control_action())
-                            .map(|a| (a.id, a.name.clone()))
-                            .collect(),
-                    ),
-                    _ => None,
-                },
-            })
-            .collect();
+        if stale {
+            view.hosts = add_hosts(&self.hosts.list, current);
+        }
         if let Some(host) = view.host
             && matches!(self.hosts.get(host).map(|h| &h.apps), Some(Apps::NotLoaded))
         {
@@ -985,10 +990,9 @@ impl App {
     /// A start that waits for nothing any more has ended: the empty half never stays without one.
     fn split_connect_step(&mut self) {
         // The PCs' answers: a game list read again, and the end of a game quit for this start.
-        let (events, changed, _) = self.hosts.drain_tracked(&self.gui.ctx);
-        if changed {
-            self.save_hosts();
-        }
+        let (events, _) = self
+            .hosts
+            .drain_behind_stream(&self.gui.ctx, |e| matches!(e, HostEvent::Quit { .. }));
         for event in events {
             if let HostEvent::Quit { id, result } = event {
                 self.quit_answered(id, result);
