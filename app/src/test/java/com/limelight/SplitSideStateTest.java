@@ -278,6 +278,16 @@ public class SplitSideStateTest {
         assertTrue(side.split.ownsPad(NEW_PAD));
     }
 
+    @Test public void whoAsksAsTheControllersMoveNeverSeesHalfAList() throws Exception {
+        java.util.Map<String, Integer> asked = ReflectionHelpers.getField(side.split, "placed");
+        assertEquals(3, asked.size());
+        state.putString(SplitScreenService.KEY_PLACED, "[[\"keyboard_mouse\",1]]");
+        say();
+        assertEquals("the list somebody is reading stays as it was", 3, asked.size());
+        assertEquals(Integer.valueOf(0), asked.get("pad:21"));
+        assertNotSame(asked, ReflectionHelpers.getField(side.split, "placed"));
+    }
+
     private boolean controllersOn() {
         return ReflectionHelpers.getField(side.controllerHandler, "inputEnabled");
     }

@@ -28,6 +28,7 @@ import org.json.JSONException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,8 +50,12 @@ final class SplitSide implements ServiceConnection {
     private Messenger coordinator;
     private Messenger peer;
     private boolean bound;
-    /** {input key, side}: "keyboard_mouse" or "pad:<id>", as the shared rules write them. */
-    private final Map<String, Integer> placed = new HashMap<>();
+    /**
+     * {input key, side}: "keyboard_mouse" or "pad:<id>", as the shared rules write them. Never changed, only
+     * replaced: whoever asks {@link #ownsPad} on another thread sees who played before or who plays now, never half
+     * a list, in which every pad is nobody's.
+     */
+    private volatile Map<String, Integer> placed = Collections.emptyMap();
     /** The same as it came, for the next stream's start and for a coordinator made again. */
     private String placedJson;
     /** The connected pads, {id, name}, for the selector. */
@@ -359,17 +364,17 @@ final class SplitSide implements ServiceConnection {
 
     private void readPlaced(String json) {
         placedJson = json;
-        placed.clear();
-        if (json == null) return;
+        Map<String, Integer> now = new HashMap<>();
         try {
-            JSONArray list = new JSONArray(json);
+            JSONArray list = new JSONArray(json == null ? "[]" : json);
             for (int i = 0; i < list.length(); i++) {
                 JSONArray entry = list.getJSONArray(i);
-                placed.put(entry.getString(0), entry.getInt(1));
+                now.put(entry.getString(0), entry.getInt(1));
             }
         } catch (JSONException ignored) {
             // Nothing placed: each side plays what it receives.
         }
+        placed = now;
     }
 
     private int[] padsOf(int which) {
