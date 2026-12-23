@@ -41,7 +41,7 @@ On Linux without a desktop (KMS), the side that presents holds the display plane
 
 The layout's switch gives both sides their new halves at once (`App::set_split_layout`). The side that presents reconnects first, at its new size, while the other plays on fitted into its new half; then the other does.
 
-When one side ends for good, the app ends it and the other reconnects at the whole screen's size and bitrate (`Streaming::take_whole_screen`), with every controller back on it.
+When one side ends for good, the app ends it and the other reconnects at the whole screen's size and bitrate, in the window mode the settings have (`Streaming::take_whole_screen`), with every controller back on it. What each side does next, when one or both end or drop, during a start, during a reconnect or while both play, is decided in one place (`split::aftermath::after`), whose tests go through every combination. Split screen is taken down in one place too (`App::split_over`): it brings both sides' controllers back together, whichever side is left and also when none is.
 
 From the command line, `nightjar --host <pc> --app <game> --split-host <pc> --split-app <game> [--split-layout side-by-side|top-bottom] [--split-share <percent>] [--split-resolution <W>x<H>] [--split-bitrate <Kbps>]` starts split screen as a frontend would.
 
@@ -65,7 +65,7 @@ Both clients take their sizes, rectangles, bitrates, who plays where and who dri
 
 - It is offered on Windows, Linux and macOS, and on Android phones and tablets. The iPhone, iPad and Apple TV app and the LG TV app do not have it.
 - On desktop, Steam Controllers (2026) that Nightjar reads itself, outside Steam, play on the first side and are not in the selector. On Android, one over Bluetooth is left out of split screen.
-- With the Window setting Fullscreen, split screen is borderless: an exclusive mode would be picked for half a screen.
+- With the Window setting Fullscreen, split screen is borderless: an exclusive mode would be picked for half a screen. The side left alone goes back to Fullscreen.
 - Android needs activity embedding (Android 12L and later on most phones and tablets; not on Android TV); without it Split screen is not offered. The keyboard and mouse send keys to their side from either half, but a captured mouse moves only in the half that has the focus: tap that half first. USB controllers that need Nightjar's own drivers are left out of split screen on Android: their driver belongs to the app's main process.
 
 - One display refreshes at one rate. With VRR, both sides' pictures go out at their own time while their frame rates together fit under the display's top rate. Above it (two 120 fps streams on a 120 Hz display), the side that does not present reports its phase against the other side's presents, so two PCs that take phase lock land their frames on the same present; a PC that does not take phase lock can have a frame wait up to a refresh.
