@@ -1533,15 +1533,9 @@ public final class WorkSessionController implements WorkHostState.Listener {
         act("launch app", () -> state.launchApp(appId));
     }
 
-    /** Starts a program, or shows its window if it runs already. */
+    /** Starts a program of the list, or answers in the window bar if it runs already. */
     public void openApp(long appId) {
-        for (WorkHostState.App app : state.apps()) {
-            if (app.appId == appId && "running".equals(app.state)) {
-                showOrStartAgain(appId);
-                return;
-            }
-        }
-        launchApp(appId);
+        act("launch app", () -> showOrStartAgain(appId, true));
     }
 
     public void closeAppWindow(long appId) {
@@ -4005,7 +3999,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
                     if (context != null && WorkFreeformLauncher.launch(context, app.appId, null)) {
                         return;
                     }
-                    if ("running".equals(app.state)) showOrStartAgain(app.appId);
+                    if ("running".equals(app.state)) showOrStartAgain(app.appId, false);
                     else state.launchApp(app.appId);
                 }
 
@@ -4072,8 +4066,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
         if (bridge.isConnected() && !released) bridge.findNewWindow();
     }
 
-    /** The list may be old: a program that says "running" can be closed by now. */
-    private void showOrStartAgain(long appId) {
+    /** The list may be old: a program that says "running" can be closed by now, and the other way round. */
+    private void showOrStartAgain(long appId, boolean elsewhere) {
         state.readApps(apps -> {
             if (apps == null) {
                 state.refreshApps();
@@ -4086,13 +4080,14 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 return;
             }
             boolean open = found.presentation != null;
+            WorkWindowSwitcher switcher = host.windowSwitcher();
+            if (elsewhere && switcher != null) switcher.answer(appId, open);
             if (open && windowSearch.chosen(apps, appId, nowMs())) {
                 findNewWindow();
                 return;
             }
             if (!open) onAppLaunched(appId);
-            WorkWindowSwitcher switcher = host.windowSwitcher();
-            if (switcher != null) switcher.explain(appId, open);
+            if (!elsewhere && switcher != null) switcher.explain(appId, open);
         });
     }
 

@@ -680,7 +680,52 @@ public class WorkSessionControllerMediaTest {
 
     /** The PC refuses to start a program a second time, which read like a failure of Work. */
     @Test
-    public void launchInTheListShowsAProgramThatRunsAlready() {
+    public void launchInTheListAnswersForAProgramThatRunsAlready() {
+        try (ActivityController<WorkSurfaceHostTest.TestScreen> screen =
+                     Robolectric.buildActivity(WorkSurfaceHostTest.TestScreen.class).setup()) {
+            Fixture fixture = createController();
+            attach(fixture);
+            WorkWindowSwitcher switcher = new WorkWindowSwitcher(screen.get(), fixture.controller.state());
+            fixture.host.switcher = switcher;
+            WorkSubViews views = new WorkSubViews(screen.get(), fixture.controller.state());
+            views.setAppOpener(fixture.controller::openApp);
+            views.selectTab(WorkSubViews.TAB_APPLICATIONS);
+            String open = apps("running", ",\"presentation\":1");
+            transport.reply("pc", "workstation.apps", open);
+            fixture.controller.refreshApps();
+
+            // One window, and it is on the screen. The bar was hidden.
+            bridge.openWindows = 1;
+            switcher.setWindows(1, 1);
+            fixture.controller.onWorkStateChanged(fixture.controller.state());
+            bridge.controlOps.clear();
+            assertFalse(switcher.isOpen());
+            assertTrue(buttonWith(views.appsList(), "Launch").performClick());
+            assertEquals("list", lastOperation());
+            assertEquals(View.VISIBLE, switcher.getVisibility());
+            assertTrue(textsOf(switcher).contains("App 101 is already open."));
+
+            // Behind another one, the bar leads to it.
+            switcher.hide();
+            bridge.openWindows = 2;
+            switcher.setWindows(1, 2);
+            assertTrue(buttonWith(views.appsList(), "Launch").performClick());
+            assertEquals("list", lastOperation());
+            assertEquals(View.VISIBLE, switcher.getVisibility());
+            assertTrue(textsOf(switcher).contains("App 101 is already open. “Show the next one” leads to it."));
+
+            switcher.hide();
+            transport.reply("pc", "workstation.apps", apps("running", ""));
+            assertTrue(buttonWith(views.appsList(), "Launch").performClick());
+            assertEquals(View.VISIBLE, switcher.getVisibility());
+            assertTrue(textsOf(switcher).contains("App 101 has no window yet."));
+            views.dispose();
+        }
+    }
+
+    /** Work opens its first program itself, so the list of the visit before may say "closed". */
+    @Test
+    public void launchInTheListAsksThePcFirst() {
         try (ActivityController<WorkSurfaceHostTest.TestScreen> screen =
                      Robolectric.buildActivity(WorkSurfaceHostTest.TestScreen.class).setup()) {
             Fixture fixture = createController();
@@ -688,16 +733,13 @@ public class WorkSessionControllerMediaTest {
             WorkSubViews views = new WorkSubViews(screen.get(), fixture.controller.state());
             views.setAppOpener(fixture.controller::openApp);
             views.selectTab(WorkSubViews.TAB_APPLICATIONS);
-            transport.reply("pc", "workstation.apps", apps("running", ",\"presentation\":1"));
-            fixture.controller.refreshApps();
-            bridge.controlOps.clear();
-
-            assertTrue(buttonWith(views.appsList(), "Launch").performClick());
-            assertEquals("list", lastOperation());
-            assertEquals(Collections.singletonList("{\"op\":\"find_window\"}"), bridge.controlOps);
-
             transport.reply("pc", "workstation.apps", apps("closed", ""));
             fixture.controller.refreshApps();
+            transport.reply("pc", "workstation.apps", apps("running", ",\"presentation\":1"));
+            assertTrue(buttonWith(views.appsList(), "Launch").performClick());
+            assertEquals("list", lastOperation());
+
+            transport.reply("pc", "workstation.apps", apps("closed", ""));
             assertTrue(buttonWith(views.appsList(), "Launch").performClick());
             assertEquals("launch", lastOperation());
             views.dispose();

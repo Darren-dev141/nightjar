@@ -1021,7 +1021,7 @@ public final class WorkSubViews extends LinearLayout {
                 if (WorkFreeformLauncher.isSupported(context)) {
                     WorkStyle.sheetAction(sheet, context.getString(R.string.ws_apps_open_in_window), false, () -> {
                         if (!WorkFreeformLauncher.launch(context, app.appId, null)) {
-                            state.launchApp(app.appId);
+                            appOpener.accept(app.appId);
                         }
                     });
                 }

@@ -49,6 +49,8 @@ public final class WorkWindowSwitcher extends LinearLayout {
     /** The running program that was tapped and didn't come to the front, and why. */
     @Nullable private Long explained;
     private boolean explainedOpen;
+    /** It was tapped elsewhere on the page, where nothing else answers. */
+    private boolean explainedElsewhere;
 
     public WorkWindowSwitcher(@NonNull Context context, @NonNull WorkHostState state) {
         super(context);
@@ -87,7 +89,16 @@ public final class WorkWindowSwitcher extends LinearLayout {
     void explain(long appId, boolean open) {
         explained = appId;
         explainedOpen = open;
+        explainedElsewhere = false;
         render();
+    }
+
+    /** The same for a tap outside this bar, which is hidden until somebody opens it. */
+    void answer(long appId, boolean open) {
+        explain(appId, open);
+        explainedElsewhere = true;
+        show();
+        post(() -> requestRectangleOnScreen(new Rect(0, 0, getWidth(), getHeight())));
     }
 
     private boolean explanationHolds() {
@@ -95,7 +106,7 @@ public final class WorkWindowSwitcher extends LinearLayout {
         for (WorkHostState.App app : state.apps()) {
             if (app.appId != explained || !"running".equals(app.state)) continue;
             // A single open window is the one on the screen.
-            return explainedOpen ? openWindows > 1 : app.presentation == null;
+            return explainedOpen ? openWindows > 1 || explainedElsewhere : app.presentation == null;
         }
         return false;
     }
@@ -186,8 +197,9 @@ public final class WorkWindowSwitcher extends LinearLayout {
             emptyView.setText(context.getString(R.string.ws_switcher_empty));
             emptyView.setVisibility(View.VISIBLE);
         } else if (explanationHolds()) {
-            emptyView.setText(context.getString(explainedOpen ? R.string.ws_switcher_already_open
-                    : R.string.ws_switcher_no_window_yet, explained));
+            emptyView.setText(context.getString(!explainedOpen ? R.string.ws_switcher_no_window_yet
+                    : openWindows > 1 ? R.string.ws_switcher_already_open
+                    : R.string.ws_switcher_is_open, explained));
             emptyView.setVisibility(View.VISIBLE);
         } else {
             emptyView.setVisibility(View.GONE);

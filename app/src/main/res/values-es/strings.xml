@@ -982,6 +982,7 @@
     <string name="ws_switcher_next_window">Ventana %1$d de %2$d, mostrar la siguiente</string>
     <string name="ws_switcher_no_window_yet">La app %1$d aún no tiene ventana.</string>
     <string name="ws_switcher_already_open">La app %1$d ya está abierta. «Mostrar la siguiente» lleva a ella.</string>
+    <string name="ws_switcher_is_open">La app %1$d ya está abierta.</string>
     <string name="ws_perf_image_quality">Calidad de imagen</string>
     <string name="ws_quality_text_full_chroma">Texto / croma completo</string>
     <string name="ws_quality_drawing_3d">Dibujo / 3D</string>

@@ -980,6 +980,7 @@
     <string name="ws_switcher_next_window">Cửa sổ %1$d/%2$d, hiện cửa sổ tiếp theo</string>
     <string name="ws_switcher_no_window_yet">Ứng dụng %1$d chưa có cửa sổ.</string>
     <string name="ws_switcher_already_open">Ứng dụng %1$d đã mở. “Hiện cửa sổ tiếp theo” sẽ đưa bạn đến đó.</string>
+    <string name="ws_switcher_is_open">Ứng dụng %1$d đã mở.</string>
     <string name="ws_perf_image_quality">Chất lượng hình ảnh</string>
     <string name="ws_quality_text_full_chroma">Văn bản / màu đầy đủ</string>
     <string name="ws_quality_drawing_3d">Vẽ / 3D</string>
