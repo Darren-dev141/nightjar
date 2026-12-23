@@ -162,4 +162,5 @@
     <string name="frame_generation_on">До %1$d fps с Lossless Scaling</string>
     <string name="frame_generation_next_start">Применится при следующем запуске игры</string>
     <string name="frame_generation_failed">Lossless Scaling не работает на ПК, поэтому кадры не создаются.</string>
+    <string name="frame_generation_replaces">В настройках указано, что игра сама создаёт кадры. Если включить этот параметр, он заменит эту настройку до его отключения.</string>
 </resources>

@@ -162,4 +162,5 @@
     <string name="frame_generation_on">通过 Lossless Scaling 最高 %1$d fps</string>
     <string name="frame_generation_next_start">下次启动游戏时生效</string>
     <string name="frame_generation_failed">电脑上的 Lossless Scaling 没有运行，因此不会生成帧。</string>
+    <string name="frame_generation_replaces">此游戏已设置为自行生成帧。开启此项会替换该设置，直到再次关闭。</string>
 </resources>

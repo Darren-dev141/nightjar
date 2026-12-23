@@ -35,13 +35,15 @@ impl FrameGenerationHost for HostClient {
 
 /// What the menu shows. `note` names the `frame_generation_<note>` string, which takes
 /// `target_fps`; a base rate of 0 is `half` of that. `message` is the PC's own word on a start
-/// that failed.
+/// that failed. With `replaces`, `frame_generation_replaces` stands beside the switch.
 #[derive(Serialize)]
 struct Shown {
     shown: bool,
     on: bool,
     can_change: bool,
     note: &'static str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    replaces: bool,
     target_fps: u32,
     half: String,
     base_fps: u32,
@@ -56,6 +58,7 @@ fn shown(status: FrameGenerationStatus) -> Shown {
         on: menu::is_on(&status),
         can_change: status.can_change,
         note: menu::note(&status).key,
+        replaces: menu::replaces(&status),
         target_fps: status.target_fps,
         half: menu::half(&status),
         base_fps: status.base_fps.unwrap_or(0),
@@ -84,6 +87,7 @@ pub fn execute(host: &dyn FrameGenerationHost, op: &str, argument: &str) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nightjar_core::http::native_api::frame_generation::FrameGenerationState;
     use serde_json::json;
     use std::sync::Mutex;
 
@@ -126,6 +130,11 @@ mod tests {
                 "bases": [0, 30, 40, 45, 48, 50, 60, 72, 80, 90, 100, 120],
             })
         );
+        // Before the game's own frames are replaced, the menu says so.
+        let mut own: FrameGenerationStatus = serde_json::from_str(SNAPSHOT).unwrap();
+        own.state = FrameGenerationState::Off;
+        own.replaces_game_frames = true;
+        assert_eq!(serde_json::to_value(shown(own)).unwrap()["replaces"], true);
         let set = |argument: &str| parse(execute(&fake, "session.frame_generation.set", argument));
         assert_eq!(set(r#"{"enabled":true}"#)["ok"]["base_fps"], 0);
         assert_eq!(

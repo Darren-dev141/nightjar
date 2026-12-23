@@ -162,4 +162,5 @@
     <string name="frame_generation_on">Hasta %1$d fps con Lossless Scaling</string>
     <string name="frame_generation_next_start">Se aplicará la próxima vez que se inicie el juego</string>
     <string name="frame_generation_failed">Lossless Scaling no está en marcha en el PC, así que no se generan fotogramas.</string>
+    <string name="frame_generation_replaces">El juego está configurado para generar sus propios fotogramas. Si activas esta opción, se sustituye ese ajuste hasta que la desactives.</string>
 </resources>

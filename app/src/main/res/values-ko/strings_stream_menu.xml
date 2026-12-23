@@ -162,4 +162,5 @@
     <string name="frame_generation_on">Lossless Scaling으로 최대 %1$d fps</string>
     <string name="frame_generation_next_start">다음에 게임을 시작할 때 적용됩니다</string>
     <string name="frame_generation_failed">PC에서 Lossless Scaling이 실행되고 있지 않아 프레임 생성이 꺼져 있습니다.</string>
+    <string name="frame_generation_replaces">게임이 직접 프레임을 생성하도록 설정되어 있습니다. 이 기능을 켜면 다시 끌 때까지 그 설정을 대체합니다.</string>
 </resources>

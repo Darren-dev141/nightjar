@@ -190,6 +190,20 @@ public class StreamMenuFrameGenerationTest {
     }
 
     @Test
+    public void replacingTheGamesOwnFramesIsSaidBeforeItHappens() {
+        String replaces = context.getString(R.string.frame_generation_replaces);
+        read(OFF);
+        assertFalse(section.rowsKey(), section.rowsKey().contains(replaces));
+        read(status(false, true, "off", 0, "[]", ",\"replaces\":true"));
+        assertEquals("said while the switch is off", replaces + "|", section.rowsKey());
+        transport.reply("pc", "session.frame_generation.set", ON);
+        section.toggle();
+        assertFalse(section.rowsKey(), section.rowsKey().contains(replaces));
+        read(status(false, true, "failed", 60, "[]", ",\"message\":\"It closed again.\",\"replaces\":true"));
+        assertTrue(section.rowsKey(), section.rowsKey().contains("It closed again.\n" + replaces));
+    }
+
+    @Test
     public void withoutPermissionItSaysWhatToAllowAndSendsNothing() {
         read(status(true, false, "on", 60, BASES, ""));
         section.toggle();

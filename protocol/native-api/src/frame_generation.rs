@@ -42,6 +42,10 @@ pub struct FrameGenerationStatus {
     /// Whether the PC can hold the game at a base frame rate at all.
     #[serde(default)]
     pub holds_base: bool,
+    /// The game is set on the PC to generate its own frames. Switching on replaces that until it
+    /// is switched off again, which a client says beforehand.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replaces_game_frames: bool,
     /// Whether the caller may change it.
     #[serde(default)]
     pub can_change: bool,
@@ -75,6 +79,10 @@ mod tests {
         assert!(status.enabled && status.holds_base && status.can_change);
         assert_eq!((status.base_fps, status.target_fps), (Some(60), 165));
         assert_eq!(status.message, None);
+        assert!(!status.replaces_game_frames);
+        let own = r#"{"state":"off","enabled":false,"replaces_game_frames":true}"#;
+        let own: FrameGenerationStatus = serde_json::from_str(own).unwrap();
+        assert!(own.replaces_game_frames);
 
         let later: FrameGenerationStatus =
             serde_json::from_str(r#"{"state":"paused","enabled":true,"provider":"other"}"#)

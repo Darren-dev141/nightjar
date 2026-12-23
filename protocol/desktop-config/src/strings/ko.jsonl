@@ -3268,3 +3268,4 @@
 ["Up to {} fps with Lossless Scaling", "Lossless Scaling으로 최대 {} fps"]
 ["Applies the next time the game starts", "다음에 게임을 시작할 때 적용됩니다"]
 ["Lossless Scaling isn’t running on the PC, so generated frames are off.", "PC에서 Lossless Scaling이 실행되고 있지 않아 프레임 생성이 꺼져 있습니다."]
+["The game is set to generate its own frames. Turning this on replaces that until you turn it off again.", "게임이 직접 프레임을 생성하도록 설정되어 있습니다. 이 기능을 켜면 다시 끌 때까지 그 설정을 대체합니다."]

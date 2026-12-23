@@ -3268,3 +3268,4 @@
 ["Up to {} fps with Lossless Scaling", "До {} fps з Lossless Scaling"]
 ["Applies the next time the game starts", "Застосується під час наступного запуску гри"]
 ["Lossless Scaling isn’t running on the PC, so generated frames are off.", "Lossless Scaling не працює на ПК, тому кадри не генеруються."]
+["The game is set to generate its own frames. Turning this on replaces that until you turn it off again.", "У налаштуваннях указано, що гра сама генерує кадри. Якщо ввімкнути цей параметр, він замінить це налаштування до його вимкнення."]

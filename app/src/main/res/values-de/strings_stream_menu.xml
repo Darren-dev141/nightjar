@@ -165,4 +165,5 @@
     <string name="frame_generation_on">Bis zu %1$d FPS mit Lossless Scaling</string>
     <string name="frame_generation_next_start">Gilt ab dem nächsten Start des Spiels</string>
     <string name="frame_generation_failed">Lossless Scaling läuft auf dem PC nicht. Es werden keine Bilder erzeugt.</string>
+    <string name="frame_generation_replaces">Das Spiel soll laut Einstellung eigene Bilder erzeugen. Schaltest du dies ein, wird das ersetzt, bis du es wieder ausschaltest.</string>
 </resources>

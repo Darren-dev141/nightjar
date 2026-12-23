@@ -23,6 +23,8 @@ public final class NativeFrameGeneration {
     public final boolean canChange;
     /** The key of the line that says how it stands: the {@code frame_generation_<note>} string. */
     public final String note;
+    /** Turning it on would replace the game's own generated frames, which the menu says beforehand. */
+    public final boolean replaces;
     /** The frame rate frames are generated up to. */
     public final int targetFps;
     /** Half of it, as text: it may end in .5. */
@@ -38,6 +40,7 @@ public final class NativeFrameGeneration {
         on = json.optBoolean("on");
         canChange = json.optBoolean("can_change");
         note = json.optString("note");
+        replaces = json.optBoolean("replaces");
         targetFps = json.optInt("target_fps", 0);
         half = json.optString("half");
         baseFps = json.optInt("base_fps", HALF);

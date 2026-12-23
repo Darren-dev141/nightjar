@@ -14,6 +14,7 @@ import com.limelight.ui.StreamMenu.Item;
 import com.limelight.ui.StreamMenu.Options;
 import com.limelight.ui.StreamMenu.Section;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
 
@@ -95,14 +96,17 @@ public final class StreamMenuFrameGeneration {
     }
 
     private String note() {
+        List<String> lines = new ArrayList<>();
         if (state.failed()) {
-            String failed = context.getString(R.string.frame_generation_failed);
-            return state.message == null ? failed : failed + "\n" + state.message;
+            lines.add(context.getString(R.string.frame_generation_failed));
+            if (state.message != null) lines.add(state.message);
+        } else {
+            if (state.on) lines.add(how());
+            if (!state.canChange) lines.add(context.getString(R.string.frame_generation_not_allowed));
         }
-        String how = state.on ? how() : "";
-        if (state.canChange) return how;
-        String may = context.getString(R.string.frame_generation_not_allowed);
-        return how.isEmpty() ? may : how + "\n" + may;
+        if (state.replaces) lines.add(context.getString(R.string.frame_generation_replaces));
+        lines.removeIf(String::isEmpty);
+        return String.join("\n", lines);
     }
 
     private String how() {

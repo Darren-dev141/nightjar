@@ -38,8 +38,14 @@ const FAILED: Words = w(
     "Lossless Scaling isn’t running on the PC, so generated frames are off.",
 );
 
+/// Beside the switch before it is turned on, where [`replaces`] says so.
+pub const REPLACES: Words = w(
+    "replaces",
+    "The game is set to generate its own frames. Turning this on replaces that until you turn it off again.",
+);
+
 /// Every text, for the clients' tests.
-pub const WORDS: [Words; 10] = [
+pub const WORDS: [Words; 11] = [
     TITLE,
     BASE,
     HALF,
@@ -50,6 +56,7 @@ pub const WORDS: [Words; 10] = [
     ON,
     NEXT_START,
     FAILED,
+    REPLACES,
 ];
 
 /// The base rates games are locked to or people choose, slowest first.
@@ -75,6 +82,12 @@ pub fn note(status: &Status) -> Words {
         State::Failed => FAILED,
         State::Off | State::Unavailable | State::Unknown => OFF,
     }
+}
+
+/// Whether turning the switch on would replace the game's own generated frames: [`REPLACES`] says
+/// it before that happens, to whoever could do it.
+pub fn replaces(status: &Status) -> bool {
+    status.replaces_game_frames && status.can_change && !is_on(status)
 }
 
 /// The base rates to choose from, `None` for half the target, and empty where there is nothing to
@@ -122,6 +135,7 @@ mod tests {
             base_fps,
             target_fps,
             holds_base: true,
+            replaces_game_frames: false,
             can_change: true,
             message: None,
             app: "Game".into(),
@@ -147,6 +161,24 @@ mod tests {
             note(&status(State::NextStart, 120, None)).en,
             "Applies the next time the game starts"
         );
+    }
+
+    #[test]
+    fn replacing_the_games_own_frames_is_said_before_it_happens_and_only_then() {
+        for (state, said) in [
+            (State::Off, true),
+            (State::Failed, true),
+            (State::Starting, false),
+            (State::On, false),
+            (State::NextStart, false),
+        ] {
+            let mut status = status(state, 120, None);
+            assert!(!replaces(&status), "{state:?}");
+            status.replaces_game_frames = true;
+            assert_eq!(replaces(&status), said, "{state:?}");
+            status.can_change = false;
+            assert!(!replaces(&status), "{state:?}");
+        }
     }
 
     #[test]

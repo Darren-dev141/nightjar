@@ -3268,3 +3268,4 @@
 ["Up to {} fps with Lossless Scaling", "Até {} fps com o Lossless Scaling"]
 ["Applies the next time the game starts", "Vale na próxima vez que o jogo iniciar"]
 ["Lossless Scaling isn’t running on the PC, so generated frames are off.", "O Lossless Scaling não está em execução no PC, então nenhum quadro é gerado."]
+["The game is set to generate its own frames. Turning this on replaces that until you turn it off again.", "O jogo está configurado para gerar os próprios quadros. Ativar esta opção substitui essa configuração até que ela seja desativada."]

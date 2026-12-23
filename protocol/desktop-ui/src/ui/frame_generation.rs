@@ -169,6 +169,9 @@ impl Control {
             } else {
                 menu_style::note(ui, &note);
             }
+            if rules::replaces(status) {
+                menu_style::note(ui, &say(rules::REPLACES, status));
+            }
             if let Some(base) = base_rates(ui, status, free) {
                 picked = Some(Request {
                     enabled: true,
@@ -254,6 +257,10 @@ fn say(words: Words, status: &Status) -> String {
         "starting" => tr("Lossless Scaling starts on the PC…").to_owned(),
         "on" => trf("Up to {} fps with Lossless Scaling", &[&status.target_fps]),
         "next_start" => tr("Applies the next time the game starts").to_owned(),
+        "replaces" => tr(
+            "The game is set to generate its own frames. Turning this on replaces that until you turn it off again.",
+        )
+        .to_owned(),
         _ => {
             tr("Lossless Scaling isn’t running on the PC, so generated frames are off.").to_owned()
         }
@@ -273,6 +280,7 @@ mod tests {
             base_fps: Some(60),
             target_fps: 120,
             holds_base: true,
+            replaces_game_frames: false,
             can_change: true,
             message: (state == State::Failed).then(|| "It closed again.".into()),
             app: "Game".into(),

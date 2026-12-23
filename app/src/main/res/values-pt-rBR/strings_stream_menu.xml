@@ -162,4 +162,5 @@
     <string name="frame_generation_on">Até %1$d fps com o Lossless Scaling</string>
     <string name="frame_generation_next_start">Vale na próxima vez que o jogo iniciar</string>
     <string name="frame_generation_failed">O Lossless Scaling não está em execução no PC, então nenhum quadro é gerado.</string>
+    <string name="frame_generation_replaces">O jogo está configurado para gerar os próprios quadros. Ativar esta opção substitui essa configuração até que ela seja desativada.</string>
 </resources>
