@@ -120,7 +120,8 @@ pub const fn classify_termination(code: i32) -> TerminationTextKey {
         VULKAN_RENDERER_FAILED => TerminationTextKey::VulkanRenderer,
         CLIENT_ERROR_DECODER => TerminationTextKey::Decoder,
         HOST_GONE => TerminationTextKey::HostGone,
-        DISCONNECTED => TerminationTextKey::Disconnected,
+        // The reconnect that follows a session switch gave up: the PC is simply not there any more.
+        DISCONNECTED | crate::recovery::SESSION_SWITCH => TerminationTextKey::Disconnected,
         other => TerminationTextKey::Unexpected(other),
     }
 }
@@ -405,6 +406,27 @@ mod tests {
         assert_eq!(
             classify_startup_failure(false, Some("Video Game"), false, 503),
             StartupFailureKind::HostError(503)
+        );
+    }
+
+    #[test]
+    fn a_session_switch_has_a_code_of_its_own_and_reads_as_a_lost_connection() {
+        use crate::recovery::SESSION_SWITCH;
+        for taken in [
+            CLIENT_ERROR_DECODER,
+            HOST_GONE,
+            PACKED_444_REFUSED,
+            UNUSABLE_ANSWER,
+        ] {
+            assert_ne!(SESSION_SWITCH, taken);
+        }
+        assert_eq!(
+            classify_termination(SESSION_SWITCH),
+            TerminationTextKey::Disconnected
+        );
+        assert_eq!(
+            classify_termination(UNUSABLE_ANSWER),
+            TerminationTextKey::Unexpected(UNUSABLE_ANSWER)
         );
     }
 

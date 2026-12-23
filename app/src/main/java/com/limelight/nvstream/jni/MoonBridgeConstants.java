@@ -85,6 +85,9 @@ public interface MoonBridgeConstants {
     // The engine's start code (nightjar-core error::UNUSABLE_ANSWER), never sent by a PC: the PC answered the handshake
     // with something the engine cannot use
     int CLIENT_ERROR_UNUSABLE_ANSWER = -110;
+    // The engine's code (nightjar-policy recovery::SESSION_SWITCH) for a PC that said its host restarts for a
+    // Windows session switch: the stream reconnects and may start its game again
+    int CLIENT_ERROR_SESSION_SWITCH = -111;
 
     int ML_PORT_FLAG_ALL = 0xFFFFFFFF;
     int ML_PORT_FLAG_TCP_47984 = 0x0001;

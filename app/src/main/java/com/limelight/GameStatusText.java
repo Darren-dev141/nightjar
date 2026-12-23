@@ -151,6 +151,7 @@ final class GameStatusText {
             case MoonBridge.CLIENT_ERROR_ENGINE_UNAVAILABLE: return code + " (the streaming engine could not start this stream)";
             case MoonBridge.CLIENT_ERROR_UNUSABLE_ANSWER: return code + " (the PC's answer could not be used)";
             case MoonBridge.CLIENT_ERROR_DECODER: return code + " (video decoder failed on this device)";
+            case MoonBridge.CLIENT_ERROR_SESSION_SWITCH: return code + " (the PC switched to another Windows session)";
             // This device's own code for a connection that ended without any reason from the PC.
             case -1: return code + " (connection lost, no reason from the PC)";
             default: return code + " (reported by the PC)";

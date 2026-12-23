@@ -223,8 +223,9 @@ pub fn can_remember_resume(
 
 /// The host restarts because Windows switched or ended its console session (`rlSessionSwitch`,
 /// host reason 0x80030124): the stream reconnects once the new host answers, and may start its
-/// game again ([`relaunches_after`]).
-pub const SESSION_SWITCH: i32 = -110;
+/// game again ([`relaunches_after`]). Java's `CLIENT_ERROR_SESSION_SWITCH`; the codes before it
+/// are taken, -110 by [`crate::connect_text::UNUSABLE_ANSWER`].
+pub const SESSION_SWITCH: i32 = -111;
 
 /// Native media timeouts, transport errors and a host restarting for a Windows session switch.
 /// Graceful (0), protected content (-103), conversion (-104) and unrecognized host errors never
@@ -636,13 +637,19 @@ mod session_switch_tests {
     fn a_session_switch_reconnects_and_may_start_the_game_again() {
         assert!(transient_termination(SESSION_SWITCH));
         assert!(recovers_termination(SESSION_SWITCH, true));
-        assert!(!recovers_termination(SESSION_SWITCH, false), "no video: a failed start");
+        assert!(
+            !recovers_termination(SESSION_SWITCH, false),
+            "no video: a failed start"
+        );
         assert!(relaunches_after(SESSION_SWITCH));
         // Every other ending only resumes: a recovery never starts a game the player left.
         for code in [0, -1, -100, -101, -102, -103, -104, -108, 10054] {
             assert!(!relaunches_after(code), "{code}");
         }
-        assert!(!transport_termination(SESSION_SWITCH), "the host said why: not a lost connection");
+        assert!(
+            !transport_termination(SESSION_SWITCH),
+            "the host said why: not a lost connection"
+        );
     }
 }
 

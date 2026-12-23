@@ -11,6 +11,7 @@ import android.app.Application;
 import com.limelight.GameRecoveryTestSupport.GaveUpBridge;
 import com.limelight.GameRecoveryTestSupport.RecoveryBridge;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.nvstream.jni.NightjarPolicyJni;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -91,6 +92,21 @@ public class GameTerminationFlowTest {
         try {
             assertEquals(game.getString(R.string.lost_connection),
                     GameTerminationFlow.terminationMessage(game, MoonBridge.CLIENT_ERROR_HOST_GONE));
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    /** The PC moved to another Windows session and the reconnect gave up: a lost connection, no error of the PC's. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aSessionSwitchThatNeverCameBackSaysLostConnection() {
+        Game game = establishedGame();
+        try {
+            assertTrue("the shared rules mean the same code",
+                    NightjarPolicyJni.recoveryRelaunchesAfter(MoonBridge.CLIENT_ERROR_SESSION_SWITCH));
+            assertEquals(game.getString(R.string.lost_connection),
+                    GameTerminationFlow.terminationMessage(game, MoonBridge.CLIENT_ERROR_SESSION_SWITCH));
         } finally {
             cleanupRecovery(game);
         }

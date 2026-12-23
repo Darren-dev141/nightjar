@@ -738,6 +738,8 @@ public class GameRecoveryTest {
         assertTrue(Game.terminationDescription(-1).startsWith("-1 ("));
         assertTrue(Game.terminationDescription(0x80030042).contains("reported by the PC"));
         assertTrue(Game.terminationDescription(MoonBridge.CLIENT_ERROR_VULKAN_RENDERER).contains("Vulkan"));
+        assertEquals("-111 (the PC switched to another Windows session)",
+                Game.terminationDescription(MoonBridge.CLIENT_ERROR_SESSION_SWITCH));
     }
 
     @Test
