@@ -6,7 +6,8 @@ package com.limelight.ui;
  * key on the stream, so a game field that takes the focus by itself leaves it closed; a keyboard
  * the user closed stays closed for that field; and while it is open the stream moves up so the
  * point last pressed stays above it, without resizing the video surface. A tap on a field that has
- * the focus already counts too, although the host has nothing new to say about it.
+ * the focus already counts too, although the host has nothing new to say about it. When it only
+ * says where that field is by now, as while its window is dragged, nothing but a tap on it counts.
  *
  * A host from TextInputVersion 2 names the focused element with an id that stays the same while the
  * element lives, so a keyboard closed on one field stays closed for that field, also when the focus
@@ -51,6 +52,12 @@ public final class HostKeyboard {
     // 0, counting down on each raise and update, each one another field.
     private long field;
     private long anonymous;
+    // The last raise or update was for the field that had the focus already.
+    private boolean again;
+    // Where the last tap was on the PC's picture, as fractions of it, or NaN when it had no point.
+    private boolean tap;
+    private float tapX, tapY;
+    private long tapAt;
     // The field whose keyboard the user closed, or 0.
     private long dismissed;
     private boolean focused;
@@ -130,8 +137,10 @@ public final class HostKeyboard {
      */
     public void onFocus(int element, float fieldTopFraction, float fieldBottomFraction, long now) {
         long previous = field;
+        boolean hadFocus = focused;
         field = element != 0 ? element & 0xFFFFFFFFL : --anonymous;
         focused = true;
+        again = hadFocus && field == previous;
         if (Float.isFinite(fieldBottomFraction)) {
             fieldBottom = fieldBottomFraction;
             fieldTop = Float.isFinite(fieldTopFraction) && fieldTopFraction <= fieldBottomFraction
@@ -162,13 +171,36 @@ public final class HostKeyboard {
     }
 
     /**
-     * The focused field if a tap at these fractions of the PC's picture is on it and may still open
-     * its keyboard {@link #SETTLED_MS} later ({@link #isFocused}), else 0.
+     * The user's own tap at these fractions of the PC's picture, or NaN when it clicked wherever the
+     * PC's pointer is. Returns the focused field if the tap is on it and may still open its keyboard
+     * {@link #SETTLED_MS} later ({@link #isFocused}), else 0.
      */
-    public long tapped(float x, float y) {
-        if (!focused || visible || dismissed == field || right <= 0) return 0;
+    public long tapped(float x, float y, long now) {
+        tap = true;
+        tapX = x;
+        tapY = y;
+        tapAt = now;
+        return focused && !visible && dismissed != field && right > 0 && isOnField(x, y) ? field : 0;
+    }
+
+    private boolean isOnField(float x, float y) {
         float unitX = x * FIELD_RECT_SCALE, unitY = y * FIELD_RECT_SCALE;
-        return unitX >= left && unitX <= right && unitY >= top && unitY <= bottom ? field : 0;
+        return unitX >= left && unitX <= right && unitY >= top && unitY <= bottom;
+    }
+
+    /** Another press began, or this one was no tap. */
+    public void forgetTap() {
+        tap = false;
+    }
+
+    /**
+     * Whether the last raise or update only told where the focused field is by now, and no tap was
+     * on it there: its window is being dragged, or its page scrolled.
+     */
+    public boolean onlyMoved(long now) {
+        if (!again || right <= 0) return false;
+        boolean tappedNow = tap && now - tapAt >= 0 && now - tapAt <= INPUT_WINDOW_MS;
+        return !tappedNow || !Float.isNaN(tapX) && !isOnField(tapX, tapY);
     }
 
     /** Whether the field of {@link #tapped} still has the focus. */
@@ -280,6 +312,8 @@ public final class HostKeyboard {
     /** A new connection: no field, no input, no target. Whether the keyboard shows is kept. */
     public void reset() {
         input = false;
+        tap = false;
+        again = false;
         pressY = Float.NaN;
         fieldTop = Float.NaN;
         fieldBottom = Float.NaN;

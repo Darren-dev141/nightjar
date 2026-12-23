@@ -128,8 +128,8 @@ final class GameHostTextInput {
     // The host's text field notice, on the UI thread: a raise or an update (the focus moved to
     // another field) types the keyboard for the field, and opens it right after the user's own
     // tap, click or key on the stream unless they closed it for this field (the host's element id,
-    // 0 from a host that sends none); a lower hides only a keyboard the host opened. The keyboard
-    // the user opened stays open.
+    // 0 from a host that sends none); a field that only moved needs a tap on it. A lower hides only
+    // a keyboard the host opened. The keyboard the user opened stays open.
     void onHostTextField(int kind, int inputType, int flags, int element,
                          int left, int top, int right, int bottom) {
         if (game.isFinishing() || game.streamView == null) return;
@@ -165,6 +165,10 @@ final class GameHostTextInput {
         game.streamView.setHostTextField(focusedField);
         if (visible) {
             updateKeyboardPan();
+            return;
+        }
+        if (hostKeyboard.onlyMoved(SystemClock.uptimeMillis())) {
+            LimeLog.info("Keyboard stays closed: the field only moved");
             return;
         }
         openForField();
@@ -252,7 +256,11 @@ final class GameHostTextInput {
                         ViewConfiguration.get(game).getScaledTouchSlop();
         mayTap = false;
         int width = game.streamView.getWidth(), height = game.streamView.getHeight();
-        if (!tap || width <= 0 || height <= 0 || !pointsAtPicture(event)) return;
+        if (!tap || width <= 0 || height <= 0) return;
+        if (!pointsAtPicture(event)) {
+            hostKeyboard.tapped(Float.NaN, Float.NaN, SystemClock.uptimeMillis());
+            return;
+        }
         float x = event.getX() + GameNativeTouchSender.getStreamViewOffsetX(game, view);
         float y = event.getY() + GameNativeTouchSender.getStreamViewOffsetY(game, view);
         if (game.desktopGestures != null && game.desktopGestures.viewport().isTransformed()) {
@@ -260,13 +268,14 @@ final class GameHostTextInput {
             x = (x - vp.x()) / vp.scale();
             y = (y - vp.y()) / vp.scale();
         }
-        tappedField = hostKeyboard.tapped(x / width, y / height);
+        tappedField = hostKeyboard.tapped(x / width, y / height, SystemClock.uptimeMillis());
         if (tappedField != 0) game.keyboardPanHandler.postDelayed(openTapped, HostKeyboard.SETTLED_MS);
     }
 
     private void forgetTap() {
         mayTap = false;
         tappedField = 0;
+        hostKeyboard.forgetTap();
         game.keyboardPanHandler.removeCallbacks(openTapped);
     }
 

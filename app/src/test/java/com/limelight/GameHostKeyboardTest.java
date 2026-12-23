@@ -17,6 +17,7 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.limelight.binding.input.KeyboardTranslator;
+import com.limelight.binding.input.touch.TouchMode;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.HostKeyboard;
@@ -130,6 +131,50 @@ public class GameHostKeyboardTest {
         raise(game, HostTextField.KIND_LOWER);
         settle();
         assertFalse(imeShown(game));
+    }
+
+    // The PC tells of the field again at each new place. The finger is on the title bar, also when
+    // the field ends up where it went down.
+    @Test
+    public void aWindowThatIsDraggedLeavesTheKeyboardOfItsFieldClosed() {
+        Game game = game();
+        StreamView stream = stream(game);
+        raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
+        long down = SystemClock.uptimeMillis();
+        tap(game, stream, 1000);
+        raiseWithRect(game, HostTextField.KIND_UPDATE, 11, 0, 40000, 65535, 45705);
+        assertFalse(imeShown(game));
+        raiseWithRect(game, HostTextField.KIND_UPDATE, 11, 0, 25000, 65535, 30705);
+        assertFalse("under the finger", imeShown(game));
+        ShadowSystemClock.advanceBy(Duration.ofMillis(300));
+        lift(game, stream, down, 500);
+        raiseWithRect(game, HostTextField.KIND_UPDATE, 11, 0, 25100, 65535, 30805);
+        settle();
+        assertFalse("dragged, not tapped", imeShown(game));
+
+        // A tap where the field is now, which Nightjar hears only after it.
+        tapAndLift(game, stream, 1900, 50);
+        assertFalse(imeShown(game));
+        raiseWithRect(game, HostTextField.KIND_UPDATE, 11, 0, 50000, 65535, 55705);
+        assertTrue(imeShown(game));
+    }
+
+    // A finger on the trackpad says nothing about where the PC's pointer is.
+    @Test
+    public void aTapOnTheTrackpadOpensTheKeyboardOfAFieldThatMovedAndADragDoesNot() {
+        Game game = game();
+        StreamView stream = stream(game);
+        game.prefConfig.touchscreenTrackpad = true;
+        game.prefConfig.touchMode = TouchMode.TRACKPAD;
+        raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
+        // A tap, then the finger comes down again and drags.
+        tapAndLift(game, stream, 1000, 50);
+        tap(game, stream, 1000);
+        raiseWithRect(game, HostTextField.KIND_UPDATE, 11, 0, 40000, 65535, 45705);
+        assertFalse(imeShown(game));
+        tapAndLift(game, stream, 1000, 50);
+        raiseWithRect(game, HostTextField.KIND_UPDATE, 11, 0, 30000, 65535, 35705);
+        assertTrue(imeShown(game));
     }
 
     // Every tap that moves the cursor in the field would bring back a keyboard the user put away to
@@ -377,7 +422,11 @@ public class GameHostKeyboardTest {
         long down = SystemClock.uptimeMillis();
         tap(game, stream, y);
         ShadowSystemClock.advanceBy(Duration.ofMillis(held));
-        MotionEvent up = MotionEvent.obtain(down, down + held, MotionEvent.ACTION_UP, 500, y, 0);
+        lift(game, stream, down, y);
+    }
+
+    private static void lift(Game game, StreamView stream, long down, float y) {
+        MotionEvent up = MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 500, y, 0);
         up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         ReflectionHelpers.callInstanceMethod(game.keyboardInput, "noteStreamPress",
                 ClassParameter.from(View.class, stream), ClassParameter.from(MotionEvent.class, up));
