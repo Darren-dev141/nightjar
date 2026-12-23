@@ -9,6 +9,7 @@ use super::{
 use nightjar_core::http::native_api::audio::{Audio, AudioWrite};
 use nightjar_core::http::native_api::capabilities::Capabilities;
 use nightjar_core::http::native_api::error::{ApiError, ErrorBody, ErrorCode};
+use nightjar_core::http::native_api::frame_generation::FrameGenerationStatus;
 use nightjar_core::http::native_api::library::Library;
 use nightjar_core::http::native_api::monitor_switch::StreamDisplaysResponse;
 use nightjar_core::http::native_api::party_audio::PartyAudioState;
@@ -27,7 +28,7 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../native-api/tests/fixtures");
-const NAMES: [&str; 41] = [
+const NAMES: [&str; 42] = [
     "capabilities",
     "library",
     "library_update",
@@ -46,6 +47,7 @@ const NAMES: [&str; 41] = [
     "files",
     "folder_entries",
     "folders",
+    "frame_generation",
     "pairing_requests",
     "power",
     "update",
@@ -123,6 +125,7 @@ fn the_hosts_fixtures_parse_and_write_back() {
     let _: AudioWrite = round_trip("audio_write");
     let _: PartyAudioState = round_trip("party_audio");
     let _: PrivacyCurtainStatus = round_trip("privacy_curtain");
+    let _: FrameGenerationStatus = round_trip("frame_generation");
     let _: StreamDisplaysResponse = round_trip("monitor_switch");
     let _: nightjar_core::http::native_api::workstation_agent::WorkstationAgentStatus =
         round_trip("workstation_agent");
