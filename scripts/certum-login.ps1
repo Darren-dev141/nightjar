@@ -17,7 +17,8 @@
 # Enter is the only key this ever presses, once, and only when both fields read back exactly right,
 # the window is in front, the cursor is in the code's field and the code is still valid for 3 seconds.
 # Otherwise it stops without sending, after a few tries where another one can help, as it does when it
-# can't find or read the fields or when this PC's clock is more than 5 seconds off.
+# can't find or read the fields or when this PC's clock is more than 5 seconds off. "Sending the login"
+# is the last line before Enter: without it in the log nothing was sent, and the job may run again.
 # Wrong codes lock the account: a login that is refused or brings no certificate prints which windows
 # are open and what SimplySign's say. Don't run the job again then; the maintainer looks at the
 # account first. Rubylight and Nightjar share the account and nothing keeps their jobs apart: never
@@ -29,6 +30,7 @@ param(
     [string]$MsiSha256 = '8ec420fc27798b86078b7bd02fe7152097e1b3005bab51820eaca8e57df84da3',
     [string]$Subject = 'CN=Open Source Developer Ramazan Kara',
     [int]$TimeoutSeconds = 120,
+    [string]$TimeServer = 'https://files.certum.eu/',
     [switch]$SelfTest,
     # Not 0, which an empty variable would give: that would be the real login.
     [ValidateRange(1, 100)][int]$FillOnly
@@ -80,9 +82,18 @@ if ($key.Length -lt 10) { throw 'The TOTP secret is too short' }
 if (!$FillOnly) {
     # A code from a clock that is off is a wrong code. Certum's file server says the time; github.com's answers
     # can be stored ones, 12 seconds old.
-    $asked = [DateTimeOffset]::UtcNow
-    $there = [DateTimeOffset]::Parse((Invoke-WebRequest https://files.certum.eu/ -Method Head -SkipHttpErrorCheck -TimeoutSec 15 -MaximumRetryCount 3 -RetryIntervalSec 2).Headers['Date'][0], [cultureinfo]::InvariantCulture)
-    if ($there -lt $asked.AddSeconds(-5) -or $there -gt [DateTimeOffset]::UtcNow.AddSeconds(5)) { throw "This PC's clock is off by more than 5 seconds ($([int]($asked - $there).TotalSeconds)). Nothing was sent, no login was used" }
+    $server = ([uri]$TimeServer).Host
+    $there = $null
+    for ($try = 1; $try -le 3 -and !$there; $try++) {
+        # Each try has its own start, and a late answer doesn't count: it would hide a clock that runs ahead.
+        $asked = [DateTimeOffset]::UtcNow
+        try {
+            $there = [DateTimeOffset]::Parse((Invoke-WebRequest $TimeServer -Method Head -SkipHttpErrorCheck -TimeoutSec 5).Headers['Date'][0], [cultureinfo]::InvariantCulture)
+            $answered = [DateTimeOffset]::UtcNow
+        } catch { Start-Sleep -Seconds 2 }
+    }
+    if (!$there) { throw "$server didn't say the time within 5 seconds, three times. Nothing was sent, no login was used" }
+    if ($there -lt $asked.AddSeconds(-5) -or $there -gt $answered.AddSeconds(5)) { throw "This PC and $server differ by $([int]($asked - $there).TotalSeconds) seconds. Nothing was sent, no login was used" }
 }
 
 # SimplySign Desktop, pinned by version and SHA-256, signed by its publisher.
@@ -358,9 +369,9 @@ if ($FillOnly) {
     return
 }
 try { Set-Login } catch { Write-Screen; throw }
+Write-Host 'Sending the login'
 $shell.SendKeys('{ENTER}')
 [Array]::Clear($key, 0, $key.Length)
-Write-Host 'Login sent'
 $certificate = $null
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 while ((Get-Date) -lt $deadline -and !($certificate = Get-Certificate)) {

@@ -1,5 +1,6 @@
 # certum-login.ps1 against a stand-in for SimplySign Desktop, on a GitHub runner only: made-up account, no
-# secrets, SimplySign itself is not installed and nothing leaves the runner. The stand-in sits at SimplySign's
+# secrets, SimplySign itself is not installed. Only "server time" asks the network for anything, Certum's file
+# server for the time, and is skipped when that doesn't answer. The stand-in sits at SimplySign's
 # path, has its two fields and its Enter, and writes down what it was sent. Like a runner on a bad day it takes
 # Ctrl+A for a plain "a". Each case spoils one more thing. Should the two scripts ever disagree on that path, the
 # login script still can't install the real one: it gets no SHA-256 for it ("no stand-in" shows that).
@@ -83,18 +84,44 @@ static class Program {
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/out:$work\stand-in.exe" "$work\stand-in.cs"
 if ($LASTEXITCODE) { throw 'The stand-in was not built' }
 
+# Says the time for the other cases, wrong or late when they want it.
+Add-Type -TypeDefinition @'
+using System; using System.Net; using System.Net.Sockets; using System.Text; using System.Threading;
+public static class Clock {
+    public static volatile int Ahead, Late;
+    public static int Start() {
+        var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start();
+        new Thread(() => { while (true) { var client = listener.AcceptTcpClient(); ThreadPool.QueueUserWorkItem(_ => Answer(client)); } }) { IsBackground = true }.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+    static void Answer(TcpClient client) {
+        try {
+            using (client) {
+                var stream = client.GetStream(); stream.Read(new byte[4096], 0, 4096); Thread.Sleep(Late * 1000);
+                var answer = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nDate: " + DateTime.UtcNow.AddSeconds(Ahead).ToString("r") + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                stream.Write(answer, 0, answer.Length);
+            }
+        } catch (Exception) { } // the script didn't wait for a late one
+    }
+}
+'@
+$clock = "http://127.0.0.1:$([Clock]::Start())/"
+
 $subject = 'CN=Stand-in for SimplySign'
 $rule = 'SimplySign without a network' # certum-login.ps1 -FillOnly makes it
 $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject $subject -CertStoreLocation Cert:\CurrentUser\My -Provider 'Microsoft Software Key Storage Provider'
 # mode, how the script ends, how often something was sent, what the log says
 $cases = @(
     @('good', 0, 1, 'SimplySign connected: CN=Stand-in for SimplySign'),
+    @('server time', 0, 1, 'SimplySign connected: CN=Stand-in for SimplySign'),
     @('longer once', 0, 1, 'e-mail address reads back longer than what was written \(try 1 of 3\)'),
     @('longer', 1, 0, 'e-mail address can''t be filled in right. Nothing was sent'),
     @('longer code', 1, 0, 'the code can''t be filled in right. Nothing was sent'),
     @('invisible', 1, 0, 'e-mail address reads back longer than what was written \(try 3 of 3\)'),
     @('slow', 1, 0, 'The code ran out before it could be sent. Nothing was sent'),
-    @('wrong clock', 1, 0, 'clock is off by more than 5 seconds \(-\d+\). Nothing was sent'),
+    @('clock ahead', 1, 0, 'This PC and 127.0.0.1 differ by (19|20|21) seconds. Nothing was sent'),
+    @('clock behind', 1, 0, 'This PC and 127.0.0.1 differ by -(19|20|21) seconds. Nothing was sent'),
+    @('late answer', 1, 0, '127.0.0.1 didn''t say the time within 5 seconds, three times. Nothing was sent'),
     @('unreadable', 1, 0, 'e-mail address reads back empty or not at all'),
     @('other form', 1, 0, 'doesn''t have the two fields this knows'),
     @('restless', 1, 0, 'The cursor doesn''t stay in SimplySign''s field for the code. Nothing was sent'),
@@ -123,15 +150,18 @@ try {
         $arguments = @('-NoProfile', '-File', $Script, '-Subject', $(if ($mode -eq 'refused') { 'CN=Nobody' } else { $subject }), '-TimeoutSeconds', '20', '-MsiSha256', 'none')
         Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue
         if ($fill) { $arguments += '-FillOnly', '3' } elseif ($mode -eq 'fill zero') { $arguments += '-FillOnly', '0' }
+        if ($mode -ne 'server time') { $arguments += '-TimeServer', $clock }
+        [Clock]::Ahead = switch ($mode) { 'clock ahead' { -20 } 'clock behind' { 20 } 'late answer' { -8 } default { 0 } }
+        [Clock]::Late = if ($mode -eq 'late answer') { 9 } else { 0 }
         if ($mode -eq 'covered') { Copy-Item "$work\stand-in.exe" "$work\cover.exe"; Start-Process "$work\cover.exe" }
         $watch = [Diagnostics.Stopwatch]::StartNew()
-        if ($mode -eq 'wrong clock') { Stop-Service w32time, vmictimesync -Force -ErrorAction SilentlyContinue; $right = Get-Date; [void](Set-Date $right.AddSeconds(-20)) }
         $log = (& pwsh @arguments 2>&1 | Out-String); $code = $LASTEXITCODE
-        if ($mode -eq 'wrong clock') { [void](Set-Date ($right + $watch.Elapsed)) }
         Get-Process SimplySignDesktop, cover -ErrorAction SilentlyContinue | Stop-Process -Force -PassThru | Wait-Process -Timeout 10
         $lines = @(if (Test-Path $sent) { Get-Content $sent })
         $flat = $log -replace '\x1b\[[0-9;]*m' -replace '\s*\r?\n\s*(\|\s*)?', ' '
+        if ($mode -eq 'server time' -and $flat -match 'files\.certum\.eu didn''t say the time') { Write-Host "skipped ${mode}: files.certum.eu didn't answer"; continue }
         $wrong = @(
+            if (($log -match 'Sending the login') -ne [bool]$times) { "the log $(if ($times) { 'doesn''t say' } else { 'says' }) that the login is sent" }
             if ($code -ne $exit) { "exit $code instead of $exit" }
             if ($lines.Count -ne $times) { "sent $($lines.Count) times instead of $times" }
             foreach ($line in $lines) { if ($line -cnotmatch "^$([regex]::Escape($account))\|\d{6}$") { "sent something else: $line" } }
