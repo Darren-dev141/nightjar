@@ -56,12 +56,13 @@ final class RefreshSlots implements AutoCloseable {
         return NightjarPolicyJni.vsyncTiming(0, readyNs, vsyncNs, intervalNs, leadNs, 0, false);
     }
 
-    void plan(long releaseNs, long vsyncNs, long intervalNs, long leadNs, Slot out) {
+    /** keepNeeded: the refresh of reserve behind a late output stays while outputs need it, instead of 300 ms. */
+    void plan(long releaseNs, long vsyncNs, long intervalNs, long leadNs, boolean keepNeeded, Slot out) {
         out.vsyncNs = 0;
         out.targetNs = 0;
         out.shared = false;
         out.holdNs = 0;
-        if (NightjarPolicyJni.refreshSlotsPlan(handle, releaseNs, vsyncNs, intervalNs, leadNs, out.jniOut)) {
+        if (NightjarPolicyJni.refreshSlotsPlan(handle, releaseNs, vsyncNs, intervalNs, leadNs, keepNeeded, out.jniOut)) {
             out.vsyncNs = out.jniOut[0];
             out.targetNs = out.jniOut[1];
             out.shared = out.jniOut[2] != 0;
@@ -73,12 +74,28 @@ final class RefreshSlots implements AutoCloseable {
         return NightjarPolicyJni.refreshSlotsEarliestClaimed(handle, releaseNs, vsyncNs, intervalNs, leadNs);
     }
 
-    /** Outputs given a refresh of their own and outputs sharing the previous one, for the report row. */
+    /** Outputs given a refresh of their own. The counts are for the report row. */
     long planned() {
         return NightjarPolicyJni.refreshSlotsOp(2, handle, 0, 0);
     }
 
+    /** Outputs that took the refresh of the one before them: that one was never seen. */
     long shared() {
         return NightjarPolicyJni.refreshSlotsOp(3, handle, 0, 0);
+    }
+
+    /** How many of {@link #shared} gave the refresh of reserve back. */
+    long givenBack() {
+        return NightjarPolicyJni.refreshSlotsOp(4, handle, 0, 0);
+    }
+
+    /** Outputs that came too late for the refresh after the one before them. */
+    long late() {
+        return NightjarPolicyJni.refreshSlotsOp(5, handle, 0, 0);
+    }
+
+    /** The refreshes that showed a picture again before those. */
+    long repeated() {
+        return NightjarPolicyJni.refreshSlotsOp(6, handle, 0, 0);
     }
 }

@@ -286,10 +286,15 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_refresh
             0
         }
         1 => jlong::from(video_pacing::refresh_slots_applies(a, b)),
-        2 => REFRESH_SLOTS_SLAB
-            .with(handle, |s| s.planned())
+        _ => REFRESH_SLOTS_SLAB
+            .with(handle, |s| match op {
+                2 => s.planned(),
+                3 => s.shared(),
+                4 => s.given_back(),
+                5 => s.late(),
+                _ => s.repeated(),
+            })
             .unwrap_or(0),
-        _ => REFRESH_SLOTS_SLAB.with(handle, |s| s.shared()).unwrap_or(0),
     }
 }
 
@@ -302,6 +307,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_refresh
     vsync_ns: jlong,
     interval_ns: jlong,
     lead_ns: jlong,
+    keep_needed: jboolean,
     out: JLongArray,
 ) -> jboolean {
     let Some(len) = crate::bridge::array_len(&env, &out) else {
@@ -311,7 +317,13 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_refresh
         return JNI_FALSE;
     }
     let Some(v) = REFRESH_SLOTS_SLAB.with(handle, |slots| {
-        let s = slots.plan(release_ns, vsync_ns, interval_ns, lead_ns);
+        let s = slots.plan(
+            release_ns,
+            vsync_ns,
+            interval_ns,
+            lead_ns,
+            keep_needed != JNI_FALSE,
+        );
         [s.vsync_ns, s.target_ns, i64::from(s.shared), s.hold_ns]
     }) else {
         return JNI_FALSE;

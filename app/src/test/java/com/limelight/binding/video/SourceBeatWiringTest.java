@@ -195,7 +195,7 @@ public class SourceBeatWiringTest {
         for (int i = 0; i < PICTURES; i++) {
             long readyNs = readyNs(i, 2 * intervalNs) + BEAT_HANDOFF_NS;
             long tick = START + Math.floorDiv(readyNs - START, intervalNs) * intervalNs;
-            slots.plan(readyNs, tick + LEAD - intervalNs, intervalNs, LEAD, slot);
+            slots.plan(readyNs, tick + LEAD - intervalNs, intervalNs, LEAD, true, slot);
             if (i > 0) assertEquals((i % 2 == 0 ? 1 : 3) * intervalNs, slot.vsyncNs - last, 2);
             last = slot.vsyncNs;
         }

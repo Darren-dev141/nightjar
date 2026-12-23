@@ -988,7 +988,7 @@ final class MediaCodecVsyncPacer {
         // claim across jitter, letting the planner shed a sustained offset.
         if (restart) forgetDecoderSlot();
         refreshSlotsActive = true;
-        r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, leadNs, refreshSlot);
+        r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, leadNs, false, refreshSlot);
         if (refreshSlot.vsyncNs == 0) {
             previousTargetStamped = false;
             return releaseNs;
@@ -1175,10 +1175,19 @@ final class MediaCodecVsyncPacer {
         return stampRefreshSlot(releaseNs, vsyncNs, intervalNs, deadlineNs, slot);
     }
 
+    /** Balanced and Smoothest wait for turns of their own and keep a refresh of reserve while outputs need it. */
+    private boolean keepsReserve() {
+        return r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_BALANCED ||
+                r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS;
+    }
+
     private long stampRefreshSlot(long releaseNs, long vsyncNs, long intervalNs, long deadlineNs,
                                   RefreshSlots.Slot slot) {
         refreshSlotsActive = true;
-        r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, deadlineNs, slot);
+        // The vsync queue has a slot of its own. It releases on the display's own beat, always as far
+        // ahead of the latch, so that distance says nothing about the reserve: it goes by the clock.
+        boolean keepNeeded = slot == refreshSlot && keepsReserve();
+        r.refreshSlots.plan(releaseNs, vsyncNs, intervalNs, deadlineNs, keepNeeded, slot);
         if (!slotPlateauLogged) {
             slotPlateauLogged = true;
             LimeLog.info(String.format(Locale.US,

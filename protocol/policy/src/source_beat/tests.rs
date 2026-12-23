@@ -134,7 +134,9 @@ fn run(case: Case, phase: i64, hold: Option<Hold>) -> Outcome {
             plan.vsync_ns
         } else {
             rhythm = None;
-            slots.plan(ready_ns, screen.vsync_ns, iv, lead).vsync_ns
+            slots
+                .plan(ready_ns, screen.vsync_ns, iv, lead, true)
+                .vsync_ns
         };
         out.switches += u32::from(plan.is_some() != before);
         before = plan.is_some();
@@ -289,7 +291,9 @@ fn replay(arrivals: &str, hz: f64, hold: Option<Hold>, lead_ns: i64) -> (f64, f6
                 slots.claim(plan.vsync_ns, iv);
                 plan.vsync_ns
             } else {
-                slots.plan(ready_ns, screen.vsync_ns, iv, lead_ns).vsync_ns
+                slots
+                    .plan(ready_ns, screen.vsync_ns, iv, lead_ns, true)
+                    .vsync_ns
             };
             let at = taken.max(first_vsync_ns(ready_ns, screen.vsync_ns, iv, NEEDED_NS));
             later += usize::from(at > taken);
