@@ -205,16 +205,18 @@ struct FakeLayer {
     const char* refused = nullptr;
     bool linear = true;
     bool gpuStuck = false;
-    const LinearSetUpMark* mark = nullptr;
+    std::string path;
     std::string calls;
 
+    bool isMarked() const { return access(path.c_str(), F_OK) == 0; }
+
     const char* create() {
-        assert(mark->stands());  // A crash from here on is remembered
+        assert(isMarked());  // A crash from here on is remembered
         calls += "create ";
         return refused;
     }
     bool isLinear() {
-        assert(mark->stands());
+        assert(isMarked());
         calls += "check ";
         return linear && !gpuStuck;
     }
@@ -227,7 +229,7 @@ static void setUpGoesBackToTheSharedImageAndRemembersAStuckDriver() {
     const LinearSetUpMark mark(path, "459 driver 1");
     const auto setUp = [&](FakeLayer& layer, const LinearSetUpMark& with, const char* expected, const char* calls,
                            const LinearLayerCase& query = linearCase()) {
-        layer.mark = &with;
+        layer.path = path;
         const char* refusal = vkr::setUpLinearLayer(query, with, layer);
         assert(expected ? refusal && !strcmp(refusal, expected) : !refusal);
         assert(layer.calls == calls);
@@ -241,18 +243,29 @@ static void setUpGoesBackToTheSharedImageAndRemembersAStuckDriver() {
     setUp(refused, mark, "the buffer was refused", "create drop ");
     tiled.linear = false;
     setUp(tiled, mark, "the buffer is not linear", "create check drop ");
-    assert(!mark.stands());  // None of these is a reason not to try again
+    assert(access(path.c_str(), F_OK) != 0);  // None of these is a reason not to try again
 
-    FakeLayer stuck, next, updated, otherDriver, nowhere;
-    stuck.gpuStuck = true;
-    setUp(stuck, mark, "the buffer is not linear", "create check drop ");
+    // One start that never got to the end may have been closed in that moment; only a second one counts
+    const auto getStuck = [&](const LinearSetUpMark& with) {
+        FakeLayer stuck;
+        stuck.gpuStuck = true;
+        setUp(stuck, with, "the buffer is not linear", "create check drop ");
+    };
+    FakeLayer afterOne, refusedNow, stillRefused, updated, otherDriver, nowhere;
+    getStuck(mark);
+    assert(!mark.stands());
+    setUp(afterOne, mark, nullptr, "create check ");
+    getStuck(mark);
+    getStuck(mark);
     assert(mark.stands());
-    setUp(next, mark, "failed before", "");
+    setUp(refusedNow, mark, "crashed or hung in earlier starts", "");
+    setUp(stillRefused, mark, "crashed or hung in earlier starts", "");
     const LinearSetUpMark newApp(path, "460 driver 1"), newDriver(path, "459 driver 2");
     setUp(updated, newApp, nullptr, "create check ");
-    assert(mark.set());
+    getStuck(mark);
+    getStuck(newDriver);  // The first for this driver
     setUp(otherDriver, newDriver, nullptr, "create check ");
-    assert(!mark.stands());
+    assert(!mark.stands() && !newDriver.stands());
     const LinearSetUpMark noPlace(path + "/none", "459 driver 1");
     setUp(nowhere, noPlace, "no place to note its start", "");
 }

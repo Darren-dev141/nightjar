@@ -544,8 +544,8 @@ public class VulkanRendererBridge {
 
     /**
      * Call before reading the output window itself (PixelCopy): with the linear front buffer the picture is on a layer
-     * above it, and this draws it into the window. Takes a few milliseconds, and gives up after a few tenths of a second.
-     * False means the window doesn't hold the picture.
+     * above it, and this draws it into the window. Takes a few milliseconds, and gives up after 300. False means the
+     * window doesn't hold the picture. Once {@link #stop} has begun it is that which draws it there.
      */
     boolean pictureInWindow() {
         if (!gate.enter()) return true;

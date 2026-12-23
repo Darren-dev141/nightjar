@@ -158,7 +158,9 @@ inline constexpr int32_t kMaxReaderImages = static_cast<int32_t>(FramePacer::kMa
 
 inline constexpr uint64_t kFenceTimeoutNs = 1'000'000'000;
 inline constexpr uint64_t kAcquireTimeoutNs = 100'000'000;
-inline constexpr uint64_t kBelowTimeoutNs = 100'000'000;  // drawPictureBelow()
+// For a picture drawn below the layer: each of its two waits for the GPU, and before them the one
+// for the render thread. Android's UI thread may be waiting for all three.
+inline constexpr uint64_t kBelowTimeoutNs = 100'000'000;
 // Once the renderer is stopping, waits for the GPU or a swapchain image are cut to this so
 // stop() returns promptly, and a vkDeviceWaitIdle is bounded the same way
 inline constexpr uint64_t kStopWaitNs = 50'000'000;

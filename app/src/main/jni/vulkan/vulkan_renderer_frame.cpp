@@ -87,7 +87,8 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
 
     // Process pending LUT uploads/clears before acquiring a swapchain image or waiting on the
     // decoder semaphore so vkDeviceWaitIdle never runs with a live acquired image or pending WSI signal.
-    applyPendingLut();
+    // The draw below the layer leaves them to the next picture: that wait can take a second.
+    if (!below) applyPendingLut();
     if (wedged_ || deviceLost_) {
         if (!quit_) {
             setFatal(deviceLost_ ? "the GPU was lost (3D LUT)" : "the GPU did not become idle (3D LUT)");

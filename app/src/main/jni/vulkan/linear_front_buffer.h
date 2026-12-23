@@ -70,26 +70,22 @@ struct LinearLayerCase {
     }
 };
 
-// Stands in a file while the layer is being set up. A driver that crashes there, or never finishes,
-// leaves it standing, and the layer isn't tried again with the same app version and driver.
+// A file that is there while the layer is being set up, with the number of starts in a row that never
+// got to the end of it. One can be an app closed in just that moment, or a second stream in split
+// screen; after two the driver crashes or hangs there, and the layer isn't tried again with the same
+// app version and driver.
 class LinearSetUpMark {
 public:
     LinearSetUpMark() = default;
     LinearSetUpMark(std::string path, std::string attempt) : path_(std::move(path)), attempt_(std::move(attempt)) {}
 
-    bool stands() const {
-        FILE* file = path_.empty() ? nullptr : fopen(path_.c_str(), "r");
-        if (!file) return false;
-        char left[128] = {};
-        const size_t length = fread(left, 1, sizeof(left) - 1, file);
-        fclose(file);
-        return std::string(left, length) == attempt_;
-    }
+    bool stands() const { return read() == attempt_ + " 2"; }
 
     bool set() const {
+        const std::string text = attempt_ + (read() == attempt_ + " 1" ? " 2" : " 1");
         FILE* file = path_.empty() ? nullptr : fopen(path_.c_str(), "w");
         if (!file) return false;
-        const bool written = fwrite(attempt_.data(), 1, attempt_.size(), file) == attempt_.size() &&
+        const bool written = fwrite(text.data(), 1, text.size(), file) == text.size() &&
                 fflush(file) == 0 && fsync(fileno(file)) == 0;  // Also when the device goes down with the driver
         return fclose(file) == 0 && written;
     }
@@ -97,6 +93,15 @@ public:
     void clear() const { remove(path_.c_str()); }
 
 private:
+    std::string read() const {
+        FILE* file = path_.empty() ? nullptr : fopen(path_.c_str(), "r");
+        if (!file) return {};
+        char left[128] = {};
+        const size_t length = fread(left, 1, sizeof(left) - 1, file);
+        fclose(file);
+        return std::string(left, length);
+    }
+
     std::string path_;
     std::string attempt_;
 };
@@ -106,7 +111,7 @@ private:
 template <typename Layer>
 const char* setUpLinearLayer(const LinearLayerCase& query, const LinearSetUpMark& mark, Layer&& layer) {
     if (const char* refusal = query.refusal()) return refusal;
-    if (mark.stands()) return "failed before";
+    if (mark.stands()) return "crashed or hung in earlier starts";
     if (!mark.set()) return "no place to note its start";
     const char* failure = layer.create();
     if (!failure && !layer.isLinear()) failure = "the buffer is not linear";

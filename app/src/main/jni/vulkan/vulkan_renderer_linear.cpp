@@ -286,6 +286,7 @@ bool VulkanRenderer::drawPictureBelow() {
 }
 
 bool VulkanRenderer::pictureInWindow() {
+    if (!frontBuffer_) return true;
     const int64_t deadlineNs = nowNs() + static_cast<int64_t>(kBelowTimeoutNs);
     std::unique_lock<std::mutex> renderLock(renderMutex_, std::try_to_lock);
     while (!renderLock.owns_lock()) {
@@ -293,7 +294,7 @@ bool VulkanRenderer::pictureInWindow() {
         std::this_thread::sleep_for(std::chrono::microseconds(500));
         renderLock.try_lock();
     }
-    return drawPictureBelow();  // After stop() the layer is gone, unless the GPU never finished
+    return drawPictureBelow();
 }
 
 // After a draw was submitted that signals linear_.drawn. False when the layer can't go on.
