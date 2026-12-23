@@ -28,6 +28,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowChoreographer;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.time.Duration;
@@ -208,11 +209,13 @@ public class HomePollNewsTest {
     /** Every PC is known (Home came back, or Android made it again): there is nothing to wait for before the games are read. */
     @Test
     public void withEveryPcKnownTheFirstLoadStartsAtOnce() {
+        // Every frame would move the clock on, and Home draws them for as long as its worker reads.
+        ShadowChoreographer.setPaused(true);
         long asked = android.os.SystemClock.uptimeMillis();
         HomeEmptyStateTest.Home home = open(nativeHost("tower", "Tower", true));
         shadowOf(Looper.getMainLooper()).idle();
-        assertTrue("no wait", android.os.SystemClock.uptimeMillis() - asked < 250);
-        assertTrue(loads(home) > 0);
+        assertEquals("the clock stands still", asked, android.os.SystemClock.uptimeMillis());
+        assertTrue("no wait", loads(home) > 0);
     }
 
     /** Several saved PCs answer one after the other: each answer used to start the wait for the first games over. */
