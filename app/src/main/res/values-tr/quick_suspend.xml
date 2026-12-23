@@ -12,5 +12,6 @@
     <string name="quick_suspend_refused_failed">Bilgisayar oyunu duraklatamadı veya sürdüremedi. Duraklattığını en kısa sürede sürdürür.</string>
     <string name="title_auto_quick_suspend">Uykuda oyunu otomatik duraklat</string>
     <string name="summary_auto_quick_suspend">Bu cihazı uyutmak için Güç tuşuna bastığınızda bilgisayardaki oyunu otomatik olarak duraklatır ve kilidi açtığınızda yeniden bağlanıp devam ettirir. Bilgisayarda “Hızlı Duraklatma” açık olmalıdır (gece boyu uyku için “Duraklatılan ekranın süresi” ayarını “Uygulama kapanana kadar” yapın); oyunların çalışmaya devam etmesi için kapalı bırakın.</string>
-    <string name="quick_suspend_not_paused_for_sleep">Bu cihaz uyurken oyun bilgisayarda çalışmaya devam etti.</string>
+    <string name="quick_suspend_not_paused_for_sleep">Bu cihaz uyku moduna geçtiğinde bilgisayar oyunu duraklatmadı.</string>
+    <string name="quick_suspend_not_paused_for_sleep_named">Oyun duraklatılmadı: Bilgisayarda hile önleyici (%1$s) çalışıyor.</string>
 </resources>

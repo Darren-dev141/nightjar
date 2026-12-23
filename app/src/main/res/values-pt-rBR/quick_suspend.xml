@@ -12,5 +12,6 @@
     <string name="quick_suspend_refused_failed">O PC não conseguiu pausar nem retomar o jogo. Ele retoma o que pausou assim que puder.</string>
     <string name="title_auto_quick_suspend">Pausar o jogo ao entrar em repouso</string>
     <string name="summary_auto_quick_suspend">Pausa automaticamente o jogo no PC quando você pressiona o botão liga/desliga para colocar este dispositivo em repouso, e reconecta e retoma ao desbloquear. Requer “Pausa rápida” no PC (para repouso prolongado, defina “Tempo limite da tela em pausa” como “Até o app fechar”); deixe desativado para manter os jogos rodando.</string>
-    <string name="quick_suspend_not_paused_for_sleep">O jogo continuou em execução no PC enquanto este dispositivo estava em repouso.</string>
+    <string name="quick_suspend_not_paused_for_sleep">O PC não pausou o jogo quando este dispositivo entrou em repouso.</string>
+    <string name="quick_suspend_not_paused_for_sleep_named">Jogo não pausado: um anti-cheat (%1$s) está em execução no PC.</string>
 </resources>

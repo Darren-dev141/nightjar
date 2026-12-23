@@ -13,5 +13,7 @@
     <string name="quick_suspend_refused_failed">The PC couldn’t pause or resume the game. It resumes what it paused as soon as it can.</string>
     <string name="title_auto_quick_suspend">Auto Quick Suspend on sleep</string>
     <string name="summary_auto_quick_suspend">Automatically suspends the game on the PC when you press Power to sleep this device, and reconnects and resumes when you unlock. Requires Quick Suspend on the PC (set its paused display timeout to “Until the app closes” for overnight sleep); leave it off to keep games running.</string>
-    <string name="quick_suspend_not_paused_for_sleep">The game kept running on the PC while this device slept.</string>
+    <!-- A toast says these two: at most two lines on Android 12 and later (TranslationResourcesTest). -->
+    <string name="quick_suspend_not_paused_for_sleep">The PC didn’t pause the game when this device went to sleep.</string>
+    <string name="quick_suspend_not_paused_for_sleep_named">Game not paused: anti-cheat (%1$s) runs on the PC.</string>
 </resources>

@@ -6,6 +6,7 @@
 use super::ok;
 use nightjar_core::http::native_api::quick_suspend::QuickSuspendStatus;
 use nightjar_core::http::{Error, HostClient};
+use rubylight_protocol::quick_suspend::Name;
 
 /// The calls of `HostClient` Quick Suspend makes, so the dispatch is testable without a host.
 pub trait SuspendHost {
@@ -34,7 +35,15 @@ pub fn execute(host: &dyn SuspendHost, op: &str) -> Option<String> {
         "quick_suspend.resume" => host.resume_game(),
         _ => return None,
     };
-    Some(ok(answer))
+    Some(ok(answer.map(short_name)))
+}
+
+/// `status` with an anti-cheat's name only as `0x554B` takes one: a short line of plain text.
+fn short_name(mut status: QuickSuspendStatus) -> QuickSuspendStatus {
+    status
+        .anti_cheat
+        .take_if(|name| Name::new(name).as_str().is_empty());
+    status
 }
 
 #[cfg(test)]
@@ -87,6 +96,23 @@ mod tests {
         let failed = parse(execute(&fake, "quick_suspend.resume"));
         assert_eq!(failed["error"]["kind"], "malformed");
         assert_eq!(*fake.calls.lock().unwrap(), ["read", "suspend"]);
+    }
+
+    #[test]
+    fn a_name_that_is_no_short_line_counts_as_none_and_the_refusal_stays() {
+        let named = |name: &str| {
+            let status = QuickSuspendStatus {
+                anti_cheat: Some(name.into()),
+                ..serde_json::from_str(REFUSED).unwrap()
+            };
+            short_name(status)
+        };
+        assert_eq!(named("BattlEye").anti_cheat.as_deref(), Some("BattlEye"));
+        for name in ["", "two\nlines", &"n".repeat(41)] {
+            let status = named(name);
+            assert_eq!(status.anti_cheat, None, "{name:?}");
+            assert_eq!(status.reason, "anti_cheat_detected");
+        }
     }
 
     #[test]

@@ -12,5 +12,6 @@
     <string name="quick_suspend_refused_failed">Le PC n’a pas pu mettre en pause ni reprendre le jeu. Il reprendra ce qu’il a mis en pause dès que possible.</string>
     <string name="title_auto_quick_suspend">Suspendre le jeu à la mise en veille</string>
     <string name="summary_auto_quick_suspend">Met automatiquement le jeu en pause sur le PC lorsque vous mettez cet appareil en veille avec le bouton Marche/Arrêt, puis se reconnecte et reprend le jeu au déverrouillage. Nécessite « Suspension rapide » sur le PC (pour une veille prolongée, réglez-y « Durée de l’écran en pause » sur « Jusqu’à la fermeture de l’application ») ; laissez désactivé pour que les jeux continuent de tourner.</string>
-    <string name="quick_suspend_not_paused_for_sleep">Le jeu a continué de tourner sur le PC pendant la mise en veille de cet appareil.</string>
+    <string name="quick_suspend_not_paused_for_sleep">Le PC n’a pas mis le jeu en pause quand cet appareil s’est mis en veille.</string>
+    <string name="quick_suspend_not_paused_for_sleep_named">Jeu non mis en pause : un anti-triche (%1$s) tourne sur le PC.</string>
 </resources>

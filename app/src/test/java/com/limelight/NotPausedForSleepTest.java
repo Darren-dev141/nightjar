@@ -29,8 +29,7 @@ import static org.junit.Assert.assertNull;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 29, application = Application.class)
 public class NotPausedForSleepTest {
-    private static final String BATTLEYE = "The game kept running on the PC while this device slept. "
-            + "Anti-cheat (BattlEye) runs on the PC, so it won’t pause the game.";
+    private static final String BATTLEYE = "Game not paused: anti-cheat (BattlEye) runs on the PC.";
 
     private final Application app = RuntimeEnvironment.getApplication();
     private final ActivityController<Activity> list = Robolectric.buildActivity(Activity.class);
@@ -81,12 +80,11 @@ public class NotPausedForSleepTest {
     }
 
     @Test
-    public void whatAnOlderHostLeavesUnnamedIsStillSaid() {
+    public void aRefusalWithoutAnAntiCheatsNameIsStillSaid() {
         device(true, false);
         NotPausedForSleep.keep(app, "guests_active", "");
         list.setup();
-        assertEquals(app.getString(R.string.quick_suspend_not_paused_for_sleep) + " "
-                + app.getString(R.string.quick_suspend_refused_others), said());
+        assertEquals(app.getString(R.string.quick_suspend_not_paused_for_sleep), said());
     }
 
     @Test

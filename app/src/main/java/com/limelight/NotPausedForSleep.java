@@ -17,13 +17,12 @@ import com.limelight.ui.StreamMessages;
 import java.lang.ref.WeakReference;
 
 /**
- * Why the PC did not pause the game as this device went to sleep. Nobody looks at the screen then, and the stream, or all
- * of Nightjar, can be gone by the time somebody does: the reason is kept, and said once on the first screen of Nightjar
- * that is in front and unlocked, whichever that is.
+ * The PC did not pause the game as this device went to sleep. Nobody looks at the screen then, and the stream, or all of
+ * Nightjar, can be gone by the time somebody does: it is kept, and said once on the first screen of Nightjar that is in
+ * front and unlocked, whichever that is. In one short line, which names an anti-cheat: a toast shows no more than two.
  */
 final class NotPausedForSleep {
     private static final String FILE = "not_paused_for_sleep";
-    private static final String REASON = "reason";
     private static final String ANTI_CHEAT = "anti_cheat";
     private static final String AT = "at";
     /** Later nobody connects it with that evening's game. */
@@ -57,9 +56,9 @@ final class NotPausedForSleep {
 
     /** The PC refused with {@code reason}, for the anti-cheat it names (empty for none). Any thread. */
     static void keep(Context context, String reason, String antiCheat) {
-        // Nothing ran that the PC could pause (the Desktop, a game that just ended): nothing kept running either.
+        // Nothing ran that the PC could pause (the Desktop, a game that just ended): nobody misses the pause.
         if (StreamMenuSuspendSection.refusedForNothing(reason)) return;
-        saved(context).edit().putString(REASON, reason).putString(ANTI_CHEAT, antiCheat)
+        saved(context).edit().putString(ANTI_CHEAT, antiCheat)
                 .putLong(AT, System.currentTimeMillis()).apply();
         // The answer can come after the device woke up again.
         main.post(look);
@@ -74,18 +73,17 @@ final class NotPausedForSleep {
         Activity activity = front.get();
         if (activity == null || activity.isFinishing() || DualScreen.isSecond(activity.getIntent())) return;
         SharedPreferences saved = saved(activity);
-        String reason = saved.getString(REASON, null);
-        if (reason == null) return;
+        String antiCheat = saved.getString(ANTI_CHEAT, null);
+        if (antiCheat == null) return;
         if (!seen(activity)) {
             main.postDelayed(look, LOOK_MS);
             return;
         }
-        String antiCheat = saved.getString(ANTI_CHEAT, "");
         long age = System.currentTimeMillis() - saved.getLong(AT, 0);
         saved.edit().clear().apply();
         if (age < 0 || age > KEPT_MS) return;
-        String text = activity.getString(R.string.quick_suspend_not_paused_for_sleep) + " "
-                + StreamMenuSuspendSection.refusal(activity, reason, antiCheat);
+        String text = antiCheat.isEmpty() ? activity.getString(R.string.quick_suspend_not_paused_for_sleep)
+                : activity.getString(R.string.quick_suspend_not_paused_for_sleep_named, antiCheat);
         // A stream that connects again now may do so on a new screen, which takes its messages along.
         StreamMessages stream = activity instanceof Game && ((Game) activity).connected ? StreamMessages.activeFor(activity) : null;
         if (stream != null) stream.alertForce(text, Toast.LENGTH_LONG);

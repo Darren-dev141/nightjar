@@ -12,5 +12,6 @@
     <string name="quick_suspend_refused_failed">PC không thể tạm dừng hoặc tiếp tục trò chơi. PC sẽ tiếp tục những gì đã tạm dừng ngay khi có thể.</string>
     <string name="title_auto_quick_suspend">Tự động tạm dừng nhanh khi ngủ</string>
     <string name="summary_auto_quick_suspend">Tự động tạm dừng trò chơi trên PC khi bạn nhấn nút Nguồn để thiết bị này ngủ, rồi kết nối lại và chơi tiếp khi bạn mở khóa. Cần “Tạm dừng nhanh” trên PC (nếu để ngủ qua đêm, hãy đặt “Thời gian giữ màn hình khi tạm dừng” trên PC thành “Đến khi ứng dụng đóng”); hãy tắt nếu muốn trò chơi tiếp tục chạy.</string>
-    <string name="quick_suspend_not_paused_for_sleep">Trò chơi vẫn chạy trên PC trong khi thiết bị này ngủ.</string>
+    <string name="quick_suspend_not_paused_for_sleep">PC đã không tạm dừng trò chơi khi thiết bị này chuyển sang chế độ ngủ.</string>
+    <string name="quick_suspend_not_paused_for_sleep_named">Chưa tạm dừng trò chơi: PC đang chạy phần mềm chống gian lận (%1$s).</string>
 </resources>

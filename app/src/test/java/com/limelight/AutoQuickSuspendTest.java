@@ -342,8 +342,7 @@ public class AutoQuickSuspendTest {
             setInteractive(game, true);
             setKeyguardLocked(game, false);
             game.onResume();
-            assertEquals("The game kept running on the PC while this device slept. "
-                    + "Anti-cheat (PunkBuster) runs on the PC, so it won’t pause the game.", ShadowToast.getTextOfLatestToast());
+            assertEquals("Game not paused: anti-cheat (PunkBuster) runs on the PC.", ShadowToast.getTextOfLatestToast());
         } finally {
             answer.countDown();
             end(game);

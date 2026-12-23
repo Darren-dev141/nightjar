@@ -12,5 +12,6 @@
     <string name="quick_suspend_refused_failed">电脑未能暂停或恢复游戏。它会尽快恢复已暂停的内容。</string>
     <string name="title_auto_quick_suspend">休眠时自动暂停游戏</string>
     <string name="summary_auto_quick_suspend">按下电源键使设备休眠时，自动暂停电脑上的游戏，解锁后自动重连并继续。需要电脑端开启“快速暂停”（如需过夜休眠，请将其“暂停时虚拟显示器的保留时间”设为“直到应用关闭”）；若想让游戏继续运行，请保持关闭。</string>
-    <string name="quick_suspend_not_paused_for_sleep">此设备休眠时，游戏仍在电脑上运行。</string>
+    <string name="quick_suspend_not_paused_for_sleep">此设备进入休眠时，电脑没有暂停游戏。</string>
+    <string name="quick_suspend_not_paused_for_sleep_named">游戏未暂停：电脑上正在运行反作弊程序（%1$s）。</string>
 </resources>

@@ -12,5 +12,6 @@
     <string name="quick_suspend_refused_failed">PC가 게임을 일시 중지하거나 재개하지 못했습니다. 일시 중지한 항목은 가능한 한 빨리 재개합니다.</string>
     <string name="title_auto_quick_suspend">절전 시 게임 자동 일시 중지</string>
     <string name="summary_auto_quick_suspend">전원 버튼으로 이 기기를 절전 모드로 전환하면 PC의 게임을 자동으로 일시 중지하고, 잠금을 해제하면 다시 연결하여 재개합니다. PC의 Quick Suspend가 필요합니다. 밤새 절전 상태로 둔다면 PC에서 ‘일시 중지된 디스플레이의 제한 시간’을 ‘앱이 종료될 때까지’로 설정하세요. 게임을 계속 실행하려면 꺼 두세요.</string>
-    <string name="quick_suspend_not_paused_for_sleep">이 기기가 절전 상태인 동안에도 PC에서 게임이 계속 실행되었습니다.</string>
+    <string name="quick_suspend_not_paused_for_sleep">이 기기가 절전 상태로 전환될 때 PC가 게임을 일시 중지하지 않았습니다.</string>
+    <string name="quick_suspend_not_paused_for_sleep_named">게임이 일시 중지되지 않음: PC에서 안티치트(%1$s) 실행 중</string>
 </resources>

@@ -12,5 +12,6 @@
     <string name="quick_suspend_refused_failed">Der PC konnte das Spiel nicht pausieren oder fortsetzen. Was er pausiert hat, setzt er fort, sobald er kann.</string>
     <string name="title_auto_quick_suspend">Spiel im Ruhezustand automatisch pausieren</string>
     <string name="summary_auto_quick_suspend">Pausiert das Spiel auf dem PC automatisch, wenn du dieses Gerät mit der Ein-/Aus-Taste in den Ruhezustand versetzt. Beim Entsperren verbindet es sich neu und setzt das Spiel fort. Erfordert „Schnelles Pausieren“ auf dem PC (stelle dort für die Nacht „Zeitlimit für pausiertes Display“ auf „Bis die App geschlossen wird“); aus lassen, wenn Spiele weiterlaufen sollen.</string>
-    <string name="quick_suspend_not_paused_for_sleep">Das Spiel lief auf dem PC weiter, während dieses Gerät schlief.</string>
+    <string name="quick_suspend_not_paused_for_sleep">Der PC hat das Spiel nicht pausiert, als dieses Gerät in den Ruhezustand ging.</string>
+    <string name="quick_suspend_not_paused_for_sleep_named">Spiel nicht pausiert: Auf dem PC läuft ein Anti-Cheat (%1$s).</string>
 </resources>

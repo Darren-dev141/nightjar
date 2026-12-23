@@ -12,5 +12,6 @@
     <string name="quick_suspend_refused_failed">Il PC non è riuscito a mettere in pausa o a riprendere il gioco. Riprenderà ciò che ha messo in pausa appena possibile.</string>
     <string name="title_auto_quick_suspend">Sospendi il gioco allo spegnimento schermo</string>
     <string name="summary_auto_quick_suspend">Sospende automaticamente il gioco sul PC quando premi Accensione per mettere il dispositivo in sospensione, poi riconnette e riprende allo sblocco. Richiede «Sospensione rapida» sul PC (imposta lì «Durata del display in pausa» su «Finché l’app non si chiude» per la notte); lascialo disattivo per mantenere i giochi in esecuzione.</string>
-    <string name="quick_suspend_not_paused_for_sleep">Il gioco ha continuato a funzionare sul PC mentre questo dispositivo era in standby.</string>
+    <string name="quick_suspend_not_paused_for_sleep">Il PC non ha messo in pausa il gioco quando questo dispositivo è andato in standby.</string>
+    <string name="quick_suspend_not_paused_for_sleep_named">Gioco non messo in pausa: sul PC è attivo un anti-cheat (%1$s).</string>
 </resources>
