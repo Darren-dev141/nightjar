@@ -197,7 +197,8 @@ Android backup and device transfer are enabled. Depending on your Android
 settings, eligible app data, including local latency files, may be backed up
 or transferred by Android. The saved-host database is excluded entirely, as
 are client certificates, private keys, the client identifier, preferences,
-the synced-profile caches (`hub_sync`) and WebView data (`app_webview`).
+the saved copies of what PCs have set for this device (`hub_sync`) and
+WebView data (`app_webview`).
 Crash records and temporary report files are kept outside Android backup.
 
 Remove a saved PC in Nightjar to remove its saved-host entry, per-PC and

@@ -566,10 +566,8 @@
     <string name="controller_studio_deadzone_readout">%1$d%% · Триггер %2$d%%</string>
     <string name="controller_studio_a11y_summary">Студия контроллера: раскладка %1$s, мёртвая зона стика %2$d%%, мёртвая зона триггеров %3$d%%</string>
     <string name="hevc_low_latency_auto_disabled_notice">Флаги низкой задержки HEVC автоматически отключены для этого декодера, чтобы избежать зависаний. Изменить можно в разделе «Настройки › Дополнительно».</string>
-    <string name="hub_sync_sheet_title">Синхронизированные профили и отдельные настройки ПК</string>
-    <string name="hub_sync_sheet_summary">Профили, раскладки контроллера и отдельные настройки ПК, синхронизированные с этим ПК</string>
-    <string name="hub_sync_revision">Синхронизировано с ПК (версия %1$d)</string>
-    <string name="hub_sync_not_loaded">Не в сети — ожидание подключения ПК</string>
+    <string name="hub_sync_sheet_title">Задано на этом ПК</string>
+    <string name="hub_sync_sheet_summary">Настройки для этого устройства или игры, сохранённые на ПК</string>
     <string name="hub_sync_conflict_title">Профиль изменён на другом устройстве</string>
     <string name="hub_sync_conflict_body">Этот профиль изменён на другом устройстве. Выберите версию для сохранения.</string>
     <string name="hub_sync_keep_mine">Оставить мою</string>
@@ -577,10 +575,7 @@
     <string name="hub_sync_save_copy">Сохранить как новый</string>
     <string name="hub_sync_permission_denied">Это устройство может просматривать профили этого ПК, но для сохранения изменений ему нужно разрешение «Запуск приложений» в веб-интерфейсе ПК.</string>
     <string name="hub_sync_offline_saved">ПК не в сети. Изменения сохранены на этом устройстве и будут автоматически синхронизированы при подключении ПК.</string>
-    <string name="hub_override_badge">Переопределено на ПК для этой игры</string>
     <string name="hub_override_explain">Приоритет переопределений хоста: игра на этом устройстве, игра, устройство, затем настройки ПК (%1$s).</string>
-    <string name="hub_sync_profiles_section">Синхронизированные профили трансляции</string>
-    <string name="hub_sync_no_profiles">На этом ПК ещё нет сохранённых синхронизированных профилей.</string>
     <string name="party_audio_title">Групповой звук</string>
     <string name="party_audio_loading">Загрузка группового звука…</string>
     <string name="party_audio_waiting">Ожидание ПК…</string>

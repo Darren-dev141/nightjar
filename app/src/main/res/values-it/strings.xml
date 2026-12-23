@@ -566,10 +566,8 @@
     <string name="controller_studio_deadzone_readout">%1$d%% · Grilletto %2$d%%</string>
     <string name="controller_studio_a11y_summary">Studio controller: layout pulsanti %1$s, zona morta stick %2$d%%, zona morta grilletti %3$d%%</string>
     <string name="hevc_low_latency_auto_disabled_notice">Opzioni HEVC a bassa latenza disattivate automaticamente per questo decoder per evitare blocchi. Modificabile in Impostazioni → Avanzate.</string>
-    <string name="hub_sync_sheet_title">Profili sincronizzati e personalizzazioni dei PC</string>
-    <string name="hub_sync_sheet_summary">Profili, layout dei controller e personalizzazioni sincronizzati con questo PC</string>
-    <string name="hub_sync_revision">Sincronizzato con il PC (revisione %1$d)</string>
-    <string name="hub_sync_not_loaded">Offline — in attesa del PC</string>
+    <string name="hub_sync_sheet_title">Impostato su questo PC</string>
+    <string name="hub_sync_sheet_summary">Impostazioni salvate sul PC per questo dispositivo o un gioco</string>
     <string name="hub_sync_conflict_title">Profilo modificato su un altro dispositivo</string>
     <string name="hub_sync_conflict_body">Questo profilo è stato modificato su un altro dispositivo. Scegli quale versione tenere.</string>
     <string name="hub_sync_keep_mine">Tieni la mia</string>
@@ -577,10 +575,7 @@
     <string name="hub_sync_save_copy">Salva come nuovo</string>
     <string name="hub_sync_permission_denied">Questo dispositivo può vedere i profili di questo PC, ma richiede l’autorizzazione «Avvio app» nella console host per salvare le modifiche.</string>
     <string name="hub_sync_offline_saved">Il PC è offline. Le modifiche sono salvate su questo dispositivo e verranno sincronizzate automaticamente alla riconnessione del PC.</string>
-    <string name="hub_override_badge">Personalizzato sul PC per questo gioco</string>
     <string name="hub_override_explain">Le personalizzazioni sull’host hanno la precedenza in quest’ordine: gioco su questo dispositivo, gioco, dispositivo, poi valori predefiniti del PC (%1$s).</string>
-    <string name="hub_sync_profiles_section">Profili di streaming sincronizzati</string>
-    <string name="hub_sync_no_profiles">Nessun profilo sincronizzato salvato su questo PC.</string>
     <string name="party_audio_title">Audio di gruppo</string>
     <string name="party_audio_loading">Caricamento audio di gruppo…</string>
     <string name="party_audio_waiting">In attesa del PC…</string>

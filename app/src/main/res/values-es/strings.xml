@@ -566,10 +566,8 @@
     <string name="controller_studio_deadzone_readout">%1$d%% · Gatillo %2$d%%</string>
     <string name="controller_studio_a11y_summary">Estudio de mando: botones %1$s, zona muerta del stick %2$d%%, zona muerta del gatillo %3$d%%</string>
     <string name="hevc_low_latency_auto_disabled_notice">Las opciones de baja latencia HEVC se desactivaron automáticamente en este decodificador para evitar bloqueos. Cámbialo en Ajustes → Avanzado.</string>
-    <string name="hub_sync_sheet_title">Perfiles sincronizados y excepciones del PC</string>
-    <string name="hub_sync_sheet_summary">Perfiles, diseños de mando y excepciones del PC sincronizados con este PC</string>
-    <string name="hub_sync_revision">Sincronizado con el PC (revisión %1$d)</string>
-    <string name="hub_sync_not_loaded">Sin conexión — esperando al PC</string>
+    <string name="hub_sync_sheet_title">Definido en este PC</string>
+    <string name="hub_sync_sheet_summary">Ajustes guardados en el PC para este dispositivo o un juego</string>
     <string name="hub_sync_conflict_title">Perfil modificado en otro dispositivo</string>
     <string name="hub_sync_conflict_body">Este perfil cambió en otro dispositivo. Elige qué versión conservar.</string>
     <string name="hub_sync_keep_mine">Conservar la mía</string>
@@ -577,10 +575,7 @@
     <string name="hub_sync_save_copy">Guardar como nuevo</string>
     <string name="hub_sync_permission_denied">Este dispositivo puede ver perfiles de este PC, pero necesita el permiso «Abrir aplicaciones» en la interfaz web del PC para guardar cambios.</string>
     <string name="hub_sync_offline_saved">El PC está desconectado. Los cambios se guardan en este dispositivo y se sincronizarán automáticamente cuando el PC vuelva a conectarse.</string>
-    <string name="hub_override_badge">El PC usa otro valor para este juego</string>
     <string name="hub_override_explain">Las excepciones del PC tienen prioridad en este orden: juego en este dispositivo, juego, dispositivo y valores predeterminados del PC (%1$s).</string>
-    <string name="hub_sync_profiles_section">Perfiles de transmisión sincronizados</string>
-    <string name="hub_sync_no_profiles">Aún no hay perfiles sincronizados guardados en este PC.</string>
     <string name="party_audio_title">Audio de grupo</string>
     <string name="party_audio_loading">Cargando audio de grupo…</string>
     <string name="party_audio_waiting">Esperando al PC…</string>

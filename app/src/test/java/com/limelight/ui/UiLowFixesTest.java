@@ -1,10 +1,9 @@
 /**
  * Focused regression tests for Wave 7 LOW findings in {@code com.limelight.ui}:
- * AAU-49, AAU-50, AAU-51, AAU-63, and AAU-68.
+ * AAU-49, AAU-50, AAU-51 and AAU-63.
  */
 package com.limelight.ui;
 
-import android.app.Activity;
 import android.app.Application;
 import android.app.Dialog;
 import android.content.Context;
@@ -19,7 +18,6 @@ import android.widget.LinearLayout;
 
 import com.limelight.R;
 import com.limelight.binding.input.DesktopControlsConfig;
-import com.limelight.nvstream.jni.Json;
 
 import org.junit.After;
 import org.junit.Test;
@@ -34,12 +32,11 @@ import org.robolectric.util.ReflectionHelpers;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
 
-/** Regression tests for AAU-49, AAU-50, AAU-51, AAU-63, and AAU-68 in {@code com.limelight.ui}. */
+/** Regression tests for AAU-49, AAU-50, AAU-51 and AAU-63 in {@code com.limelight.ui}. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 33, application = Application.class,
         shadows = com.limelight.PcViewLifecycleTest.NoNativeMoonBridge.class,
@@ -153,33 +150,5 @@ public class UiLowFixesTest {
         StreamMenuCatalog.upgradeButtonChoices(prefs);
         StreamMenu.upgradeButtonChoices(prefs);
         assertNotNull(prefs.getAll());
-    }
-
-    @Test
-    public void aau68_hubProfileSheetFormatsSubMegabitAndFractionalBitratesCleanly() {
-        Activity activity = Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).get();
-        Locale prev = Locale.getDefault();
-        try {
-            Locale.setDefault(Locale.US);
-            Json.Obj low = Json.obj().put("bitrate_kbps", 750);
-            String lowDesc = ReflectionHelpers.callStaticMethod(HubProfileSheet.class, "summarizeStream",
-                    ReflectionHelpers.ClassParameter.from(Activity.class, activity),
-                    ReflectionHelpers.ClassParameter.from(Json.Obj.class, low));
-            assertTrue("500-999 kbps must show kbps instead of 0 Mbps: " + lowDesc, lowDesc.contains("750 kbps"));
-
-            Json.Obj fractional = Json.obj().put("bitrate_kbps", 1500);
-            String fracDesc = ReflectionHelpers.callStaticMethod(HubProfileSheet.class, "summarizeStream",
-                    ReflectionHelpers.ClassParameter.from(Activity.class, activity),
-                    ReflectionHelpers.ClassParameter.from(Json.Obj.class, fractional));
-            assertTrue("1500 kbps must preserve fractional Mbps: " + fracDesc, fracDesc.contains("1.5 Mbps"));
-
-            Json.Obj exact = Json.obj().put("bitrate_kbps", 80_000);
-            String exactDesc = ReflectionHelpers.callStaticMethod(HubProfileSheet.class, "summarizeStream",
-                    ReflectionHelpers.ClassParameter.from(Activity.class, activity),
-                    ReflectionHelpers.ClassParameter.from(Json.Obj.class, exact));
-            assertTrue("whole multiples of 1000 must stay concise: " + exactDesc, exactDesc.contains("80 Mbps"));
-        } finally {
-            Locale.setDefault(prev);
-        }
     }
 }

@@ -77,15 +77,10 @@ final class HostStreamProfileSummary {
         }
         actionRow(screen, host, "details", R.string.pcview_menu_details, () -> HostDetailsDialog.show(screen, screen.computer))
                 .setSummary(R.string.pc_settings_details_summary);
+        screen.showsSetOnPc = hasSetOnPc(screen, pc);
         if (!unpaired) {
-            if (com.limelight.nativeapi.HubSyncController.hasHubSync(pc)) {
-                actionRow(screen, host, "hub_profiles", R.string.hub_sync_sheet_title, () ->
-                        com.limelight.ui.HubProfileSheet.show(screen, pc, screen.appId,
-                                com.limelight.nativeapi.HubSyncController.backendFor(screen, pc),
-                                () -> {
-                                    screen.reloadOverrides();
-                                    fragment.updateSummaries();
-                                }))
+            if (screen.showsSetOnPc) {
+                actionRow(screen, host, "set_on_pc", R.string.hub_sync_sheet_title, () -> com.limelight.ui.HubProfileSheet.show(screen, pc))
                         .setSummary(R.string.hub_sync_sheet_summary);
             }
             actionRow(screen, host, "frontend_export", R.string.frontend_export_menu, screen::startFrontendExport)
@@ -103,6 +98,11 @@ final class HostStreamProfileSummary {
             actionRow(screen, host, "unpair", R.string.pcview_menu_unpair_pc, () -> screen.hostActions.confirmUnpair(screen.computer));
         }
         actionRow(screen, host, "remove", R.string.pcview_menu_delete_pc, () -> screen.hostActions.confirmRemove(screen.computer));
+    }
+
+    /** Whether {@code pc} has set something for this device or a game: it may do so, or take it back, with each sync. */
+    static boolean hasSetOnPc(HostStreamSettings screen, ComputerDetails pc) {
+        return com.limelight.ui.HubProfileSheet.hasContent(screen, pc.uuid) && com.limelight.nativeapi.HubSyncController.hasHubSync(pc);
     }
 
     /**

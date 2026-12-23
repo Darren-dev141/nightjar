@@ -396,6 +396,12 @@ public final class HubSyncController {
         }
     }
 
+    /** As {@link #stateFor}, but reads the disk only once: for a page that asks again with every change of the PC. */
+    public static HostState lastState(Context context, String hostUuid) {
+        HostState state = hostUuid == null ? null : STATES.get(hostUuid);
+        return state == null ? stateFor(context, hostUuid) : state;
+    }
+
     /** Queues a profile write offline-safely and attempts sync if a backend is supplied. */
     public static HostState queueProfilePut(Context context, String hostUuid, String id, long baseRevision,
                                             Json.Obj baseProfile, Json.Obj write, HubBackend backend) {

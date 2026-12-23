@@ -566,10 +566,8 @@
     <string name="controller_studio_deadzone_readout">%1$d%% · 扳機 %2$d%%</string>
     <string name="controller_studio_a11y_summary">控制器工作室：%1$s 按鍵配置，搖桿死區 %2$d%%，扳機死區 %3$d%%</string>
     <string name="hevc_low_latency_auto_disabled_notice">為防止畫面凍結，已自動為此解碼器關閉 HEVC 低延遲旗標。可在「設定 › 進階」中變更。</string>
-    <string name="hub_sync_sheet_title">已同步的設定檔與電腦專屬設定</string>
-    <string name="hub_sync_sheet_summary">與這部電腦同步的設定檔、控制器版面配置與電腦專屬設定</string>
-    <string name="hub_sync_revision">已與電腦同步（修訂版 %1$d）</string>
-    <string name="hub_sync_not_loaded">離線 — 正在等待連線至電腦</string>
+    <string name="hub_sync_sheet_title">這部電腦上的專屬設定</string>
+    <string name="hub_sync_sheet_summary">電腦上為此裝置或某款遊戲儲存的設定</string>
     <string name="hub_sync_conflict_title">設定檔已在另一台裝置上變更</string>
     <string name="hub_sync_conflict_body">此設定檔已在另一台裝置上變更。請選擇要保留的版本。</string>
     <string name="hub_sync_keep_mine">保留本機變更</string>
@@ -577,10 +575,7 @@
     <string name="hub_sync_save_copy">另存為新設定檔</string>
     <string name="hub_sync_permission_denied">此裝置可檢視這部電腦的設定檔，但需要電腦網頁 UI 中的「啟動應用程式」權限才能儲存變更。</string>
     <string name="hub_sync_offline_saved">電腦目前離線。變更已儲存在此裝置上，電腦重新連線後會自動同步。</string>
-    <string name="hub_override_badge">電腦已為此遊戲設定專屬值</string>
     <string name="hub_override_explain">電腦的專屬設定（%1$s）依以下順序優先套用：此裝置上的遊戲、遊戲、裝置，最後是電腦預設值。</string>
-    <string name="hub_sync_profiles_section">已同步的串流設定檔</string>
-    <string name="hub_sync_no_profiles">這部電腦上尚未儲存任何同步的設定檔。</string>
     <string name="party_audio_title">派對音訊</string>
     <string name="party_audio_loading">正在載入派對音訊…</string>
     <string name="party_audio_waiting">正在等待電腦…</string>

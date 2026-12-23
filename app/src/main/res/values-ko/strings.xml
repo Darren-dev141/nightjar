@@ -566,10 +566,8 @@
     <string name="controller_studio_deadzone_readout">%1$d%% · 트리거 %2$d%%</string>
     <string name="controller_studio_a11y_summary">컨트롤러 스튜디오: 버튼 배열 %1$s, 스틱 데드존 %2$d%%, 트리거 데드존 %3$d%%</string>
     <string name="hevc_low_latency_auto_disabled_notice">화면 멈춤을 방지하기 위해 이 디코더의 HEVC 저지연 플래그를 자동으로 껐습니다. 설정 &gt; 고급에서 변경할 수 있습니다.</string>
-    <string name="hub_sync_sheet_title">동기화된 프로필 및 PC 개별 설정</string>
-    <string name="hub_sync_sheet_summary">이 PC와 동기화된 프로필, 컨트롤러 레이아웃, 개별 설정</string>
-    <string name="hub_sync_revision">PC와 동기화됨 (수정 번호 %1$d)</string>
-    <string name="hub_sync_not_loaded">오프라인 — PC 연결 대기 중</string>
+    <string name="hub_sync_sheet_title">이 PC에서 지정한 설정</string>
+    <string name="hub_sync_sheet_summary">이 기기나 게임에 맞게 PC에 저장된 설정</string>
     <string name="hub_sync_conflict_title">다른 기기에서 프로필이 변경되었습니다</string>
     <string name="hub_sync_conflict_body">이 프로필이 다른 기기에서 변경되었습니다. 유지할 버전을 선택하세요.</string>
     <string name="hub_sync_keep_mine">내 변경 유지</string>
@@ -577,10 +575,7 @@
     <string name="hub_sync_save_copy">새로 저장</string>
     <string name="hub_sync_permission_denied">이 기기에서 이 PC의 프로필을 볼 수 있지만, 변경 사항을 저장하려면 PC 웹 UI에서 ‘앱 실행’ 권한을 허용해야 합니다.</string>
     <string name="hub_sync_offline_saved">PC가 오프라인입니다. 변경 사항이 이 기기에 저장되었으며 PC가 다시 연결되면 자동으로 동기화됩니다.</string>
-    <string name="hub_override_badge">이 게임에 대해 PC에서 재정의됨</string>
     <string name="hub_override_explain">PC의 개별 설정은 이 기기의 게임, 게임, 기기, PC 기본값 순서로 우선합니다(%1$s).</string>
-    <string name="hub_sync_profiles_section">동기화된 스트림 프로필</string>
-    <string name="hub_sync_no_profiles">이 PC에 아직 저장된 동기화 프로필이 없습니다.</string>
     <string name="party_audio_title">파티 오디오</string>
     <string name="party_audio_loading">파티 오디오 불러오는 중…</string>
     <string name="party_audio_waiting">PC를 기다리는 중…</string>

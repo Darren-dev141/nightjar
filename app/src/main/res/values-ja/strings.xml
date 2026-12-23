@@ -566,10 +566,8 @@
     <string name="controller_studio_deadzone_readout">%1$d%% · トリガー %2$d%%</string>
     <string name="controller_studio_a11y_summary">コントローラースタジオ: ボタン配置 %1$s、スティックのデッドゾーン %2$d%%、トリガーのデッドゾーン %3$d%%</string>
     <string name="hevc_low_latency_auto_disabled_notice">フリーズを防ぐため、このデコーダーの HEVC の低遅延フラグを自動的にオフにしました。設定 → 詳細設定 で変更できます。</string>
-    <string name="hub_sync_sheet_title">同期されたプロファイルと PC ごとの個別設定</string>
-    <string name="hub_sync_sheet_summary">この PC と同期されたプロファイル、コントローラー設定、上書き設定</string>
-    <string name="hub_sync_revision">PC と同期済み（リビジョン %1$d）</string>
-    <string name="hub_sync_not_loaded">オフライン — PC への接続を待機中</string>
+    <string name="hub_sync_sheet_title">この PC 側の個別設定</string>
+    <string name="hub_sync_sheet_summary">このデバイスやゲーム用に PC に保存された設定</string>
     <string name="hub_sync_conflict_title">別のデバイスでプロファイルが変更されました</string>
     <string name="hub_sync_conflict_body">このプロファイルは別のデバイスで変更されました。残すバージョンを選んでください。</string>
     <string name="hub_sync_keep_mine">このデバイスの内容を残す</string>
@@ -577,10 +575,7 @@
     <string name="hub_sync_save_copy">新規として保存</string>
     <string name="hub_sync_permission_denied">このデバイスはこの PC のプロファイルを閲覧できますが、変更を保存するには PC のウェブ UI で「アプリの起動」を許可する必要があります。</string>
     <string name="hub_sync_offline_saved">PC がオフラインです。変更はこのデバイスに保存され、PC が再接続すると自動的に同期されます。</string>
-    <string name="hub_override_badge">このゲームには PC 側の個別設定が使われています</string>
     <string name="hub_override_explain">ホストの個別設定は、このデバイスでのこのゲーム → ゲーム → デバイス → PC のデフォルトの順に優先されます（%1$s）。</string>
-    <string name="hub_sync_profiles_section">同期されたストリームプロファイル</string>
-    <string name="hub_sync_no_profiles">この PC にはまだ同期プロファイルが保存されていません。</string>
     <string name="party_audio_title">パーティーオーディオ</string>
     <string name="party_audio_loading">パーティーオーディオを読み込み中…</string>
     <string name="party_audio_waiting">PCを待っています…</string>

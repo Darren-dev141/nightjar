@@ -566,10 +566,8 @@
     <string name="controller_studio_deadzone_readout">%1$d%% · 扳机 %2$d%%</string>
     <string name="controller_studio_a11y_summary">手柄工作室：%1$s 按键布局，摇杆死区 %2$d%%，扳机死区 %3$d%%</string>
     <string name="hevc_low_latency_auto_disabled_notice">为防止画面卡死，已自动为此解码器关闭 HEVC 低延迟标志。可在“设置 → 高级”中覆盖。</string>
-    <string name="hub_sync_sheet_title">已同步的配置文件与 PC 覆盖</string>
-    <string name="hub_sync_sheet_summary">与此电脑同步的配置、手柄布局和电脑单独设置</string>
-    <string name="hub_sync_revision">已与 PC 同步（修订版 %1$d）</string>
-    <string name="hub_sync_not_loaded">离线 — 正在等待连接 PC</string>
+    <string name="hub_sync_sheet_title">此电脑上的单独设置</string>
+    <string name="hub_sync_sheet_summary">电脑上为此设备或某个游戏保存的设置</string>
     <string name="hub_sync_conflict_title">配置已在另一台设备上更改</string>
     <string name="hub_sync_conflict_body">此配置已在另一台设备上更改。请选择要保留的版本。</string>
     <string name="hub_sync_keep_mine">保留本地更改</string>
@@ -577,10 +575,7 @@
     <string name="hub_sync_save_copy">另存为新配置</string>
     <string name="hub_sync_permission_denied">此设备可以查看此电脑上的配置，但要保存更改，需要在电脑的网页界面中为它允许“启动应用”。</string>
     <string name="hub_sync_offline_saved">PC 处于离线状态。更改已保存在此设备上，PC 重新连接后将自动同步。</string>
-    <string name="hub_override_badge">电脑上已为此游戏单独设置</string>
     <string name="hub_override_explain">电脑上的单独设置按以下顺序优先：此设备上的此游戏、此游戏、此设备、电脑默认设置（%1$s）。</string>
-    <string name="hub_sync_profiles_section">已同步的串流配置文件</string>
-    <string name="hub_sync_no_profiles">此 PC 上尚未保存任何同步配置文件。</string>
     <string name="party_audio_title">派对音频</string>
     <string name="party_audio_loading">正在加载派对音频…</string>
     <string name="party_audio_waiting">正在等待电脑…</string>

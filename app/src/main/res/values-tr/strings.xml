@@ -566,10 +566,8 @@
     <string name="controller_studio_deadzone_readout">%1$d%% · Tetik %2$d%%</string>
     <string name="controller_studio_a11y_summary">Kumanda Stüdyosu: %1$s tuş düzeni, çubuk ölü bölgesi %%%2$d, tetik ölü bölgesi %%%3$d</string>
     <string name="hevc_low_latency_auto_disabled_notice">Donmaları önlemek için bu kod çözücüde HEVC düşük gecikme bayrakları otomatik kapatıldı. Ayarlar → Gelişmiş bölümünden değiştirebilirsiniz.</string>
-    <string name="hub_sync_sheet_title">Eşitlenen profiller ve bilgisayara özel ayarlar</string>
-    <string name="hub_sync_sheet_summary">Bu bilgisayarla eşitlenen profiller, kumanda düzenleri ve bilgisayara özel ayarlar</string>
-    <string name="hub_sync_revision">Bilgisayarla eşitlendi (revizyon %1$d)</string>
-    <string name="hub_sync_not_loaded">Çevrimdışı — bilgisayar bağlantısı bekleniyor</string>
+    <string name="hub_sync_sheet_title">Bu bilgisayarda ayarlananlar</string>
+    <string name="hub_sync_sheet_summary">Bu cihaz veya bir oyun için bilgisayara kaydedilen ayarlar</string>
     <string name="hub_sync_conflict_title">Profil başka bir cihazda değiştirildi</string>
     <string name="hub_sync_conflict_body">Bu profil başka bir cihazda değiştirildi. Hangi sürümün tutulacağını seçin.</string>
     <string name="hub_sync_keep_mine">Benimkini koru</string>
@@ -577,10 +575,7 @@
     <string name="hub_sync_save_copy">Yeni olarak kaydet</string>
     <string name="hub_sync_permission_denied">Bu cihaz bu bilgisayardaki profilleri görebilir, ancak değişiklikleri kaydetmek için bilgisayarın web arayüzünde “Uygulama başlatma” izni gerekir.</string>
     <string name="hub_sync_offline_saved">Bilgisayar çevrimdışı. Değişiklikler bu cihaza kaydedildi ve bilgisayar yeniden bağlandığında otomatik olarak eşitlenecek.</string>
-    <string name="hub_override_badge">Bu oyun için PC’de geçersiz kılındı</string>
     <string name="hub_override_explain">Bilgisayardaki özel ayarlar şu sırayla geçerli olur: bu cihazda bu oyun, oyun, cihaz, ardından bilgisayar varsayılanları (%1$s).</string>
-    <string name="hub_sync_profiles_section">Eşitlenen yayın profilleri</string>
-    <string name="hub_sync_no_profiles">Bu bilgisayarda henüz eşitlenmiş profil kaydedilmedi.</string>
     <string name="party_audio_title">Parti Sesi</string>
     <string name="party_audio_loading">Parti sesi yükleniyor…</string>
     <string name="party_audio_waiting">Bilgisayar bekleniyor…</string>

@@ -116,6 +116,7 @@ public class HostStreamSettings extends NightjarActivity {
     String restoredEditorKey;
     private boolean detailsOpen;
     private boolean moreVideo;
+    boolean showsSetOnPc;
 
     private final ServiceConnection managerConnection = new ServiceConnection() {
         @Override
@@ -297,14 +298,6 @@ public class HostStreamSettings extends NightjarActivity {
         return raw == null ? new HostStreamProfile() : HostStreamProfile.deserializeLenient(raw);
     }
 
-    void reloadOverrides() {
-        overrides = loadOwn(StreamProfiles.load(this));
-        hadRtxHdrOverride = overrides.rtxHdr != null;
-        hadRtxVideoOverride = overrides.rtxVideo != null;
-        savedProfile = overrides.serialize();
-        updateSaveState();
-    }
-
     boolean showsEnhancement(int bit) {
         boolean hasOverride = bit == HostCapabilities.RTX_HDR
                 ? (overrides.rtxHdr != null || hadRtxHdrOverride)
@@ -440,7 +433,7 @@ public class HostStreamSettings extends NightjarActivity {
     }
 
     void followComputer(ComputerDetails details) {
-        if (sameRows(computer, details)) {
+        if (sameRows(computer, details) && (mode != Mode.PC || showsSetOnPc == HostStreamProfileSummary.hasSetOnPc(this, details))) {
             details.alias = computer.alias;
             computer = details;
         } else {

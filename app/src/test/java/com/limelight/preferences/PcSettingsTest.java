@@ -14,12 +14,14 @@ import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.limelight.R;
 import com.limelight.computers.HostCapabilityCache;
+import com.limelight.nativeapi.HubSyncController;
 import com.limelight.nativeapi.NativeApiFixtures;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.http.TestHosts;
 import com.limelight.nvstream.wol.WakeTargets;
+import com.limelight.ui.HubProfileSheetTest;
 import com.limelight.utils.CacheHelper;
 import com.limelight.utils.FrontendLauncher;
 import com.limelight.utils.FrontendExportStore;
@@ -269,6 +271,40 @@ public class PcSettingsTest {
             assertNull(row(screen, "frontend_export"));
         } finally {
             controller.pause().stop().destroy();
+        }
+    }
+
+    /** The row leads to what the PC has set itself. Without that it led to an empty page that spoke of synced profiles. */
+    @Test
+    public void whatThePcHasSetGetsARowOnlyWhenThereIsSomething() throws Exception {
+        HostCapabilities caps = NativeApiFixtures.NATIVE_CAPS.withNativeCapabilities("{\"api_version\":1,"
+                + "\"host\":{\"name\":\"Den PC\",\"version\":\"8.1.0\",\"unique_id\":\"hub-pc\"},\"features\":[\"hub.sync\"],"
+                + "\"permissions\":{\"list\":true,\"view\":true,\"launch\":true,\"host_control\":false}}");
+        ComputerDetails computer = pc("hub-pc", caps, true);
+        assertTrue(HubSyncController.hasHubSync(computer));
+        ActivityController<HostStreamSettings> controller = open("hub-pc", caps);
+        try {
+            HostStreamSettings screen = controller.get();
+            screen.showComputer(computer);
+            assertNull(row(screen, "set_on_pc"));
+
+            HubProfileSheetTest.sync("hub-pc", HubProfileSheetTest.overrides(0, "max_bitrate"));
+            screen.followComputer(pc("hub-pc", caps, true));
+            Preference row = row(screen, "set_on_pc");
+            assertEquals(app.getString(R.string.hub_sync_sheet_title), row.getTitle().toString());
+            assertEquals(app.getString(R.string.hub_sync_sheet_summary), summary(row));
+            click(row);
+            com.limelight.ui.ActionSheet sheet = (com.limelight.ui.ActionSheet) ShadowDialog.getLatestDialog();
+            assertTrue(sheet.isShowing());
+            assertEquals("Den PC", sheet.subtitle().getText().toString());
+            sheet.dismiss();
+
+            HubProfileSheetTest.sync("hub-pc", HubProfileSheetTest.overrides());
+            screen.followComputer(pc("hub-pc", caps, true));
+            assertNull(row(screen, "set_on_pc"));
+        } finally {
+            controller.pause().stop().destroy();
+            HubSyncController.forget(app, "hub-pc");
         }
     }
 
