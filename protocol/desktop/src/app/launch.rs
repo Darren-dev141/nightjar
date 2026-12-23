@@ -193,17 +193,18 @@ impl App {
         plan.lut_assets_dir = self.store.color_luts_dir();
         plan.display_id = self.launcher.current_display_id.clone();
         plan.display_name = self.launcher.current_display_name.clone();
-        let mask = self.pads.launch_mask(&plan.settings);
+        let pads = split::connecting_pads(self.split.as_ref(), &self.pads);
+        let mask = pads.launch_mask(&plan.settings);
         if mask != plan.gamepad_mask {
-            let pads = self.pads.connected_names();
+            let names = pads.connected_names();
             eprintln!(
                 "nightjar: {}",
-                controllers_line(&plan.settings, &plan.controllers_from, &pads, mask)
+                controllers_line(&plan.settings, &plan.controllers_from, &names, mask)
             );
         }
         plan.gamepad_mask = mask;
-        plan.playstation_mask = self.pads.launch_playstation_mask(&plan.settings);
-        plan.prepared_controllers = self.pads.launch_controllers(&plan.settings);
+        plan.playstation_mask = pads.launch_playstation_mask(&plan.settings);
+        plan.prepared_controllers = pads.launch_controllers(&plan.settings);
     }
 
     /// The PC refused `plan` until the user confirms closing the app it runs: ask, and name the

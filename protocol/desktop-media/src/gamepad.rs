@@ -384,6 +384,35 @@ impl Gamepads {
         self.sc26_elsewhere = elsewhere;
     }
 
+    /// A set of controllers for split screen's second side, none in it yet. This set keeps the
+    /// Steam Controllers (2026). The sides change places, so the new set can be the app's own once
+    /// split screen is over: it gets the waker that lets those controllers wake the launcher too.
+    pub fn for_second_side(&self, settings: &crate::config::Settings) -> Self {
+        let mut pads = Self {
+            mappings: self.mappings.clone(),
+            ..Self::default()
+        };
+        pads.set_sc26_waker(self.sc26.waker());
+        pads.leave_sc26(true);
+        pads.configure(settings);
+        pads
+    }
+
+    /// Split screen is over: every controller of `others`, the other side's set, comes to this one
+    /// through `plug_in` ([`Self::added`], or a stream that tells its PC too), and this one reads
+    /// the Steam Controllers (2026) from the next [`Self::configure`] on, whichever side it played.
+    pub fn take_back(
+        &mut self,
+        mut others: Self,
+        mut plug_in: impl FnMut(&mut Self, SDL_JoystickID),
+    ) {
+        for id in others.pads.iter().map(|p| p.id).collect::<Vec<_>>() {
+            others.removed(id);
+            plug_in(self, id);
+        }
+        self.leave_sc26(false);
+    }
+
     pub fn configure(&mut self, settings: &crate::config::Settings) {
         let direct_allowed = sc26_direct_hid_allowed();
         if !direct_allowed && settings.controllers {

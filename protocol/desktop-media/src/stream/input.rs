@@ -324,13 +324,8 @@ impl Streaming {
     /// The computer was locked or unlocked: the microphone and the sound are muted meanwhile, and
     /// then as they were before.
     pub fn follow_session_lock(&mut self, locked: bool, focused: bool, pads: &mut Gamepads) {
-        if locked {
-            self.muted_before_lock.get_or_insert(self.microphone_muted);
-            self.mute_microphone(true, pads);
-        } else {
-            let muted = self.muted_before_lock.take().unwrap_or(false);
-            self.mute_microphone(muted, pads);
-        }
+        let muted = lock_mutes(&mut self.muted_before_lock, locked, self.microphone_muted);
+        self.mute_microphone(muted, pads);
         self.set_session_locked(locked, focused);
     }
 
@@ -1489,6 +1484,18 @@ impl Streaming {
     }
 }
 
+/// Whether the microphone is muted as the computer is locked or unlocked. `before`: whether it was
+/// (`muted`) as the lock began, however often a side hears of the same lock (split screen's other
+/// side may start during it).
+fn lock_mutes(before: &mut Option<bool>, locked: bool, muted: bool) -> bool {
+    if locked {
+        before.get_or_insert(muted);
+        true
+    } else {
+        before.take().unwrap_or(false)
+    }
+}
+
 /// Whether audio output should be muted: a locked OS session always mutes (regardless of
 /// `mute_on_focus_loss`), while focus loss only mutes when `mute_on_focus_loss` is enabled.
 fn audio_should_mute(session_locked: bool, mute_on_focus_loss: bool, focused: bool) -> bool {
@@ -1774,6 +1781,18 @@ mod mic_only_tests {
                 flags: 0
             })
         );
+    }
+
+    #[test]
+    fn a_lock_mutes_the_microphone_and_an_unlock_leaves_it_as_it_was() {
+        for was in [false, true] {
+            let mut before = None;
+            assert!(lock_mutes(&mut before, true, was));
+            // Told again, as split screen's other side starts during the lock.
+            assert!(lock_mutes(&mut before, true, true));
+            assert_eq!(lock_mutes(&mut before, false, true), was);
+            assert_eq!(before, None, "for the next lock");
+        }
     }
 
     #[test]

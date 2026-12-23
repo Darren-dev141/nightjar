@@ -886,6 +886,8 @@ impl App {
                     self.stick_nav.remove_pad(event.gdevice.which.0);
                     self.trigger_nav.remove_pad(event.gdevice.which.0);
                     self.nav_repeat.remove_pad(event.gdevice.which.0);
+                    // Split screen's other side may have it, while neither side plays.
+                    self.split_route_event(event);
                     self.pads.removed(event.gdevice.which);
                 }
                 SDL_EVENT_GAMEPAD_BUTTON_DOWN
@@ -1034,9 +1036,10 @@ impl App {
                 "nightjar: the start did not answer within {} s; the attempt ends",
                 stream::CONNECT_TIMEOUT.as_secs()
             );
+            // Before the failure is dealt with: split screen's other side may reconnect at once.
+            self.ui_feedback.resume_after_stream();
             self.attempt_failed(&connecting, stream::connect_timeout_text());
             self.attempts.end(connecting);
-            self.ui_feedback.resume_after_stream();
         }
         answered
     }

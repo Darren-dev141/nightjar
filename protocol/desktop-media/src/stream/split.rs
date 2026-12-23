@@ -106,12 +106,52 @@ pub fn view_rect(rect: nightjar_policy::split_screen::Rect) -> SDL_FRect {
     }
 }
 
-/// A side's settings for the whole screen, once the other side is gone.
-pub fn whole_screen(settings: &mut config::Settings, width: u32, height: u32, kbps: u32) {
-    settings.width = width;
-    settings.height = height;
-    settings.native_scale = 100;
-    settings.bitrate_kbps = kbps;
+/// What split screen decides about a side's stream, in place of its settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shape {
+    pub size: (u32, u32),
+    pub native_scale: u32,
+    pub bitrate_kbps: u32,
+    pub window_mode: config::WindowMode,
+}
+
+impl Shape {
+    /// A stream of `size` pixels at 100%.
+    pub fn new(size: (u32, u32), bitrate_kbps: u32, window_mode: config::WindowMode) -> Self {
+        Self {
+            size,
+            native_scale: 100,
+            bitrate_kbps,
+            window_mode,
+        }
+    }
+
+    /// What `settings` stream with.
+    pub fn of(settings: &config::Settings) -> Self {
+        Self {
+            size: (settings.width, settings.height),
+            native_scale: settings.native_scale,
+            bitrate_kbps: settings.bitrate_kbps,
+            window_mode: settings.window_mode,
+        }
+    }
+
+    /// Every other setting stays the side's own.
+    pub fn give(self, settings: &mut config::Settings) {
+        (settings.width, settings.height) = self.size;
+        settings.native_scale = self.native_scale;
+        settings.bitrate_kbps = self.bitrate_kbps;
+        settings.window_mode = self.window_mode;
+    }
+}
+
+impl super::LaunchPlan {
+    /// A reconnect with another shape: a bitrate carried over from the stream before was for the
+    /// old one.
+    pub fn take_shape(&mut self, shape: Shape) {
+        shape.give(&mut self.settings);
+        self.resume_bitrate_kbps = None;
+    }
 }
 
 /// The window mode for two sides that share the window: Fullscreen would take the display to the
@@ -576,27 +616,23 @@ impl Streaming {
 
     /// Split screen began beside this stream: it reconnects in its half, at its share of the
     /// bitrate, with every other setting as it streamed.
-    pub fn take_split_size(&mut self, width: u32, height: u32, kbps: u32) {
-        for settings in [&mut self.plan.settings, &mut self.settings] {
-            settings.window_mode = shared_window_mode(settings.window_mode);
-            settings.width = width;
-            settings.height = height;
-            settings.native_scale = 100;
-            settings.bitrate_kbps = kbps;
-        }
-        self.plan.resume_bitrate_kbps = None;
+    pub fn take_split_size(&mut self, shape: Shape) {
+        self.take_shape(shape);
         self.exit = Some(Exit::Reconnect);
     }
 
-    /// The other side ended: this one reconnects at the whole screen's size and bitrate
-    /// (`split_screen::survivor`), with every other setting as it streamed.
-    pub fn take_whole_screen(&mut self, width: u32, height: u32, kbps: u32) {
-        for settings in [&mut self.plan.settings, &mut self.settings] {
-            whole_screen(settings, width, height, kbps);
-        }
-        self.plan.resume_bitrate_kbps = None;
+    /// The other side ended: this one reconnects with the whole screen, and every other setting
+    /// as it streamed.
+    pub fn take_whole_screen(&mut self, shape: Shape) {
+        self.take_shape(shape);
         self.set_split_view(None);
         self.exit = Some(Exit::Reconnect);
+    }
+
+    /// What this side reconnects with, once it does.
+    pub fn take_shape(&mut self, shape: Shape) {
+        self.plan.take_shape(shape);
+        shape.give(&mut self.settings);
     }
 }
 
@@ -621,13 +657,18 @@ mod tests {
             native_scale: 50,
             bitrate_kbps: 10_000,
             fps: 90,
+            window_mode: config::WindowMode::Borderless,
             ..Default::default()
         };
         let mut whole = half.clone();
-        whole_screen(&mut whole, 1920, 1080, 20_000);
+        Shape::new((1920, 1080), 20_000, config::WindowMode::Fullscreen).give(&mut whole);
         assert_eq!((whole.width, whole.height), (1920, 1080));
         assert_eq!((whole.native_scale, whole.bitrate_kbps), (100, 20_000));
+        assert_eq!(whole.window_mode, config::WindowMode::Fullscreen);
         assert_eq!(whole.fps, half.fps);
+        // And back to what it was, its scale too.
+        Shape::of(&half).give(&mut whole);
+        assert_eq!(Shape::of(&whole), Shape::of(&half));
     }
 
     #[test]

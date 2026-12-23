@@ -993,3 +993,14 @@ fn the_pyrowave_start_line_names_a_link_only_when_there_is_one() {
         "PyroWave: starting at 796000 kbps, its default for 1920x1080 at 120 fps and no link speed to stay within"
     );
 }
+
+#[test]
+fn a_reconnect_with_another_shape_leaves_the_old_ones_bitrate_behind() {
+    use crate::stream::split::Shape;
+    let mut plan = launch_plan();
+    plan.resume_bitrate_kbps = Some(8_000);
+    let whole = Shape::new((3840, 2160), 80_000, config::WindowMode::Borderless);
+    plan.take_shape(whole);
+    assert_eq!(Shape::of(&plan.settings), whole);
+    assert_eq!(plan.resume_bitrate_kbps, None);
+}

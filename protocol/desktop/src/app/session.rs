@@ -837,6 +837,9 @@ impl App {
         self.cancel_sc26_stream_pointer_buttons();
         streaming.clear_sc26_pending_warps();
         let (stop, teardown) = streaming.finish(self.window, &mut self.pads);
+        if self.split.as_ref().is_some_and(|split| split.ends) {
+            self.split_over();
+        }
         self.ui_feedback.resume_after_stream();
         #[cfg(any(target_os = "ios", target_os = "tvos"))]
         {

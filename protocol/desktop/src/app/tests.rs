@@ -1332,43 +1332,11 @@ fn join_running_target_resolves_without_loaded_apps_or_reported_running_game() {
     );
 }
 
-#[test]
-fn dock_vrr_recovery_does_not_force_vrr_pacing_and_refresh_recomputes_plan_vrr() {
-    use crate::stream::LaunchPlan;
-    use crate::stream::present::PacingMode;
-    use std::sync::Arc;
-
-    let settings = config::Settings {
-        vrr: true,
-        vsync: true,
-        steamos_dock_vrr_recovery: true,
-        ..config::Settings::default()
-    };
-
-    // Finding #4: opt-in dock VRR recovery may initiate preflight when connector reports no VRR,
-    // but post-preflight overlay warnings and final pacing gate strictly on `tearing_supported`.
-    let (for_recovery, for_launch) = App::vrr_launch_flags(false, false, &settings, false, true);
-    assert_eq!(for_recovery, cfg!(target_os = "linux"));
-    assert!(
-        !for_launch,
-        "negative connector capability must not activate VRR overlay warning"
-    );
-    assert_eq!(
-        App::vrr_launch_flags(false, false, &settings, true, true),
-        (true, true)
-    );
-    assert_eq!(
-        App::vrr_launch_flags(true, false, &settings, true, true),
-        (false, false)
-    );
-    assert_eq!(
-        App::vrr_launch_flags(false, true, &settings, true, true),
-        (false, false)
-    );
-
+/// A plan as a launch makes it, for a PC that streams nothing.
+pub(super) fn launch_plan(settings: config::Settings) -> LaunchPlan {
     let xml = r#"<?xml version="1.0" encoding="utf-8"?><root status_code="200"><hostname>PC</hostname><uniqueid>uid</uniqueid><HttpsPort>47984</HttpsPort><ExternalPort>47989</ExternalPort><PairStatus>1</PairStatus><state>SUNSHINE_SERVER_FREE</state></root>"#;
     let (pacing, vrr) = stream::present::pacing_for(&settings, true, false);
-    let mut plan = LaunchPlan {
+    LaunchPlan {
         host_id: 1,
         record: Default::default(),
         host_name: "PC".into(),
@@ -1435,7 +1403,42 @@ fn dock_vrr_recovery_does_not_force_vrr_pacing_and_refresh_recomputes_plan_vrr()
         start_or_resume: false,
         resume_bitrate_kbps: None,
         resume_quality: None,
+    }
+}
+
+#[test]
+fn dock_vrr_recovery_does_not_force_vrr_pacing_and_refresh_recomputes_plan_vrr() {
+    use crate::stream::present::PacingMode;
+
+    let settings = config::Settings {
+        vrr: true,
+        vsync: true,
+        steamos_dock_vrr_recovery: true,
+        ..config::Settings::default()
     };
+
+    // Finding #4: opt-in dock VRR recovery may initiate preflight when connector reports no VRR,
+    // but post-preflight overlay warnings and final pacing gate strictly on `tearing_supported`.
+    let (for_recovery, for_launch) = App::vrr_launch_flags(false, false, &settings, false, true);
+    assert_eq!(for_recovery, cfg!(target_os = "linux"));
+    assert!(
+        !for_launch,
+        "negative connector capability must not activate VRR overlay warning"
+    );
+    assert_eq!(
+        App::vrr_launch_flags(false, false, &settings, true, true),
+        (true, true)
+    );
+    assert_eq!(
+        App::vrr_launch_flags(true, false, &settings, true, true),
+        (false, false)
+    );
+    assert_eq!(
+        App::vrr_launch_flags(false, true, &settings, true, true),
+        (false, false)
+    );
+
+    let mut plan = launch_plan(settings);
     // Reached through a router's port 50000, the PC's stream still uses the ports beside its own.
     plan.record.http_port = 50_000;
     assert_eq!(plan.http_port(), 47_989);

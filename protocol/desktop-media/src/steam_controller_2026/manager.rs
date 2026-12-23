@@ -133,6 +133,14 @@ impl Sc26Manager {
         self.permission_notice.take()
     }
 
+    /// The wake callback installed with [`Self::set_waker`].
+    pub fn waker(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
+        match &self.driver {
+            Sc26Driver::Async { waker, .. } => waker.clone(),
+            Sc26Driver::Sync(_) => None,
+        }
+    }
+
     /// Installs or clears the wake callback invoked when the background worker publishes events
     /// into an empty outbox, calling it immediately if unread events are already queued.
     pub fn set_waker(&mut self, waker: Option<Arc<dyn Fn() + Send + Sync>>) {

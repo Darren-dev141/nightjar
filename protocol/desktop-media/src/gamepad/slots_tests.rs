@@ -46,6 +46,55 @@ fn a_controller_that_is_left_out_says_why() {
     }
 }
 
+/// Split screen ends on the side with the second set: it has every controller again, once each,
+/// and the Steam Controllers (2026) are read again, whose waker the launcher sleeps on.
+#[test]
+fn every_controller_comes_back_as_split_screen_ends() {
+    use crate::config::Settings;
+    let _sdl = crate::sdl::TEST_LOCK.lock().unwrap();
+    // SAFETY: SDL calls on this test's thread; the descriptor outlives the attaches.
+    unsafe {
+        assert!(SDL_Init(SDL_INIT_GAMEPAD), "{}", crate::sdl::error());
+        let mut desc: SDL_VirtualJoystickDesc = std::mem::zeroed();
+        desc.version = std::mem::size_of::<SDL_VirtualJoystickDesc>() as u32;
+        desc.r#type = SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16;
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT.0 as u16;
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT.0 as u16;
+        desc.button_mask = (1u32 << SDL_GAMEPAD_BUTTON_COUNT.0) - 1;
+        desc.axis_mask = (1u32 << SDL_GAMEPAD_AXIS_COUNT.0) - 1;
+        desc.name = c"Nightjar test pad".as_ptr();
+        let ids = [0; 3].map(|_| SDL_AttachVirtualJoystick(&desc));
+        let settings = Settings::default();
+        let mut first = Gamepads::default();
+        first.set_sc26_waker(Some(std::sync::Arc::new(|| {})));
+        first.configure(&settings);
+        first.added(ids[0]).unwrap();
+        first.added(ids[1]).unwrap();
+        let mut second = first.for_second_side(&settings);
+        assert!(second.pads.is_empty() && second.sc26_elsewhere && second.sc26_disabled);
+        second.added(ids[2]).unwrap();
+
+        let mut told = Vec::new();
+        second.take_back(first, |pads, id| {
+            told.push(id.0);
+            pads.added(id).unwrap();
+        });
+        let mut now: Vec<_> = second.pads.iter().map(|p| p.id.0).collect();
+        now.sort_unstable();
+        assert_eq!(now, ids.map(|id| id.0));
+        assert_eq!(told, [ids[0].0, ids[1].0]);
+        assert_eq!(second.launch_mask(&settings), 0b111, "a slot each");
+        assert!(!second.sc26_elsewhere);
+        assert!(second.sc26.waker().is_some());
+
+        second.close_all();
+        for id in ids {
+            SDL_DetachVirtualJoystick(id);
+        }
+        SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    }
+}
+
 /// A controller without a gyro borrows the phone's: as player one it arrives with motion, as a
 /// PlayStation controller where the type is Automatic (nightjar#235).
 #[test]
