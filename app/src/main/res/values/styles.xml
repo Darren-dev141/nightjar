@@ -292,6 +292,9 @@
     <style name="StreamTheme" parent="Theme.Nightjar.Stream">
         <!-- Black behind the stream so switching apps shows no transparent window. -->
         <item name="android:windowBackground">@android:color/black</item>
+        <!-- No black screen of Android's own before the first frame: it came between a held last picture and the same
+             picture in the next stream's screen. -->
+        <item name="android:windowDisablePreview">true</item>
     </style>
 
     <!-- The stream menu's blur: an empty see-through window under the panel, rounded as the panel is. -->

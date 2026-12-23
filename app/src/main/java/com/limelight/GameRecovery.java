@@ -936,8 +936,11 @@ final class GameRecovery {
                         return;
                     }
                     game.recoveryHandoffInProgress = false;
-                    if (hold != null && hold.picture != null) hold.handOver(retry);
+                    boolean held = hold != null && hold.picture != null;
+                    if (held) hold.handOver(retry.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
                     handOff(retry);
+                    // The next screen shows the same picture: no slide from one to the other.
+                    if (held) game.overridePendingTransition(0, 0);
                 });
             }, "Automatic stream recovery").start();
         };

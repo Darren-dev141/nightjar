@@ -563,9 +563,15 @@ public class GameRecoveryHoldTest {
         ActivityController<Game> next = null;
         try {
             Intent retry = dropped(game);
+            assertNotEquals("no slide between two screens with the same picture",
+                    0, retry.getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            assertEquals("nor as this one goes", 0, Shadows.shadowOf(game).getPendingTransitionExitAnimationResourceId());
             next = Robolectric.buildActivity(Game.class, retry).create();
             assertFalse("it starts", next.get().displayedFailureDialog);
             assertHolds("the next screen", next.get());
+            assertEquals("for this one start only", 0, next.get().getIntent().getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            assertTrue("no black screen of Android's own before it", next.get().getTheme()
+                    .obtainStyledAttributes(new int[] {android.R.attr.windowDisablePreview}).getBoolean(0, false));
             assertEquals(app.getString(R.string.stream_recovery_hold),
                     next.get().notificationOverlayView.getText().toString());
             for (int i = 0; i < 300 && next.get().streamConnection.menuCover == null; i++) {

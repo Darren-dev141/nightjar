@@ -485,8 +485,10 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
         com.limelight.ui.AppTheme.apply(this);
         super.onCreate(savedInstanceState);
         // A hand-off in split screen starts this screen with CLEAR_TASK (GameRecovery.handOff). The copies of this
-        // intent that later starts make (the next hand-off, the second screen) must not clear a task themselves.
-        getIntent().setFlags(getIntent().getFlags() & ~Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        // intent that later starts make (the next hand-off, the second screen) must not clear a task themselves, nor
+        // go without an animation because a held picture came with this one.
+        getIntent().setFlags(getIntent().getFlags()
+                & ~(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
         // One connection to a PC at a time: a stream ends Microphone only, whose close it then waits for.
         com.limelight.mic.MicOnlyService.stop(this);
         streamConnection.onCreate(savedInstanceState);
