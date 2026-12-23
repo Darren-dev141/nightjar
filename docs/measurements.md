@@ -102,6 +102,36 @@ panel's rate, **Balanced** gives each frame the next free refresh: 0.10 % of dis
 expected at 120 fps on a 120 Hz screen, against 7.73 % without it, for about one refresh more delay
 than **Lowest latency** (25 against 17 ms receive to present, medians).
 
+**Frames shown twice at 120 fps on a 120 Hz screen**
+([#291](https://github.com/RamazanKara/Rubylight/issues/291)). Up to 8.1.0 **Balanced** and
+**Smoothest video** gave the refresh kept in reserve back after 0.3 seconds although frames still needed
+it, and asked the PC to have frames ready right at the moment the screen takes them. A frame that missed
+it left the one before up for two refreshes, and soon afterwards another was never seen. Now the reserve
+stays while frames need it, and the PC is asked for them 2 ms earlier
+([the rule](video-and-latency.md#refresh-rate-and-vrr)). **Balanced** measured on a Retroid Pocket 6
+(Android 13, 120 Hz, **Render through Vulkan** off) with one test build that has both rules, about
+42 s per run in the order 8.1.0, now, now, 8.1.0. In the third row the last two were run without 8.1.0
+beside them. The app handed frames from a stock to the decoder at recorded arrival times, so that every
+run got the same connection: once without its frames over 3 ms late (even), once with them, up to 32 ms
+late (uneven).
+
+| Game, connection | Shown twice a minute, 8.1.0 | Now | Decoder to screen, 8.1.0 | Now |
+| --- | --- | --- | --- | --- |
+| Twice the stream's rate, even | 63, 98 | 4, 3 | 14.6, 14.9 ms | 15.5, 15.5 ms |
+| 1.55 times the stream's rate, even | 65, 78 | 7, 6 | 15.2, 15.5 ms | 16.1, 15.8 ms |
+| The stream's rate, even | 63, 71 | 14, 13, 19, 21 | 16.7, 16.5 ms | 18.8, 18.0, 18.6, 17.7 ms |
+| Twice the stream's rate, uneven | 144, 136 | 83, 82 | 17.1, 17.2 ms | 19.6, 18.6 ms |
+| The stream's rate, uneven | 118, 113 | 66, 66 | 17.7, 17.8 ms | 20.1, 20.1 ms |
+| The stream's rate, always 2 ms before the latest moment, even | 94, 118 | 6 (one run) | 15.0, 15.4 ms | 20.5 ms |
+
+On the even connection about as many frames were never seen as were shown twice; on the uneven one 91
+to 121 a minute before and 38 to 61 now. The PC can move its capture only for a game faster than the
+stream. A game at the stream's rate drifts past the latest moment, and in the last row it was held just
+before it: about one frame in 50 came too late there, so the reserve stayed for all of them, for 5 ms.
+
+Now both apply on a screen of 120 Hz or more. On a slower one, where a refresh of reserve costs more, it
+still goes back after 0.3 seconds and the PC is asked for the same moment as in 8.1.0.
+
 ## A Shield's display queue
 
 On an NVIDIA Shield the display's own queue held one buffer too many, and input-to-output time rose
