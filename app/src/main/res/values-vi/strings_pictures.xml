@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picture_choose">Chọn ảnh</string>
+    <string name="picture_only_here">Chỉ trên thiết bị này</string>
+    <string name="picture_chosen">Ảnh đã chọn</string>
+    <string name="picture_automatic">Tự động</string>
+    <string name="picture_own_tile">Thiết kế của Nightjar</string>
+    <string name="picture_from_device">Từ thiết bị này</string>
+    <string name="picture_search">Tìm trò chơi khác</string>
+    <string name="picture_search_first">Tìm trò chơi</string>
+    <string name="picture_search_name">Tên trò chơi</string>
+    <string name="picture_searching">Đang tìm…</string>
+    <string name="picture_no_key">Với khóa SteamGridDB của riêng bạn, bạn chọn được từ nhiều ảnh bìa cho mỗi trò chơi. Bạn lấy khóa miễn phí tại steamgriddb.com, trong Preferences → API.</string>
+    <string name="picture_add_key">Thêm khóa</string>
+    <string name="picture_key_refused">SteamGridDB không chấp nhận khóa của bạn.</string>
+    <string name="picture_change_key">Đổi khóa</string>
+    <string name="picture_offline">Không thể kết nối với SteamGridDB.</string>
+    <string name="picture_busy">SteamGridDB hiện không phản hồi.</string>
+    <string name="picture_no_game">Không tìm thấy trò chơi nào cho “%1$s”.</string>
+    <string name="picture_no_covers">Không có ảnh bìa cho trò chơi này.</string>
+    <string name="picture_cover">Ảnh bìa %1$d</string>
+    <string name="picture_cover_by">Ảnh bìa %1$d của %2$s</string>
+    <string name="picture_credits">Ảnh bìa từ SteamGridDB, do cộng đồng ở đó tạo ra.</string>
+    <string name="picture_failed">Không thể tải ảnh này.</string>
+    <string name="picture_not_kept">Không thể lưu lựa chọn.</string>
+</resources>

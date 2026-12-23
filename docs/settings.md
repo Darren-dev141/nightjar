@@ -355,7 +355,7 @@ Tier: Main rows show when a section opens; More rows fold behind the section's l
 
 | Setting / preference key | Tier | Default | Choices and units | When to change or use |
 | --- | --- | --- | --- | --- |
-| SteamGridDB API key<br>`game_info_steamgriddb` | More | No stored default | Action | Optional; empty by default, and then Nightjar sends nothing. Shows SteamGridDB's cover for a game your PC has none for; your PC's own cover always wins. Your game names go to SteamGridDB. Stored in its own file, not in presets, profiles or backups. |
+| SteamGridDB API key<br>`game_info_steamgriddb` | More | No stored default | Action | Optional; empty by default, and then Nightjar sends nothing. Shows SteamGridDB's cover for a game your PC has none for; your PC's own cover wins. Choose picture in a game's options then lists all its covers. Your game names go to SteamGridDB. Stored in its own file, not in presets, profiles or backups. |
 | IGDB client ID<br>`game_info_igdb_client_id` | More | No stored default | Action | Optional; empty by default, and then Nightjar sends nothing. With the client secret, shows genres, themes and time to beat on a game's page and adds Genre and Length filters to All games. Your game names go to IGDB. Needs a Twitch developer app. Stored in its own file, not in presets, profiles or backups. |
 | IGDB client secret<br>`game_info_igdb_client_secret` | More | No stored default | Action | The client secret of the same Twitch developer app as the IGDB client ID; game facts need both. Stored in its own file, not in presets, profiles or backups. In the list only once the IGDB client ID is set, or while it holds another value than its default; search finds it either way. |
 

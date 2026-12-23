@@ -219,6 +219,9 @@ public class AppViewGridUiTest {
             assertEquals(List.of(screen.getString(R.string.applist_menu_resume), screen.getString(R.string.applist_menu_quit)),
                     running.subList(0, 2));
             assertFalse(running.contains(screen.getString(R.string.applist_menu_hide_app)));
+            for (List<String> menu : List.of(others, running, sheetFor(grid, "Desktop"))) {
+                assertTrue("" + menu, menu.contains(screen.getString(R.string.picture_choose)));
+            }
 
             int puzzle = position(grid, "Puzzle Night");
             grid.performItemClick(null, puzzle, puzzle);

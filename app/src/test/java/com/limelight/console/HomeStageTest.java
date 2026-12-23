@@ -32,6 +32,7 @@ import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.computers.HostMenuFixture;
 import com.limelight.grid.assets.CachedAppAssetLoader;
+import com.limelight.grid.assets.ChosenPictures;
 import com.limelight.grid.assets.MemoryAssetLoader;
 import com.limelight.grid.assets.ScaledBitmap;
 import com.limelight.nativeapi.ConsoleSnapshot;
@@ -350,6 +351,32 @@ public class HomeStageTest {
             assertNotNull(stage.coverImage().getDrawable());
             assertEquals("no tile over a cover", View.GONE, stage.coverText().getVisibility());
             assertTrue(stage.art().shown(), stage.art().shown().endsWith(":cover"));
+        });
+    }
+
+    /** The game stays the same, only its picture is another one. */
+    @Test
+    public void aPictureChosenForTheGameOnTheStageShowsThereToo() throws Exception {
+        onHome(home -> {
+            show(home, NOBODY, true);
+            StageArt art = stage(home).art();
+            String before = art.shown();
+            HomeModel.GameCard card = words(home).game();
+            NvApp game = CoverLoaders.appOf(card.title, card.appId, card.source);
+            PictureSheet.Screen screen = ReflectionHelpers.getField(ReflectionHelpers.getField(home, "pictures"), "screen");
+            for (boolean chosen : new boolean[] {true, false}) {
+                assertTrue(chosen ? ChosenPictures.choose(home, card.hostUuid, game, null) : ChosenPictures.automatic(home, card.hostUuid, game));
+                screen.onPictureChanged();
+                // Nobody tells this stage of a cover that arrives, so it shows what is known at once.
+                String expected = chosen ? "tile:" + card.title : before;
+                int tile = chosen ? View.VISIBLE : View.GONE;
+                for (int i = 0; i < 250 && !(expected.equals(art.shown()) && stage(home).coverText().getVisibility() == tile); i++) {
+                    Thread.sleep(20);
+                    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20));
+                }
+                assertEquals(expected, art.shown());
+                assertEquals("beside the words, too", tile, stage(home).coverText().getVisibility());
+            }
         });
     }
 

@@ -706,6 +706,10 @@ public final class GameInfo {
     /** One planned request over HTTPS; never logs the URL, the headers or the body, which can hold keys. */
     @VisibleForTesting
     GameInfoModel.Reply send(JSONObject planned) {
+        return send(planned, true);
+    }
+
+    static GameInfoModel.Reply send(JSONObject planned, boolean followRedirects) {
         try {
             String method = planned.getString("method");
             String url = planned.getString("url");
@@ -714,7 +718,7 @@ public final class GameInfo {
             byte[] bodyBytes = "GET".equalsIgnoreCase(method) ? null
                     : (body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8));
             String raw = NightjarHttpJni.gameInfoExchange(method, url,
-                    headers == null ? "[]" : headers.toString(), bodyBytes, true);
+                    headers == null ? "[]" : headers.toString(), bodyBytes, followRedirects);
             Json.Obj res = Json.parseObject(raw);
             int status = res.optInt("status", 0);
             Long retry = res.has("retry_after") && !res.isNull("retry_after") ? res.optLong("retry_after") : null;

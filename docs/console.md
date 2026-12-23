@@ -91,6 +91,31 @@ failure). Without keys nothing is asked and nothing changes. Artwork is
 provided by SteamGridDB and game facts by IGDB.com; IGDB's API is free for
 non-commercial use under the Twitch Developer Services Agreement.
 
+<a id="choose-picture"></a>
+
+**Choosing a picture yourself.** On Android, **Choose picture** in a game's
+options gives it another cover, **Desktop** and Steam Big Picture too. The
+options open with a long press on the game's card, or from its page.
+
+- **Automatic** is the cover as described above: the PC's own, else the one
+  SteamGridDB has, else Nightjar's tile.
+- **Nightjar's tile** shows the game's name in Nightjar's own look. It is
+  offered where Automatic shows a picture.
+- **From this device** takes one of your pictures. Nightjar keeps a copy the
+  size of a cover, without the place a photo was taken at. TVs do not offer it.
+- **SteamGridDB** lists every cover it has for the game, with your own key.
+  **Search for another game** helps when the name found the wrong one or none.
+
+The picture shows wherever the cover does: on Home, in All games, on the game's
+page, on a TV's home screen and with games added to another launcher. A shortcut
+already on the home screen keeps the picture it was made with. The choice stays,
+also when the PC changes its cover, until you choose **Automatic** or remove the
+PC.
+
+It counts on this device only. To give a game another cover on every device,
+choose it on the PC: in Rubylight's console, on the game's page, with
+**Find cover**.
+
 ## On a TV
 
 Home and the PC list have dedicated TV layouts, chosen by Android's television mode. **Interface layout** in the settings is Android-only; Nightjar on the desktop has no TV layout.

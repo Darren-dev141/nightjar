@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picture_choose">Choisir une image</string>
+    <string name="picture_only_here">Uniquement sur cet appareil</string>
+    <string name="picture_chosen">Image choisie</string>
+    <string name="picture_automatic">Automatique</string>
+    <string name="picture_own_tile">Visuel de Nightjar</string>
+    <string name="picture_from_device">Depuis cet appareil</string>
+    <string name="picture_search">Chercher un autre jeu</string>
+    <string name="picture_search_first">Chercher un jeu</string>
+    <string name="picture_search_name">Nom du jeu</string>
+    <string name="picture_searching">Recherche…</string>
+    <string name="picture_no_key">Avec votre propre clé SteamGridDB, vous choisissez parmi de nombreuses jaquettes par jeu. Vous l’obtenez gratuitement sur steamgriddb.com, sous Preferences → API.</string>
+    <string name="picture_add_key">Ajouter la clé</string>
+    <string name="picture_key_refused">SteamGridDB n’a pas accepté votre clé.</string>
+    <string name="picture_change_key">Modifier la clé</string>
+    <string name="picture_offline">SteamGridDB est injoignable.</string>
+    <string name="picture_busy">SteamGridDB ne répond pas pour le moment.</string>
+    <string name="picture_no_game">Aucun jeu trouvé pour « %1$s ».</string>
+    <string name="picture_no_covers">Aucune jaquette pour ce jeu.</string>
+    <string name="picture_cover">Jaquette %1$d</string>
+    <string name="picture_cover_by">Jaquette %1$d par %2$s</string>
+    <string name="picture_credits">Jaquettes de SteamGridDB, créées par sa communauté.</string>
+    <string name="picture_failed">Impossible de charger cette image.</string>
+    <string name="picture_not_kept">Impossible d’enregistrer ce choix.</string>
+</resources>

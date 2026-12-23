@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picture_choose">画像を選択</string>
+    <string name="picture_only_here">このデバイスのみ</string>
+    <string name="picture_chosen">選択した画像</string>
+    <string name="picture_automatic">自動</string>
+    <string name="picture_own_tile">Nightjar のタイル</string>
+    <string name="picture_from_device">このデバイスから</string>
+    <string name="picture_search">別のゲームを検索</string>
+    <string name="picture_search_first">ゲームを検索</string>
+    <string name="picture_search_name">ゲームの名前</string>
+    <string name="picture_searching">検索中…</string>
+    <string name="picture_no_key">自分の SteamGridDB キーを使うと、ゲームごとに多くのカバーから選べます。キーは steamgriddb.com の Preferences → API で無料で取得できます。</string>
+    <string name="picture_add_key">キーを追加</string>
+    <string name="picture_key_refused">SteamGridDB がキーを受け付けませんでした。</string>
+    <string name="picture_change_key">キーを変更</string>
+    <string name="picture_offline">SteamGridDB に接続できませんでした。</string>
+    <string name="picture_busy">SteamGridDB が今は応答していません。</string>
+    <string name="picture_no_game">「%1$s」に一致するゲームは見つかりませんでした。</string>
+    <string name="picture_no_covers">このゲームのカバーはありません。</string>
+    <string name="picture_cover">カバー %1$d</string>
+    <string name="picture_cover_by">カバー %1$d（作成者: %2$s）</string>
+    <string name="picture_credits">SteamGridDB のコミュニティが作成したカバーです。</string>
+    <string name="picture_failed">この画像を読み込めませんでした。</string>
+    <string name="picture_not_kept">選択を保存できませんでした。</string>
+</resources>

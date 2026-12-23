@@ -185,6 +185,26 @@ public class HomeHeroPlayTest {
         assertTrue(home.ended.isEmpty());
     }
 
+    /** A long press on a card, also of an entry that is no game. */
+    @Test
+    public void anotherPictureIsChosenFromACardsMenu() throws Exception {
+        read("", true);
+        ReflectionHelpers.setField(home, "repository", rig.repository);
+        ConsoleSnapshot snapshot = ReflectionHelpers.getField(home, "shownSnapshot");
+        HomeModel.GameCard card = HomeModel.of(snapshot, Collections.singleton("tower")).continuePlaying.get(0);
+        ReflectionHelpers.<HomeGameActions>getField(home, "gameActions").askFavourite(card);
+        shadowOf(Looper.getMainLooper()).idle();
+        android.widget.ListView menu = prompt().getListView();
+        int at = 0;
+        while (at < menu.getCount() && !home.getString(R.string.picture_choose).contentEquals(menu.getItemAtPosition(at).toString())) at++;
+        assertTrue("it is in the menu", at < menu.getCount());
+        menu.performItemClick(null, at, menu.getItemIdAtPosition(at));
+        shadowOf(Looper.getMainLooper()).idle();
+        android.app.Dialog sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertTrue("the sheet", sheet instanceof com.limelight.ui.ActionSheet && sheet.isShowing());
+        sheet.dismiss();
+    }
+
     /** Portal runs for another device: the PC's own reports name no game to this one, before or after. */
     private void askToQuitAnotherDevicesPortal() throws Exception {
         tower.caps = NativeApiFixtures.NATIVE_CAPS;

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picture_choose">Выбрать изображение</string>
+    <string name="picture_only_here">Только на этом устройстве</string>
+    <string name="picture_chosen">Выбранное изображение</string>
+    <string name="picture_automatic">Автоматически</string>
+    <string name="picture_own_tile">Плитка Nightjar</string>
+    <string name="picture_from_device">С этого устройства</string>
+    <string name="picture_search">Найти другую игру</string>
+    <string name="picture_search_first">Найти игру</string>
+    <string name="picture_search_name">Название игры</string>
+    <string name="picture_searching">Поиск…</string>
+    <string name="picture_no_key">Со своим ключом SteamGridDB вы выбираете из множества обложек для каждой игры. Его можно бесплатно получить на steamgriddb.com в разделе Preferences → API.</string>
+    <string name="picture_add_key">Добавить ключ</string>
+    <string name="picture_key_refused">SteamGridDB не принял ваш ключ.</string>
+    <string name="picture_change_key">Изменить ключ</string>
+    <string name="picture_offline">Не удалось связаться со SteamGridDB.</string>
+    <string name="picture_busy">SteamGridDB сейчас не отвечает.</string>
+    <string name="picture_no_game">Игра по запросу «%1$s» не найдена.</string>
+    <string name="picture_no_covers">Для этой игры нет обложек.</string>
+    <string name="picture_cover">Обложка %1$d</string>
+    <string name="picture_cover_by">Обложка %1$d, автор: %2$s</string>
+    <string name="picture_credits">Обложки из SteamGridDB, созданные его сообществом.</string>
+    <string name="picture_failed">Не удалось загрузить это изображение.</string>
+    <string name="picture_not_kept">Не удалось сохранить выбор.</string>
+</resources>

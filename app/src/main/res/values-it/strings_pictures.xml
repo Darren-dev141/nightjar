@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picture_choose">Scegli immagine</string>
+    <string name="picture_only_here">Solo su questo dispositivo</string>
+    <string name="picture_chosen">Immagine scelta</string>
+    <string name="picture_automatic">Automatica</string>
+    <string name="picture_own_tile">Grafica di Nightjar</string>
+    <string name="picture_from_device">Da questo dispositivo</string>
+    <string name="picture_search">Cerca un altro gioco</string>
+    <string name="picture_search_first">Cerca un gioco</string>
+    <string name="picture_search_name">Nome del gioco</string>
+    <string name="picture_searching">Ricerca…</string>
+    <string name="picture_no_key">Con la tua chiave SteamGridDB scegli tra molte copertine per ogni gioco. La ottieni gratis su steamgriddb.com, in Preferences → API.</string>
+    <string name="picture_add_key">Aggiungi la chiave</string>
+    <string name="picture_key_refused">SteamGridDB non ha accettato la tua chiave.</string>
+    <string name="picture_change_key">Cambia la chiave</string>
+    <string name="picture_offline">Impossibile raggiungere SteamGridDB.</string>
+    <string name="picture_busy">SteamGridDB al momento non risponde.</string>
+    <string name="picture_no_game">Nessun gioco trovato per «%1$s».</string>
+    <string name="picture_no_covers">Nessuna copertina per questo gioco.</string>
+    <string name="picture_cover">Copertina %1$d</string>
+    <string name="picture_cover_by">Copertina %1$d di %2$s</string>
+    <string name="picture_credits">Copertine di SteamGridDB, create dalla sua community.</string>
+    <string name="picture_failed">Impossibile caricare questa immagine.</string>
+    <string name="picture_not_kept">Impossibile salvare la scelta.</string>
+</resources>

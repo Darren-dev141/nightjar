@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- "Choose picture" of a game: its sheet. SteamGridDB is a name. -->
+    <string name="picture_choose">Choose picture</string>
+    <!-- Behind the game's name, under the sheet's title: other devices keep their picture. -->
+    <string name="picture_only_here">Only on this device</string>
+    <string name="picture_chosen">Chosen picture</string>
+    <string name="picture_automatic">Automatic</string>
+    <string name="picture_own_tile">Nightjar\'s tile</string>
+    <string name="picture_from_device">From this device</string>
+    <!-- Under the game whose covers show. -->
+    <string name="picture_search">Search for another game</string>
+    <!-- While no game's covers show. -->
+    <string name="picture_search_first">Search for a game</string>
+    <string name="picture_search_name">Name of the game</string>
+    <string name="picture_searching">Searching…</string>
+    <string name="picture_no_key">With your own SteamGridDB key you choose from many covers per game. You get it for free at steamgriddb.com, under Preferences → API.</string>
+    <string name="picture_add_key">Add the key</string>
+    <string name="picture_key_refused">SteamGridDB did not accept your key.</string>
+    <string name="picture_change_key">Change the key</string>
+    <string name="picture_offline">SteamGridDB could not be reached.</string>
+    <string name="picture_busy">SteamGridDB has no answer right now.</string>
+    <string name="picture_no_game">No game found for “%1$s”.</string>
+    <string name="picture_no_covers">No covers for this game.</string>
+    <string name="picture_cover">Cover %1$d</string>
+    <string name="picture_cover_by">Cover %1$d by %2$s</string>
+    <string name="picture_credits">Covers from SteamGridDB, made by its community.</string>
+    <string name="picture_failed">This picture could not be loaded.</string>
+    <string name="picture_not_kept">The choice could not be saved.</string>
+</resources>

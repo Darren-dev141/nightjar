@@ -162,6 +162,11 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
         @Override public void resumePolling() { if (shown) feed.resume(); }
     });
     private HostCapsule capsule;
+    private final PictureSheet pictures = new PictureSheet(this, new PictureSheet.Screen() {
+        @Override public ComputerDetails host(String uuid) { return feed.host(uuid); }
+        @Override public String uniqueId() { return feed.uniqueId(); }
+        @Override public void onPictureChanged() { bindGrid(false); }
+    });
 
     /** Its chrome follows the form: a rotation into another form lays it out again. */
     @Override
@@ -727,6 +732,8 @@ public class AllGamesActivity extends NightjarActivity implements HostFeed.Liste
         labels.add(openPlay);
         actions.add(() -> OpenPlay.toggle(this, card.hostUuid, card.hostName, card.appId,
                 card.source != null ? card.source.stableId() : "", card.title));
+        labels.add(getString(R.string.picture_choose));
+        actions.add(() -> pictures.open(PictureChoice.of(card.title, card.hostUuid, card.appId, card.source, copies)));
         ComputerDetails linked = feed.host(card.hostUuid);
         if (PlayLinks.offered(this, linked)) {
             labels.add(getString(R.string.play_link_copy));

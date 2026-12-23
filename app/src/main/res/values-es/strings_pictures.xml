@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picture_choose">Elegir imagen</string>
+    <string name="picture_only_here">Solo en este dispositivo</string>
+    <string name="picture_chosen">Imagen elegida</string>
+    <string name="picture_automatic">Automática</string>
+    <string name="picture_own_tile">Diseño de Nightjar</string>
+    <string name="picture_from_device">De este dispositivo</string>
+    <string name="picture_search">Buscar otro juego</string>
+    <string name="picture_search_first">Buscar un juego</string>
+    <string name="picture_search_name">Nombre del juego</string>
+    <string name="picture_searching">Buscando…</string>
+    <string name="picture_no_key">Con tu propia clave de SteamGridDB puedes elegir entre muchas carátulas por juego. La consigues gratis en steamgriddb.com, en Preferences → API.</string>
+    <string name="picture_add_key">Añadir la clave</string>
+    <string name="picture_key_refused">SteamGridDB no aceptó tu clave.</string>
+    <string name="picture_change_key">Cambiar la clave</string>
+    <string name="picture_offline">No se pudo contactar con SteamGridDB.</string>
+    <string name="picture_busy">SteamGridDB no responde en este momento.</string>
+    <string name="picture_no_game">No se encontró ningún juego para «%1$s».</string>
+    <string name="picture_no_covers">No hay carátulas para este juego.</string>
+    <string name="picture_cover">Carátula %1$d</string>
+    <string name="picture_cover_by">Carátula %1$d, de %2$s</string>
+    <string name="picture_credits">Carátulas de SteamGridDB, creadas por su comunidad.</string>
+    <string name="picture_failed">No se pudo cargar esta imagen.</string>
+    <string name="picture_not_kept">No se pudo guardar la elección.</string>
+</resources>

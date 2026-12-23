@@ -193,6 +193,14 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
         }
     };
     private final HomeViewSheet viewSheet = new HomeViewSheet(this);
+    private final PictureSheet pictures = new PictureSheet(this, new PictureSheet.Screen() {
+        @Override public ComputerDetails host(String uuid) { return feed.host(uuid); }
+        @Override public String uniqueId() { return feed.uniqueId(); }
+        @Override public void onPictureChanged() {
+            focus.submitKeepingFocus(model);
+            if (search != null) search.onModel();
+        }
+    });
     private final HomeFocusManager focus = new HomeFocusManager(new HomeFocusManager.Host() {
         @Override public Activity activity() { return ConsoleHomeActivity.this; }
         @Override public RecyclerView list() { return list; }
@@ -241,6 +249,7 @@ public class ConsoleHomeActivity extends NightjarActivity implements HostFeed.Li
             model = next;
             focus.submitKeepingFocus(next);
         }
+        @Override public void choosePicture(PictureChoice choice) { pictures.open(choice); }
     });
 
     // Takes the button of transfers a closed Files page left running away again (RunningTransfers.showOn).

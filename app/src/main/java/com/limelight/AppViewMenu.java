@@ -41,6 +41,7 @@ final class AppViewMenu {
     private static final int HIDE_APP_ID = 7;
     private static final int OPEN_ON_START_ID = 8;
     private static final int COPY_LINK_ID = 9;
+    private static final int CHOOSE_PICTURE_ID = 10;
 
     private final AppView view;
     private ActionSheet activeSheet;
@@ -130,6 +131,9 @@ final class AppViewMenu {
                                 selectedApp.app.getAppUuid(), null, selectedApp.app.getAppId()),
                         selectedApp.app.getAppName());
             });
+        }
+        if (selectedApp.app.getControl() == NvApp.Control.NONE) {
+            addAppAction(sheet, selectedApp, selectedView, CHOOSE_PICTURE_ID, R.drawable.ic_picture, view.getString(R.string.picture_choose));
         }
         if (!selectedApp.isRunning || selectedApp.isHidden) {
             addAppAction(sheet, selectedApp, selectedView, HIDE_APP_ID,
@@ -340,6 +344,10 @@ final class AppViewMenu {
                                 view.updateHiddenApps(true);
                             }).show();
                 }
+                return true;
+
+            case CHOOSE_PICTURE_ID:
+                view.pictures.open(new com.limelight.console.PictureChoice(view.computer.uuid, app.app));
                 return true;
 
             case OPEN_ON_START_ID:

@@ -49,6 +49,7 @@ final class HomeGameActions {
         void openGameOn(String hostUuid, int appId, String title, String hostName);
         void invalidateAndReload();
         void applyModel(HomeModel model);
+        void choosePicture(PictureChoice choice);
     }
 
     private final Host host;
@@ -267,6 +268,8 @@ final class HomeGameActions {
         labels.add(openPlay);
         actions.add(() -> OpenPlay.toggle(activity, card.hostUuid, card.hostName, card.appId,
                 card.source != null ? card.source.stableId() : "", card.title));
+        labels.add(activity.getString(R.string.picture_choose));
+        actions.add(() -> host.choosePicture(PictureChoice.of(card.title, card.hostUuid, card.appId, card.source, copies)));
         ComputerDetails linked = host.feed().host(card.hostUuid);
         if (PlayLinks.offered(activity, linked)) {
             labels.add(activity.getString(R.string.play_link_copy));

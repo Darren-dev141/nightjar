@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picture_choose">選擇圖片</string>
+    <string name="picture_only_here">僅限這台裝置</string>
+    <string name="picture_chosen">已選圖片</string>
+    <string name="picture_automatic">自動</string>
+    <string name="picture_own_tile">Nightjar 方塊</string>
+    <string name="picture_from_device">來自這台裝置</string>
+    <string name="picture_search">搜尋其他遊戲</string>
+    <string name="picture_search_first">搜尋遊戲</string>
+    <string name="picture_search_name">遊戲名稱</string>
+    <string name="picture_searching">正在搜尋…</string>
+    <string name="picture_no_key">使用你自己的 SteamGridDB 金鑰，每款遊戲都能從許多封面中挑選。金鑰可在 steamgriddb.com 的 Preferences → API 免費取得。</string>
+    <string name="picture_add_key">新增金鑰</string>
+    <string name="picture_key_refused">SteamGridDB 未接受你的金鑰。</string>
+    <string name="picture_change_key">變更金鑰</string>
+    <string name="picture_offline">無法連線到 SteamGridDB。</string>
+    <string name="picture_busy">SteamGridDB 目前沒有回應。</string>
+    <string name="picture_no_game">找不到符合「%1$s」的遊戲。</string>
+    <string name="picture_no_covers">此遊戲沒有封面。</string>
+    <string name="picture_cover">封面 %1$d</string>
+    <string name="picture_cover_by">封面 %1$d，作者：%2$s</string>
+    <string name="picture_credits">來自 SteamGridDB 的封面，由其社群製作。</string>
+    <string name="picture_failed">無法載入這張圖片。</string>
+    <string name="picture_not_kept">無法儲存所選圖片。</string>
+</resources>

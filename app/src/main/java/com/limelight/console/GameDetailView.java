@@ -416,6 +416,10 @@ final class GameDetailView {
             labels.add(OpenPlay.menuLabel(activity, m.hostUuid, m.appId, key));
             actions.add(() -> OpenPlay.toggle(activity, m.hostUuid, m.hostName, m.appId, key, m.title));
         }
+        if (m.appId != 0) {
+            labels.add(text(R.string.picture_choose));
+            actions.add(activity::choosePicture);
+        }
         if (GameDetailRows.offersHide(m)) {
             boolean hidden = activity.hiddenCache;
             labels.add(text(hidden ? R.string.applist_menu_show_app : R.string.applist_menu_hide_app));

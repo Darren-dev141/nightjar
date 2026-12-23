@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picture_choose">이미지 선택</string>
+    <string name="picture_only_here">이 기기에서만</string>
+    <string name="picture_chosen">선택한 이미지</string>
+    <string name="picture_automatic">자동</string>
+    <string name="picture_own_tile">Nightjar 타일</string>
+    <string name="picture_from_device">이 기기의 이미지</string>
+    <string name="picture_search">다른 게임 검색</string>
+    <string name="picture_search_first">게임 검색</string>
+    <string name="picture_search_name">게임 이름</string>
+    <string name="picture_searching">검색 중…</string>
+    <string name="picture_no_key">내 SteamGridDB 키가 있으면 게임마다 많은 표지 중에서 고를 수 있습니다. 키는 steamgriddb.com의 Preferences → API에서 무료로 받을 수 있습니다.</string>
+    <string name="picture_add_key">키 추가</string>
+    <string name="picture_key_refused">SteamGridDB에서 키를 거부했습니다.</string>
+    <string name="picture_change_key">키 변경</string>
+    <string name="picture_offline">SteamGridDB에 연결할 수 없습니다.</string>
+    <string name="picture_busy">지금은 SteamGridDB가 응답하지 않습니다.</string>
+    <string name="picture_no_game">“%1$s”에 맞는 게임을 찾을 수 없습니다.</string>
+    <string name="picture_no_covers">이 게임의 표지가 없습니다.</string>
+    <string name="picture_cover">표지 %1$d</string>
+    <string name="picture_cover_by">표지 %1$d, 제작: %2$s</string>
+    <string name="picture_credits">SteamGridDB 커뮤니티가 만든 표지입니다.</string>
+    <string name="picture_failed">이 이미지를 불러올 수 없습니다.</string>
+    <string name="picture_not_kept">선택을 저장할 수 없습니다.</string>
+</resources>

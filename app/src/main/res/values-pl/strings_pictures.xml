@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picture_choose">Wybierz obraz</string>
+    <string name="picture_only_here">Tylko na tym urządzeniu</string>
+    <string name="picture_chosen">Wybrany obraz</string>
+    <string name="picture_automatic">Automatycznie</string>
+    <string name="picture_own_tile">Kafelek Nightjar</string>
+    <string name="picture_from_device">Z tego urządzenia</string>
+    <string name="picture_search">Szukaj innej gry</string>
+    <string name="picture_search_first">Szukaj gry</string>
+    <string name="picture_search_name">Nazwa gry</string>
+    <string name="picture_searching">Wyszukiwanie…</string>
+    <string name="picture_no_key">Z własnym kluczem SteamGridDB wybierzesz spośród wielu okładek dla każdej gry. Dostaniesz go bezpłatnie na steamgriddb.com, w Preferences → API.</string>
+    <string name="picture_add_key">Dodaj klucz</string>
+    <string name="picture_key_refused">SteamGridDB nie przyjął twojego klucza.</string>
+    <string name="picture_change_key">Zmień klucz</string>
+    <string name="picture_offline">Nie można połączyć się ze SteamGridDB.</string>
+    <string name="picture_busy">SteamGridDB teraz nie odpowiada.</string>
+    <string name="picture_no_game">Nie znaleziono gry dla „%1$s”.</string>
+    <string name="picture_no_covers">Brak okładek dla tej gry.</string>
+    <string name="picture_cover">Okładka %1$d</string>
+    <string name="picture_cover_by">Okładka %1$d, autor: %2$s</string>
+    <string name="picture_credits">Okładki ze SteamGridDB, tworzone przez jego społeczność.</string>
+    <string name="picture_failed">Nie udało się wczytać tego obrazu.</string>
+    <string name="picture_not_kept">Nie udało się zapisać wyboru.</string>
+</resources>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picture_choose">Escolher imagem</string>
+    <string name="picture_only_here">Só neste dispositivo</string>
+    <string name="picture_chosen">Imagem escolhida</string>
+    <string name="picture_automatic">Automática</string>
+    <string name="picture_own_tile">Arte do Nightjar</string>
+    <string name="picture_from_device">Deste dispositivo</string>
+    <string name="picture_search">Pesquisar outro jogo</string>
+    <string name="picture_search_first">Pesquisar um jogo</string>
+    <string name="picture_search_name">Nome do jogo</string>
+    <string name="picture_searching">Pesquisando…</string>
+    <string name="picture_no_key">Com sua própria chave do SteamGridDB, você escolhe entre muitas capas por jogo. Ela é gratuita em steamgriddb.com, em Preferences → API.</string>
+    <string name="picture_add_key">Adicionar a chave</string>
+    <string name="picture_key_refused">O SteamGridDB não aceitou sua chave.</string>
+    <string name="picture_change_key">Alterar a chave</string>
+    <string name="picture_offline">Não foi possível acessar o SteamGridDB.</string>
+    <string name="picture_busy">O SteamGridDB não está respondendo agora.</string>
+    <string name="picture_no_game">Nenhum jogo encontrado para “%1$s”.</string>
+    <string name="picture_no_covers">Nenhuma capa para este jogo.</string>
+    <string name="picture_cover">Capa %1$d</string>
+    <string name="picture_cover_by">Capa %1$d, de %2$s</string>
+    <string name="picture_credits">Capas do SteamGridDB, feitas pela comunidade dele.</string>
+    <string name="picture_failed">Não foi possível carregar esta imagem.</string>
+    <string name="picture_not_kept">Não foi possível salvar a escolha.</string>
+</resources>

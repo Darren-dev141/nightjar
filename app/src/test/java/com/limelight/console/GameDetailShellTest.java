@@ -464,6 +464,27 @@ public class GameDetailShellTest {
         shadowOf(android.os.Looper.getMainLooper()).idle();
     }
 
+    /** Another picture for the game is chosen in a sheet over its page. */
+    @Test
+    public void anotherPictureIsChosenFromTheOptions() throws Exception {
+        ActivityController<Detail> controller = detail();
+        try {
+            Detail page = loaded(controller);
+            page.render(running(), towerRunning());
+            choose(page, page.getString(R.string.picture_choose));
+            android.app.Dialog options = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            for (int i = 0; i < 250 && !(options instanceof com.limelight.ui.ActionSheet); i++) {
+                Thread.sleep(20);
+                shadowOf(android.os.Looper.getMainLooper()).idle();
+                options = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            }
+            assertTrue("the sheet", options instanceof com.limelight.ui.ActionSheet && options.isShowing());
+            options.dismiss();
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
     /** A TV's page is low: hiding a game is in its Options and not a row, everywhere else it is both. */
     @Test
     @Config(qualifiers = "television")

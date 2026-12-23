@@ -4385,7 +4385,7 @@ category = "category_game_info"
 tier = "more"
 kind = "action"
 scope = "global"
-advice = "Optional; empty by default, and then Nightjar sends nothing. Shows SteamGridDB's cover for a game your PC has none for; your PC's own cover always wins. Your game names go to SteamGridDB. Stored in its own file, not in presets, profiles or backups."
+advice = "Optional; empty by default, and then Nightjar sends nothing. Shows SteamGridDB's cover for a game your PC has none for; your PC's own cover wins. Choose picture in a game's options then lists all its covers. Your game names go to SteamGridDB. Stored in its own file, not in presets, profiles or backups."
 
 [[android_setting]]
 key = "game_info_igdb_client_id"

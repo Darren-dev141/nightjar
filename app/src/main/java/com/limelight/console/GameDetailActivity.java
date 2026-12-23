@@ -75,6 +75,11 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
     });
     private final GameDetailView views = new GameDetailView(this);
     private final GameDetailOpenPlay openPlay = new GameDetailOpenPlay(this, handler);
+    private final PictureSheet pictures = new PictureSheet(this, new PictureSheet.Screen() {
+        @Override public ComputerDetails host(String uuid) { return feed.host(uuid); }
+        @Override public String uniqueId() { return feed.uniqueId(); }
+        @Override public void onPictureChanged() { views.refreshPicture(); }
+    });
 
     private HostFeed feed;
     CoverLoaders covers;
@@ -802,6 +807,25 @@ public class GameDetailActivity extends NightjarActivity implements HostFeed.Lis
                 for (ConsoleSnapshot.Source copy : changed) FrontendSync.appListChanged(this, feed.host(copy.hostUuid));
                 scheduleReload();
             });
+        });
+    }
+
+    /** Gives the game another picture, on every PC that has it: Home shows them as one game. */
+    void choosePicture() {
+        GameDetailModel shownModel = model;
+        ConsoleRepository repo = repository;
+        if (shownModel == null || shownModel.appId == 0) return;
+        ConsoleSnapshot.Source source = shownModel.source;
+        List<ComputerDetails> hosts = feed.hosts();
+        worker.execute(() -> {
+            List<ConsoleSnapshot.Source> copies = Collections.emptyList();
+            try {
+                if (source != null && repo != null) copies = HomeModel.of(repo.cached(hosts), Collections.emptySet()).copiesOf(source);
+            } catch (RuntimeException e) {
+                LimeLog.warning("The game's page could not read its copies: " + e);
+            }
+            PictureChoice choice = PictureChoice.of(shownModel.title, hostUuid, shownModel.appId, source, copies);
+            runOnUiThread(() -> pictures.open(choice));
         });
     }
 

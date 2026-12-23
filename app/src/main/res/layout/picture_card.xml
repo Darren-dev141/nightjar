@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A picture to choose for a game: the picture as a cover, a mark on the one the game has now, and what it is under it. -->
+<com.limelight.ui.PictureCard xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:focusable="true" android:clickable="true" android:defaultFocusHighlightEnabled="false"
+    android:descendantFocusability="blocksDescendants">
+    <com.limelight.ui.CoverFrame android:id="@+id/console_cover_frame" android:layout_width="match_parent" android:layout_height="150dp">
+        <com.limelight.ui.PosterImageView android:id="@+id/console_cover" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:scaleType="centerCrop" android:importantForAccessibility="no" />
+        <com.limelight.ui.NoArtTile android:id="@+id/console_cover_text" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:visibility="gone" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/picture_mark" android:layout_width="28dp" android:layout_height="28dp" android:layout_gravity="top|end"
+            android:layout_margin="6dp" android:padding="5dp" android:background="@drawable/picture_mark" android:src="@drawable/ic_check"
+            android:visibility="gone" android:importantForAccessibility="no" app:tint="?attr/colorOnPrimary" />
+        <com.google.android.material.progressindicator.CircularProgressIndicator android:id="@+id/picture_busy"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center"
+            android:indeterminate="true" android:visibility="gone" android:importantForAccessibility="no" />
+    </com.limelight.ui.CoverFrame>
+    <TextView android:id="@+id/console_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:maxLines="2" android:ellipsize="end" android:importantForAccessibility="no"
+        android:textAppearance="@style/TextAppearance.Nightjar.Name" android:textColor="?attr/colorOnSurface" />
+</com.limelight.ui.PictureCard>

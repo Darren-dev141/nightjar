@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picture_choose">Görsel seç</string>
+    <string name="picture_only_here">Yalnızca bu cihazda</string>
+    <string name="picture_chosen">Seçilen görsel</string>
+    <string name="picture_automatic">Otomatik</string>
+    <string name="picture_own_tile">Nightjar tasarımı</string>
+    <string name="picture_from_device">Bu cihazdan</string>
+    <string name="picture_search">Başka bir oyun ara</string>
+    <string name="picture_search_first">Oyun ara</string>
+    <string name="picture_search_name">Oyunun adı</string>
+    <string name="picture_searching">Aranıyor…</string>
+    <string name="picture_no_key">Kendi SteamGridDB anahtarınızla her oyun için birçok kapak arasından seçersiniz. Anahtarı steamgriddb.com\'da Preferences → API altında ücretsiz alırsınız.</string>
+    <string name="picture_add_key">Anahtarı ekle</string>
+    <string name="picture_key_refused">SteamGridDB anahtarınızı kabul etmedi.</string>
+    <string name="picture_change_key">Anahtarı değiştir</string>
+    <string name="picture_offline">SteamGridDB\'ye ulaşılamadı.</string>
+    <string name="picture_busy">SteamGridDB şu anda yanıt vermiyor.</string>
+    <string name="picture_no_game">“%1$s” için oyun bulunamadı.</string>
+    <string name="picture_no_covers">Bu oyun için kapak yok.</string>
+    <string name="picture_cover">Kapak %1$d</string>
+    <string name="picture_cover_by">Kapak %1$d, hazırlayan: %2$s</string>
+    <string name="picture_credits">SteamGridDB topluluğunun hazırladığı kapaklar.</string>
+    <string name="picture_failed">Bu görsel yüklenemedi.</string>
+    <string name="picture_not_kept">Seçim kaydedilemedi.</string>
+</resources>

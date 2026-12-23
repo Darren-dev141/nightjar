@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picture_choose">Bild auswählen</string>
+    <string name="picture_only_here">Nur auf diesem Gerät</string>
+    <string name="picture_chosen">Ausgewähltes Bild</string>
+    <string name="picture_automatic">Automatisch</string>
+    <string name="picture_own_tile">Kachel von Nightjar</string>
+    <string name="picture_from_device">Von diesem Gerät</string>
+    <string name="picture_search">Nach einem anderen Spiel suchen</string>
+    <string name="picture_search_first">Nach einem Spiel suchen</string>
+    <string name="picture_search_name">Name des Spiels</string>
+    <string name="picture_searching">Suche läuft…</string>
+    <string name="picture_no_key">Mit deinem eigenen SteamGridDB-Schlüssel wählst du aus vielen Covern pro Spiel. Du bekommst ihn kostenlos auf steamgriddb.com unter Preferences → API.</string>
+    <string name="picture_add_key">Schlüssel eintragen</string>
+    <string name="picture_key_refused">SteamGridDB hat deinen Schlüssel nicht angenommen.</string>
+    <string name="picture_change_key">Schlüssel ändern</string>
+    <string name="picture_offline">SteamGridDB ist nicht erreichbar.</string>
+    <string name="picture_busy">SteamGridDB antwortet gerade nicht.</string>
+    <string name="picture_no_game">Kein Spiel für „%1$s“ gefunden.</string>
+    <string name="picture_no_covers">Keine Cover für dieses Spiel.</string>
+    <string name="picture_cover">Cover %1$d</string>
+    <string name="picture_cover_by">Cover %1$d von %2$s</string>
+    <string name="picture_credits">Cover von SteamGridDB, gestaltet von der dortigen Community.</string>
+    <string name="picture_failed">Dieses Bild konnte nicht geladen werden.</string>
+    <string name="picture_not_kept">Die Auswahl konnte nicht gespeichert werden.</string>
+</resources>

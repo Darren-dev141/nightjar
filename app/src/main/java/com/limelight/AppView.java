@@ -59,6 +59,14 @@ import org.xmlpull.v1.XmlPullParserException;
 public class AppView extends NightjarActivity implements AdapterFragmentCallbacks {
     final AppViewChrome viewChrome = new AppViewChrome(this);
     private final AppViewMenu viewMenu = new AppViewMenu(this);
+    final com.limelight.console.PictureSheet pictures = new com.limelight.console.PictureSheet(this,
+            new com.limelight.console.PictureSheet.Screen() {
+                @Override public ComputerDetails host(String uuid) { return computer; }
+                @Override public String uniqueId() { return managerBinder == null ? null : managerBinder.getUniqueId(); }
+                @Override public void onPictureChanged() {
+                    if (appGridAdapter != null) appGridAdapter.notifyDataSetChanged();
+                }
+            });
 
     AppGridAdapter appGridAdapter;
     boolean enterPlayed;
