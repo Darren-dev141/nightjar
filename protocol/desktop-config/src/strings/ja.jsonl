@@ -3313,3 +3313,5 @@
 ["It closed on the PC.", "PC で終了しました。"]
 ["The game has to be in front on the PC.", "PC でゲームが最前面に表示されている必要があります。"]
 ["The game is set to generate its own frames. Turning this on replaces that until you turn it off again.", "ゲームが自分でフレームを生成する設定になっています。これをオンにすると、オフに戻すまでその設定が置き換わります。"]
+["Some of what you typed or clicked may not have reached the PC. Check it before you go on.", "入力やクリックの一部が PC に届いていない可能性があります。確認してから続けてください。"]
+["Your typing doesn’t reach this window right now. Click into it to go on.", "現在、入力した文字がこのウィンドウに届いていません。続けるには、ウィンドウ内をクリックしてください。"]

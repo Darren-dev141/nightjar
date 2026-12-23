@@ -3313,3 +3313,5 @@
 ["It closed on the PC.", "Ele fechou no PC."]
 ["The game has to be in front on the PC.", "O jogo precisa estar em primeiro plano no PC."]
 ["The game is set to generate its own frames. Turning this on replaces that until you turn it off again.", "O jogo está configurado para gerar os próprios quadros. Ativar esta opção substitui essa configuração até que ela seja desativada."]
+["Some of what you typed or clicked may not have reached the PC. Check it before you go on.", "Parte do que você digitou ou clicou pode não ter chegado ao PC. Confira antes de continuar."]
+["Your typing doesn’t reach this window right now. Click into it to go on.", "O que você digita não está chegando a esta janela agora. Clique nela para continuar."]

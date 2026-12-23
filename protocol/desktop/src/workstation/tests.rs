@@ -3916,6 +3916,43 @@ fn the_note_about_a_failing_window_goes_once_every_window_goes_on() {
     assert_eq!(host.join().unwrap(), [1]);
 }
 
+/// A letter waits for the window's input, and then the person takes the keyboard back.
+#[test]
+fn the_work_window_says_that_a_letter_did_not_reach_the_pc() {
+    use nightjar_policy::workstation::windows::LostInput;
+    use sdl3_sys::everything::{SDL_KMOD_NONE, SDL_SCANCODE_A};
+
+    let mut pc = Pc::new();
+    pc.status(WorkPhase::Active, true);
+    let (port, answer, host) = slow_pc(&pc.identity, "letter_tok");
+    let ticket = control_ticket("letter_tok", 7, "apps", port);
+    pc.ticket(1, SessionAction::Start {}, ticket);
+    answer.send(true).unwrap();
+    work_until(&mut pc, shows_the_pcs_window);
+
+    let mut sink = nightjar_desktop_media::workstation::video::NoopVideoSink::default();
+    let rt = pc.coord.runtime.as_mut().unwrap();
+    let window = rt.controller().focused().unwrap();
+    let _ = rt.handle_sdl_key(SDL_SCANCODE_A, SDL_KMOD_NONE, true, false, &mut sink);
+    let _ = rt.handle_release_input(&mut sink);
+    let _ = pc.drain();
+    assert_eq!(pc.coord.toolbar_state.typing_note, None, "nobody types");
+    pc.coord
+        .runtime
+        .as_mut()
+        .unwrap()
+        .handle_window_focus(window);
+    let _ = pc.drain();
+    let lost = picture_note::lost_input(LostInput::Some);
+    assert_eq!(pc.coord.toolbar_state.typing_note, Some(lost));
+
+    pc.coord.shutdown();
+    let _ = pc.drain();
+    assert_eq!(pc.coord.toolbar_state.typing_note, None);
+    drop(answer);
+    host.join().unwrap();
+}
+
 /// Work without a window asks for the next one every second. The lists must not end that.
 #[test]
 fn lists_that_arrive_while_work_has_no_window_do_not_hide_the_next_one() {

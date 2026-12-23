@@ -161,6 +161,8 @@ pub struct WorkToolbarState {
     pub agent_feedback: Option<(String, bool)>,
     /// Why no picture shows, such as [`NO_WINDOW_OPEN`].
     pub picture_note: Option<&'static str>,
+    /// That something typed or clicked didn't reach the PC.
+    pub typing_note: Option<&'static str>,
 }
 
 impl Default for WorkToolbarState {
@@ -190,6 +192,7 @@ impl Default for WorkToolbarState {
             agent_feed_open: false,
             agent_feedback: None,
             picture_note: None,
+            typing_note: None,
         }
     }
 }
@@ -233,6 +236,7 @@ impl From<&WorkHostState> for WorkToolbarState {
             agent_feed_open: false,
             agent_feedback: None,
             picture_note: None,
+            typing_note: None,
         }
     }
 }
@@ -528,6 +532,15 @@ impl WorkToolbar {
                 ctx,
                 "work-no-picture",
                 (Align2::CENTER_CENTER, Vec2::ZERO),
+                (tr(note), text::BODY),
+                *ON_SURFACE,
+            );
+        }
+        if let Some(note) = state.typing_note {
+            show_note(
+                ctx,
+                "work-lost-input",
+                (Align2::CENTER_BOTTOM, vec2(0.0, -24.0)),
                 (tr(note), text::BODY),
                 *ON_SURFACE,
             );

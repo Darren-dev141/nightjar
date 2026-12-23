@@ -3313,3 +3313,5 @@
 ["It closed on the PC.", "PC에서 닫혔습니다."]
 ["The game has to be in front on the PC.", "PC에서 게임이 맨 앞에 있어야 합니다."]
 ["The game is set to generate its own frames. Turning this on replaces that until you turn it off again.", "게임이 직접 프레임을 생성하도록 설정되어 있습니다. 이 기능을 켜면 다시 끌 때까지 그 설정을 대체합니다."]
+["Some of what you typed or clicked may not have reached the PC. Check it before you go on.", "입력하거나 클릭한 내용 중 일부가 PC에 전달되지 않았을 수 있습니다. 확인한 후 계속하세요."]
+["Your typing doesn’t reach this window right now. Click into it to go on.", "지금은 입력한 내용이 이 창에 전달되지 않습니다. 계속하려면 창 안을 클릭하세요."]

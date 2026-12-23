@@ -19,14 +19,14 @@ use std::time::{Duration, Instant};
 use nightjar_core::video::{COLORSPACE_REC_601, COLORSPACE_REC_2020};
 use nightjar_desktop_media::workstation::video::{DecodedWorkFrame, DecodedWorkPixels};
 use nightjar_desktop_ui::ui::work::PresentationMode;
+use nightjar_policy::workstation::windows::{
+    Error as WindowError, FocusChange, Rect, ReleaseReport, Surface, SurfaceKey, SurfaceKind,
+    SurfacePoint, ViewLayout, ViewSize, WindowController,
+};
 #[cfg(test)]
-use nightjar_policy::workstation::windows::{SurfaceFrame, SurfaceSnapshot, WindowAction};
 use nightjar_policy::workstation::{
     InputId,
-    windows::{
-        Error as WindowError, FocusChange, PointerAction, Rect, ReleaseReport, Surface, SurfaceKey,
-        SurfaceKind, SurfacePoint, ViewLayout, ViewSize, WindowController,
-    },
+    windows::{SurfaceFrame, SurfaceSnapshot, WindowAction},
 };
 use sdl3_sys::everything::*;
 
@@ -1391,23 +1391,6 @@ impl<B: NativeWindowBackend> MultiWindowManager<B> {
             .map(|m| m.desc.view_size)
             .ok_or(WindowError::UnknownSurface)?;
         controller.map_pointer(key, view, x, y)
-    }
-
-    /// Queues a mapped pointer event for `key` using its current local viewport size.
-    pub fn queue_pointer(
-        &self,
-        controller: &mut WindowController,
-        key: SurfaceKey,
-        x: f32,
-        y: f32,
-        action: PointerAction,
-    ) -> Result<InputId, WindowError> {
-        let view = self
-            .surfaces
-            .get(&key)
-            .map(|m| m.desc.view_size)
-            .ok_or(WindowError::UnknownSurface)?;
-        controller.queue_pointer(key, view, x, y, action)
     }
 
     /// Uploads decoded pixels onto `key`'s native window texture without clearing or

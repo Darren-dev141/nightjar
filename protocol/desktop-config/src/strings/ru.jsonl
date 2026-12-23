@@ -3313,3 +3313,5 @@
 ["It closed on the PC.", "Программа закрылась на ПК."]
 ["The game has to be in front on the PC.", "Игра должна быть на переднем плане на ПК."]
 ["The game is set to generate its own frames. Turning this on replaces that until you turn it off again.", "В настройках указано, что игра сама создаёт кадры. Если включить этот параметр, он заменит эту настройку до его отключения."]
+["Some of what you typed or clicked may not have reached the PC. Check it before you go on.", "Часть того, что вы набрали или нажали, могла не дойти до ПК. Проверьте это, прежде чем продолжить."]
+["Your typing doesn’t reach this window right now. Click into it to go on.", "То, что вы набираете, сейчас не доходит до этого окна. Щёлкните в нём, чтобы продолжить."]

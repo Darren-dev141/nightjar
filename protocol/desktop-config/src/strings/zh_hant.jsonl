@@ -3313,3 +3313,5 @@
 ["It closed on the PC.", "它已在電腦上關閉。"]
 ["The game has to be in front on the PC.", "遊戲必須在電腦上位於最前面。"]
 ["The game is set to generate its own frames. Turning this on replaces that until you turn it off again.", "此遊戲已設定為自行生成影格。開啟此項會取代該設定，直到再次關閉。"]
+["Some of what you typed or clicked may not have reached the PC. Check it before you go on.", "你輸入或點按的部分內容可能沒有傳到電腦。請先檢查再繼續。"]
+["Your typing doesn’t reach this window right now. Click into it to go on.", "你輸入的內容目前無法傳到此視窗。請點按視窗內部以繼續。"]

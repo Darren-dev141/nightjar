@@ -3313,3 +3313,5 @@
 ["It closed on the PC.", "Bilgisayarda kapandı."]
 ["The game has to be in front on the PC.", "Oyun bilgisayarda ön planda olmalıdır."]
 ["The game is set to generate its own frames. Turning this on replaces that until you turn it off again.", "Oyun, kendi karelerini oluşturacak şekilde ayarlı. Bu seçenek açılırsa kapatılana kadar o ayarın yerini alır."]
+["Some of what you typed or clicked may not have reached the PC. Check it before you go on.", "Yazdıklarınızın veya tıkladıklarınızın bir kısmı bilgisayara ulaşmamış olabilir. Devam etmeden önce kontrol edin."]
+["Your typing doesn’t reach this window right now. Click into it to go on.", "Yazdıklarınız şu anda bu pencereye ulaşmıyor. Devam etmek için pencerenin içine tıklayın."]

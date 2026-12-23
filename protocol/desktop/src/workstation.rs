@@ -1585,6 +1585,7 @@ impl WorkCoordinator {
                 }
             }
             self.toolbar_state.picture_note = None;
+            self.toolbar_state.typing_note = None;
             self.told_picture_note = None;
             return changed;
         };
@@ -1597,6 +1598,7 @@ impl WorkCoordinator {
             .or(rt.no_window_open().then_some(NO_WINDOW_OPEN));
         let old_layout_goes_on = rt.old_layout_goes_on(Instant::now());
         let windows_go_on = rt.windows_go_on(Instant::now());
+        let lost_input = rt.lost_input(Instant::now());
         let transfers = rt.file_transfer_snapshots();
         let offers: Vec<WorkFileOffer> = rt
             .media_clipboard()
@@ -1664,6 +1666,7 @@ impl WorkCoordinator {
             }
             let mut next_toolbar_state = WorkToolbarState::from(&*work);
             next_toolbar_state.picture_note = picture_note.filter(|_| !old_layout_goes_on);
+            next_toolbar_state.typing_note = lost_input.map(picture_note::lost_input);
             next_toolbar_state.agent_hud = self.effective_agent_hud();
             next_toolbar_state.agent_feedback = self
                 .remote_agent_feedback

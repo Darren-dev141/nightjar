@@ -2486,17 +2486,19 @@ fn more_opened_with_keys_gives_the_focus_back_and_holds_what_has_no_room() {
 }
 
 #[test]
-fn the_work_window_says_when_no_window_is_open() {
+fn the_work_window_says_when_no_window_is_open_and_when_typing_does_not_arrive() {
+    const LOST: &str = "Your typing doesn’t reach this window right now. Click into it to go on.";
     crate::theme::own_palette();
     let ctx = egui::Context::default();
     crate::theme::apply(&ctx);
     let mut toolbar = WorkToolbar::default();
-    for no_window in [false, true, false] {
+    for (no_window, lost) in [(false, false), (true, false), (true, true), (false, true)] {
         let state = WorkToolbarState {
             picture_note: no_window.then_some(NO_WINDOW_OPEN),
+            typing_note: lost.then_some(LOST),
             ..WorkToolbarState::from(&rich_work_preview_state())
         };
-        let mut inks = Vec::new();
+        let (mut inks, mut inks_lost) = (Vec::new(), Vec::new());
         for _ in 0..2 {
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 720.0))),
@@ -2507,11 +2509,13 @@ fn the_work_window_says_when_no_window_is_open() {
             });
             output.textures_delta.clear();
             inks.clear();
+            inks_lost.clear();
             for clipped in &output.shapes {
                 galley_inks(&clipped.shape, "No window open in Work", &mut inks);
+                galley_inks(&clipped.shape, LOST, &mut inks_lost);
             }
         }
-        assert_eq!(!inks.is_empty(), no_window);
+        assert_eq!((!inks.is_empty(), !inks_lost.is_empty()), (no_window, lost));
     }
 }
 
