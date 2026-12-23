@@ -306,6 +306,26 @@ fn check_pyrowave(renderer: *mut SDL_Renderer) {
     }
 }
 
+/// An SDR renderer after an HDR one finds the window's one layer as the first SDR renderer did.
+fn check_layer_after_hdr(window: *mut SDL_Window) {
+    let mut seen = Vec::new();
+    for hdr in [false, true, false] {
+        crate::sdl::set_hdr_stream(hdr);
+        let renderer = crate::sdl::create_renderer_with(window, false, false);
+        assert!(!renderer.is_null(), "{}", crate::sdl::error());
+        // SAFETY: the renderer just made and its layer, on the main thread.
+        unsafe {
+            let layer = ptr::NonNull::new(SDL_GetRenderMetalLayer(renderer)).expect("a layer");
+            seen.push(crate::mac_layer::state(layer));
+            let _ = crate::sdl::destroy_renderer(renderer);
+        }
+    }
+    crate::sdl::set_hdr_stream(false);
+    println!("Metal layer for SDR, HDR and SDR again: {seen:?}");
+    assert!(seen[1].extended_range && !seen[0].extended_range);
+    assert_eq!(seen[2], seen[0]);
+}
+
 pub fn run() {
     upscale::check_scalers();
     // The test subprocess owns SDL and all its resources until this check exits.
@@ -318,6 +338,7 @@ pub fn run() {
             SDL_WINDOW_HIDDEN,
         );
         assert!(!window.is_null(), "{}", crate::sdl::error());
+        check_layer_after_hdr(window);
         let native = crate::sdl::create_renderer_with(window, false, false);
         assert!(!native.is_null(), "{}", crate::sdl::error());
         assert_eq!(crate::sdl::renderer_name(native), "metal");

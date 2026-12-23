@@ -164,11 +164,20 @@ pub fn remake_keeps(made: Option<&str>, space_kept: bool, kind: &str, out_of_tim
 
 /// Whether `renderer` draws in scRGB (`SDL_COLORSPACE_SRGB_LINEAR`), as one made for the GPU
 /// renderer's start is.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn renderer_linear(renderer: *mut SDL_Renderer) -> bool {
     // SAFETY: a live renderer; the call only reads its properties.
     let space = unsafe { SDL_GetNumberProperty(SDL_GetRendererProperties(renderer), SDL_PROP_RENDERER_OUTPUT_COLORSPACE_NUMBER, 0) };
     space == i64::from(SDL_COLORSPACE_SRGB_LINEAR.0)
+}
+
+/// The Metal layer of a live SDR `renderer`. None for an HDR one, whose layer SDL sets up, and for
+/// SDL's GPU renderer, which has a layer of its own.
+#[cfg(target_os = "macos")]
+pub fn sdr_layer(renderer: *mut SDL_Renderer) -> Option<std::ptr::NonNull<std::ffi::c_void>> {
+    // SAFETY: a live renderer.
+    let layer = std::ptr::NonNull::new(unsafe { SDL_GetRenderMetalLayer(renderer) })?;
+    (!renderer_linear(renderer)).then_some(layer)
 }
 
 /// Reclaims any deferred timed-out native Vulkan decode sessions attached to `renderer`'s shared
@@ -488,6 +497,13 @@ pub fn create_renderer_with(window: *mut SDL_Window, shaders: bool, _: bool) -> 
         if shoulder && !renderer.is_null() {
             let used = SDL_GetBooleanProperty(SDL_GetWindowProperties(window), HIGHLIGHT_SHOULDER_USED.as_ptr(), false);
             eprintln!("nightjar: Duo video shaders: {}", if used { "in use" } else { "SDL's own, the shaders did not compile" });
+        }
+        #[cfg(target_os = "macos")]
+        if !renderer.is_null()
+            && let Some(layer) = sdr_layer(renderer)
+            && crate::mac_layer::leave_hdr(layer)
+        {
+            eprintln!("nightjar: the window's picture is back from HDR");
         }
         renderer
     }
