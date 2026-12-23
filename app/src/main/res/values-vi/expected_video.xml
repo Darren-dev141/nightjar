@@ -2,7 +2,7 @@
     <string name="refresh_diag_no_mode">Stream yêu cầu %1$s Hz, nhưng màn hình này chỉ có %2$s Hz và đang chạy ở %3$s Hz.</string>
     <string name="refresh_diag_not_seamless">Màn hình giữ ở %2$s Hz thay vì %1$s Hz đã yêu cầu: nếu chuyển, màn hình sẽ đen trong giây lát (chế độ: %3$s Hz).</string>
     <string name="refresh_diag_needs_match_setting">Màn hình giữ ở %2$s Hz thay vì %1$s Hz đã yêu cầu: nếu chuyển, màn hình sẽ đen trong giây lát, và Android chỉ làm vậy khi cài đặt màn hình cho phép khớp tốc độ khung hình của nội dung (chế độ: %3$s Hz).</string>
-    <string name="refresh_diag_user_limit">Màn hình giữ ở %2$s Hz thay vì %1$s Hz đã yêu cầu: cài đặt tần số quét của Android chỉ cho phép tối đa %3$s Hz.</string>
+    <string name="refresh_diag_user_limit">Màn hình giữ ở %2$s Hz thay vì %1$s Hz đã yêu cầu: cài đặt tần số quét của Android chỉ cho phép tối đa %3$s Hz. Hãy tăng mức này trong cài đặt màn hình của Android để có tần số đầy đủ.</string>
     <string name="refresh_diag_battery_saver">Màn hình giữ ở %2$s Hz thay vì %1$s Hz đã yêu cầu: chế độ tiết kiệm pin giới hạn nó.</string>
     <string name="refresh_diag_thermal">Màn hình giữ ở %2$s Hz thay vì %1$s Hz đã yêu cầu: thiết bị đang nóng nên bị giới hạn ở 60 Hz.</string>
     <string name="refresh_diag_unexplained">Màn hình giữ ở %2$s Hz thay vì %1$s Hz đã yêu cầu. Android không nêu lý do (chế độ: %3$s Hz).</string>

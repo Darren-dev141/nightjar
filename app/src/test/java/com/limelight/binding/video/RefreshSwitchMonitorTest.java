@@ -125,6 +125,15 @@ public class RefreshSwitchMonitorTest {
         assertEquals(context.getString(R.string.refresh_diag_user_limit, "120", "60", "60"), settled(120f));
     }
 
+    @Test public void theLargerOfAndroidsTwoSettingsIsTheLimit() {
+        Settings.System.putFloat(context.getContentResolver(), "min_refresh_rate", 120f);
+        assertEquals("a lowest rate alone limits nothing", 0f, RefreshSwitchMonitor.userLimitHz(context), 0f);
+        Settings.System.putFloat(context.getContentResolver(), "peak_refresh_rate", 60f);
+        assertEquals(120f, RefreshSwitchMonitor.userLimitHz(context), 0f);
+        Settings.System.putFloat(context.getContentResolver(), "min_refresh_rate", 0f);
+        assertEquals(60f, RefreshSwitchMonitor.userLimitHz(context), 0f);
+    }
+
     @Test public void anUnreadableSettingOnlyMeansNoUserLimitIsKnown() {
         // Absent (the usual case on a phone that does not store it) and zero both read as unknown.
         assertEquals(0f, RefreshSwitchMonitor.conditions(context).peakSettingHz, 0f);
