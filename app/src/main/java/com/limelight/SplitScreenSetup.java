@@ -3,6 +3,7 @@ package com.limelight;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Point;
+import android.os.SystemClock;
 import android.view.Display;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -605,7 +606,7 @@ public final class SplitScreenSetup {
         }
         String placed = placedAtStart();
         boolean selector = anyPad();
-        long started = System.currentTimeMillis();
+        long started = SystemClock.elapsedRealtime();
         sheet.dismiss();
         if (beforeStart != null) beforeStart.run();
         ServerHelper.startSplitScreen(activity, new NvApp[] {sides[0].app, sides[1].app},

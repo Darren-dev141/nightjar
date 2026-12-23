@@ -870,6 +870,7 @@ impl App {
                 SDL_EVENT_WINDOW_CLOSE_REQUESTED => {
                     self.pads.stop_rumble();
                     if self.can_hide_to_tray() {
+                        self.give_up_unseen_start();
                         self.hide_to_tray();
                     } else {
                         self.running = false;

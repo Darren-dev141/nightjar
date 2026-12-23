@@ -1171,6 +1171,7 @@ impl App {
     pub(crate) fn begin_attempt(&mut self, plan: LaunchPlan, stopping: Vec<stream::Teardown>) {
         self.ui_feedback.suspend_for_stream();
         self.work.set_stream_audio_suppressed(true);
+        self.lock_watch.stream_starts();
         let connecting = Connecting::start(plan, self.waker.clone(), stopping);
         #[cfg(any(windows, target_os = "linux"))]
         self.recovery.watch_loss(connecting.loss_flag());

@@ -40,34 +40,57 @@ extern "C" fn on_lock_notification(locked: i32) {
 }
 
 /// The lock as the streams hear of it: one watch for all that play (split screen has two), which
-/// goes on while one of them reconnects. A new watch says "unlocked" until its first reading, and
-/// the Mac's never reads, it only hears of changes: a stream that came back during a lock would
-/// open its microphone in the locked room.
+/// goes on while one of them reconnects. A new watch says "unlocked" until its first reading, a
+/// moment after it starts: a stream that came back during a lock would open its microphone in the
+/// locked room.
 #[derive(Default)]
 pub struct LockWatch {
     watch: Option<SessionLock>,
     /// What the streams that play were last told.
     told: bool,
+    /// A stream began with something else than that, as the lock changed while none played: the
+    /// next [`Self::news`] answers even where the lock is back at what was told.
+    apart: bool,
 }
 
 impl LockWatch {
-    /// A stream begins. Returns whether the computer is locked, for the stream to begin with.
-    pub fn stream_begins(&mut self) -> bool {
-        self.begins(SessionLock::start)
+    /// A stream starts to connect: a lock from now on is known as it begins.
+    pub fn stream_starts(&mut self) {
+        self.starts(SessionLock::start);
     }
 
-    fn begins(&mut self, start: impl FnOnce() -> SessionLock) -> bool {
+    fn starts(&mut self, start: impl FnOnce() -> SessionLock) {
         if self.watch.is_none() {
             self.watch = Some(start());
             self.told = false;
+            self.apart = false;
         }
-        is_locked()
     }
 
-    /// The computer was locked or unlocked since the last call: every stream that plays is told.
+    /// A stream begins. Returns whether the computer is locked, for the stream to begin with.
+    pub fn stream_begins(&mut self) -> bool {
+        self.stream_starts();
+        // macOS holds back what it tells an app in the background, and may drop it. The answer to
+        // this question is always the present one.
+        #[cfg(target_os = "macos")]
+        if let Some(locked) = super::macos_activity::screen_locked() {
+            set_locked(locked);
+        }
+        self.begins()
+    }
+
+    fn begins(&mut self) -> bool {
+        let locked = is_locked();
+        self.apart |= locked != self.told;
+        locked
+    }
+
+    /// The computer was locked or unlocked since the streams that play were told last, or since
+    /// one of them began: every one is told.
     pub fn news(&mut self) -> Option<bool> {
         let locked = is_locked();
-        (std::mem::replace(&mut self.told, locked) != locked).then_some(locked)
+        let changed = std::mem::replace(&mut self.told, locked) != locked;
+        (std::mem::take(&mut self.apart) || changed).then_some(locked)
     }
 
     /// No stream plays, starts or comes back any more.
@@ -650,18 +673,24 @@ mod tests {
         }
     }
 
+    /// A stream begins; the watch is [`unread`] where it is a new one.
+    fn begins(lock: &mut LockWatch) -> bool {
+        lock.starts(unread);
+        lock.begins()
+    }
+
     /// Split screen, or a stream alone: one drops while the computer is locked, and comes back.
     #[test]
     fn a_stream_that_comes_back_during_a_lock_begins_locked_and_the_other_side_stays_so() {
         let _state = STATE.lock().unwrap_or_else(|held| held.into_inner());
         let mut lock = LockWatch::default();
-        assert!(!lock.begins(unread));
+        assert!(!begins(&mut lock));
         assert_eq!(lock.news(), None);
         set_locked(true);
         assert_eq!(lock.news(), Some(true));
         assert_eq!(lock.news(), None, "once");
         // The side that plays on hears of no unlock, and the one that is back is locked too.
-        assert!(lock.begins(unread));
+        assert!(begins(&mut lock));
         assert_eq!(lock.news(), None);
         set_locked(false);
         assert_eq!(lock.news(), Some(false), "both sides hear of the unlock");
@@ -672,11 +701,53 @@ mod tests {
     fn an_unlock_as_a_stream_begins_still_reaches_the_other_side() {
         let _state = STATE.lock().unwrap_or_else(|held| held.into_inner());
         let mut lock = LockWatch::default();
-        lock.begins(unread);
+        begins(&mut lock);
         set_locked(true);
         assert_eq!(lock.news(), Some(true));
         set_locked(false);
-        assert!(!lock.begins(unread));
+        assert!(!begins(&mut lock));
+        assert_eq!(lock.news(), Some(false));
+    }
+
+    /// Nobody asks for news while no stream plays. Locked as it reconnects, and unlocked again
+    /// before its first frame: it began muted and has to hear of the unlock.
+    #[test]
+    fn an_unlock_right_after_a_stream_began_locked_reaches_it() {
+        let _state = STATE.lock().unwrap_or_else(|held| held.into_inner());
+        let mut lock = LockWatch::default();
+        assert!(!begins(&mut lock));
+        assert_eq!(lock.news(), None);
+        set_locked(true);
+        assert!(begins(&mut lock));
+        set_locked(false);
+        assert_eq!(lock.news(), Some(false), "its sound and microphone come back");
+        assert_eq!(lock.news(), None, "once");
+    }
+
+    /// The reverse: unlocked as it reconnects, and locked again before its first frame.
+    #[test]
+    fn a_lock_right_after_a_stream_began_unlocked_reaches_it() {
+        let _state = STATE.lock().unwrap_or_else(|held| held.into_inner());
+        let mut lock = LockWatch::default();
+        assert!(!begins(&mut lock));
+        set_locked(true);
+        assert_eq!(lock.news(), Some(true));
+        set_locked(false);
+        assert!(!begins(&mut lock));
+        set_locked(true);
+        assert_eq!(lock.news(), Some(true), "its microphone closes");
+        assert_eq!(lock.news(), None, "once");
+    }
+
+    /// The watch starts with the attempt: a lock while the first stream connects is no news to it.
+    #[test]
+    fn a_lock_while_the_first_stream_connects_is_known_as_it_begins() {
+        let _state = STATE.lock().unwrap_or_else(|held| held.into_inner());
+        let mut lock = LockWatch::default();
+        lock.starts(unread);
+        set_locked(true);
+        assert!(begins(&mut lock));
+        set_locked(false);
         assert_eq!(lock.news(), Some(false));
     }
 
@@ -684,11 +755,11 @@ mod tests {
     fn the_first_stream_after_the_others_have_gone_asks_anew() {
         let _state = STATE.lock().unwrap_or_else(|held| held.into_inner());
         let mut lock = LockWatch::default();
-        lock.begins(unread);
+        begins(&mut lock);
         set_locked(true);
         assert_eq!(lock.news(), Some(true));
         lock.stop();
-        assert!(!lock.begins(unread), "nobody watched since");
+        assert!(!begins(&mut lock), "nobody watched since");
         assert_eq!(lock.news(), None);
     }
 

@@ -118,6 +118,20 @@ impl App {
         self.window_changed = true;
     }
 
+    /// The window is closed into the tray while no stream plays: one on its way, a reconnect or a
+    /// first start, would begin in the hidden window.
+    pub(super) fn give_up_unseen_start(&mut self) {
+        // A split screen side that waits for the other's start goes with it.
+        self.split_over();
+        // The close is no input that ended a side a moment ago: the cancel counts.
+        self.split_takeover = None;
+        self.give_up_start();
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            self.recovery.pending_reconnect = None;
+        }
+    }
+
     fn stream_state(&self, streaming: &Streaming) -> StreamState {
         let facts = &streaming.facts;
         let app = streaming.app();

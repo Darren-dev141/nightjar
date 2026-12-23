@@ -119,7 +119,7 @@ struct App {
     wake_relay_dirty: bool,
     streaming: Option<(Streaming, TimerResolution)>,
     loop_times: LoopTimes,
-    /// Whether the computer is locked, watched from a stream's start (`begin_stream`) until none
+    /// Whether the computer is locked, watched from a stream's start (`begin_attempt`) until none
     /// plays or comes back: meanwhile the streams' microphones and playback are muted.
     lock_watch: stream::session_lock::LockWatch,
     overlay: StreamOverlay,

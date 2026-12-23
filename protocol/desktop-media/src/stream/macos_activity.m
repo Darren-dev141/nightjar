@@ -197,6 +197,16 @@ typedef void (*nj_lock_callback)(int32_t locked);
 static id nj_lock_observers[2];
 static nj_lock_callback nj_lock_cb;
 
+// Whether the screen is locked now: 1 locked, 0 unlocked, -1 without a GUI session.
+int32_t nj_macos_screen_locked(void) {
+    CFDictionaryRef session = CGSessionCopyCurrentDictionary();
+    if (session == NULL) return -1;
+    NSNumber *v = (__bridge NSNumber *)CFDictionaryGetValue(session, CFSTR("CGSSessionScreenIsLocked"));
+    BOOL locked = v.boolValue;
+    CFRelease(session);
+    return locked ? 1 : 0;
+}
+
 // Screen lock/unlock via DistributedNotificationCenter (the same names loginwindow posts).
 // The callback fires on the main queue; delivery needs the main run loop to pump, which the
 // device check must confirm (see session_lock.rs).
@@ -226,15 +236,12 @@ void nj_macos_install_lock_observers(nj_lock_callback callback) {
     // Seed the current state: the observers above only fire on transitions, so a
     // session that starts already locked would never learn it. Querying after
     // registering means a transition in between queues before this block, and
-    // the seed (dispatched last, with the current state) wins. A NULL dictionary
-    // means no GUI session, so seed nothing (the Rust default stands).
-    CFDictionaryRef session = CGSessionCopyCurrentDictionary();
-    if (session != NULL) {
-        NSNumber *v = (__bridge NSNumber *)CFDictionaryGetValue(session, CFSTR("CGSSessionScreenIsLocked"));
-        BOOL locked = v.boolValue;
-        CFRelease(session);
+    // the seed (dispatched last, with the current state) wins. Without a GUI
+    // session seed nothing (the Rust default stands).
+    int32_t locked = nj_macos_screen_locked();
+    if (locked >= 0) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (nj_lock_cb) nj_lock_cb(locked ? 1 : 0);
+            if (nj_lock_cb) nj_lock_cb(locked);
         });
     }
 }

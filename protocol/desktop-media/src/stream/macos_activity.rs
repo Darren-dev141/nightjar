@@ -59,6 +59,7 @@ unsafe extern "C" {
     fn nj_macos_request_microphone_access_async(on_complete: extern "C" fn()) -> i32;
     fn nj_macos_install_lock_observers(callback: extern "C" fn(i32));
     fn nj_macos_remove_lock_observers();
+    fn nj_macos_screen_locked() -> i32;
 }
 
 /// macOS Input Monitoring TCC state (`IOHIDCheckAccess`): Granted (0), Denied (1), Unknown (2).
@@ -189,6 +190,18 @@ pub(crate) fn install_lock_observers(callback: extern "C" fn(i32)) {
 pub(crate) fn remove_lock_observers() {
     // SAFETY: pairs with `install_lock_observers`.
     unsafe { nj_macos_remove_lock_observers() }
+}
+
+/// Whether the screen is locked now; None without a session at the screen. One question to the
+/// window server, a fraction of a millisecond: asked as a stream begins, not every frame.
+#[cfg(target_os = "macos")]
+pub(crate) fn screen_locked() -> Option<bool> {
+    // SAFETY: a plain query.
+    match unsafe { nj_macos_screen_locked() } {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
 }
 
 /// Prompts macOS to add Nightjar to System Settings › Privacy & Security › Input Monitoring.
