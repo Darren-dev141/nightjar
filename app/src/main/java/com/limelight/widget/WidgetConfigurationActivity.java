@@ -10,13 +10,9 @@ package com.limelight.widget;
 import android.appwidget.AppWidgetManager;
 import android.content.Intent;
 import android.os.Bundle;
-import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
 
-import com.google.android.material.button.MaterialButton;
 import com.limelight.PcView;
 import com.limelight.R;
 import com.limelight.computers.ComputerDatabaseManager;
@@ -25,9 +21,10 @@ import com.limelight.computers.HostNames;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
+import com.limelight.preferences.RowPage;
 import com.limelight.ui.NavigationDialogBuilder;
 import com.limelight.ui.NightjarActivity;
-import com.limelight.ui.StageView;
+import com.limelight.ui.RowGroup;
 import com.limelight.ui.TopAppBar;
 import com.limelight.utils.CacheHelper;
 import com.limelight.utils.UiHelper;
@@ -63,56 +60,26 @@ public class WidgetConfigurationActivity extends NightjarActivity {
             return;
         }
 
-        FrameLayout content = TopAppBar.setUpPage(this, R.string.widget_config_title, this::finish);
-        StageView.behind(this);
-
+        FrameLayout content = com.limelight.preferences.SubPage.alone(this, R.string.widget_config_title, this::finish);
         List<ComputerDetails> computers = loadPairedComputers();
-        float d = getResources().getDisplayMetrics().density;
-        int pad = Math.round(20 * d);
-        int gap = Math.round(10 * d);
-
-        ScrollView scroll = new ScrollView(this);
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(pad, pad, pad, pad);
-
+        RowPage page = new RowPage(column);
         if (computers.isEmpty()) {
-            TextView empty = new TextView(this);
-            empty.setText(R.string.widget_config_empty);
-            empty.setTextColor(getColor(R.color.on_surface_variant));
-            empty.setPadding(0, 0, 0, gap * 2);
-            column.addView(empty);
-
-            MaterialButton openApp = new MaterialButton(this);
-            openApp.setText(R.string.console_empty_open_hosts);
-            openApp.setOnClickListener(v -> {
+            page.text(getText(R.string.widget_config_empty));
+            page.button(page.buttons(), R.string.console_empty_open_hosts, true, () -> {
                 startActivity(new Intent(this, PcView.class));
                 finish();
             });
-            column.addView(openApp);
         } else {
-            TextView prompt = new TextView(this);
-            prompt.setText(R.string.widget_config_prompt);
-            prompt.setTextColor(getColor(R.color.on_surface_variant));
-            prompt.setPadding(0, 0, 0, gap);
-            column.addView(prompt);
-
+            page.text(getText(R.string.widget_config_prompt));
+            RowGroup rows = page.group(null);
             for (ComputerDetails pc : computers) {
-                MaterialButton row = new MaterialButton(
-                        this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-                row.setText(pc.displayName());
-                row.setOnClickListener(v -> chooseQuickLaunchApp(pc));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                lp.bottomMargin = gap;
-                column.addView(row, lp);
+                page.action(rows, pc.displayName(), null, page.open(rows), () -> chooseQuickLaunchApp(pc));
             }
         }
-
-        scroll.addView(column, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        content.addView(scroll, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        TopAppBar.addScrollingBody(content, column);
+        com.limelight.ui.SubPageFocus.apply(this, content);
         UiHelper.notifyNewRootView(this);
     }
 

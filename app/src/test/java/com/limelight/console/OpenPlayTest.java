@@ -235,4 +235,14 @@ public class OpenPlayTest {
             }
         }
     }
+
+    /** The list of games is not even opened: an earlier version's list stays where it is until a screen needs it. */
+    @Test
+    public void aStartThatOpensNoGameDoesNotReadTheGamesPlayedLast() {
+        ConsoleRepository.resetForTests();
+        SharedPreferences earlier = context.getSharedPreferences("console_recents", Context.MODE_PRIVATE);
+        earlier.edit().putString("recents", "[]").commit();
+        assertNull(OpenPlay.atEntry(context, launcher(), false, true));
+        assertTrue(earlier.contains("recents"));
+    }
 }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_spatial_sound">공간 음향</string>
+    <string name="summary_checkbox_spatial_sound">헤드폰에서 서라운드 소리가 주위에서 들리게 합니다. 이 기기가 할 수 있으면 기기가, 아니면 PC가 처리합니다. 기기가 처리하면 소리가 늦어집니다. 다음 스트림부터 적용됩니다.</string>
+    <string name="spatial_sound_device">공간 음향: 이 기기가 처리합니다</string>
+    <string name="spatial_sound_head_tracking">공간 음향: 이 기기가 머리 움직임에 맞춰 처리합니다</string>
+    <string name="spatial_sound_pc">공간 음향: PC가 처리합니다</string>
+    <string name="spatial_sound_not_here">공간 음향: 이 출력에서는 사용할 수 없습니다</string>
+    <string name="spatial_sound_next_stream">공간 음향: 다음 스트림부터</string>
+</resources>

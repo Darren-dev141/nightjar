@@ -35,7 +35,7 @@ import org.robolectric.util.ReflectionHelpers;
 
 import java.util.concurrent.TimeUnit;
 
-/** The focus line and the backdrop follow the grid's selection without costing a held key anything. */
+/** The focus line follows the grid's selection without costing a held key anything. */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = 30, application = Application.class, qualifiers = "w960dp-h540dp-television-xhdpi",
@@ -58,12 +58,9 @@ public class LibraryAmbienceTest {
 
     private ActivityController<UiNavigationTest.Screen> controller;
     private AdaptiveGridView grid;
-    private BackdropView backdrop;
     private CountingText title;
     private LibraryAmbience ambience;
     private AppGridAdapter adapter;
-    /** What the stub loader says of every game: its art is known to be missing, or may still arrive. */
-    private boolean noArt = true;
 
     @Before
     public void openLibrary() {
@@ -85,7 +82,6 @@ public class LibraryAmbienceTest {
                     // No loader tasks: their background threads would throw without a disk loader, and the
                     // app's crash handler turns that into a dead test JVM.
                     @Override public boolean populateImageView(NvApp app, android.widget.ImageView view, TextView text) { return false; }
-                    @Override public boolean hasNoArt(NvApp app) { return noArt; }
                 });
         for (int i = 0; i < 90; i++) adapter.addApp(new AppView.AppObject(new NvApp("Game " + i, 100 + i, false)));
 
@@ -94,14 +90,11 @@ public class LibraryAmbienceTest {
         grid.setPadding(0, 32, 0, 64);
         grid.setClipToPadding(false);
         grid.setAdapter(adapter);
-        backdrop = new BackdropView(screen);
-        backdrop.setWorker(Runnable::run);
         title = new CountingText(screen);
-        ambience = new LibraryAmbience(backdrop, title, null);
+        ambience = new LibraryAmbience(title, null);
         ambience.bind(grid, adapter);
 
         FrameLayout container = new FrameLayout(screen);
-        container.addView(backdrop, new FrameLayout.LayoutParams(1728, 700));
         container.addView(grid, new FrameLayout.LayoutParams(1728, 700));
         screen.setContentView(container);
         layout();
@@ -127,40 +120,14 @@ public class LibraryAmbienceTest {
     }
 
     @Test
-    public void aHeldKeyAcrossTheLibraryChangesTheBackdropOnceAtItsEnd() {
-        // Idling the looper at the first press lets the paused test clock jump by a couple of hundred milliseconds,
-        // which settles the backdrop by itself; BackdropViewTest holds the clock still and counts the whole burst.
-        // Reduce motion has no glide, and the debounce under test is the same.
+    public void afterAHeldKeyTheLineSaysTheGameItEndedOn() {
+        // Reduce motion has no glide.
         PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit()
                 .putString(Motion.REDUCE_MOTION, Motion.REDUCE).commit();
-        press(0);
-        int before = backdrop.changeCount();
-        for (int i = 1; i < 30; i++) {
-            press(i);
-            assertEquals("no change while the keys keep coming", before, backdrop.changeCount());
-        }
+        for (int i = 0; i < 30; i++) press(i);
         assertTrue("the selection moved a long way", grid.getSelectedItemPosition() > 8);
-        pass(BackdropView.FAST_SETTLE_MS + 700);
-        assertEquals("one change at the end of the run", before + 1, backdrop.changeCount());
-        assertEquals("and the line says the game it ended on", selectedName(), title.getText().toString());
-    }
-
-    @Test
-    public void aGameWhoseCoverIsStillLoadingLeavesTheBackdropAloneUntilTheCoverIsKnownMissing() {
-        PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()).edit()
-                .putString(Motion.REDUCE_MOTION, Motion.REDUCE).commit();
-        noArt = false;
-        int before = backdrop.changeCount();
-        press(1);
-        pass(BackdropView.FAST_SETTLE_MS + 700);
-        assertEquals("loading: the backdrop is not swapped for the canvas", before, backdrop.changeCount());
-
-        // The loader gives up on the game (nothing on the host either) and says so through the art listener.
-        noArt = true;
-        java.util.function.Consumer<NvApp> listener = ReflectionHelpers.getField(adapter, "artListener");
-        listener.accept(((AppView.AppObject) grid.getSelectedItem()).app);
-        pass(BackdropView.FAST_SETTLE_MS + 700);
-        assertEquals("no art: the canvas", before + 1, backdrop.changeCount());
+        pass(100);
+        assertEquals(selectedName(), title.getText().toString());
     }
 
     @Test
@@ -170,7 +137,7 @@ public class LibraryAmbienceTest {
         fresh.setColumnPolicy(false, false);
         fresh.setAdapter(adapter);
         CountingText line = new CountingText(screen);
-        LibraryAmbience first = new LibraryAmbience(new BackdropView(screen), line, null);
+        LibraryAmbience first = new LibraryAmbience(line, null);
         first.bind(fresh, adapter);
         pass(100);
         assertEquals("Game 0", line.getText().toString());

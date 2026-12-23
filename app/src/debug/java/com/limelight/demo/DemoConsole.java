@@ -9,11 +9,6 @@ import com.limelight.nativeapi.NativeApiClient;
 import com.limelight.nativeapi.NativeApiException;
 import com.limelight.nativeapi.NativeApiTransport;
 
-import com.limelight.nvstream.jni.Json;
-import com.limelight.nvstream.jni.NightjarConsoleJni;
-
-import java.io.File;
-
 /**
  * The native API of the demo hosts, answered from fixtures so Home and the game detail run without a host:
  * the library is {@link #LIBRARY} and the games not added, Racing Game runs, and this device has host control unless a capture
@@ -37,6 +32,13 @@ final class DemoConsole {
     private static final long DAY_MS = 86_400_000L;
     /** The app ids Continue lists under the running game, last the newest. */
     private static final int[] PLAYED = {4, 9, 3};
+
+    /** The games with wide art, by app id: demo/wide/N.jpg, the scenes of scripts/demo/covers_wide.mjs. */
+    static final int[] WIDE = {2, 3, 4, 9};
+
+    static String wideArt(int appId) {
+        return "/api/native/v1/hero/demo-" + appId;
+    }
 
     private static long daysAgo(int appId) {
         return Long.parseLong(LIBRARY[appId - 1][3]);
@@ -120,13 +122,46 @@ final class DemoConsole {
     /** The games of {@link #NOT_ADDED} added during this run, by index, with the app id each got. */
     private static final java.util.Map<Integer, Integer> added = new java.util.concurrent.ConcurrentHashMap<>();
 
+    /** "--ez longtitle true": Open World has a title that takes two lines everywhere, to see what gives way. */
+    static boolean longTitle;
+    private static final int LONG_TITLE_ID = 3;
+
     /** The title of an app id of the demo library. */
     static String titleOf(int appId) {
+        if (longTitle && appId == LONG_TITLE_ID) return "The Long Road Home: Chronicles of the Drowned Country";
         if (appId >= 1 && appId <= LIBRARY.length) return LIBRARY[appId - 1][0];
+        if (appId >= MORE_ID && appId < MORE_ID + more) return moreTitle(appId - MORE_ID);
         for (java.util.Map.Entry<Integer, Integer> entry : added.entrySet()) {
             if (entry.getValue() == appId) return NOT_ADDED[entry.getKey()][0];
         }
         return "";
+    }
+
+    /** "--ei games 2000": this many games after the library's own, to see and measure a big one. */
+    static int more;
+    /** The first app id of {@link #more}. */
+    static final int MORE_ID = 1000;
+    private static final String[] MORE_FIRST = {"Amber", "Broken", "Crystal", "Distant", "Eternal", "Forgotten", "Golden", "Hidden", "Iron",
+            "Jagged", "König", "Lost", "Midnight", "Northern", "Obsidian", "Café", "Quantum", "Rising", "Silent", "The Last"};
+    private static final String[] MORE_LAST = {"Harbor", "Kingdom", "Orchard", "Frontier", "Signal", "Lantern", "Voyage", "Circuit", "Garden", "Tides"};
+    private static final String[] MORE_STORES = {"steam", "steam", "steam", "epic", "gog", "microsoft"};
+
+    static String moreTitle(int index) {
+        // 7 has no factor in common with 200, so neighbours in the list are not neighbours by name.
+        int name = index * 7 % 200;
+        return MORE_FIRST[name / 10] + " " + MORE_LAST[name % 10] + (index < 200 ? "" : " " + (index / 200 + 1));
+    }
+
+    private static void appendMore(StringBuilder games) {
+        for (int i = 0; i < more; i++) {
+            int id = MORE_ID + i;
+            String store = MORE_STORES[i % MORE_STORES.length];
+            games.append(",{\"install_id\":\"demo-").append(id).append("\",\"app_id\":").append(id)
+                    .append(",\"title\":\"").append(moreTitle(i)).append("\",\"game_id\":\"").append(store).append(':').append(id).append("\",");
+            appendStore(games, store, id);
+            games.append("\"installed\":").append(i % 9 != 0).append(",\"running\":false,\"added\":true,\"last_played\":null,")
+                    .append("\"artwork\":{\"cover\":\"/api/native/v1/cover/demo-").append(id).append("\",\"version\":\"\"}}");
+        }
     }
 
     private static String storeName(String source) {
@@ -148,21 +183,26 @@ final class DemoConsole {
     }
 
     private static String library(String argument) {
+        if (DemoFixtures.noApps) return "{\"ok\":{\"revision\":\"demo-empty\",\"games\":[]}}";
         StringBuilder games = new StringBuilder();
         for (int i = 0; i < LIBRARY.length; i++) {
             String[] game = LIBRARY[i];
             if (i > 0) games.append(',');
             games.append("{\"install_id\":\"demo-").append(i + 1).append("\",\"app_id\":").append(i + 1)
-                    .append(",\"title\":\"").append(game[0]).append("\",\"game_id\":")
+                    .append(",\"title\":\"").append(titleOf(i + 1)).append("\",\"game_id\":")
                     .append(game[1] == null ? "null" : "\"" + game[1] + ":" + (i + 1) + "\"").append(',');
             appendStore(games, game[1], i + 1);
             games.append("\"installed\":").append("1".equals(game[2]))
                     .append(",\"running\":").append(racingRuns && i == 1)
                     .append(",\"added\":true,\"last_played\":")
                     .append(game[3] == null ? "null" : String.valueOf((System.currentTimeMillis() - Long.parseLong(game[3]) * DAY_MS) / 1000L))
-                    .append(",\"artwork\":{\"cover\":\"/api/native/v1/cover/demo-").append(i + 1)
-                    .append("\",\"version\":\"\"}}");
+                    .append(",\"artwork\":{\"cover\":\"/api/native/v1/cover/demo-").append(i + 1).append("\"");
+            for (int wide : WIDE) {
+                if (wide == i + 1) games.append(",\"hero\":\"").append(wideArt(wide)).append("\"");
+            }
+            games.append(",\"version\":\"\"}}");
         }
+        appendMore(games);
         boolean unadded = argument != null && argument.contains("include=unadded");
         for (int i = 0; i < NOT_ADDED.length; i++) {
             String[] game = NOT_ADDED[i];
@@ -204,7 +244,7 @@ final class DemoConsole {
     }
 
     private static String capabilities() {
-        return "{\"ok\":{\"api_version\":1,\"host\":{\"name\":\"Living-room PC\",\"version\":\"6.4.5\",\"unique_id\":\"U\"},"
+        return "{\"ok\":{\"api_version\":1,\"host\":{\"name\":\"Living-room PC\",\"version\":\"" + DemoFixtures.HOST_VERSION + "\",\"unique_id\":\"U\"},"
                 + "\"features\":[\"library\",\"session.close_game\",\"library.unadded\""
                 + (hostAdds ? ",\"library.add\"" : "") + "],\"permissions\":{\"list\":true,\"view\":true,"
                 + "\"launch\":true,\"host_control\":" + hostControl + "}}}";

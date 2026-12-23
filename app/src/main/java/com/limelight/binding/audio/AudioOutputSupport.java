@@ -375,11 +375,11 @@ final class AudioOutputSupport {
     }
 
     static AudioTrack createPcmTrack(int channelConfig, int sampleRate, int bufferSize, boolean lowLatency) {
-        return createPcmTrack(channelConfig, sampleRate, bufferSize, lowLatency, false);
+        return createPcmTrack(channelConfig, sampleRate, bufferSize, lowLatency, false, false);
     }
 
     static AudioTrack createPcmTrack(int channelConfig, int sampleRate, int bufferSize,
-                                     boolean lowLatency, boolean passthroughPcm) {
+                                     boolean lowLatency, boolean passthroughPcm, boolean placed) {
         // Android's fast mixer is stereo-only; never request low latency on multichannel tracks.
         boolean useLowLatency = lowLatency && channelConfig == AudioFormat.CHANNEL_OUT_STEREO;
         AudioFormat format = new AudioFormat.Builder()
@@ -392,9 +392,14 @@ final class AudioOutputSupport {
             return new AudioTrack(pcmAttributes(passthroughPcm, useLowLatency), format, bufferSize,
                     AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
         }
+        AudioAttributes attributes = pcmAttributes(passthroughPcm, false);
+        if (placed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
+            attributes = new AudioAttributes.Builder(attributes).setIsContentSpatialized(true)
+                    .setSpatializationBehavior(AudioAttributes.SPATIALIZATION_BEHAVIOR_NEVER).build();
+        }
         AudioTrack.Builder trackBuilder = new AudioTrack.Builder()
                 .setAudioFormat(format)
-                .setAudioAttributes(pcmAttributes(passthroughPcm, false))
+                .setAudioAttributes(attributes)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setBufferSizeInBytes(bufferSize);
         if (useLowLatency) trackBuilder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);

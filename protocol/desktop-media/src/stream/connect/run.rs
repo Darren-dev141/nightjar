@@ -10,14 +10,40 @@ use super::{
     ConnectError, JumboPreflight, JumboSkip, Location, asks_replace, audio_configuration,
     check_resume, frame_warp_for, hint_env, http_cause, input_only_small_refused_text,
     jumbo_fallback_text, jumbo_preflight, keep_roam_watch, link_hints, location_for_route,
-    location_override, not_paired_text, plays_714, preflight_then_launch, pyrowave_link_text,
-    pyrowave_start_line, reset_packet_size, resume_packet_size, resume_refused, roam_watch,
-    route_line, session_config, start_cause, tells_host_wireless,
+    location_override, not_paired_text, placed_audio, plays_714, preflight_then_launch,
+    pyrowave_link_text, pyrowave_start_line, reset_packet_size, resume_packet_size, resume_refused,
+    roam_watch, route_line, session_config, start_cause, tells_host_wireless,
 };
 use super::{EARLY_NO_RECORDS, EarlyState, early_decode, early_state, video_capabilities};
 use nightjar_core::connect::{
     jumbo_memory::JumboPath, launch as core_launch, preflight as core_preflight,
 };
+
+/// Reads the PC's own list of what it can before a stream that may ask for its headphone
+/// surround, where nobody has yet. Without an answer the stream starts as if the PC had none.
+pub(super) fn read_the_list(
+    plan: &mut LaunchPlan,
+    role: AppRole,
+    read: impl FnOnce() -> Result<NativeCapabilities, nightjar_core::http::Error>,
+) -> Result<(), String> {
+    let known = plan.native.is_some();
+    let capabilities = &plan.info.capabilities;
+    if !spatial_sound::Start::needs_the_list(&plan.settings, role, capabilities, known) {
+        return Ok(());
+    }
+    match read() {
+        Ok(native) => {
+            plan.record
+                .check_server_id(&native.capabilities.host.unique_id)?;
+            plan.native = Some(native);
+            crate::hosts_types::merge_native(&mut plan.info, plan.native.as_ref());
+        }
+        Err(error) => eprintln!(
+            "nightjar: spatial sound: the PC's list of features couldn't be read: {error}"
+        ),
+    }
+    Ok(())
+}
 
 pub(crate) fn connect(
     plan: &mut LaunchPlan,
@@ -39,11 +65,30 @@ pub(crate) fn connect(
         plan.app.role(plan.small_stream_input_only)
     };
     let (width, height, fps, _) = stream_mode(settings, plan.display);
-    let audio = audio_configuration(
-        settings.audio,
-        plan.info.capabilities.has(Feature::Surround714),
-        settings.audio == AudioChannels::Surround714 && plays_714(),
-    );
+    if plan.record.server_certificate.is_none() {
+        return Err(not_paired_text().into());
+    }
+    let client = super::host_client_for(&plan.identity, &plan.record, &plan.record.address)?
+        .with_https_port(plan.info.https_port);
+    let client = Arc::new(client);
+    *lock(&shared.host_client) = Some(client.clone());
+    if interrupt.is_interrupted() {
+        client.cancel_pending_requests();
+        return Err("Cancelled.".into());
+    }
+    read_the_list(plan, role, || client.native_capabilities_with_files())?;
+    let settings = &plan.settings;
+    // Asked again on a reconnect: the output may be another one by then.
+    let spatial_sound = spatial_sound::Start::of(settings, role, &plan.info.capabilities);
+    let audio = match spatial_sound.plan.channels {
+        Some(channels) => placed_audio(channels),
+        None => audio_configuration(
+            settings.audio,
+            plan.info.capabilities.has(Feature::Surround714),
+            settings.audio == AudioChannels::Surround714 && plays_714(),
+        ),
+    };
+    let spatial_sound = spatial_sound.plays(audio.channel_count);
     let ri_key: [u8; 16] = random_bytes();
     let key_id_bytes: [u8; 4] = random_bytes();
     let ri_key_id = i32::from_be_bytes(key_id_bytes) & 0x7FFF_FFFF;
@@ -102,20 +147,10 @@ pub(crate) fn connect(
         launch_curtain: !crate::second_screen::this_process(),
         party_audio: role == AppRole::Stream && plan.info.capabilities.party_audio_control(),
         motion_cover: settings.motion_cover,
+        headphone_surround: spatial_sound.plan.headphone_surround,
         ..Default::default()
     };
     let http_port = plan.http_port();
-    if plan.record.server_certificate.is_none() {
-        return Err(not_paired_text().into());
-    }
-    let client = super::host_client_for(&plan.identity, &plan.record, &plan.record.address)?
-        .with_https_port(plan.info.https_port);
-    let client = Arc::new(client);
-    *lock(&shared.host_client) = Some(client.clone());
-    if interrupt.is_interrupted() {
-        client.cancel_pending_requests();
-        return Err("Cancelled.".into());
-    }
     // Input-only and monitor recovery can reconnect without resuming an app.
     if plan.resume || plan.reconnecting || plan.start_or_resume {
         let info = timeline
@@ -313,10 +348,10 @@ pub(crate) fn connect(
             }
             let told = shared.clone();
             timeline.step("launch request", || {
-                nightjar_core::connect::join_wait::saying_a_join_wait(
+                nightjar_core::connect::join_wait::saying_a_wait(
                     &client,
                     &plan.info.capabilities,
-                    move || told.notify(Notice::JoinWaits),
+                    move |wait| told.notify(Notice::StartWaits(wait)),
                     || {
                         if plan.resume {
                             match client.resume(&request, &plan.info) {
@@ -454,7 +489,7 @@ pub(crate) fn connect(
         },
         microphone: settings.microphone && role != AppRole::RemoteMonitor,
         audio_passthrough: pipeline::passthrough_codecs(
-            settings.audio_passthrough,
+            settings.audio_passthrough && !spatial_sound.placed(),
             settings.mute_audio,
         ),
         haptics_pcm: !cfg!(any(target_os = "ios", target_os = "tvos"))
@@ -558,6 +593,7 @@ pub(crate) fn connect(
             passthrough,
             settings.mute_audio,
             settings.audio_output_device.clone(),
+            spatial_sound.on_device(),
         ),
         Arc::new(pipeline::Events::new(shared.clone())),
         interrupt,
@@ -632,6 +668,7 @@ pub(crate) fn connect(
         super::super::frame_warp_v2::Refusal::None
     };
     let mut facts = Facts {
+        spatial_sound,
         frame_warp,
         frame_warp_refused,
         wireless: network.wifi,

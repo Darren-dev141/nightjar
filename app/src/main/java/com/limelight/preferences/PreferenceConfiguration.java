@@ -60,6 +60,8 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public int oscOpacity;
     // stretchVideo mirrors videoScaling == STRETCH for the renderers; change both with setVideoScaling.
     public boolean stretchVideo, playHostAudio;
+    /** The sound is placed around the player, by this device or the PC ({@code binding.audio.SpatialSound}). */
+    public boolean spatialSound;
     public boolean disableWarnings = DEFAULT_DISABLE_TOASTS;
     public int videoScaling = VideoScaling.FIT, videoAlignment = VideoScaling.CENTER;
     public int streamOrientation = StreamOrientation.AUTO;

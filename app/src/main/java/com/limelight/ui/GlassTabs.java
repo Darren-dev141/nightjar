@@ -15,10 +15,13 @@ import androidx.dynamicanimation.animation.SpringForce;
 import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 
+import java.util.ArrayList;
+
 /**
- * The tabs and the pill that marks the current one. The pill's edges are two springs, the leading edge stiffer than the
- * trailing one, so it stretches toward where it is going and any new target retargets from where it is. It starts each
- * screen at the tab the last screen had selected, so moving between destinations reads as one bar.
+ * The destinations and the neutral pill that marks the current one: behind the whole item on a wide window, behind the icon on a
+ * phone. The pill's edges are two springs, the leading edge stiffer than the trailing one, so it stretches toward where it is going
+ * and any new target retargets from where it is. It starts each screen at the item the last screen had selected, so moving between
+ * destinations reads as one bar.
  */
 public class GlassTabs extends LinearLayout {
     /** The tab the last bar marked, as an index; screens replace each other but the pill carries on. */
@@ -26,12 +29,11 @@ public class GlassTabs extends LinearLayout {
     /** The pill's share of its own opacity while another tab holds focus. */
     static final float PILL_BEHIND_FOCUS = 0.35f;
 
-    private final Paint trackRim = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pill = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint pillRim = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint outline = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int pillAlpha;
-    private final int pillRimAlpha;
-    private final float inset;
+    private final float radius;
+    private final float density;
     private final RectF rect = new RectF();
     private float left = -1f;
     private float right;
@@ -46,16 +48,22 @@ public class GlassTabs extends LinearLayout {
     public GlassTabs(Context context, AttributeSet attrs) {
         super(context, attrs);
         setWillNotDraw(false);
-        inset = context.getResources().getDimension(R.dimen.glass_tab_inset);
-        trackRim.setStyle(Paint.Style.STROKE);
-        trackRim.setStrokeWidth(Math.max(1f, context.getResources().getDisplayMetrics().density));
-        trackRim.setColor(MaterialColors.getColor(context, R.attr.glassControlRim, 0));
+        setClipChildren(false);
+        setClipToPadding(false);
+        setBaselineAligned(false);
+        density = context.getResources().getDisplayMetrics().density;
+        radius = context.getResources().getDimension(R.dimen.nj_radius_control);
         pill.setColor(MaterialColors.getColor(context, R.attr.glassSelectedFill, 0));
-        pillRim.setStyle(Paint.Style.STROKE);
-        pillRim.setStrokeWidth(Math.max(1f, context.getResources().getDisplayMetrics().density));
-        pillRim.setColor(MaterialColors.getColor(context, R.attr.glassSelectedRim, 0));
         pillAlpha = pill.getAlpha();
-        pillRimAlpha = pillRim.getAlpha();
+        // High contrast marks the current one with an outline in the label's ink: its fill is the page's black.
+        outline.setStyle(Paint.Style.STROKE);
+        outline.setStrokeWidth(context.getResources().getDimension(R.dimen.nj_glass_chrome_solid_rim_width));
+        outline.setColor(MaterialColors.getColor(context, R.attr.glassSelectedRim, 0));
+    }
+
+    /** How far inside its item a destination's icon starts: a bar without the mark lines that up with the page. */
+    int wordInset() {
+        return getChildCount() == 0 ? 0 : getChildAt(0).getPaddingStart();
     }
 
     /** For tests: forgets the last bar. */
@@ -71,13 +79,24 @@ public class GlassTabs extends LinearLayout {
         if (left < 0f) {
             View from = lastSelected >= 0 && lastSelected < getChildCount() ? getChildAt(lastSelected) : selected;
             if (from.getVisibility() != VISIBLE || from.getWidth() == 0) from = selected;
-            left = from.getLeft() + inset;
-            right = from.getRight() - inset;
+            left = pillLeft(from);
+            right = pillRight(from);
             lastSelected = indexOfChild(selected);
             if (from != selected) moveTo(selected, true);
             return;
         }
-        moveTo(selected, false);
+        if (!gliding()) moveTo(selected, false);
+    }
+
+    private boolean gliding() {
+        return leftSpring != null && leftSpring.isRunning() || rightSpring != null && rightSpring.isRunning();
+    }
+
+    /** Another item was selected on the same page: the pill goes there. */
+    void followSelection() {
+        View selected = selectedTab();
+        if (selected != null && left >= 0f && selected.getWidth() > 0) moveTo(selected, isLaidOut());
+        else invalidate();
     }
 
     private View selectedTab() {
@@ -88,9 +107,32 @@ public class GlassTabs extends LinearLayout {
         return null;
     }
 
+    /**
+     * Down from a phone's page comes to the current destination: the focus search alone takes the nearest tab, which can be another
+     * one. {@link ShellFocus#upToCurrentTab} does the same for a bar over the page.
+     */
+    @Override
+    public void addFocusables(ArrayList<View> views, int direction, int focusableMode) {
+        View current = direction == FOCUS_DOWN && !hasFocus() ? selectedTab() : null;
+        if (current != null && current.isFocusable()) current.addFocusables(views, direction, focusableMode);
+        else super.addFocusables(views, direction, focusableMode);
+    }
+
+    private static boolean stacked(View tab) {
+        return tab instanceof ShellItem && ((ShellItem) tab).stacked();
+    }
+
+    private float pillLeft(View tab) {
+        return stacked(tab) ? (tab.getLeft() + tab.getRight()) / 2f - ShellItem.PILL_WIDTH_DP / 2f * density : tab.getLeft();
+    }
+
+    private float pillRight(View tab) {
+        return stacked(tab) ? (tab.getLeft() + tab.getRight()) / 2f + ShellItem.PILL_WIDTH_DP / 2f * density : tab.getRight();
+    }
+
     private void moveTo(View tab, boolean animate) {
-        float toLeft = tab.getLeft() + inset;
-        float toRight = tab.getRight() - inset;
+        float toLeft = pillLeft(tab);
+        float toRight = pillRight(tab);
         lastSelected = indexOfChild(tab);
         if (!animate || !Motion.canAnimate(getContext())) {
             if (leftSpring != null) leftSpring.cancel();
@@ -135,42 +177,33 @@ public class GlassTabs extends LinearLayout {
         return focused != null && current != null && focused != current;
     }
 
-    private boolean plain;
-
-    public void setPlain(boolean plain) {
-        this.plain = plain;
-        invalidate();
-    }
-
     @Override
     protected void dispatchDraw(Canvas canvas) {
-        if (!plain && getWidth() > 0 && getHeight() > 0 && getChildCount() > 0) {
-            float tr = getResources().getDimension(R.dimen.nj_radius_group);
-            float th = trackRim.getStrokeWidth() / 2f;
-            rect.set(th, th, getWidth() - th, getHeight() - th);
-            canvas.drawRoundRect(rect, tr - th, tr - th, trackRim);
-        }
-        if (!plain && left >= 0f && getChildCount() > 0) {
-            float top = inset;
-            float bottom = getHeight() - inset;
-            float r = getResources().getDimension(R.dimen.nj_radius_control);
-            float share = pillBehindFocus() ? PILL_BEHIND_FOCUS : 1f;
-            pill.setAlpha(Math.round(pillAlpha * share));
-            pillRim.setAlpha(Math.round(pillRimAlpha * share));
+        View current = selectedTab();
+        if (left >= 0f && current != null) {
+            float top = current.getTop(), bottom = current.getBottom();
+            if (stacked(current)) {
+                float middle = top + ((ShellItem) current).iconMiddle();
+                top = middle - ShellItem.PILL_HEIGHT_DP / 2f * density;
+                bottom = top + ShellItem.PILL_HEIGHT_DP * density;
+            }
+            pill.setAlpha(Math.round(pillAlpha * (pillBehindFocus() ? PILL_BEHIND_FOCUS : 1f)));
             rect.set(left, top, right, bottom);
-            canvas.drawRoundRect(rect, r, r, pill);
-            float half = pillRim.getStrokeWidth() / 2f;
-            rect.inset(half, half);
-            canvas.drawRoundRect(rect, r - half, r - half, pillRim);
+            canvas.drawRoundRect(rect, radius, radius, pill);
+            if (outline.getColor() != 0) {
+                float half = outline.getStrokeWidth() / 2f;
+                rect.inset(half, half);
+                canvas.drawRoundRect(rect, radius - half, radius - half, outline);
+            }
         }
         super.dispatchDraw(canvas);
         View focused = getFocusedChild();
-        if (focused != null) {
-            if (ring == null) ring = new FocusRing(this, false);
-            float edge = Math.max(inset, ring.outset());
-            ring.drawRing(canvas, focused.getLeft() + edge, edge, focused.getRight() - edge, getHeight() - edge,
-                    Math.max(0f, getResources().getDimension(R.dimen.nj_radius_control) - edge));
-        }
+        if (focused == null) return;
+        if (ring == null) ring = new FocusRing(getContext());
+        // A phone's items fill the bar from edge to edge: there the ring stands inside its item, elsewhere around it.
+        float in = stacked(focused) ? ring.outset() + density : 0f;
+        ring.drawRing(canvas, focused.getLeft() + in, focused.getTop() + in, focused.getRight() - in, focused.getBottom() - in,
+                radius);
     }
 
     private final android.view.ViewTreeObserver.OnGlobalFocusChangeListener focusLeaves = (from, to) -> {

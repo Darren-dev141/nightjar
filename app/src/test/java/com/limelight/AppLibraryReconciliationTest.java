@@ -236,19 +236,20 @@ public class AppLibraryReconciliationTest {
     }
     @Test public void searchIgnoresCaseAndAccentsAndKeepsTheFullCatalogue() {
         receive(app("Pokémon", 10, "pokemon"), app("Portal", 20, "portal"));
-        androidx.appcompat.widget.SearchView search = screen.findViewById(R.id.library_search);
-        search.setQuery(" POKEMON ", false);
+        screen.openLibrarySearch();
+        android.widget.EditText search = screen.findViewById(R.id.home_search_field);
+        search.setText(" POKEMON ");
         assertEquals(1, adapter.getCount());
         assertEquals("pokemon", ((AppView.AppObject) adapter.getItem(0)).app.getAppUuid());
         assertEquals(2, adapter.getAllApps().size());
 
-        search.setQuery("no matching game", false);
+        search.setText("no matching game");
         assertEquals(0, adapter.getCount());
         android.widget.TextView status = screen.findViewById(R.id.app_list_status);
         assertEquals(screen.getString(R.string.library_no_matches), status.getText().toString());
         screen.findViewById(R.id.library_retry).performClick();
         assertEquals(2, adapter.getCount());
-        assertEquals("", search.getQuery().toString());
+        assertEquals("", search.getText().toString());
     }
 
     @Test public void theCaptionCountsASearchsMatchesAndSaysWhenHiddenGamesShow() {
@@ -257,13 +258,14 @@ public class AppLibraryReconciliationTest {
         ReflectionHelpers.callInstanceMethod(screen, "updateLibraryState");
         assertEquals("every game shown: nothing to say", android.view.View.GONE, caption.getVisibility());
 
-        androidx.appcompat.widget.SearchView search = screen.findViewById(R.id.library_search);
-        search.setQuery("portal", false);
+        screen.openLibrarySearch();
+        android.widget.EditText search = screen.findViewById(R.id.home_search_field);
+        search.setText("portal");
         assertEquals(android.view.View.VISIBLE, caption.getVisibility());
         assertEquals(screen.getResources().getQuantityString(R.plurals.library_results, 3, 2, 3), caption.getText().toString());
-        search.setQuery("no matching game", false);
+        search.setText("no matching game");
         assertEquals("the status panel speaks for an empty grid", android.view.View.GONE, caption.getVisibility());
-        search.setQuery("", false);
+        search.setText("");
 
         adapter.updateHiddenApps(Collections.singleton(10), true);
         ReflectionHelpers.callInstanceMethod(screen, "updateLibraryState");

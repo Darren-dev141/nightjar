@@ -454,6 +454,15 @@ pub(super) fn draw_controls_sections(
         ui,
         s,
         rows,
+        &["spatial_sound"],
+        "Spatial sound",
+        "Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. Applies to the next stream.",
+        |ui, s| toggle(ui, &mut s.spatial_sound),
+    );
+    setting_row(
+        ui,
+        s,
+        rows,
         &["play_audio_on_host"],
         "Keep PC audio playing",
         "Keep game audio playing on the PC's speakers as well as this device.",
@@ -935,7 +944,7 @@ pub(super) fn draw_controls_sections(
         rows,
         &["internet_play"],
         "Play over the internet",
-        "Connect to your PC from outside your home network without port forwarding. Connect once on your home network first.",
+        "Connect to your PC from outside your home network without port forwarding. First connect once at home or through a VPN.",
         |ui, s| toggle(ui, &mut s.internet_play),
     );
     setting_row(
@@ -955,6 +964,15 @@ pub(super) fn draw_controls_sections(
         "Hide connection warnings",
         "Hides notices during a stream, such as a poor connection or a setting this stream could not use. Turn off to see them when something looks or sounds wrong.",
         |ui, s| toggle(ui, &mut s.hide_connection_warnings),
+    );
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["stream_tips"],
+        "Stream tips",
+        "After a few streams, Nightjar suggests a setting that does better on this device, with its numbers. It measures on this device only and changes nothing by itself. Turning this off deletes the measurements.",
+        |ui, s| toggle(ui, &mut s.stream_tips),
     );
     rows.group("");
     // Never left out: a PC's, game's or profile's settings can show the overlay for theirs.
@@ -1374,7 +1392,7 @@ pub(super) fn draw_controls_sections(
                             ui.spacing_mut().item_spacing.x = gap;
                             let mut side = |ui: &mut Ui, name: &str, right: bool| {
                                 let chosen = s.duo_rail_right == right;
-                                let tone = if chosen { Tone::Selected } else { Tone::Chip };
+                                let tone = if chosen { Tone::Selected } else { Tone::Quiet };
                                 let mut response = button_at_least(
                                     ui,
                                     None,
@@ -1634,7 +1652,7 @@ fn draw_wake_relay_row(
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(tr("Wake relay actions"))
-                    .font(regular(text::CAPTION))
+                    .font(regular(text::LABEL))
                     .color(ON_SURFACE_VARIANT),
             );
             ui.add_space(space::S);

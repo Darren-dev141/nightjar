@@ -46,22 +46,28 @@ final class WorkBrowserInviteView extends LinearLayout {
         tick = refreshOverview;
         setOrientation(VERTICAL);
         setSaveFromParentEnabled(false);
+        setClipChildren(false);
+        setClipToPadding(false);
         toggle = WorkStyle.button(context, "", false);
-        WorkStyle.addWithTopMargin(this, toggle, 0);
-        details = WorkStyle.card(context);
-        WorkStyle.addWithTopMargin(this, details, 6);
-        details.addView(WorkStyle.supporting(context, context.getString(R.string.ws_browser_hint)));
+        WorkRow invite = new WorkRow(context, "", null).add(toggle);
+        invite.addNote(context.getString(R.string.ws_browser_hint));
+        addView(invite);
+        details = WorkStyle.block(context);
+        details.setPaddingRelative(details.getPaddingStart(), 0, details.getPaddingEnd(), details.getPaddingBottom());
+        addView(details);
         address = WorkStyle.text(context, "");
         address.setTextDirection(TEXT_DIRECTION_LTR);
         address.setTextIsSelectable(true);
-        WorkStyle.addWithTopMargin(details, address, 6);
+        details.addView(address);
         pendingView = WorkStyle.supporting(context, context.getString(R.string.pcview_menu_header_unknown));
         pendingView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         pendingView.setVisibility(GONE);
-        WorkStyle.addWithTopMargin(details, pendingView, 6);
-        issue = action(R.string.ws_browser_create, true);
-        copy = action(R.string.ws_browser_copy, true);
-        reveal = action(R.string.ws_browser_show, false);
+        WorkStyle.add(details, pendingView, R.dimen.nj_space_s);
+        issue = action(R.string.ws_browser_create);
+        copy = action(R.string.ws_browser_copy);
+        reveal = action(R.string.ws_browser_show);
+        revoke = action(R.string.ws_browser_revoke);
+        WorkStyle.add(details, WorkStyle.buttons(context, issue, copy, reveal, revoke), R.dimen.nj_space_m);
         code = WorkStyle.text(context, "");
         code.setTextDirection(TEXT_DIRECTION_LTR);
         code.setTypeface(Typeface.MONOSPACE);
@@ -75,8 +81,7 @@ final class WorkBrowserInviteView extends LinearLayout {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             code.setContentSensitivity(CONTENT_SENSITIVITY_SENSITIVE);
         }
-        WorkStyle.addWithTopMargin(details, code, 8);
-        revoke = action(R.string.ws_browser_revoke, false);
+        WorkStyle.add(details, code, R.dimen.nj_space_m);
 
         toggle.setOnClickListener(v -> {
             expanded = !expanded;
@@ -108,7 +113,7 @@ final class WorkBrowserInviteView extends LinearLayout {
                 OneShotPreDrawListener.add(code, () -> {
                     if (code.isShown() && canAct()) {
                         details.requestRectangleOnScreen(new Rect(
-                                code.getLeft(), reveal.getTop(), code.getRight(), code.getBottom() + WorkStyle.dp(context, 12)), true);
+                                code.getLeft(), ((View) reveal.getParent()).getTop() + reveal.getTop(), code.getRight(), code.getBottom() + WorkStyle.dp(context, 12)), true);
                     }
                 });
                 postDelayed(mask, Math.min(30_000L, grant.remainingMs()));
@@ -123,10 +128,8 @@ final class WorkBrowserInviteView extends LinearLayout {
         });
     }
 
-    private MaterialButton action(int label, boolean primary) {
-        MaterialButton button = WorkStyle.button(getContext(), getContext().getString(label), primary);
-        WorkStyle.addWithTopMargin(details, button, 8);
-        return button;
+    private MaterialButton action(int label) {
+        return WorkStyle.button(getContext(), getContext().getString(label), false);
     }
 
     private boolean canAct() {

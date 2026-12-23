@@ -524,14 +524,6 @@ public interface WorkSessionBridge {
             return rgba.clone();
         }
 
-        /** Copies the RGBA bytes into {@code out} and returns how many were copied. */
-        public int copyRgbaInto(@NonNull byte[] out) {
-            if (out == null) throw new IllegalArgumentException("out");
-            int length = Math.min(out.length, rgba.length);
-            System.arraycopy(rgba, 0, out, 0, length);
-            return length;
-        }
-
         public int byteCount() {
             return rgba.length;
         }
@@ -691,15 +683,5 @@ public interface WorkSessionBridge {
     /** True when committed downloads must be published via an adopted native file descriptor. */
     default boolean requiresCommittedDownloadFd() {
         return false;
-    }
-
-    /** Returns the surface with {@code surfaceId}, or null when it is not published. */
-    @Nullable
-    static Surface findSurface(@Nullable List<Surface> surfaces, long surfaceId) {
-        if (surfaces == null) return null;
-        for (Surface surface : surfaces) {
-            if (surface != null && surface.surfaceId == surfaceId) return surface;
-        }
-        return null;
     }
 }

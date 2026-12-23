@@ -2,53 +2,11 @@
 
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
-use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jint, jlong};
-use nightjar_core::pin_lock::{Mode, PinGate, app_needed, contains, stream_needed, within_grace};
+use jni::sys::{JNI_FALSE, jboolean, jlong};
+use nightjar_core::pin_lock::{PinGate, contains};
 
 use super::{PIN_GATE, STORE_SLAB, jbool, parse_pcs, read_string};
 use crate::slab::lock;
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPinJni_gateAppNeeded(
-    mut env: JNIEnv,
-    _: JClass,
-    pin_set: jboolean,
-    mode: JString,
-    unlocked: jboolean,
-) -> jboolean {
-    let mode = read_string(&mut env, &mode)
-        .map(|s| Mode::from_str_lossy(&s))
-        .unwrap_or(Mode::Off);
-    jbool(app_needed(pin_set == JNI_TRUE, mode, unlocked == JNI_TRUE))
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPinJni_gateStreamNeeded(
-    mut env: JNIEnv,
-    _: JClass,
-    pin_set: jboolean,
-    mode: JString,
-    pcs_json: JString,
-    uuid: JString,
-    unlocked: jboolean,
-    grant_valid: jboolean,
-) -> jboolean {
-    let mode = read_string(&mut env, &mode)
-        .map(|s| Mode::from_str_lossy(&s))
-        .unwrap_or(Mode::Off);
-    let pcs = read_string(&mut env, &pcs_json)
-        .map(|s| parse_pcs(&s))
-        .unwrap_or_default();
-    let uuid = read_string(&mut env, &uuid).unwrap_or_default();
-    jbool(stream_needed(
-        pin_set == JNI_TRUE,
-        mode,
-        &pcs,
-        &uuid,
-        unlocked == JNI_TRUE,
-        grant_valid == JNI_TRUE,
-    ))
-}
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPinJni_gateContains(
@@ -64,23 +22,6 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPinJni_gateContai
         return JNI_FALSE;
     };
     jbool(contains(&pcs, &uuid))
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPinJni_gateWithinGrace(
-    _: JNIEnv,
-    _: JClass,
-    same_boot: jboolean,
-    left_at: jlong,
-    now: jlong,
-    grace_minutes: jint,
-) -> jboolean {
-    jbool(within_grace(
-        same_boot == JNI_TRUE,
-        left_at,
-        now,
-        u32::try_from(grace_minutes).unwrap_or(0),
-    ))
 }
 
 #[unsafe(no_mangle)]

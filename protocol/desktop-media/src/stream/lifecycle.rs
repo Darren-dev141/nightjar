@@ -280,6 +280,20 @@ impl Streaming {
             });
         let reconnect_recovery = connecting.plan.recovery.is_some();
         let dvr = facts.stream_dvr.then(dvr::Dvr::default);
+        let spatial_sound = spatial_sound::Live::new(
+            &facts.spatial_sound,
+            connecting
+                .shared
+                .audio_devices_changed
+                .load(Ordering::Acquire),
+            Instant::now(),
+        )
+        .watched(&facts.spatial_sound, {
+            let shared = connecting.shared.clone();
+            move || {
+                shared.audio_devices_changed.fetch_add(1, Ordering::AcqRel);
+            }
+        });
         let party_audio =
             party_audio::PartyAudio::new(facts.party_audio, facts.party_audio_control);
         // A launch asks for the curtain on a stream with a picture from a PC that follows a game's start.
@@ -467,6 +481,7 @@ impl Streaming {
             guide_menu: false,
             guide_waiting: false,
             host_audio: Default::default(),
+            spatial_sound,
             guests: Default::default(),
             quick_suspend,
             curtain,
@@ -482,6 +497,7 @@ impl Streaming {
             host_abr_stop: None,
             doctor,
             doctor_v2: doctor_v2::DoctorV2::default(),
+            tips: tips::Tips::default(),
             rate_change,
             dvr,
             party_audio,

@@ -8,20 +8,6 @@ import com.limelight.nvstream.jni.NightjarPolicyJni;
  * queue (nightjar#7), backed by {@code nightjar_policy::video_queue::DisplayQueueWatch}.
  */
 final class DisplayQueueWatch implements AutoCloseable {
-    static final long SECOND_NS = 1_000_000_000L;
-    static final int MIN_FRAMES = 10;
-    static final int LEVEL_SECONDS = 3;
-    static final int SUSTAIN_SECONDS = 3;
-    static final long MARGIN_NS = 1_000_000;
-    static final int STEADY_SECONDS = 5;
-    static final double PROBE_REFRESHES = 2.5;
-    static final long MIN_GAP_NS = 10 * SECOND_NS;
-    static final int DROP_WINDOW_MAX = 6;
-    static final long DROP_WINDOW_NS = 10 * 60 * SECOND_NS;
-    static final int MAX_MISSES = 2;
-    static final long MAX_WAIT_NS = 500_000_000L;
-    static final long REPLACED_LOG_NS = 10 * SECOND_NS;
-
     private final long handle = NightjarPolicyJni.queueSlabCreate(NightjarPolicyJni.QUEUE_SLAB_DISPLAY_WATCH);
     private final HandleReaper.Token reaper = HandleReaper.register(
             this,

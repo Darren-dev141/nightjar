@@ -28,6 +28,17 @@ fn reset_all_keeps_the_language_and_the_settings_without_a_row() {
     );
 }
 
+/// Two windows' changes to one row never mix in the saved file.
+#[test]
+fn the_keys_of_one_row_are_saved_together() {
+    for keys in SECTION_KEYS.iter().flat_map(|keys| keys.iter()) {
+        assert!(
+            keys.len() == 1 || crate::config::SETTINGS_TOGETHER.contains(keys),
+            "{keys:?}"
+        );
+    }
+}
+
 #[test]
 fn every_listed_row_names_a_setting_and_says_its_value() {
     let defaults = serde_json::to_value(Settings::default()).unwrap();

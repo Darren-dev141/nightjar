@@ -11,7 +11,6 @@ import android.widget.Button;
 
 import androidx.annotation.VisibleForTesting;
 import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.view.ContextThemeWrapper;
 
 import com.limelight.nativeapi.KnownCapabilities;
 import com.limelight.nativeapi.NativeApiClient;
@@ -321,8 +320,7 @@ final class GameMoveFlow {
                     }
                     game.pendingConfirmation = confirmation;
                     AlertDialog dialog =
-                            new NavigationDialogBuilder(
-                                            new ContextThemeWrapper(game, R.style.StreamTheme))
+                            new NavigationDialogBuilder(game)
                                     .setTitle(R.string.launch_confirm_title)
                                     .setMessage(launchConfirmationMessage(game, confirmation, played))
                                     .setPositiveButton(

@@ -6,8 +6,6 @@
     <string name="radial_wheel_mouse">마우스</string>
     <string name="radial_wheel_keyboard">키보드</string>
     <string name="radial_wheel_hud">오버레이</string>
-    <string name="radial_wheel_win_key">Win</string>
-    <string name="radial_wheel_game_bar">Game Bar</string>
     <string name="radial_wheel_mic_mute">마이크 음소거</string>
     <string name="radial_wheel_mic_unmute">마이크\n켜기</string>
     <string name="radial_wheel_save_clip">클립 저장</string>

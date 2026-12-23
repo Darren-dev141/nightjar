@@ -67,28 +67,20 @@ public final class TopAppBar {
         return null;
     }
 
-    /**
-     * Shows layout/activity_simple_page.xml: a titled bar with up navigation over one content area,
-     * which it returns. {@code onNavigateUp} runs for the up button; screens pass their own back
-     * handling so, for example, web history still applies.
-     */
-    public static FrameLayout setUpPage(Activity activity, @StringRes int title, Runnable onNavigateUp) {
-        activity.setContentView(R.layout.activity_simple_page);
-        activity.setTitle(title);
-        MaterialToolbar toolbar = configure(activity, R.id.page_toolbar, activity.getString(title), 0);
-        setUpNavigation(toolbar, R.id.page_navigate_up, view -> onNavigateUp.run());
-        return activity.findViewById(R.id.page_content);
-    }
-
     /** Puts {@code body} in a scrolling area with the screen gutter and the page's vertical rhythm. */
     public static ScrollView addScrollingBody(FrameLayout page, View body) {
-        ScrollView scroll = new ScrollView(page.getContext());
+        ScrollView scroll = new PageScroll(page.getContext());
         scroll.setId(R.id.page_scroll);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
         int gutter = page.getResources().getDimensionPixelSize(R.dimen.screen_gutter);
         body.setPaddingRelative(gutter, page.getResources().getDimensionPixelSize(R.dimen.space_s),
                 gutter, page.getResources().getDimensionPixelSize(R.dimen.space_xl));
+        // A focus ring stands outside its control.
+        if (body instanceof ViewGroup) {
+            ((ViewGroup) body).setClipChildren(false);
+            ((ViewGroup) body).setClipToPadding(false);
+        }
         scroll.addView(body, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         page.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,

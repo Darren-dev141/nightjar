@@ -4,9 +4,9 @@
 use std::ops::RangeInclusive;
 
 /// Total Android settings rows documented in `settings.toml`.
-pub const ANDROID_SETTING_COUNT: usize = 226;
+pub const ANDROID_SETTING_COUNT: usize = 228;
 /// Total Desktop `Settings` fields declared in `settings.toml`.
-pub const DESKTOP_SETTING_COUNT: usize = 186;
+pub const DESKTOP_SETTING_COUNT: usize = 189;
 
 /// Default Hold Guide to open the Control Center duration in milliseconds.
 pub const DEFAULT_GUIDE_MENU_HOLD_MS: u32 = 1000;
@@ -655,6 +655,12 @@ pub const SHARED_SETTINGS: &[SharedSetting] = &[
         scope: "layer",
     },
     SharedSetting {
+        android_key: "checkbox_spatial_sound",
+        desktop_key: "spatial_sound",
+        tier: "main",
+        scope: "global",
+    },
+    SharedSetting {
         android_key: "checkbox_host_audio",
         desktop_key: "play_audio_on_host",
         tier: "main",
@@ -884,6 +890,12 @@ pub const SHARED_SETTINGS: &[SharedSetting] = &[
         scope: "global",
     },
     SharedSetting {
+        android_key: "stream_tips",
+        desktop_key: "stream_tips",
+        tier: "more",
+        scope: "global",
+    },
+    SharedSetting {
         android_key: "checkbox_show_debug_settings",
         desktop_key: "show_debug_settings",
         tier: "more",
@@ -1054,6 +1066,10 @@ pub const ANDROID_SEARCH_WORDS: &[(&str, &[&str])] = &[
         &["steering wheel", "racing wheel", "flight stick", "usb passthrough"],
     ),
     ("list_audio_config", &["surround sound", "5.1", "7.1", "stereo", "home theater"]),
+    (
+        "checkbox_spatial_sound",
+        &["3d sound", "3d audio", "head tracking", "virtual surround", "airpods", "galaxy buds"],
+    ),
     ("checkbox_host_audio", &["no sound on pc", "mute pc", "pc speakers", "sound on both"]),
     ("checkbox_enable_mic", &["voice chat", "headset", "discord", "talk"]),
     ("list_mic_echo_cancel", &["hear myself", "feedback"]),
@@ -1103,6 +1119,10 @@ pub const DESKTOP_SEARCH_WORDS: &[(&str, &[&str])] = &[
     ("sdr_10bit", &["banding", "gradient", "stripes in the sky", "10 bit"]),
     ("audio", &["surround sound", "5.1", "7.1", "stereo", "home theater"]),
     ("audio_output_device", &["headphones", "speakers", "wrong speaker", "bluetooth audio"]),
+    (
+        "spatial_sound",
+        &["3d sound", "3d audio", "head tracking", "virtual surround", "airpods", "galaxy buds"],
+    ),
     ("play_audio_on_host", &["no sound on pc", "mute pc", "pc speakers", "sound on both"]),
     ("audio_passthrough", &["dolby", "dts", "atmos", "av receiver", "soundbar"]),
     ("window_mode", &["full screen", "borderless", "exclusive fullscreen", "windowed"]),

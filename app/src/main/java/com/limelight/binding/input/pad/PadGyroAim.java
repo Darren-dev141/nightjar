@@ -10,7 +10,8 @@ final class PadGyroAim implements TouchGyroSensor.Output {
     private final MouseDeltaAccumulator x = new MouseDeltaAccumulator();
     private final MouseDeltaAccumulator y = new MouseDeltaAccumulator();
     private final float gain;
-    private final boolean invert, accelerate;
+    private final PadGyroCurve curve;
+    private final boolean invert;
     private long previous;
     private boolean deflected;
 
@@ -18,7 +19,7 @@ final class PadGyroAim implements TouchGyroSensor.Output {
         this.mouse = mouse;
         this.stick = zone.kind == PadTouchZone.Kind.LOOK_STICK ? stick : null;
         gain = zone.gyro.sensitivity / 100f;
-        accelerate = zone.gyro.accelerate;
+        curve = zone.gyro.curve;
         invert = zone.invertY;
     }
 
@@ -56,8 +57,8 @@ final class PadGyroAim implements TouchGyroSensor.Output {
             return;
         }
         previous = time;
-        // Suppress near-rest noise. Optional acceleration depends on rad/s, never the sample rate.
-        float scale = speed < 0.01f ? 0 : gain * (accelerate ? 1 + Math.min(speed, 2) * 0.5f : 1);
+        // Suppress near-rest noise. The curve depends on rad/s, never the sample rate.
+        float scale = speed < 0.01f ? 0 : gain * curve.gain(speed);
         if (stick != null) {
             // At 100% a turn of two radians/second reaches the rim.
             float factor = scale * 0.5f / Math.max(1, speed * scale * 0.5f);

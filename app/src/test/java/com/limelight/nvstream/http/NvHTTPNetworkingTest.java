@@ -1,22 +1,15 @@
 package com.limelight.nvstream.http;
 
+import com.limelight.nvstream.ConnectionStartup;
 import org.junit.Test;
 import org.xmlpull.v1.XmlPullParserException;
-
-import java.security.PrivateKey;
-import java.security.cert.X509Certificate;
 
 import static org.junit.Assert.*;
 
 public class NvHTTPNetworkingTest {
     private NvHTTP http(String address) throws Exception {
         return new NvHTTP(new ComputerDetails.AddressTuple(address, 47989), 47984, "client", null,
-                new LimelightCryptoProvider() {
-                    public X509Certificate getClientCertificate() { return null; }
-                    public PrivateKey getClientPrivateKey() { return null; }
-                    public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
-                    public String encodeBase64String(byte[] data) { return ""; }
-                });
+                ConnectionStartup.crypto());
     }
 
     @Test

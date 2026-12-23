@@ -5,6 +5,7 @@
 //! Until Android calls this crate, the Java originals (and Java ports such as [`stick`]'s) stay
 //! equal to it through the shared traces in `tests/traces` (see [`trace`]).
 
+pub mod advice;
 pub mod audio_haptics;
 pub mod audio_reserve;
 pub mod away;
@@ -72,6 +73,7 @@ pub mod settings_catalog_gen;
 pub mod settings_search;
 pub mod shortcuts;
 pub mod simple_profile;
+pub mod spatial_sound;
 pub mod split_screen;
 pub mod stats;
 pub mod stick;

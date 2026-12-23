@@ -17,7 +17,7 @@ pub(super) use monitor::MonitorOutput;
 pub use monitor::display_of_monitor;
 #[cfg(test)]
 use pump::{ModeApply, ai_in_effect, mode_to_apply, setup_size};
-pub(super) use pump::{StreamSizes, Unshown, frame_shares};
+pub(super) use pump::{StreamSizes, Unshown, display_wait_us, frame_shares};
 use pump::{UNSHOWN_BEFORE_FALLBACK, exclusive_fullscreen};
 pub(super) use unseen::Unseen;
 
@@ -1056,6 +1056,15 @@ impl Streaming {
         let (drawing, present_call) = frame_shares(at.begin_us, at.issued_us, at.returned_us);
         w.render_us += drawing;
         w.present_us += present_call;
+        if let Some(wait) = display_wait_us(
+            p.decoded.ready_us,
+            at.begin_us,
+            at.issued_us,
+            at.returned_us,
+        ) {
+            w.display_wait_us += wait;
+            w.display_wait_n += 1;
+        }
         w.hold_us += p.hold_us;
         w.late += u32::from(p.late);
         w.network_us += p.decoded.enqueue_us.saturating_sub(p.decoded.receive_us);
@@ -1067,6 +1076,11 @@ impl Streaming {
             p.decoded.host_latency,
             if at.to_glass { 0 } else { p.decoded.ready_us },
             presented,
+        );
+        self.tips.picture(
+            p.decoded.enqueue_us,
+            p.decoded.ready_us,
+            (!at.to_glass).then_some(presented),
         );
         if let Some(csv) = &self.timing_csv {
             let d = &p.decoded;
@@ -1170,6 +1184,7 @@ impl Streaming {
             };
             if let Some(glass_us) = answer.at_us {
                 self.doctor.shown(0, shown.ready_us, glass_us);
+                self.tips.on_glass(shown.ready_us, glass_us);
                 self.held_clock.shown(shown.frame, glass_us);
                 self.capture_latency
                     .record_display(u64::from(shown.frame), glass_us, 0);

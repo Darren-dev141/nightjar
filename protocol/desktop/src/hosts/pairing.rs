@@ -182,6 +182,7 @@ impl Hosts {
 
     fn begin_pairing(&mut self, id: u64, secret: Secret) {
         let request = self.pairing_generation;
+        self.use_saved_identity();
         let Some(identity) = self.identity.clone() else {
             let _ = self.sender.send(Event::Paired {
                 id,
@@ -371,8 +372,6 @@ impl Hosts {
             host.record.internet_play = None;
             host.apps = Apps::NotLoaded;
             Arc::make_mut(&mut host.art).clear();
-            Arc::make_mut(&mut host.ambient).clear();
-            Arc::make_mut(&mut host.ambient_glow).clear();
             Arc::make_mut(&mut host.art_versions).clear();
             Arc::make_mut(&mut host.art_sized).clear();
             Arc::make_mut(&mut host.art_retry).clear();

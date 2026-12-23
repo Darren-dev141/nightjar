@@ -8,9 +8,6 @@ import com.limelight.nvstream.jni.NightjarPolicyJni;
  * ({@code nightjar_policy::video_queue::DecoderRecoveryBackoff}).
  */
 final class DecoderRecoveryBackoff implements AutoCloseable {
-    /** The wait before the 1st, 2nd... recovery in a row without a frame; one more gives up. */
-    static final long[] DELAYS_MS = {0, 250, 500, 1000, 2000};
-
     private final long handle;
     private final HandleReaper.Token reaper;
 

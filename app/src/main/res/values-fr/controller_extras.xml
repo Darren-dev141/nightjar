@@ -55,4 +55,13 @@
     <string name="usb_switch_pro_denied">Pas d’accès USB ; la manette Switch Pro reste gérée par Android.\nRebranchez le câble pour réessayer.</string>
     <string name="title_seekbar_mouse_emulation_sensitivity">Sensibilité de la souris à la manette</string>
     <string name="summary_seekbar_mouse_emulation_sensitivity">Vitesse du curseur en mode souris à la manette. Des valeurs basses facilitent la précision.</string>
+    <string name="controller_test_rumble_try">Essayer les vibrations</string>
+    <string name="controller_test_rumble_try_note">Nightjar ne connaît pas encore les vibrations de cette manette. Si vous les essayez, elle vibre pendant une demi-seconde. Nightjar demande ensuite si vous l’avez senti.</string>
+    <string name="controller_test_rumble_try_question">La manette a-t-elle vibré ?</string>
+    <string name="controller_test_rumble_try_message">Avec « Oui », les manettes de ce modèle vibrent aussi pendant les streams. Vous pouvez désactiver cela à nouveau sur cette page.</string>
+    <string name="controller_test_rumble_try_no">Non</string>
+    <string name="controller_test_rumble_try_refused">Nightjar a besoin de l’accès USB d’Android pour essayer les vibrations de cette manette.</string>
+    <string name="controller_test_rumble_try_failed">Nightjar n’a trouvé aucun moyen de faire vibrer cette manette. Ses vibrations restent désactivées.</string>
+    <string name="controller_test_rumble_try_not_felt">Les vibrations de cette manette restent désactivées. Si l’intensité réglée sur la manette elle-même est à 0, augmentez-la et réessayez.</string>
+    <string name="controller_test_rumble_forget">Désactiver à nouveau les vibrations</string>
 </resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_spatial_sound">立体音響</string>
+    <string name="summary_checkbox_spatial_sound">ヘッドホンでサラウンド音声を自分の周囲から聞こえるようにします。このデバイスが対応していればデバイスが、そうでなければ PC が処理します。デバイスが処理すると音声が遅れます。次のストリームから適用されます。</string>
+    <string name="spatial_sound_device">立体音響：このデバイスが処理しています</string>
+    <string name="spatial_sound_head_tracking">立体音響：このデバイスが頭の動きに合わせて処理しています</string>
+    <string name="spatial_sound_pc">立体音響：PC が処理しています</string>
+    <string name="spatial_sound_not_here">立体音響：この出力では使えません</string>
+    <string name="spatial_sound_next_stream">立体音響：次のストリームから</string>
+</resources>

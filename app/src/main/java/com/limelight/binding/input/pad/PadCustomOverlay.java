@@ -17,6 +17,7 @@ import com.limelight.ui.OverlayPlacement;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -58,6 +59,8 @@ final class PadCustomOverlay {
     ControllerHandler controller;
     BooleanSupplier playing;
     TouchGyroSensor gyro;
+    /** The built-in controls on the frame, which outlive a layout's zones; the chosen ones hold the gyro too. */
+    private final Map<PadLayout.Control, PadControlView> controls;
     private String defaultStickCurve = PointerAcceleration.LINEAR;
     private int defaultStickSpeedPercent = PadTouchZone.DEFAULT_SENSITIVITY;
 
@@ -82,13 +85,15 @@ final class PadCustomOverlay {
     };
 
     PadCustomOverlay(Context context, FrameLayout frame, PadSkin70 skin, PadHeldInputs heldInputs,
-                     LayoutGamepad gamepad, Runnable gamepadChanged) {
+                     LayoutGamepad gamepad, Runnable gamepadChanged,
+                     Map<PadLayout.Control, PadControlView> controls) {
         this.context = context;
         this.frame = frame;
         this.skin = skin;
         this.heldInputs = heldInputs;
         this.gamepad = gamepad;
         this.gamepadChanged = gamepadChanged;
+        this.controls = controls;
         this.safeLeft = frame.getPaddingLeft();
         this.safeTop = frame.getPaddingTop();
         this.safeRight = frame.getPaddingRight();
@@ -199,6 +204,9 @@ final class PadCustomOverlay {
                         new PadGyroAim(z, pointerOut, stick ? stickSink(gyroSlot) : null),
                         z.gyro.buttons.isEmpty(), stick);
                 zv.gyro = gyro;
+                for (PadControlView view : controls.values()) {
+                    if (z.gyro.buttons.contains(PadGyroConfig.id(view.control))) view.gyro = gyro;
+                }
             }
             zv.setPointerSink(pointerSink);
             zoneViews.add(zv);
@@ -309,6 +317,7 @@ final class PadCustomOverlay {
         if (gyro != null) {
             gyro.close();
             gyro = null;
+            for (PadControlView view : controls.values()) view.gyro = null;
         }
         releaseInput();
         for (PadTouchZoneView zv : zoneViews) frame.removeView(zv);

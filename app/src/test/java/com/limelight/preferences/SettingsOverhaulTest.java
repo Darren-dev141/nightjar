@@ -65,10 +65,17 @@ public class SettingsOverhaulTest {
         try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup().visible()) {
             StreamSettings screen = controller.get();
             settle(screen);
-            TextView title = (TextView) screen.findViewById(R.id.settings_title);
+            TextView title = (TextView) screen.findViewById(R.id.settings_root_title);
             assertEquals(View.VISIBLE, title.getVisibility());
             assertEquals(screen.getString(R.string.settings), title.getText().toString());
-            assertEquals(screen.getString(R.string.settings_defaults_scope), screen.contextLabel.getText().toString());
+            assertEquals("the list of sections is for no one in particular", View.GONE, screen.findViewById(R.id.settings_scope).getVisibility());
+            screen.showSection("video");
+            settle(screen);
+            TextView scope = (TextView) screen.findViewById(R.id.settings_scope);
+            assertEquals(View.VISIBLE, scope.getVisibility());
+            assertEquals(screen.getString(R.string.settings_scope_all), scope.getText().toString());
+            screen.getOnBackPressedDispatcher().onBackPressed();
+            settle(screen);
             assertTrue(screen.findViewById(R.id.settings_search_button).performClick());
             assertEquals(View.VISIBLE, ((SearchView) screen.findViewById(R.id.settings_search)).getVisibility());
         }
@@ -76,17 +83,13 @@ public class SettingsOverhaulTest {
 
     @Test
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
-    public void wideScreensShowTheSearchActionWithItsLabel() {
+    public void wideScreensShowTheSearchFieldWithItsHint() {
         try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup().visible()) {
             StreamSettings screen = controller.get();
             settle(screen);
-            View button = screen.findViewById(R.id.settings_search_button);
-            TextView label = (TextView) button.findViewById(R.id.settings_search_label);
-            assertNotNull(label);
-            assertEquals(View.VISIBLE, label.getVisibility());
-            assertEquals(screen.getString(R.string.settings_search_hint), label.getText().toString());
-            assertTrue(button.performClick());
-            assertEquals(View.VISIBLE, ((SearchView) screen.findViewById(R.id.settings_search)).getVisibility());
+            SearchView field = screen.findViewById(R.id.settings_search);
+            assertEquals(View.VISIBLE, field.getVisibility());
+            assertEquals(screen.getString(R.string.settings_search_hint), field.getQueryHint().toString());
         }
     }
 

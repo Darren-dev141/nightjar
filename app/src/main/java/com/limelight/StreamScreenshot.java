@@ -29,7 +29,6 @@ import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
-import java.util.concurrent.Executor;
 
 /** Captures a clean stream video frame into {@code Pictures/Nightjar} as a PNG. */
 public final class StreamScreenshot {
@@ -330,11 +329,5 @@ public final class StreamScreenshot {
         if (callback == null) return;
         if (handler != null) handler.post(() -> callback.onFailed(reason));
         else callback.onFailed(reason);
-    }
-
-    /** Convenience executor-backed entry point used by tests for TextureView / bitmap saving. */
-    static void saveBitmapAsync(Context context, Bitmap bitmap, String filename,
-                                Executor executor, Handler resultHandler, Callback callback) {
-        executor.execute(() -> saveAndDeliver(context, bitmap, filename, resultHandler, null, callback));
     }
 }

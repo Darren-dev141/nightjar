@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The track two choices lie in. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="@dimen/nj_radius_control" />
+    <solid android:color="?attr/glassControlFill" />
+    <stroke android:width="?attr/glassGroupRimWidth" android:color="?attr/nightjarButtonRestStroke" />
+</shape>

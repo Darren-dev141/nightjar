@@ -2,8 +2,8 @@
 //! owns its local clipboard and supplies short, revision-checked operations.
 //! No platform callback runs for a viewer or stale Work selection.
 
+use crate::work_consent::{challenge, pin};
 use nightjar_policy::workstation::{ClipboardBinding, WorkSession, windows::WindowController};
-use rand_core::{OsRng, RngCore};
 use rubylight_wire::work_clipboard::Channel;
 pub use rubylight_wire::work_clipboard::{
     Access, Error, FileEntry, Format, Invitation, Item, OfferId, Request, Revision,
@@ -26,13 +26,7 @@ impl Pending {
         if !directions.read && !directions.write {
             return Err(Error::Denied);
         }
-        let mut challenge = [0; 16];
-        OsRng
-            .try_fill_bytes(&mut challenge)
-            .map_err(|_| Error::Unavailable)?;
-        if challenge == [0; 16] {
-            return Err(Error::Unavailable);
-        }
+        let challenge = challenge().ok_or(Error::Unavailable)?;
         Ok(Self {
             binding,
             request: Request {
@@ -57,14 +51,9 @@ impl Pending {
         tls: &rubylight_wire::work_bind::Client,
     ) -> Result<(), Error> {
         let stamp = self.binding.check(session).map_err(|_| Error::Stale)?;
-        if stamp.generation != tls.generation() {
+        if !pin(session, stamp, tls) {
             return Err(Error::Stale);
         }
-        session
-            .pin_controller(stamp, tls.connection_id(), |owner| {
-                tls.pin_owner(owner).is_ok()
-            })
-            .map_err(|_| Error::Stale)?;
         Ok(())
     }
 
@@ -301,43 +290,9 @@ impl Drop for Clipboard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nightjar_policy::workstation::{
-        AttachmentResponse, AttachmentResult, AudioDirection, FrameStamp, PresentationId, Role,
-        Scope, WorkOffer,
-        windows::{
-            Incarnation, Rect, Surface, SurfaceFrame, SurfaceKey, SurfaceKind, SurfaceSnapshot,
-            WindowId,
-        },
-    };
+    use crate::work_consent::fixtures::{attached_windows, presented, show_window};
+    use nightjar_policy::workstation::{AudioDirection, FrameStamp, Role};
     use std::sync::Arc;
-
-    fn attached() -> (WorkSession, FrameStamp) {
-        let mut session = WorkSession::new();
-        session.negotiate(WorkOffer::Compatible);
-        let scope = Scope {
-            presentation: PresentationId::new(1),
-            role: Role::Control,
-        };
-        let req = session.begin_attach(scope).unwrap().request;
-        session
-            .receive_attachment(AttachmentResponse {
-                request: req.request,
-                selection_revision: req.selection_revision,
-                result: AttachmentResult::Affirmative {
-                    generation: 1,
-                    isolation_verified: true,
-                    scope,
-                },
-            })
-            .unwrap();
-        let stamp = FrameStamp {
-            generation: 1,
-            selection_revision: req.selection_revision,
-            presentation: scope.presentation,
-        };
-        session.accept_frame(stamp).unwrap();
-        (session, stamp)
-    }
 
     fn bind(session: &mut WorkSession, stamp: FrameStamp) -> Clipboard {
         let access = Access {
@@ -363,7 +318,7 @@ mod tests {
 
     #[test]
     fn idle_channel_retires_on_replacement_stop_or_disconnect() {
-        let (mut owner, stamp) = attached();
+        let (mut owner, stamp) = presented(1, Role::Control, 1);
         let mut stale = bind(&mut owner, stamp);
         let mut live = bind(&mut owner, stamp);
         assert!(stale.stream.upgrade().is_none());
@@ -393,68 +348,12 @@ mod tests {
 
     #[test]
     fn adapter_drop_clears_the_channel_even_before_the_owner_disconnects() {
-        let (mut owner, stamp) = attached();
+        let (mut owner, stamp) = presented(1, Role::Control, 1);
         let live = bind(&mut owner, stamp);
         let slot = live.stream.upgrade().unwrap();
         assert!(slot.lock().unwrap().is_some());
         drop(live);
         assert!(slot.lock().unwrap().is_none());
-    }
-
-    fn window_controller() -> (WindowController, FrameStamp) {
-        let mut controller = WindowController::new();
-        controller.negotiate(WorkOffer::Compatible);
-        let scope = Scope {
-            presentation: PresentationId::new(1),
-            role: Role::Control,
-        };
-        let req = controller.begin_attach(scope).unwrap().request;
-        controller
-            .receive_attachment(AttachmentResponse {
-                request: req.request,
-                selection_revision: req.selection_revision,
-                result: AttachmentResult::Affirmative {
-                    generation: 1,
-                    isolation_verified: true,
-                    scope,
-                },
-            })
-            .unwrap();
-        let stamp = FrameStamp {
-            generation: 1,
-            selection_revision: req.selection_revision,
-            presentation: scope.presentation,
-        };
-        let app = SurfaceKey::new(WindowId::new(1), Incarnation::new(1));
-        controller
-            .apply_snapshot(SurfaceSnapshot {
-                stamp,
-                revision: 1,
-                surfaces: vec![Surface {
-                    key: app,
-                    kind: SurfaceKind::Application,
-                    parent: None,
-                    modal: false,
-                    bounds: Rect {
-                        x: 0,
-                        y: 0,
-                        width: 1280,
-                        height: 720,
-                    },
-                    scale_pct: 100,
-                }],
-                focused: Some(app),
-            })
-            .unwrap();
-        controller
-            .accept_surface_frame(SurfaceFrame {
-                stamp,
-                snapshot_revision: 1,
-                surface: app,
-                revision: 1,
-            })
-            .unwrap();
-        (controller, stamp)
     }
 
     fn bind_window(controller: &mut WindowController, stamp: FrameStamp) -> (Channel, Clipboard) {
@@ -487,7 +386,8 @@ mod tests {
 
     #[test]
     fn retire_cleans_up_current_clipboard_without_disturbing_other_consents() {
-        let (mut controller, stamp) = window_controller();
+        let (mut controller, stamp) = attached_windows(1, Role::Control, 1);
+        show_window(&mut controller, stamp, 1, 1);
         let (_, clip) = bind_window(&mut controller, stamp);
         let pb = controller
             .begin_audio(stamp, AudioDirection::Playback)
@@ -522,8 +422,10 @@ mod tests {
 
     #[test]
     fn retire_preserves_replacement_and_other_controller_and_pending_tracks_consent() {
-        let (mut controller, stamp) = window_controller();
-        let (mut other, other_stamp) = window_controller();
+        let (mut controller, stamp) = attached_windows(1, Role::Control, 1);
+        show_window(&mut controller, stamp, 1, 1);
+        let (mut other, other_stamp) = attached_windows(1, Role::Control, 1);
+        show_window(&mut other, other_stamp, 1, 1);
         assert_eq!(stamp, other_stamp);
 
         // Retiring a superseded handle never stops the replacement consent.

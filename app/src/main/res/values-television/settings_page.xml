@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="settings_line_height">64dp</dimen>
+    <dimen name="settings_line_padding">12dp</dimen>
+    <dimen name="settings_entry_height">@dimen/nj_size_touch_min</dimen>
+    <dimen name="settings_group_ring_radius">23dp</dimen>
+    <dimen name="settings_first_heading">@dimen/nj_space_m</dimen>
+    <dimen name="settings_side_gap">56dp</dimen>
+</resources>

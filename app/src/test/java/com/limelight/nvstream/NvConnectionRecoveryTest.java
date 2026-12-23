@@ -6,7 +6,6 @@ import com.limelight.R;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostHttpResponseException;
-import com.limelight.nvstream.http.LimelightCryptoProvider;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.jni.MoonBridge;
@@ -156,7 +155,7 @@ public class NvConnectionRecoveryTest {
                 new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984, "device",
                 new StreamConfiguration.Builder().setApp(app).setResumeOnly(true).setAllowIdleSessionEnd(true)
                         .setResolution(1280, 720).setRefreshRate(60)
-                        .setSupportedVideoFormats(MoonBridge.VIDEO_FORMAT_H264).build(), crypto(), null) {
+                        .setSupportedVideoFormats(MoonBridge.VIDEO_FORMAT_H264).build(), ConnectionStartup.crypto(), null) {
             @Override public boolean offersContinueHere() { return true; }
             @Override public com.limelight.nativeapi.HostEndpoint hostEndpoint() {
                 return new com.limelight.nativeapi.HostEndpoint("test-host", "192.0.2.1", 47989, 47984,
@@ -201,7 +200,7 @@ public class NvConnectionRecoveryTest {
                 new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984, "device",
                 new StreamConfiguration.Builder().setApp(app).setJoinRunning(true)
                         .setResolution(1280, 720).setRefreshRate(60)
-                        .setSupportedVideoFormats(MoonBridge.VIDEO_FORMAT_H264).build(), crypto(), null) {
+                        .setSupportedVideoFormats(MoonBridge.VIDEO_FORMAT_H264).build(), ConnectionStartup.crypto(), null) {
             @Override public boolean offersContinueHere() { return true; }
             @Override public com.limelight.nativeapi.HostEndpoint hostEndpoint() {
                 return new com.limelight.nativeapi.HostEndpoint("test-host", "192.0.2.1", 47989, 47984,
@@ -299,7 +298,7 @@ public class NvConnectionRecoveryTest {
                             // As GameConnection builds it: the launch rate is the chosen frame rate too.
                             .setResolution(modes[i][0], modes[i][1]).setRefreshRate(modes[i][2])
                             .setLaunchRefreshRate(modes[i][2])
-                            .setSupportedVideoFormats(MoonBridge.VIDEO_FORMAT_H264).build(), crypto(), null));
+                            .setSupportedVideoFormats(MoonBridge.VIDEO_FORMAT_H264).build(), ConnectionStartup.crypto(), null));
             queries[i] = FakeHost.lastQuery;
         }
         assertEquals(List.of("resume", "resume"), FakeHost.requests);
@@ -398,7 +397,7 @@ public class NvConnectionRecoveryTest {
     @Test public void aRecoveryProbeCancelledDuringTeardownCannotFinishTheSession() throws Exception {
         NvConnection connection = connection(true);
         NvHTTP http = new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984,
-                "device", null, crypto()) {
+                "device", null, ConnectionStartup.crypto()) {
             @Override public ComputerDetails probePairedComputer() throws IOException, XmlPullParserException {
                 connection.stop();
                 return getComputerDetails(FakeHost.probed);
@@ -416,7 +415,7 @@ public class NvConnectionRecoveryTest {
         java.util.concurrent.CountDownLatch answer = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch answered = new java.util.concurrent.CountDownLatch(1);
         ReflectionHelpers.setField(dropped, "http", new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989),
-                47984, "device", null, crypto()) {
+                47984, "device", null, ConnectionStartup.crypto()) {
             @Override public ComputerDetails probePairedComputer() throws IOException, XmlPullParserException {
                 try {
                     answer.await();
@@ -446,7 +445,7 @@ public class NvConnectionRecoveryTest {
         NvConnection dropped = connection(true);
         dropped.endedSessionWaitMs = 1;
         ReflectionHelpers.setField(dropped, "http", new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989),
-                47984, "device", null, crypto()) {
+                47984, "device", null, ConnectionStartup.crypto()) {
             @Override public ComputerDetails probePairedComputer() throws IOException, XmlPullParserException {
                 try {
                     Thread.sleep(100);
@@ -463,7 +462,7 @@ public class NvConnectionRecoveryTest {
         // Apollo reports game 0 and a free state while its input-only mode hides the game, but keeps its UUID.
         NvConnection connection = connection(true);
         ReflectionHelpers.setField(connection, "http", new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989),
-                47984, "device", null, crypto()));
+                47984, "device", null, ConnectionStartup.crypto()));
         FakeHost.probed = serverInfo("SUNSHINE_SERVER_FREE", 0, "game-a", true, -1);
         assertFalse(connection.hasEndedSession(false));
         FakeHost.probed = serverInfo("SUNSHINE_SERVER_FREE", 0, "", true, -1);
@@ -480,7 +479,7 @@ public class NvConnectionRecoveryTest {
 
     @Test public void onlyAnExplicitFreeHostStateConfirmsAnIdleSession() throws Exception {
         NvHTTP http = new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984,
-                "device", null, crypto());
+                "device", null, ConnectionStartup.crypto());
         for (String state : new String[] {"SUNSHINE_SERVER_FREE", "MJOLNIR_SERVER_FREE", "UNKNOWN"}) {
             ComputerDetails details = http.getComputerDetails(serverInfo(state, 73, "game-a", true, -1));
             assertEquals(0, details.runningGameId);
@@ -502,16 +501,7 @@ public class NvConnectionRecoveryTest {
                 new StreamConfiguration.Builder().setApp(app).setResumeOnly(recovery)
                         .setAllowIdleSessionEnd(allowIdleSessionEnd)
                         .setResolution(1280, 720).setRefreshRate(60)
-                        .setSupportedVideoFormats(MoonBridge.VIDEO_FORMAT_H264).build(), crypto(), null);
-    }
-
-    private static LimelightCryptoProvider crypto() {
-        return new LimelightCryptoProvider() {
-            @Override public java.security.cert.X509Certificate getClientCertificate() { return null; }
-            @Override public java.security.PrivateKey getClientPrivateKey() { return null; }
-            @Override public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
-            @Override public String encodeBase64String(byte[] data) { return ""; }
-        };
+                        .setSupportedVideoFormats(MoonBridge.VIDEO_FORMAT_H264).build(), ConnectionStartup.crypto(), null);
     }
 
     private static Result start(boolean recovery) throws Exception {

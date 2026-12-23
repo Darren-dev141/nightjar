@@ -327,16 +327,6 @@ impl ControlSession {
         }))
     }
 
-    /// Queues an encoded input packet (see [`crate::input`]).
-    pub fn send_input(
-        &mut self,
-        packet: &[u8],
-        channel: u8,
-        delivery: Delivery,
-    ) -> Result<(), SendError> {
-        self.send_input_as(ptype::INPUT_DATA, packet, channel, delivery)
-    }
-
     /// Queues an input packet as `message_type`: `INPUT_DATA`, or `INPUT_REPEAT` with its number.
     pub(crate) fn send_input_as(
         &mut self,

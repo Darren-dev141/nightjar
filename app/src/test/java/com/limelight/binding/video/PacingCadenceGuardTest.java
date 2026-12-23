@@ -5,7 +5,6 @@ import android.media.MediaCodecInfo;
 import android.media.MediaCodecInfo.CodecCapabilities;
 import android.media.MediaCodecInfo.CodecProfileLevel;
 import android.media.MediaFormat;
-import android.view.View;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -200,33 +199,6 @@ public class PacingCadenceGuardTest {
         guard.resetDisplayCallbacks();
         assertFalse(guard.hasValidatedDisplayCallbacks());
         assertFalse(guard.consumeDisplayWatchUpgrade());
-    }
-
-    @Test
-    public void android15LtpoAndAndroid16ArrVotePlansPreventSixtyHzGameClamp() {
-        // API 35 LTPO phone streaming 120 fps: powerSavingsBalanced MUST be false and view Hz explicit.
-        Android15ArrCompat.VotePlan api35 = Android15ArrCompat.resolveVote(
-                35, false, false, 120f, 120f, false);
-        assertEquals(Android15ArrCompat.Mode.API35_LTPO_HIGH_HZ, api35.mode);
-        assertFalse(api35.powerSavingsBalanced);
-        assertEquals(120f, api35.surfaceFrameRateHz, 0.01f);
-        assertEquals(120f, api35.requestedViewFrameRate, 0.01f);
-
-        // API 36 ARR panel with VRR on: seamless-only surface vote + OS power-savings balanced.
-        Android15ArrCompat.VotePlan api36Arr = Android15ArrCompat.resolveVote(
-                36, true, true, 90f, 120f, false);
-        assertEquals(Android15ArrCompat.Mode.API36_ARR, api36Arr.mode);
-        assertTrue(api36Arr.seamlessOnly);
-        assertTrue(api36Arr.powerSavingsBalanced);
-        assertEquals(90f, api36Arr.surfaceFrameRateHz, 0.01f);
-        assertEquals(View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT, api36Arr.requestedViewFrameRate, 0.01f);
-
-        // API 36 panel without ARR support falls back cleanly to API 35 high-Hz LTPO behavior.
-        Android15ArrCompat.VotePlan api36NoArr = Android15ArrCompat.resolveVote(
-                36, true, false, 90f, 120f, false);
-        assertEquals(Android15ArrCompat.Mode.API35_LTPO_HIGH_HZ, api36NoArr.mode);
-        assertFalse(api36NoArr.powerSavingsBalanced);
-        assertEquals(120f, api36NoArr.surfaceFrameRateHz, 0.01f);
     }
 
     @Test

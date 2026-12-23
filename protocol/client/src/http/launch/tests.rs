@@ -240,6 +240,49 @@ fn launch_curtain_is_asked_only_of_a_host_that_offers_it_for_a_picture() {
 }
 
 #[test]
+fn headphone_surround_is_chosen_only_on_a_host_that_offers_it() {
+    let native: super::super::NativeCapabilities = serde_json::from_str(
+        r#"{"api_version":1,"host":{"name":"RL","version":"8.0.2","unique_id":"rl"},"features":["audio.headphone_surround"],"permissions":{"list":true,"view":true,"launch":true,"host_control":false}}"#,
+    )
+    .unwrap();
+    let xml =
+        include_str!("../../../../../app/src/test/resources/protocol/rubylight-30-serverinfo.xml");
+    let host = ServerInfo::parse(xml, 47989).unwrap().capabilities;
+    let offered = host.with_native(&native);
+    for (on, value) in [(true, "on"), (false, "off")] {
+        let asked = LaunchRequest {
+            headphone_surround: Some(on),
+            ..request()
+        };
+        let query = asked.query(&offered, false);
+        let parameter = format!("&audioHeadphoneSurround={value}");
+        assert_eq!(query.matches(&parameter).count(), 1);
+        assert_eq!(
+            query.replace(&parameter, ""),
+            request().query(&offered, false)
+        );
+        // Not asked of the same PC before it said what it offers.
+        assert_eq!(asked.query(&host, false), request().query(&host, false));
+        // Remote Input and Remote Monitor leave the PC's sound alone.
+        for role in [AppRole::InputOnly, AppRole::RemoteMonitor] {
+            let launch = LaunchRequest {
+                role,
+                ..asked.clone()
+            };
+            assert!(!launch.query(&offered, false).contains("HeadphoneSurround"));
+        }
+        for caps in [rubylight(), HostCapabilities::UNKNOWN] {
+            assert_eq!(asked.query(&caps, false), request().query(&caps, false));
+        }
+    }
+    assert!(
+        !request()
+            .query(&offered, false)
+            .contains("HeadphoneSurround")
+    );
+}
+
+#[test]
 fn motion_cover_is_asked_only_by_a_picture_stream_of_a_host_that_offers_it() {
     let xml = RUBYLIGHT.replace(
         "</root>",

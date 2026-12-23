@@ -132,6 +132,59 @@ public class GameTouchGyroTest {
         assertEquals(count, reports.size());
     }
 
+    @Test public void aSwitchedOnToggleEndsWithTheFocusAndOneTapBringsItBack() {
+        PadLayout layout = PadLayout.parse("v1|zone=zone1,look_mouse,0.5000,0.0000,1.0000,1.0000,0,0,0.85,0.08,100,0,linear,none");
+        PadCustomButton zoom = PadCustomButton.key("zoom", 90, "Z", .2f, .2f);
+        zoom.toggle = true;
+        layout.addCustomButton(zoom);
+        layout = PadLayout.parse(layout.serialize().replace("linear,none", "linear,none,,g1:h:100:0:zoom"));
+        ReflectionHelpers.callInstanceMethod(game.modernController, "save",
+                ReflectionHelpers.ClassParameter.from(PadLayout.class, layout),
+                ReflectionHelpers.ClassParameter.from(boolean.class, false));
+        ShadowLooper.idleMainLooper();
+        Object overlay = ReflectionHelpers.getField(game.modernController, "overlay");
+        aim = ReflectionHelpers.getField(overlay, "gyro");
+        View button = ReflectionHelpers.<List<View>>getField(overlay, "buttonViews").get(0);
+        ActivityController<Game> activity = ReflectionHelpers.getField(shadowOf(game), "controller");
+        // The focus goes, the PC keyboard opens, and last the screen turns, for which Android 13 takes the focus a moment.
+        for (int way = 0; way < 3; way++) {
+            tap(button);
+            assertNotNull("On without a finger", listener());
+            turn();
+            assertTrue(moves > 0);
+            if (way == 2) {
+                android.view.Display display = game.getWindowManager().getDefaultDisplay();
+                shadowOf(display).setRotation((display.getRotation() + 2) % 4);
+                sample();
+                ShadowLooper.idleMainLooper();
+                assertNotNull("The turn alone keeps it", listener());
+            }
+            if (way != 1) activity.windowFocusChanged(false);
+            else game.keyboardInput.togglePcKeyboard();
+            assertNull(listener());
+            if (way != 1) activity.windowFocusChanged(true);
+            else game.keyboardInput.hidePcKeyboard();
+            ShadowLooper.idleMainLooper();
+            assertNull("It needs a new tap", listener());
+        }
+        tap(button);
+        assertNotNull("One tap after the turn", listener());
+        int before = moves;
+        turn();
+        assertTrue("And it aims", moves > before);
+        tap(button);
+        assertNull(listener());
+    }
+
+    private static void tap(View button) {
+        long now = SystemClock.uptimeMillis();
+        for (int action : new int[]{android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP}) {
+            android.view.MotionEvent event = android.view.MotionEvent.obtain(now, now, action, 10, 10, 0);
+            button.dispatchTouchEvent(event);
+            event.recycle();
+        }
+    }
+
     @Test public void pcKeyboardDropsOldAndCapturedHoldsUntilAFreshContact() {
         configure("mouse", true);
         View button = game.streamView;

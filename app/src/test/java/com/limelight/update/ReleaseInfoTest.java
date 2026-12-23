@@ -4,8 +4,6 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -41,25 +39,6 @@ public class ReleaseInfoTest {
         assertEquals(4, release.assets.size());
         assertEquals(17987490, release.assets.get(2).size);
         assertTrue(release.assets.get(2).url.startsWith("https://github.com/"));
-    }
-
-    @Test
-    public void picks_the_apk_for_the_flavor() throws Exception {
-        ReleaseInfo release = v070();
-        assertEquals("nightjar-0.7.0.apk", release.apkAsset(false).name);
-        assertEquals("nightjar-0.7.0-root.apk", release.apkAsset(true).name);
-        assertEquals("SHA256SUMS-0.7.0.txt", release.checksumAsset().name);
-    }
-
-    @Test
-    public void a_release_without_the_flavor_or_the_sums_has_none() throws Exception {
-        ReleaseInfo onlyAab = ReleaseInfo.parse(release("v0.8.0", "null", false, false, asset("nightjar-0.8.0.aab", 1)));
-        assertNull(onlyAab.apkAsset(false));
-        assertNull(onlyAab.apkAsset(true));
-        assertNull(onlyAab.checksumAsset());
-        ReleaseInfo noRoot = ReleaseInfo.parse(release("v0.8.0", "null", false, false, asset("nightjar-0.8.0.apk", 1)));
-        assertNotNull(noRoot.apkAsset(false));
-        assertNull(noRoot.apkAsset(true));
     }
 
     @Test

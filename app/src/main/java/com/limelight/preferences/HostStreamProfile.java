@@ -653,6 +653,18 @@ public final class HostStreamProfile {
         ClientBackupManager.scheduleAutoSyncIfEnabled(context);
     }
 
+    /** As {@link #save}, but waits for the storage. False when it did not take the values; the PC then keeps those it had. */
+    boolean saveNow(Context context, String hostUuid) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
+        String before = prefs.getString(hostUuid, null);
+        if (!prefs.edit().putString(hostUuid, isEmpty() ? null : serialize()).commit()) {
+            prefs.edit().putString(hostUuid, before).apply();
+            return false;
+        }
+        ClientBackupManager.scheduleAutoSyncIfEnabled(context);
+        return true;
+    }
+
     public static void reset(Context context, String hostUuid) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
                 .edit().remove(hostUuid).apply();

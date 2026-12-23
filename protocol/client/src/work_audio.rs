@@ -5,10 +5,10 @@
 //! audio API runs here; callers supply short output and capture callbacks,
 //! and no raw samples are ever delivered to a viewer or stale selection.
 
+use crate::work_consent::{challenge, pin};
 use nightjar_policy::workstation::{
     AudioBinding, AudioDirection, FrameStamp, Refusal, WorkSession, windows::WindowController,
 };
-use rand_core::{OsRng, RngCore};
 use rubylight_wire::work_audio::Channel;
 pub use rubylight_wire::work_audio::{Block, Direction, Error, Invitation, Request};
 use std::collections::VecDeque;
@@ -74,13 +74,7 @@ impl Pending {
         direction: Direction,
         bind: impl FnOnce(AudioDirection) -> Result<AudioBinding, Refusal>,
     ) -> Result<Self, Error> {
-        let mut challenge = [0u8; 16];
-        OsRng
-            .try_fill_bytes(&mut challenge)
-            .map_err(|_| Error::Unavailable)?;
-        if challenge == [0u8; 16] {
-            return Err(Error::Unavailable);
-        }
+        let challenge = challenge().ok_or(Error::Unavailable)?;
         let binding = bind(policy_direction(direction)).map_err(refusal_error)?;
         Ok(Self {
             binding,
@@ -105,17 +99,12 @@ impl Pending {
         &self,
         session: &WorkSession,
         tls: &rubylight_wire::work_bind::Client,
-    ) -> Result<FrameStamp, Error> {
+    ) -> Result<(), Error> {
         let stamp = self.binding.check(session).map_err(refusal_error)?;
-        if stamp.generation != tls.generation() {
+        if !pin(session, stamp, tls) {
             return Err(Error::Stale);
         }
-        session
-            .pin_controller(stamp, tls.connection_id(), |owner| {
-                tls.pin_owner(owner).is_ok()
-            })
-            .map_err(|_| Error::Stale)?;
-        Ok(stamp)
+        Ok(())
     }
 
     /// Bind this local consent to the exact authenticated Work generation and
@@ -405,13 +394,8 @@ impl Drop for Audio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nightjar_policy::workstation::{
-        AttachmentResponse, AttachmentResult, LossReason, PresentationId, Role, Scope, WorkOffer,
-        windows::{
-            Incarnation, Rect, Surface, SurfaceFrame, SurfaceKey, SurfaceKind, SurfaceSnapshot,
-            WindowId,
-        },
-    };
+    use crate::work_consent::fixtures::{attached, attached_windows, presented, show_window};
+    use nightjar_policy::workstation::{LossReason, PresentationId, Role, Scope};
     use std::sync::Arc;
 
     const OWNER: &str = "local-audio-attachment";
@@ -421,41 +405,6 @@ mod tests {
             Ok(value) => value,
             Err(_) => panic!("unexpected work_audio error"),
         }
-    }
-
-    fn attached(
-        presentation: u64,
-        role: Role,
-        generation: u64,
-        present: bool,
-    ) -> (WorkSession, FrameStamp) {
-        let mut session = WorkSession::new();
-        session.negotiate(WorkOffer::Compatible);
-        let scope = Scope {
-            presentation: PresentationId::new(presentation),
-            role,
-        };
-        let req = session.begin_attach(scope).unwrap().request;
-        session
-            .receive_attachment(AttachmentResponse {
-                request: req.request,
-                selection_revision: req.selection_revision,
-                result: AttachmentResult::Affirmative {
-                    generation,
-                    isolation_verified: true,
-                    scope,
-                },
-            })
-            .unwrap();
-        let stamp = FrameStamp {
-            generation,
-            selection_revision: req.selection_revision,
-            presentation: scope.presentation,
-        };
-        if present {
-            session.accept_frame(stamp).unwrap();
-        }
-        (session, stamp)
     }
 
     fn samples(direction: Direction, marker: i16) -> Vec<i16> {
@@ -496,7 +445,7 @@ mod tests {
 
     #[test]
     fn fragmented_playback_expires_from_first_byte_even_if_local_playout_advanced() {
-        let (mut session, stamp) = attached(1, Role::Control, 4, true);
+        let (mut session, stamp) = presented(1, Role::Control, 4);
         let (mut host, mut client) = pair(&mut session, stamp, Direction::Playback, 1);
         let start = Instant::now();
         let end = start + PLAYBACK_EXPIRY;
@@ -526,7 +475,7 @@ mod tests {
 
     #[test]
     fn playback_delivery_preserves_first_byte_timestamp_through_play() {
-        let (mut session, stamp) = attached(1, Role::Control, 14, true);
+        let (mut session, stamp) = presented(1, Role::Control, 14);
         let (mut host, mut client) = pair(&mut session, stamp, Direction::Playback, 5);
         let started = Instant::now();
         let received = started + Duration::from_millis(4);
@@ -584,7 +533,7 @@ mod tests {
 
     #[test]
     fn playback_and_microphone_round_trip_independently() {
-        let (mut session, stamp) = attached(1, Role::Control, 4, true);
+        let (mut session, stamp) = presented(1, Role::Control, 4);
         let (mut host_pb, mut pb) = pair(&mut session, stamp, Direction::Playback, 1);
         let (mut host_mic, mut mic) = pair(&mut session, stamp, Direction::Microphone, 2);
 
@@ -620,7 +569,7 @@ mod tests {
 
     #[test]
     fn viewer_and_unpresented_owner_cannot_bind_or_receive_samples() {
-        let (mut unpresented, ustamp) = attached(1, Role::Control, 4, false);
+        let (mut unpresented, ustamp) = attached(1, Role::Control, 4);
         assert!(matches!(
             Pending::new(&mut unpresented, ustamp, Direction::Playback),
             Err(Error::Stale)
@@ -630,7 +579,7 @@ mod tests {
             Err(Error::Stale)
         ));
 
-        let (mut viewer, vstamp) = attached(1, Role::Viewer, 4, true);
+        let (mut viewer, vstamp) = presented(1, Role::Viewer, 4);
         assert!(matches!(
             Pending::new(&mut viewer, vstamp, Direction::Playback),
             Err(Error::Denied)
@@ -641,7 +590,7 @@ mod tests {
         ));
 
         // Even an active owner's audio handle never delivers raw samples or captures for a viewer.
-        let (mut owner, ostamp) = attached(1, Role::Control, 4, true);
+        let (mut owner, ostamp) = presented(1, Role::Control, 4);
         let (mut host_pb, mut pb) = pair(&mut owner, ostamp, Direction::Playback, 3);
         let (_, mut mic) = pair(&mut owner, ostamp, Direction::Microphone, 4);
         let now = Instant::now();
@@ -675,8 +624,8 @@ mod tests {
 
     #[test]
     fn rebind_local_session_scope_and_invitation_mismatches_are_enforced() {
-        let (mut first, stamp_a) = attached(2, Role::Control, 7, true);
-        let (mut second, stamp_b) = attached(2, Role::Control, 7, true);
+        let (mut first, stamp_a) = presented(2, Role::Control, 7);
+        let (mut second, stamp_b) = presented(2, Role::Control, 7);
         assert_eq!(stamp_a, stamp_b);
 
         // Pending bound to `first` cannot be accepted under `second` even with identical stamp.
@@ -763,7 +712,7 @@ mod tests {
 
     #[test]
     fn cross_direction_and_wrong_block_direction_are_refused() {
-        let (mut session, stamp) = attached(3, Role::Control, 8, true);
+        let (mut session, stamp) = presented(3, Role::Control, 8);
         let (mut host_pb, mut pb) = pair(&mut session, stamp, Direction::Playback, 21);
         let (_, mut mic) = pair(&mut session, stamp, Direction::Microphone, 22);
         let now = Instant::now();
@@ -789,7 +738,7 @@ mod tests {
 
     #[test]
     fn bounded_playback_queue_expiry_and_time_regression() {
-        let (mut session, stamp) = attached(4, Role::Control, 9, true);
+        let (mut session, stamp) = presented(4, Role::Control, 9);
         let (mut host_pb, mut pb) = pair(&mut session, stamp, Direction::Playback, 31);
         let base = Instant::now();
         let t0 = base + Duration::from_millis(20);
@@ -889,7 +838,7 @@ mod tests {
     #[test]
     fn loss_handoff_disconnect_new_revision_and_close_clear_queue() {
         for case in 0..6 {
-            let (mut session, stamp) = attached(5, Role::Control, 15, true);
+            let (mut session, stamp) = presented(5, Role::Control, 15);
             let (mut host_pb, mut pb) = pair(&mut session, stamp, Direction::Playback, 40 + case);
             let (_, mut mic) = pair(&mut session, stamp, Direction::Microphone, 50 + case);
             let now = Instant::now();
@@ -941,62 +890,6 @@ mod tests {
         }
     }
 
-    fn window_controller(presentation: u64, generation: u64) -> (WindowController, FrameStamp) {
-        let mut controller = WindowController::new();
-        controller.negotiate(WorkOffer::Compatible);
-        let scope = Scope {
-            presentation: PresentationId::new(presentation),
-            role: Role::Control,
-        };
-        let req = controller.begin_attach(scope).unwrap().request;
-        controller
-            .receive_attachment(AttachmentResponse {
-                request: req.request,
-                selection_revision: req.selection_revision,
-                result: AttachmentResult::Affirmative {
-                    generation,
-                    isolation_verified: true,
-                    scope,
-                },
-            })
-            .unwrap();
-        let stamp = FrameStamp {
-            generation,
-            selection_revision: req.selection_revision,
-            presentation: scope.presentation,
-        };
-        let app = SurfaceKey::new(WindowId::new(1), Incarnation::new(1));
-        controller
-            .apply_snapshot(SurfaceSnapshot {
-                stamp,
-                revision: 1,
-                surfaces: vec![Surface {
-                    key: app,
-                    kind: SurfaceKind::Application,
-                    parent: None,
-                    modal: false,
-                    bounds: Rect {
-                        x: 0,
-                        y: 0,
-                        width: 1280,
-                        height: 720,
-                    },
-                    scale_pct: 100,
-                }],
-                focused: Some(app),
-            })
-            .unwrap();
-        controller
-            .accept_surface_frame(SurfaceFrame {
-                stamp,
-                snapshot_revision: 1,
-                surface: app,
-                revision: 1,
-            })
-            .unwrap();
-        (controller, stamp)
-    }
-
     fn window_pair(
         controller: &mut WindowController,
         stamp: FrameStamp,
@@ -1018,7 +911,8 @@ mod tests {
 
     #[test]
     fn retire_cleans_up_current_channel_without_disturbing_other_consents() {
-        let (mut controller, stamp) = window_controller(7, 11);
+        let (mut controller, stamp) = attached_windows(7, Role::Control, 11);
+        show_window(&mut controller, stamp, 1, 1);
         let (mut host_pb, mut pb) = window_pair(&mut controller, stamp, Direction::Playback, 61);
         let (mut host_mic, mut mic) =
             window_pair(&mut controller, stamp, Direction::Microphone, 62);
@@ -1058,8 +952,10 @@ mod tests {
 
     #[test]
     fn retire_preserves_replacement_and_other_controller_and_pending_tracks_consent() {
-        let (mut controller, stamp) = window_controller(8, 12);
-        let (mut other, other_stamp) = window_controller(8, 12);
+        let (mut controller, stamp) = attached_windows(8, Role::Control, 12);
+        show_window(&mut controller, stamp, 1, 1);
+        let (mut other, other_stamp) = attached_windows(8, Role::Control, 12);
+        show_window(&mut other, other_stamp, 1, 1);
         assert_eq!(stamp, other_stamp);
 
         // Retiring a superseded handle drops nothing on the replacement consent.

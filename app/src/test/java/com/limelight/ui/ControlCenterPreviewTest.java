@@ -47,8 +47,7 @@ public class ControlCenterPreviewTest {
 
     @Test @Config(qualifiers = ControlCenterTest.PHONE_UPRIGHT)
     public void anUprightPhoneGetsTheSheet() throws Exception {
-        draw("phone", ControlCenterModel.SHEET, false, ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC);
+        draw("phone", ControlCenterModel.SHEET, false, ControlCenterModel.MODULES.toArray(new String[0]));
     }
 
     @Test
@@ -58,29 +57,25 @@ public class ControlCenterPreviewTest {
 
     @Test @Config(qualifiers = ControlCenterTest.TELEVISION)
     public void aTvGetsTheDock() throws Exception {
-        draw("tv", ControlCenterModel.DOCK, true, ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC);
+        draw("tv", ControlCenterModel.DOCK, true, ControlCenterModel.MODULES.toArray(new String[0]));
     }
 
     @Test @Config(qualifiers = "w322dp-h792dp-port-xhdpi")
     public void aFoldCoverGetsTheSheetWithoutClippedLabels() throws Exception {
-        draw("fold-cover", ControlCenterModel.SHEET, false, ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC);
+        draw("fold-cover", ControlCenterModel.SHEET, false, ControlCenterModel.MODULES.toArray(new String[0]));
     }
 
     @Test @Config(qualifiers = "w673dp-h841dp-port-xhdpi")
     public void anUnfoldedFoldPortraitGetsTheDock() throws Exception {
-        draw("fold-inner-port", ControlCenterModel.DOCK, false, ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC);
+        draw("fold-inner-port", ControlCenterModel.DOCK, false, ControlCenterModel.MODULES.toArray(new String[0]));
     }
 
     @Test @Config(qualifiers = "w841dp-h673dp-land-xhdpi")
     public void anUnfoldedFoldLandscapeGetsTheDock() throws Exception {
-        draw("fold-inner-land", ControlCenterModel.DOCK, false, ControlCenterModel.QUICK, ControlCenterModel.PICTURE,
-                ControlCenterModel.AUDIO, ControlCenterModel.CONTROLS_PC);
+        draw("fold-inner-land", ControlCenterModel.DOCK, false, ControlCenterModel.MODULES.toArray(new String[0]));
     }
 
-    /** Half of a phone on its side: the side switch and the split screen tab leave the page room. */
+    /** Half of a phone on its side: the side switch and the split screen page leave the page room. */
     @Test @Config(qualifiers = "w455dp-h411dp-land-xxhdpi")
     public void aSplitScreenSideHasTheSideSwitch() throws Exception {
         split = ControlCenterNavigationTest.split(1, tab -> { });
@@ -112,7 +107,7 @@ public class ControlCenterPreviewTest {
             state.rateChange = true;
             state.overlayShown = true;
             state.split = split;
-            state.splitScreenOffered = split != null;
+            state.splitScreenOffered = true;
             state.launchNotice = activity.getString(R.string.launch_warning_virtual_display_unavailable);
             state.encoderLoad = "37.5";
             // Instant Replay on Clips and a game paused by Quick Suspend (Resume game on Power), as the host offers them.

@@ -33,8 +33,6 @@ public final class AdaptiveQualityController implements AutoCloseable {
         @Override public int hashCode() { return Objects.hash(width, height, fps); }
     }
 
-    public static final long DOWN_INTERVAL_MS = 15000;
-    public static final long RECOVER_MS = 30000;
     private final long handle;
     private final HandleReaper.Token reaper;
 

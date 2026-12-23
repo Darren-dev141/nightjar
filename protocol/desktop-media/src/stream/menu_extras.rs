@@ -11,6 +11,7 @@ use nightjar_core::http::native_api::audio::{
 use nightjar_core::http::native_api::capabilities::Capabilities;
 use nightjar_core::http::native_api::radeon::{Change, ControlState, Value};
 use nightjar_core::http::{AppRole, Feature, HostClient};
+use nightjar_policy::spatial_sound::Surround;
 
 use crate::gamepad::Gamepads;
 use crate::strings::{tr, trf};
@@ -107,6 +108,11 @@ pub fn audio_label(id: &str) -> &'static str {
     }
 }
 
+/// The switch that has the PC place the sound around the player.
+pub fn places_sound(id: &str) -> bool {
+    id == HEADPHONE_SURROUND
+}
+
 /// The request that turns one switch on or off.
 pub fn audio_write(id: &str, on: bool) -> AudioWrite {
     AudioWrite {
@@ -139,6 +145,24 @@ impl HostAudio {
                 })
             })
             .collect()
+    }
+
+    /// The PC's word on its headphone surround in this stream. None before it answered.
+    pub(super) fn headphone_surround(&self) -> Option<Surround> {
+        let setting = self
+            .audio
+            .as_ref()?
+            .settings
+            .iter()
+            .find(|s| s.id == HEADPHONE_SURROUND)?;
+        let on = setting.value == Some(Value::Bool(true));
+        Some(Surround::of(on, setting.reason.as_deref()))
+    }
+
+    /// The PC's state, read or changed by [`super::spatial_sound`].
+    pub(super) fn now(&mut self, audio: Audio) {
+        self.audio = Some(audio);
+        self.unread = false;
     }
 
     /// The line the menu shows when the PC offers switches but their state couldn't be read.
@@ -208,7 +232,7 @@ fn read_host_audio(client: &HostClient, offered: Option<Vec<&'static str>>) -> A
 
 impl Streaming {
     /// The PC's client for the native API, on a stream that may use it.
-    fn audio_client(&self) -> Option<Arc<HostClient>> {
+    pub(super) fn audio_client(&self) -> Option<Arc<HostClient>> {
         if self.facts.role != AppRole::Stream
             || !self.plan.info.capabilities.has(Feature::NativeApi)
         {
@@ -405,6 +429,22 @@ mod tests {
                 .unwrap_err()
                 .contains("refused")
         );
+    }
+
+    #[test]
+    fn the_pcs_reason_says_whether_another_stream_would_help() {
+        let surround = |reason: serde_json::Value| {
+            let mut menu = HostAudio::default();
+            let mut audio = audio();
+            audio.settings[1].value = Some(Value::Bool(true));
+            audio.settings[1].reason = serde_json::from_value(reason).unwrap();
+            menu.now(audio);
+            menu.headphone_surround()
+        };
+        assert_eq!(surround(serde_json::Value::Null), Some(Surround::Active));
+        assert_eq!(surround("next_stream".into()), Some(Surround::Later));
+        assert_eq!(surround("stereo_endpoint".into()), Some(Surround::Never));
+        assert_eq!(HostAudio::default().headphone_surround(), None);
     }
 
     fn read(

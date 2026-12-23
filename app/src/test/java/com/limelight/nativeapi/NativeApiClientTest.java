@@ -135,6 +135,7 @@ public class NativeApiClientTest {
         transport.reply("pc", "audio", ok(NativeApiFixtures.audioJson(true, false)));
         NativeAudio audio = client().audio();
         assertEquals(3, audio.revision);
+        assertTrue(audio.changesEndWithStream);
         assertTrue(audio.get(NativeCapabilities.NIGHT_MODE).switchable());
         assertEquals(Boolean.TRUE, audio.get(NativeCapabilities.NIGHT_MODE).value);
         assertEquals(Boolean.FALSE, audio.get(NativeCapabilities.HEADPHONE_SURROUND).value);

@@ -20,6 +20,8 @@ public final class Away {
     public static final int NONE = -1;
     /** The advice that leads to the Play away from home guide. */
     public static final int SET_UP_AT_HOME = 0;
+    /** No way failed for good yet: the PC is still looked for over the internet. */
+    private static final int LOOKING = 5;
 
     private Away() {
     }
@@ -79,8 +81,15 @@ public final class Away {
             case 2: return R.string.away_turn_on_here;
             case 3: return R.string.away_pc_silent;
             case 4: return R.string.away_network_blocks;
+            case LOOKING: return R.string.away_looking;
             default: return otherwise;
         }
+    }
+
+    /** The state of an offline PC in a few words, as a string resource: whether it is still looked for. */
+    public static int offlineText(ComputerDetails computer) {
+        boolean looking = computer != null && computer.awayAdvice == LOOKING && !computer.anotherCertificate;
+        return looking ? R.string.pc_offline_looking : R.string.pc_offline;
     }
 
     /**

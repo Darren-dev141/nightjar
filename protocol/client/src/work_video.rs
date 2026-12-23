@@ -3,6 +3,7 @@
 //! frame for this exact subscription and window reached the display.
 
 use crate::video::{Frame, FrameType, VideoConfig, VideoEvent, VideoReceiver, VideoSignal};
+use crate::work_consent::challenge;
 use nightjar_policy::workstation::{
     FrameStamp, Role, catalog,
     panel::Scene,
@@ -11,7 +12,6 @@ use nightjar_policy::workstation::{
         SurfaceSnapshot, VideoBinding, VideoReservation, WindowController, WindowId,
     },
 };
-use rand_core::{OsRng, RngCore};
 use rubylight_native_api::workspace::{Application, Topology};
 use rubylight_wire::work_video::{END_LEN, PACKET_SIZE, Stream, is_end_of_track};
 pub use rubylight_wire::work_video::{Error, Invitation, Request, Track, end_of_track};
@@ -170,10 +170,7 @@ impl Pending {
         stamp: FrameStamp,
         revision: u64,
     ) -> Result<Self, Error> {
-        let mut challenge = [0; 16];
-        OsRng
-            .try_fill_bytes(&mut challenge)
-            .map_err(|_| Error::Unavailable)?;
+        let challenge = challenge().ok_or(Error::Unavailable)?;
         let request = Request {
             challenge,
             selection: stamp.selection_revision,
@@ -768,37 +765,11 @@ impl Video {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::work_consent::fixtures::attached_windows;
     use nightjar_policy::workstation::{
-        AttachmentResponse, AttachmentResult, FrameStamp, PresentationId, Role, Scope, WorkOffer,
+        FrameStamp, Role,
         windows::{Incarnation, WindowId},
     };
-
-    fn attached() -> (WindowController, FrameStamp) {
-        let mut controller = WindowController::new();
-        controller.negotiate(WorkOffer::Compatible);
-        let scope = Scope {
-            presentation: PresentationId::new(7),
-            role: Role::Control,
-        };
-        let begin = controller.begin_attach(scope).unwrap();
-        let accepted = controller
-            .receive_attachment(AttachmentResponse {
-                request: begin.request.request,
-                selection_revision: begin.request.selection_revision,
-                result: AttachmentResult::Affirmative {
-                    generation: 11,
-                    isolation_verified: true,
-                    scope,
-                },
-            })
-            .unwrap();
-        let stamp = FrameStamp {
-            generation: accepted.generation,
-            selection_revision: accepted.selection_revision,
-            presentation: accepted.scope.presentation,
-        };
-        (controller, stamp)
-    }
 
     fn track(window: u64) -> Track {
         Track {
@@ -884,7 +855,7 @@ mod tests {
     fn only_a_window_that_comes_back_and_stops_again_is_reported_and_once() {
         let start = Instant::now();
         let after = |secs| start + Duration::from_secs(secs);
-        let (mut controller, stamp) = attached();
+        let (mut controller, stamp) = attached_windows(7, Role::Control, 11);
         let mut renewal = LayoutRenewal::default();
         let three = [track(10), track(20), track(30)];
         let _first = accept_tracks(&mut controller, stamp, 1, &three);
@@ -909,7 +880,7 @@ mod tests {
     #[test]
     fn the_only_window_is_reported_when_it_comes_back_and_not_when_it_was_closed() {
         let now = Instant::now();
-        let (mut controller, stamp) = attached();
+        let (mut controller, stamp) = attached_windows(7, Role::Control, 11);
         let mut renewal = LayoutRenewal::default();
         let _splash = accept_tracks(&mut controller, stamp, 1, &[track_in(1, 10)]);
         assert!(!renewal.window_ended(shown(10, 1), &controller, now));
@@ -932,7 +903,7 @@ mod tests {
     #[test]
     fn work_without_a_window_waits_for_the_next_one() {
         let start = Instant::now();
-        let (mut controller, stamp) = attached();
+        let (mut controller, stamp) = attached_windows(7, Role::Control, 11);
         let two = [track(10), track(20)];
         let _video = accept_tracks(&mut controller, stamp, 1, &two);
         let mut renewal = LayoutRenewal::default();
@@ -964,7 +935,7 @@ mod tests {
 
     #[test]
     fn only_the_host_of_this_subscription_can_end_a_window() {
-        let (mut controller, stamp) = attached();
+        let (mut controller, stamp) = attached_windows(7, Role::Control, 11);
         let (mut video, streams) =
             accept_streams(&mut controller, stamp, 1, &[track(10), track(20)]);
         let key = |window| SurfaceKey::new(WindowId::new(window), Incarnation::new(1));
@@ -985,14 +956,14 @@ mod tests {
 
     #[test]
     fn video_focus_defaults_only_when_unambiguous_for_multi_track_layouts() {
-        let (mut controller, stamp) = attached();
+        let (mut controller, stamp) = attached_windows(7, Role::Control, 11);
         let single = [track(10)];
         let _single_video = accept_tracks(&mut controller, stamp, 1, &single);
         let only = SurfaceKey::new(WindowId::new(10), Incarnation::new(1));
         assert_eq!(controller.focused(), Some(only));
         assert_eq!(controller.snapshot().unwrap().focused, Some(only));
 
-        let (mut controller, stamp) = attached();
+        let (mut controller, stamp) = attached_windows(7, Role::Control, 11);
         let tracks = [track(10), track(20)];
         let _multi_video = accept_tracks(&mut controller, stamp, 1, &tracks);
         assert_eq!(

@@ -18,8 +18,8 @@ import com.google.android.material.button.MaterialButton;
 import com.limelight.R;
 
 /**
- * Moonlit Glass bottom sheet and floating panel dialog shared by the home screens and the in-stream
- * menu, handling TV D-pad focus, backdrop blur, anchored placement, and controller/keyboard dismissal.
+ * The bottom sheet and floating panel shared by the home screens and the in-stream menu, handling TV D-pad focus,
+ * anchored placement, and controller/keyboard dismissal.
  */
 public final class ActionSheet extends BottomSheetDialog {
     private final LinearLayout body;
@@ -29,35 +29,20 @@ public final class ActionSheet extends BottomSheetDialog {
     private final ImageButton back;
     private final NestedScrollView scroll;
     private final int spacing;
-    // Where a panel's title, tiles and footer start, from its edge.
+    // Where a panel's title and rows start, from its edge.
     private final int edge;
     private final boolean television;
-    // A remote has no face buttons: the ways out show their controller caps only while a controller could press them.
-    private boolean capsShown = true;
-    // A floating panel over the stream instead of a sheet across the bottom; its footer stays out of the scroll.
+    // A panel hanging under a control, as Home's PC sheet hangs under its capsule, instead of a sheet across the bottom. It
+    // starts below the top row: its toggles and headings are a size tighter, so Home's View sheet fits a 1080p TV whole
+    // instead of cutting its last part off at the panel's foot.
     private final boolean panel;
-    private final FooterBar footer;
-    // A panel's cover beside its title, its surface, and the blur under it while it is open.
-    private android.widget.ImageView cover;
-    private GlassPanelDrawable menuGlass;
-    private MenuBlurWindow blur;
-    private final android.view.View.OnLayoutChangeListener blurLayoutListener =
-            (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> placeBlur();
     // The page blurred behind a sheet, or behind a panel that stands on a page; never over a stream.
     private PageBlur pageBlur;
     private boolean pageBlurAsked;
-    private MaterialButton panelClose;
-    // The control a panel hangs under, as Home's PC sheet hangs under its capsule; null for a panel docked by the window.
-    private android.view.View anchor;
-    // A panel under an anchor starts below the top row: its toggles and headings are a size tighter, so Home's View sheet
-    // fits a 1080p TV whole instead of cutting its last part off at the panel's foot.
-    private boolean compact;
     private PanelFrame frame;
     private android.view.View firstAction;
     private Runnable backHandler;
     private Runnable onClosed;
-    private java.util.function.IntPredicate keyHandler;
-    private final java.util.Set<Integer> handledKeys = new java.util.HashSet<>();
     // Enabled only while a page is shown, so Back returns to the page before instead of closing.
     private final OnBackPressedCallback pageBack = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() {
@@ -111,19 +96,11 @@ public final class ActionSheet extends BottomSheetDialog {
      */
     public static ActionSheet under(Context context, CharSequence title, android.view.View anchor) {
         ActionSheet sheet = new ActionSheet(context, title, true);
-        sheet.anchor = anchor;
-        sheet.compact = true;
         sheet.frame.setAnchor(anchor);
         return sheet;
     }
 
-    /**
-     * With {@code panel}, a bounded panel floating over the stream instead of a sheet across the bottom: docked to the
-     * end edge in landscape and centred in portrait, at most the desktop menu's width, the stream visible around it and
-     * a tap beside it closing it. Its header shows {@link #setSubtitle}, a cover and a round close, and
-     * {@link #addFooterAction} sits in a footer outside the part that scrolls, so the ways out are always in view.
-     */
-    public ActionSheet(Context context, CharSequence title, boolean panel) {
+    private ActionSheet(Context context, CharSequence title, boolean panel) {
         super(context);
         this.panel = panel;
         if (context instanceof android.app.Activity) setOwnerActivity((android.app.Activity) context);
@@ -134,7 +111,7 @@ public final class ActionSheet extends BottomSheetDialog {
         else if (!StreamGlass.overStream(context)) getWindow().setWindowAnimations(R.style.TvSheetAnimation);
         else if (television || panel) getWindow().setWindowAnimations(R.style.NightjarStreamSheetAnimation);
         spacing = Math.round(8 * context.getResources().getDisplayMetrics().density);
-        // A panel lines its title, tiles and footer up on one edge, as desktop Nightjar's menu does.
+        // A panel lines its title and rows up on one edge, as desktop Nightjar's menu does.
         edge = panel ? context.getResources().getDimensionPixelSize(R.dimen.stream_menu_edge) : spacing * 3;
         body = new LinearLayout(context);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -142,18 +119,17 @@ public final class ActionSheet extends BottomSheetDialog {
         content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(edge - spacing, 0, edge - spacing, panel ? spacing / 2 : spacing * 2);
-        if (television) content.setClipToPadding(false);
+        content.setClipToPadding(false);
+        content.setClipChildren(false);
         ActionSheetRows.HeaderViews header = ActionSheetRows.buildHeader(context, title, panel, spacing, edge,
                 () -> { if (backHandler != null) backHandler.run(); }, this::dismiss);
         heading = header.heading;
         subtitle = header.subtitle;
         back = header.back;
-        cover = header.cover;
-        panelClose = header.panelClose;
         body.addView(header.header);
         scroll = new StillScroll(context);
         scroll.setClipToPadding(false);
-        // A panel's rows go on under its footer: they fade there instead of ending on a cut edge.
+        // A panel's rows fade at its foot instead of ending on a cut edge.
         if (panel) {
             scroll.setVerticalFadingEdgeEnabled(true);
             scroll.setFadingEdgeLength(spacing * 3);
@@ -162,22 +138,13 @@ public final class ActionSheet extends BottomSheetDialog {
         body.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         if (panel) {
-            footer = new FooterBar(context, context.getResources().getDimensionPixelSize(R.dimen.stream_tile_gap));
-            footer.setPadding(edge, spacing * 3 / 2, edge, edge);
-            footer.setVisibility(android.view.View.GONE);
-            if (television) footer.setClipChildren(false);
-            body.addView(footer, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT));
-            // Near-opaque until show() knows a blur stands under it.
-            menuGlass = GlassPanelDrawable.menu(context, false);
-            body.setBackground(menuGlass);
+            body.setBackground(GlassPanelDrawable.menu(context, false));
             body.setClipToOutline(true);
             body.setElevation(spacing);
             frame = new PanelFrame(context, body, context.getResources().getDimensionPixelSize(R.dimen.stream_menu_margin));
             frame.setOnOutsideTap(this::cancel);
             setContentView(frame);
         } else {
-            footer = null;
             // A sheet along the bottom says so; a TV's fades in and has no edge to drag it from.
             if (!television) ActionSheetRows.addGrabber(body, context, spacing);
             setContentView(body);
@@ -188,17 +155,6 @@ public final class ActionSheet extends BottomSheetDialog {
 
     private boolean handleDialogKey(int key, android.view.KeyEvent event) {
         if (key != android.view.KeyEvent.KEYCODE_ESCAPE && key != android.view.KeyEvent.KEYCODE_BUTTON_B) {
-            if (keyHandler != null && event.hasNoModifiers()) {
-                // The release of a key the handler took goes with it, so nothing below sees half a press.
-                if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-                    if (event.getRepeatCount() > 0 ? handledKeys.contains(key) : keyHandler.test(key)) {
-                        handledKeys.add(key);
-                        return true;
-                    }
-                } else if (event.getAction() == android.view.KeyEvent.ACTION_UP && handledKeys.remove(key)) {
-                    return true;
-                }
-            }
             // A Y the sheet has no tile for would come back as Space and press the focused action (Nightjar #81).
             return UiNavigation.swallowsPadY(key, getCurrentFocus());
         }
@@ -225,63 +181,15 @@ public final class ActionSheet extends BottomSheetDialog {
         if (backHandler != null) backHandler.run();
     }
 
-    /** The game's cover beside a panel's title; null for none. */
-    public void setCover(android.graphics.Bitmap art) {
-        if (cover == null) return;
-        cover.setImageBitmap(art);
-        cover.setVisibility(art == null ? android.view.View.GONE : android.view.View.VISIBLE);
-    }
-
-    /** The view showing the cover, on a panel. */
-    android.widget.ImageView cover() {
-        return cover;
-    }
-
-    /** A panel's round X, the way back to the stream; null on a sheet. */
-    public MaterialButton panelClose() {
-        return panelClose;
-    }
-
-    /** The system blur under the panel while it is open; null otherwise. */
-    MenuBlurWindow blurWindow() {
-        return blur;
-    }
-
-    /** The panel's surface; null on a sheet. */
-    GlassPanelDrawable menuGlass() {
-        return menuGlass;
-    }
-
     @Override
     public void show() {
-        // A stream that is finishing refuses a new window: the panel and its blur must not be created over it.
+        // A stream that is finishing refuses a new window.
         android.app.Activity owner = getOwnerActivity();
         if (owner != null && (owner.isFinishing() || owner.isDestroyed())) {
             return;
         }
-        // Shown first, so it stands under the panel: it blurs the stream, not the menu.
-        // A panel over a page samples nothing live: its surface stays the near-opaque one, over the page's dim.
-        if (panel && anchor == null && blur == null && !isShowing() && owner != null) {
-            int radius = GlassSpec.menuWindowBlurPx(getContext());
-            blur = MenuBlurWindow.openIfAllowed(owner, radius, on -> {
-                if (menuGlass != null) menuGlass.setOverBlur(on);
-                if (!on) closeBlur();
-            });
-            menuGlass.setOverBlur(blur != null);
-            if (blur != null) {
-                body.removeOnLayoutChangeListener(blurLayoutListener);
-                body.addOnLayoutChangeListener(blurLayoutListener);
-                attachBlurPreDraw();
-            }
-        }
         StreamWindow.stand(getWindow(), owner);
-        try {
-            super.show();
-        } catch (RuntimeException e) {
-            // A window this stream no longer takes must not leave its blur behind on its own.
-            closeBlur();
-            throw e;
-        }
+        super.show();
     }
 
     private void blurPage() {
@@ -297,13 +205,6 @@ public final class ActionSheet extends BottomSheetDialog {
     /** The blur of the page behind this sheet, where one may ever stand; null over a stream. */
     PageBlur pageBlur() {
         return pageBlur;
-    }
-
-    private void placeBlur() {
-        if (blur == null) return;
-        int[] at = new int[2];
-        body.getLocationOnScreen(at);
-        blur.cover(at[0], at[1], body.getWidth(), body.getHeight());
     }
 
     /** The sheet's title, for a page shown in place of the first one. */
@@ -329,7 +230,7 @@ public final class ActionSheet extends BottomSheetDialog {
         return subtitle;
     }
 
-    /** True for a floating panel ({@link #ActionSheet(Context, CharSequence, boolean)}). */
+    /** True for a panel hanging {@link #under} a control. */
     public boolean isPanel() {
         return panel;
     }
@@ -337,7 +238,6 @@ public final class ActionSheet extends BottomSheetDialog {
     /** Removes every row so another page can be shown in the same sheet, scrolled back to its top. */
     public void clearActions() {
         content.removeAllViews();
-        if (footer != null) footer.removeAllViews();
         firstAction = null;
         scroll.scrollTo(0, 0);
         if (isShowing() && (television || !StreamGlass.overStream(getContext()))) Motion.arrive(content);
@@ -377,11 +277,8 @@ public final class ActionSheet extends BottomSheetDialog {
     public LinearLayout addToggleRow(android.view.ViewGroup group) {
         LinearLayout row = new ToggleRow(getContext(), spacing, compactTile());
         row.setPadding(spacing, spacing, spacing, spacing);
-        // A focused toggle grows past the row's padding on TV; clipping there cut off its rounded ends.
-        if (television) {
-            row.setClipToPadding(false);
-            row.setClipChildren(false);
-        }
+        row.setClipToPadding(false);
+        row.setClipChildren(false);
         (group == null ? content : group).addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         return row;
@@ -399,66 +296,45 @@ public final class ActionSheet extends BottomSheetDialog {
     /** A toggle in {@code row}, filled while on. A click flips {@code isChecked()} before its listener runs. */
     public MaterialButton addToggle(LinearLayout row, int icon, CharSequence label, boolean checked) {
         MaterialButton button = ActionSheetRows.addToggle(getContext(), row, icon, label, checked,
-                spacing, compact, compactTile(), television);
+                spacing, panel, compactTile(), television);
         claimFirstAction(button);
         return button;
     }
 
     /** A toggle tile's least height: a size down in a panel under an anchor. */
     private int compactTile() {
-        return compact ? spacing * 8 : spacing * 9;
+        return panel ? spacing * 8 : spacing * 9;
     }
 
-    /** A grid of compact tiles, as many to a row as fit, for {@link TileGrid#addTile}. */
-    public TileGrid addTileGrid() {
-        return ActionSheetRows.addTileGrid(content, getContext(), spacing, television);
+    /** Rows standing together, straight on the sheet. */
+    LinearLayout addRowGroup(LinearLayout parent) {
+        return ActionSheetRows.addRowGroup(parent, getContext(), spacing);
     }
 
-    /**
-     * A way out. In a panel it is a capsule in the footer; {@code destructive} there is the one red control. In a sheet it is a
-     * row like {@link #addAction} or {@link #addDestructiveAction}.
-     */
-    public MaterialButton addFooterAction(int icon, CharSequence label, boolean destructive) {
-        return addFooterAction(icon, label, destructive, null);
-    }
-
-    /** Draws the controller caps on the ways out and status rows added from here on, and says them; their buttons work either way. */
-    public void setCapsShown(boolean shown) {
-        capsShown = shown;
-    }
-
-    /** The same with the controller button that runs it ({@code "Y"}) at its end, or null for none. */
-    public MaterialButton addFooterAction(int icon, CharSequence label, boolean destructive, String hotkey) {
-        if (footer == null) {
-            MaterialButton row = destructive ? addDestructiveAction(icon, label) : addAction(icon, label);
-            if (hotkey != null) row.setText(label + "  " + hotkey);
-            return row;
-        }
-        footer.setVisibility(android.view.View.VISIBLE);
-        return ActionSheetRows.addFooterAction(getContext(), footer, icon, label, destructive, hotkey, spacing, capsShown, television);
-    }
-
-    /** Rows standing together on one flat tint, hairlines between them. */
     public LinearLayout addRowGroup() {
-        return ActionSheetRows.addRowGroup(content, getContext(), spacing);
+        return addRowGroup(content);
     }
 
-    /** The flat tint and hairlines of {@link #addRowGroup}, also for a group a layout holds. */
-    static void styleRowGroup(LinearLayout group) {
-        ActionSheetRows.styleRowGroup(group);
-    }
-
-    /** A status row in {@link #addRowGroup}: its name, a value at its end, a chevron. */
+    /** A row in {@link #addRowGroup()} that leads on: its name, a value at its end, a chevron. */
     public MenuRow addStatusRow(LinearLayout group, CharSequence label, CharSequence value) {
-        return addStatusRow(group, label, value, null);
-    }
-
-    /** The same with the controller button that opens it ({@code "Y"}) before its chevron, or null for none. */
-    public MenuRow addStatusRow(LinearLayout group, CharSequence label, CharSequence value, String hotkey) {
         MenuRow row = new MenuRow(getContext(), label, value);
-        row.setHotkey(hotkey, capsShown);
         group.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         return row;
+    }
+
+    /** One of several to choose from: a check stands on the chosen one. */
+    public MenuRow addChoice(CharSequence label, CharSequence value, boolean chosen) {
+        MenuRow row = addStatusRow(content, label, value);
+        row.setChoice(chosen);
+        claimFirstAction(row);
+        return row;
+    }
+
+    /** The sheet's one ruby action, across its foot: what the choices over it are for. */
+    public MaterialButton addPrimary(CharSequence label) {
+        MaterialButton button = ActionSheetRows.addPrimary(getContext(), content, label, spacing);
+        claimFirstAction(button);
+        return button;
     }
 
     /** A switch in {@link #addRowGroup}, as Settings has one. A click flips {@code isChecked()} before its listener runs. */
@@ -473,11 +349,6 @@ public final class ActionSheet extends BottomSheetDialog {
      */
     public TextView addSliderRow(LinearLayout group, CharSequence label, CharSequence value, StepSlider slider) {
         return ActionSheetRows.addSliderRow(getContext(), group, label, value, slider, spacing);
-    }
-
-    /** Keys other than Back, Escape and B: {@code handler} gets each key's code once, as it goes down, and takes it by answering true. */
-    public void setKeyHandler(java.util.function.IntPredicate handler) {
-        keyHandler = handler;
     }
 
     /** An action that opens another page of this sheet, marked with a chevron at its end. */
@@ -556,14 +427,14 @@ public final class ActionSheet extends BottomSheetDialog {
 
     /** A heading; returned so a sheet can hide it with what it heads. */
     public TextView addSection(int title) {
-        TextView heading = ActionSheetRows.sectionHeading(getContext(), getContext().getText(title), spacing, compact);
+        TextView heading = ActionSheetRows.sectionHeading(getContext(), getContext().getText(title), spacing, panel);
         content.addView(heading);
         return heading;
     }
 
     /** A heading from the host's words, such as a session's game. */
     public void addSection(CharSequence title) {
-        content.addView(ActionSheetRows.sectionHeading(getContext(), title, spacing, compact));
+        content.addView(ActionSheetRows.sectionHeading(getContext(), title, spacing, panel));
     }
 
     public int spacing() {
@@ -579,7 +450,7 @@ public final class ActionSheet extends BottomSheetDialog {
     }
 
     public TextView addSection(android.view.ViewGroup parent, int title) {
-        TextView heading = ActionSheetRows.sectionHeading(getContext(), getContext().getText(title), spacing, compact);
+        TextView heading = ActionSheetRows.sectionHeading(getContext(), getContext().getText(title), spacing, panel);
         parent.addView(heading);
         return heading;
     }
@@ -675,8 +546,7 @@ public final class ActionSheet extends BottomSheetDialog {
     @Override
     protected void onStart() {
         super.onStart();
-        // The stream menu's panel keeps the picture sharp around it; everything on a page blurs the page where it may.
-        if (!(panel && anchor == null)) blurPage();
+        blurPage();
         if (panel) {
             startPanel();
             return;
@@ -740,11 +610,7 @@ public final class ActionSheet extends BottomSheetDialog {
         behavior.setSkipCollapsed(true);
         behavior.setMaxWidth(Integer.MAX_VALUE);
         behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
-        // The stream stays as it is around the panel: no dim over the whole picture. A page under a panel dims as under a sheet.
-        if (getWindow() != null) {
-            if (anchor == null) getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            else getWindow().setDimAmount(GlassPanelDrawable.backdropDim(getContext()));
-        }
+        if (getWindow() != null) getWindow().setDimAmount(GlassPanelDrawable.backdropDim(getContext()));
         android.view.View sheet = findViewById(com.google.android.material.R.id.design_bottom_sheet);
         if (sheet != null) {
             sheet.getLayoutParams().height = android.view.ViewGroup.LayoutParams.MATCH_PARENT;
@@ -763,45 +629,9 @@ public final class ActionSheet extends BottomSheetDialog {
         this.onClosed = onClosed;
     }
 
-    private boolean trackingBlurPreDraw;
-    private final android.view.ViewTreeObserver.OnPreDrawListener blurPreDrawListener = () -> {
-        placeBlur();
-        return true;
-    };
-
-    private void attachBlurPreDraw() {
-        if (trackingBlurPreDraw) return;
-        android.view.ViewTreeObserver vto = body.getViewTreeObserver();
-        if (vto.isAlive()) {
-            vto.addOnPreDrawListener(blurPreDrawListener);
-            trackingBlurPreDraw = true;
-        }
-    }
-
-    private void detachBlurPreDraw() {
-        if (!trackingBlurPreDraw) return;
-        trackingBlurPreDraw = false;
-        android.view.ViewTreeObserver vto = body.getViewTreeObserver();
-        if (vto.isAlive()) vto.removeOnPreDrawListener(blurPreDrawListener);
-    }
-
-    /** Removes the blur under the panel, if this sheet opened one, and returns the glass to its opaque surface. */
-    private void closeBlur() {
-        body.removeOnLayoutChangeListener(blurLayoutListener);
-        detachBlurPreDraw();
-        if (blur == null) return;
-        // Opaque surface first, then remove blur window: never flash transparent glass over a sharp stream (#61).
-        if (menuGlass != null) menuGlass.setOverBlur(false);
-        MenuBlurWindow open = blur;
-        blur = null;
-        open.close();
-    }
-
     @Override
     protected void onStop() {
         super.onStop();
-        // Removed, not hidden: a stream with the menu closed carries nothing of it.
-        closeBlur();
         if (onClosed != null) onClosed.run();
     }
 

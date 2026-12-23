@@ -12,6 +12,7 @@ import android.os.Looper;
 import android.preference.Preference;
 import android.preference.PreferenceFragment;
 import android.preference.PreferenceManager;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -127,7 +128,7 @@ public class DemoModeTest {
         try {
             MaterialToolbar toolbar = page.get().findViewById(R.id.host_profile_toolbar);
             assertEquals("Living-room PC", toolbar.getTitle().toString());
-            assertEquals("Rubylight 6.4.5", toolbar.getSubtitle().toString());
+            assertEquals("Rubylight " + DemoFixtures.HOST_VERSION, toolbar.getSubtitle().toString());
             PreferenceFragment fragment = (PreferenceFragment) page.get().getFragmentManager()
                     .findFragmentById(R.id.host_profile_settings);
             List<String> groups = new ArrayList<>();
@@ -341,11 +342,9 @@ public class DemoModeTest {
             LinearLayout content = controller.get().findViewById(R.id.gpu_driver_content);
             assertEquals(controller.get().getString(R.string.gpu_driver_explanation),
                     ((TextView) content.getChildAt(0)).getText().toString());
-            MaterialButton importButton = null;
-            for (int i = 0; i < content.getChildCount(); i++) {
-                if (content.getChildAt(i) instanceof MaterialButton && ((MaterialButton) content.getChildAt(i)).getText().toString()
-                        .equals(controller.get().getString(R.string.gpu_driver_import))) importButton = (MaterialButton) content.getChildAt(i);
-            }
+            ArrayList<View> found = new ArrayList<>();
+            content.findViewsWithText(found, controller.get().getString(R.string.gpu_driver_import), View.FIND_VIEWS_WITH_TEXT);
+            MaterialButton importButton = found.isEmpty() ? null : (MaterialButton) found.get(0);
             assertNotNull(importButton);
             assertTrue(importButton.isEnabled());
             importButton.performClick();

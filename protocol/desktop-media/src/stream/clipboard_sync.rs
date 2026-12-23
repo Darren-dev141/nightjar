@@ -1080,16 +1080,12 @@ fn check_image_dimensions(width: u32, height: u32) -> Result<(), String> {
     Ok(())
 }
 
-fn bmp_u32_at(bmp: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bmp.get(at..at + 4)?.try_into().ok()?))
-}
-
 fn validate_bmp_header_dimensions(bmp: &[u8]) -> Result<(), String> {
-    const FILE_HEADER: usize = 14;
+    use crate::clipboard::bmp::{FILE_HEADER, u32_at};
     if !bmp.starts_with(b"BM") {
         return Ok(());
     }
-    let Some(header) = bmp_u32_at(bmp, FILE_HEADER) else {
+    let Some(header) = u32_at(bmp, FILE_HEADER) else {
         return Ok(());
     };
     if header == 12 {
@@ -1104,10 +1100,10 @@ fn validate_bmp_header_dimensions(bmp: &[u8]) -> Result<(), String> {
         return check_image_dimensions(width, height);
     }
     if header >= 40 {
-        let Some(w_raw) = bmp_u32_at(bmp, FILE_HEADER + 4) else {
+        let Some(w_raw) = u32_at(bmp, FILE_HEADER + 4) else {
             return Ok(());
         };
-        let Some(h_raw) = bmp_u32_at(bmp, FILE_HEADER + 8) else {
+        let Some(h_raw) = u32_at(bmp, FILE_HEADER + 8) else {
             return Ok(());
         };
         let width_signed = w_raw as i32;
@@ -1121,82 +1117,13 @@ fn validate_bmp_header_dimensions(bmp: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Adjusts Windows SDL `BI_BITFIELDS` pixel offset when V4/V5 masks are already inline.
-fn normalized_bmp_bytes(bmp: &[u8]) -> std::borrow::Cow<'_, [u8]> {
-    const FILE_HEADER: usize = 14;
-    const BI_BITFIELDS: u32 = 3;
-    const V4_HEADER: usize = 108;
-    let (Some(offset), Some(header), Some(compression)) = (
-        bmp_u32_at(bmp, 10),
-        bmp_u32_at(bmp, FILE_HEADER),
-        bmp_u32_at(bmp, FILE_HEADER + 16),
-    ) else {
-        return bmp.into();
-    };
-    let header_end = FILE_HEADER + header as usize;
-    if compression != BI_BITFIELDS
-        || (header as usize) < V4_HEADER
-        || offset as usize != header_end + 12
-    {
-        return bmp.into();
-    }
-    let Some(masks) = bmp.get(FILE_HEADER + 40..FILE_HEADER + 52) else {
-        return bmp.into();
-    };
-    if bmp.get(header_end..header_end + 12) == Some(masks) {
-        return bmp.into();
-    }
-    let mut moved = bmp.to_vec();
-    moved[10..14].copy_from_slice(&(header_end as u32).to_le_bytes());
-    moved.into()
-}
-
-/// Preserves alpha from the fourth byte of a 32-bit `BI_RGB` DIB when any pixel sets it.
-fn apply_bmp_reserved_alpha(bmp: &[u8], image: &mut image::RgbaImage) {
-    const FILE_HEADER: usize = 14;
-    const BI_RGB: u32 = 0;
-    let (Some(offset), Some(height)) = (bmp_u32_at(bmp, 10), bmp_u32_at(bmp, FILE_HEADER + 8))
-    else {
-        return;
-    };
-    let bits = bmp.get(FILE_HEADER + 14..FILE_HEADER + 16);
-    if bits != Some(&32u16.to_le_bytes()[..]) || bmp_u32_at(bmp, FILE_HEADER + 16) != Some(BI_RGB) {
-        return;
-    }
-    let (width, rows) = image.dimensions();
-    let stride = width as usize * 4;
-    let Some(pixels) = bmp
-        .get(offset as usize..)
-        .and_then(|p| p.get(..stride * rows as usize))
-    else {
-        return;
-    };
-    if stride == 0 || pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
-        return;
-    }
-    let top_down = (height as i32) < 0;
-    for (n, row) in pixels.chunks_exact(stride).enumerate() {
-        let y = if top_down { n } else { rows as usize - 1 - n };
-        for (x, p) in row.as_chunks::<4>().0.iter().enumerate() {
-            image.get_pixel_mut(x as u32, y as u32)[3] = p[3];
-        }
-    }
-}
-
 /// Decodes a local clipboard BMP directly into validated RGBA8 pixels without any PNG
 /// intermediate or double decode.
 fn decode_local_bmp_rgba(bmp: &[u8]) -> Result<image::RgbaImage, String> {
     validate_bmp_header_dimensions(bmp)?;
-    let normalized = normalized_bmp_bytes(bmp);
-    let mut image = image::load_from_memory_with_format(&normalized, image::ImageFormat::Bmp)
-        .map_err(|e| e.to_string())?
-        .to_rgba8();
+    let image = crate::clipboard::decode_bmp(bmp)?;
     let (width, height) = image.dimensions();
     check_image_dimensions(width, height)?;
-    apply_bmp_reserved_alpha(&normalized, &mut image);
-    if image.pixels().all(|p| p[3] == 0) {
-        image.pixels_mut().for_each(|p| p[3] = 255);
-    }
     Ok(image)
 }
 
@@ -1206,10 +1133,7 @@ fn rgba_pixel_hash(image: &image::RgbaImage) -> u64 {
 }
 
 fn encode_rgba_png(image: &image::RgbaImage) -> Result<Vec<u8>, String> {
-    let mut png = Vec::new();
-    image
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .map_err(|e| e.to_string())?;
+    let png = crate::clipboard::encode_png(image)?;
     if png.len() > MAX_CLIPBOARD_IMAGE_BYTES {
         return Err(format!(
             "encoded PNG is {} bytes, over {MAX_CLIPBOARD_IMAGE_BYTES}",

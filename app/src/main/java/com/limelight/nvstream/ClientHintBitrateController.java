@@ -7,10 +7,7 @@ import com.limelight.nvstream.jni.HandleReaper;
 import com.limelight.nvstream.jni.NightjarPolicyJni;
 
 public final class ClientHintBitrateController implements AutoCloseable {
-    public static final long COOLDOWN_MS = 2000;
     public static final long START_DELAY_MS = 3000;
-    public static final int STABLE_SAMPLES = 5;
-    public static final float QUEUE_HOLD_MS = 20;
 
     private final long handle;
     private final HandleReaper.Token reaper;
@@ -39,6 +36,7 @@ public final class ClientHintBitrateController implements AutoCloseable {
     public void overridden(int kbps, long nowMs) { NightjarPolicyJni.clientHintOverridden(handle, kbps, nowMs); }
 
     public int currentKbps() { return NightjarPolicyJni.clientHintState(handle)[0]; }
+    /** Called by name from the shared policy traces (PolicyTraceTest). */
     public int minKbps() { return NightjarPolicyJni.clientHintState(handle)[1]; }
     public int maxKbps() { return NightjarPolicyJni.clientHintState(handle)[2]; }
     public boolean pending() { return NightjarPolicyJni.clientHintState(handle)[3] != 0; }

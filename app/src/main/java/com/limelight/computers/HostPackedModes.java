@@ -10,8 +10,6 @@ import com.limelight.nvstream.jni.NightjarHostsJni;
  */
 public final class HostPackedModes {
     static final String PREFERENCES = "HostPacked444Modes";
-    // The modes this client knows; bits a newer host adds are not its business.
-    static final int ALL_MODES = 0xF;
 
     private HostPackedModes() {
     }

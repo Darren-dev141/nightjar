@@ -82,39 +82,33 @@ pub(super) fn count_chips(
     nightjar_policy::console::filters::recount_filters(chips, matching, hidden_count);
 }
 
-/// Above a cover of `width`, what its rise under the focus and its ring take, and a gap.
-pub(in crate::ui) fn ring_clearance(width: f32) -> f32 {
-    const RING: f32 = t::HC_FOCUS_RING_WIDTH + 3.0;
-    cover_height(width) * (t::FOCUS_SCALE_COVER - 1.0) + RING + space::S
-}
-
-/// The places of `rows` lines of covers while the games are on their way, `captioned` as the covers
-/// that will land there are, `widest` at most as theirs are, under one chip of `words` with a
-/// spinner. A screen reader hears the words.
+/// The places of `rows` lines of covers while the games are on their way, `captioned` and at least
+/// `least` wide as the covers that will land there are, under one chip of `words` with a spinner. A
+/// screen reader hears the words.
 pub(in crate::ui) fn loading_covers(
     ui: &mut Ui,
     words: &str,
     rows: usize,
     captioned: bool,
-    widest: f32,
+    least: f32,
 ) {
-    let (columns, width) = grid_up_to(ui.available_width(), widest);
+    let grid = CoverGrid::on(ui, least);
     let top = ui.cursor().min;
-    let row_h = cover_height(width) + if captioned { POSTER_CAPTION } else { 0.0 };
+    let row_h = cover_height(grid.width) + caption_height(u8::from(captioned));
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = GRID_ROW_GAP;
+        ui.spacing_mut().item_spacing.y = grid.row_gap;
         for _ in 0..rows {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = POSTER_GAP;
-                for _ in 0..columns {
-                    cover_placeholder(ui, width, captioned);
+                ui.spacing_mut().item_spacing.x = grid.gap;
+                for _ in 0..grid.columns {
+                    cover_placeholder(ui, grid.width, captioned);
                 }
             });
         }
     });
     let room = Rect::from_min_size(
         top,
-        vec2(ui.available_width(), rows as f32 * (row_h + GRID_ROW_GAP)),
+        vec2(ui.available_width(), rows as f32 * (row_h + grid.row_gap)),
     );
     loading_chip(ui, room, words);
 }
@@ -132,7 +126,7 @@ fn loading_chip(ui: &mut Ui, room: Rect, words: &str) {
         vec2(14.0 + 2.0 * R + 10.0 + words.size().x + 18.0, H),
     );
     let mut out = Vec::new();
-    glass::control(&mut out, ui.ctx(), rect, H / 2.0);
+    glass::control(&mut out, ui.ctx(), rect, design_tokens::RADIUS_CONTROL);
     ui.painter().extend(out);
     let spinning = Rect::from_min_size(
         pos2(rect.left() + 14.0, rect.center().y - R),
@@ -151,64 +145,6 @@ fn loading_chip(ui: &mut Ui, room: Rect, words: &str) {
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
 }
 
-/// A Play that waits for its PC's app list, and the page it was pressed on.
-#[derive(Clone, Debug, PartialEq)]
-pub(in crate::ui) struct PendingPlay {
-    pub host: u64,
-    pub host_uid: String,
-    pub app: u32,
-    pub install_id: String,
-    pub screen: Screen,
-    /// Set while the PC is woken first ([`Launcher::wake_and_play`]).
-    pub wake: Option<PlayWake>,
-}
-
-/// How far a Play that wakes its PC first has come.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(in crate::ui) enum PlayWake {
-    /// Asked for at this time. Not every app shows the wake it runs ([`View::waking`]).
-    Asked(f64),
-    Waking,
-    /// The wake failed and a dialog says so: only its Retry goes on to the game.
-    Failed,
-    /// The PC answered at this time; its app list may still be on its way.
-    Awake(f64),
-}
-
-/// What a Play that wakes its PC does this frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(in crate::ui) enum WakeStep {
-    Wait(PlayWake),
-    /// The wake was cancelled, or it failed and has said so.
-    LetGo,
-    TooLate,
-    Ready,
-}
-
-impl PlayWake {
-    /// As long as a wake waits for its PC.
-    const WAKE_S: f64 = nightjar_policy::wol::WakeWait::TIMEOUT.as_secs() as f64;
-    /// How long the app list may take once the PC has answered.
-    const LIST_S: f64 = 45.0;
-
-    /// `waking`: the wake is on screen. `online`: the PC answers. `listed`: its app list was read,
-    /// or could not be.
-    pub fn step(self, waking: bool, online: bool, listed: bool, now: f64) -> WakeStep {
-        match self {
-            Self::Failed => WakeStep::LetGo,
-            _ if waking => WakeStep::Wait(Self::Waking),
-            // From the next frame on: what is known of the list now can be from before the wake.
-            Self::Asked(_) | Self::Waking if online => WakeStep::Wait(Self::Awake(now)),
-            Self::Asked(at) if now - at < Self::WAKE_S => WakeStep::Wait(self),
-            Self::Asked(_) | Self::Waking => WakeStep::LetGo,
-            Self::Awake(at) if now <= at => WakeStep::Wait(self),
-            Self::Awake(_) if online && listed => WakeStep::Ready,
-            Self::Awake(at) if now - at < Self::LIST_S => WakeStep::Wait(self),
-            Self::Awake(_) => WakeStep::TooLate,
-        }
-    }
-}
-
 /// A fixed button can change targets when a poll arrives in the same frame as Enter
 /// or between pointer down and release. Keep focus, but accept only the action shown.
 pub(in crate::ui) fn clicked_for(response: &Response, target: impl std::hash::Hash) -> bool {
@@ -223,58 +159,6 @@ pub(in crate::ui) fn clicked_for(response: &Response, target: impl std::hash::Ha
         same
     });
     response.clicked() && unchanged
-}
-
-/// Home and both detail layouts keep one focus stop for Wake, Play and Resume.
-pub(in crate::ui) fn game_action_clicked(
-    response: &Response,
-    host: &Host,
-    game: &rubylight_native_api::library::Game,
-    label: &str,
-    working: bool,
-) -> bool {
-    let target = (
-        host.id,
-        &host.record.unique_id,
-        game.app_id,
-        &game.install_id,
-        &game.title,
-    );
-    clicked_for(response, (target, label, working)) && !working
-}
-
-/// What a game can do on its PC now ([`Launcher::play_state`]).
-pub(in crate::ui) struct PlayState {
-    pub detail: console::Detail,
-    /// Its entry in the PC's app list, which is what starts a stream.
-    pub classic: Option<nightjar_policy::http::App>,
-    pub resumes: bool,
-    /// The other game that playing this one would close.
-    pub other_running: Option<String>,
-    pub can_play: bool,
-}
-
-impl PlayState {
-    /// Whether Play is on: the PC can start it, and its app list has the entry or may yet.
-    pub(in crate::ui) fn could_play(&self, host: &Host) -> bool {
-        self.detail.can_start
-            && (self.classic.is_some() || matches!(host.apps, Apps::NotLoaded | Apps::Loading))
-    }
-
-    /// Why the PC's app list stops a game that could start, once the list has had its say.
-    pub(in crate::ui) fn list_problem(&self, host: &Host) -> Option<String> {
-        if host.reach == Reach::Online && host.paired() && !availability::has_list_access(host) {
-            return Some(tr("Library access required").to_owned());
-        }
-        if !self.detail.can_start || self.classic.is_some() {
-            return None;
-        }
-        match &host.apps {
-            Apps::Failed(e) => Some(trf("The app list could not be loaded. {}", &[&tr(e)])),
-            Apps::Loaded(_) => Some(tr("The PC’s app list has no entry for this game.").to_owned()),
-            Apps::NotLoaded | Apps::Loading => None,
-        }
-    }
 }
 
 /// A game's cover as it should show now: what is known of it, and for a PC that is up and has yet to

@@ -43,6 +43,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
     private short[] stereo;
 
     private volatile long nativeAudio;
+    private volatile SpatialSound spatialSound;
     // Guards the native output's lifetime against abortNativeAudio, which stop() and cleanup() call
     // without the renderer monitor while a write that holds it waits on a stalled output. Never held
     // across a write.
@@ -92,7 +93,8 @@ public class AndroidAudioRenderer implements AudioRenderer {
     static final int REOPEN_MAX_ATTEMPTS = 3;
     static final long REOPEN_RETRY_DELAY_MS = 100;
 
-    private static native long nativeOpenAudio(int sampleRate, int channels, int channelMask, long concealer, int preferredDeviceId);
+    private static native long nativeOpenAudio(int sampleRate, int channels, int channelMask, long concealer, int preferredDeviceId,
+                                               boolean placed);
     /**
      * nativeWriteAudio's answers: the buffer is in the ring; the AAudio callback took nothing for
      * 100 ms while the stream still runs (a short stall: the rest of the buffer is dropped, the
@@ -164,6 +166,29 @@ public class AndroidAudioRenderer implements AudioRenderer {
         }
     }
 
+    /** Who places this stream's sound around the player, known before {@link #setup}; null with Spatial sound off. */
+    public void setSpatialSound(SpatialSound spatialSound) {
+        this.spatialSound = spatialSound;
+    }
+
+    /** This device or the PC places the sound around the player. */
+    public boolean isSoundPlaced() {
+        SpatialSound spatial = spatialSound;
+        return spatial != null && spatial.by() != SpatialSound.BY_NOBODY;
+    }
+
+    /** Stereo made for headphones: Android must not place it again. */
+    private boolean isPlacedByPc() {
+        SpatialSound spatial = spatialSound;
+        return channels == 2 && spatial != null && spatial.by() == SpatialSound.BY_PC;
+    }
+
+    /** Surround this device places around the player, through a normal track. */
+    boolean isPlacedHere() {
+        SpatialSound spatial = spatialSound;
+        return channels > 2 && spatial != null && spatial.by() == SpatialSound.BY_DEVICE;
+    }
+
     boolean isPassthroughPcm() {
         long[] stats = new long[MoonBridge.AUDIO_STATS_FIELDS];
         return MoonBridge.getAudioStreamStats(stats)
@@ -171,7 +196,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
     }
 
     AudioTrack createAudioTrack(int channelConfig, int sampleRate, int bufferSize, boolean lowLatency) {
-        return AudioOutputSupport.createPcmTrack(channelConfig, sampleRate, bufferSize, lowLatency, passthroughPcm);
+        return AudioOutputSupport.createPcmTrack(channelConfig, sampleRate, bufferSize, lowLatency, passthroughPcm, isPlacedByPc());
     }
 
     @Override
@@ -204,8 +229,18 @@ public class AndroidAudioRenderer implements AudioRenderer {
         return audioTrack.build();
     }
 
+    /** AAudio's stream, 0 when it doesn't open. Package-visible so the choice of the output is testable without one. */
+    long openNativeStream(int preferredId) {
+        return nativeOpenAudio(sampleRate, channels, channelConfig >>> 2, MoonBridge.audioConcealer(), preferredId, isPlacedByPc());
+    }
+
     // AAudio at the stream's rate where useAAudio allows it, with fresh buffer policies; false leaves none open.
     private boolean openAAudio() {
+        // Android's rendering takes only a normal track: a low-latency stream goes past it.
+        if (isPlacedHere()) {
+            LimeLog.info("Audio output: AudioTrack, for Android's spatial sound");
+            return false;
+        }
         String socManufacturer = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? Build.SOC_MANUFACTURER : null;
         if (!AudioBufferPolicy.useAAudio(
                 Build.VERSION.SDK_INT, channels, enableAudioFx, sampleRate, nativeRate,
@@ -219,7 +254,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
             LimeLog.info("Audio output: preference (" + audioOutputDevice + ") requesting device id " +
                     preferredId + " (" + preferred.getProductName() + ", type " + preferred.getType() + ")");
         }
-        long opened = nativeOpenAudio(sampleRate, channels, channelConfig >>> 2, MoonBridge.audioConcealer(), preferredId);
+        long opened = openNativeStream(preferredId);
         float initialGain;
         synchronized (nativeLock) {
             nativeAudio = opened;

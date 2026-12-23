@@ -16,7 +16,6 @@ import android.preference.PreferenceManager;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostHttpResponseException;
-import com.limelight.nvstream.http.LimelightCryptoProvider;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.jni.MoonBridge;
@@ -95,7 +94,7 @@ public class NvConnectionPacketSizeTest {
         start.accept(config);
         NvConnection connection = new NvConnection(RuntimeEnvironment.getApplication(),
                 new ComputerDetails.AddressTuple(hostAddress, 47989), 47984, "device",
-                config.build(), crypto(), null);
+                config.build(), ConnectionStartup.crypto(), null);
         NvConnectionListener listener = (NvConnectionListener) Proxy.newProxyInstance(
                 NvConnectionListener.class.getClassLoader(), new Class<?>[] {NvConnectionListener.class},
                 (proxy, method, args) -> null);
@@ -287,7 +286,7 @@ public class NvConnectionPacketSizeTest {
         // A start that never got as far as negotiating hands on what it was given.
         NvConnection unstarted = new NvConnection(RuntimeEnvironment.getApplication(),
                 new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984, "device",
-                new StreamConfiguration.Builder().setResumePacketSize(8192, 42).build(), crypto(), null);
+                new StreamConfiguration.Builder().setResumePacketSize(8192, 42).build(), ConnectionStartup.crypto(), null);
         assertEquals(8192, unstarted.resumePacketSize());
         assertEquals(42, unstarted.resumePacketNetwork());
     }
@@ -430,24 +429,6 @@ public class NvConnectionPacketSizeTest {
     }
 
     private static VideoDecoderRenderer renderer() {
-        return new VideoDecoderRenderer() {
-            @Override public int setup(int format, int width, int height, int rate) { return -1; }
-            @Override public void start() {}
-            @Override public void stop() {}
-            @Override public void cleanup() {}
-            @Override public int getCapabilities() { return 0; }
-            @Override public void setHdrMode(boolean enabled, byte[] metadata) {}
-            @Override public int submitDecodeUnit(byte[] data, int length, int type, int frame, int frameType,
-                    char latency, long received, long queued, long receivedNs, long presentationUs) { return 0; }
-        };
-    }
-
-    private static LimelightCryptoProvider crypto() {
-        return new LimelightCryptoProvider() {
-            @Override public java.security.cert.X509Certificate getClientCertificate() { return null; }
-            @Override public java.security.PrivateKey getClientPrivateKey() { return null; }
-            @Override public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
-            @Override public String encodeBase64String(byte[] data) { return ""; }
-        };
+        return ConnectionStartup.refusingRenderer();
     }
 }

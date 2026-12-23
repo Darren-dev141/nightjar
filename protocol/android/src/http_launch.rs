@@ -118,6 +118,7 @@ fn parse_launch_request(v: &Value) -> Result<LaunchRequest, Error> {
         launch_curtain: v["launch_curtain"].as_bool().unwrap_or(false),
         party_audio: v["party_audio"].as_bool().unwrap_or(false),
         motion_cover: v["motion_cover"].as_bool().unwrap_or(false),
+        headphone_surround: v["headphone_surround"].as_bool(),
         other_screen,
         display_luminance,
         hdr_calibration,
@@ -298,6 +299,17 @@ mod tests {
         assert!(!parse_launch_request(&older).unwrap().motion_cover);
         let cover = json!({"ri_key_hex": key, "motion_cover": true});
         assert!(parse_launch_request(&cover).unwrap().motion_cover);
+        assert_eq!(
+            parse_launch_request(&older).unwrap().headphone_surround,
+            None
+        );
+        for on in [true, false] {
+            let surround = json!({"ri_key_hex": key, "headphone_surround": on});
+            assert_eq!(
+                parse_launch_request(&surround).unwrap().headphone_surround,
+                Some(on)
+            );
+        }
         assert_eq!(parse_launch_request(&older).unwrap().other_screen, None);
         for (size, read) in [
             ("2448x1848", Some((2448, 1848))),

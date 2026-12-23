@@ -190,8 +190,7 @@ public class HomeEmptyStateTest {
         View button = home.findViewById(R.id.console_empty_hosts);
         assertTrue("laid out", button.getWidth() > 0);
         android.content.res.Resources res = home.getResources();
-        float reach = res.getDimension(R.dimen.glass_ring_gap) + res.getDimension(R.dimen.glass_ring_width)
-                + res.getDimension(R.dimen.glass_halo_blur);
+        float reach = res.getDimension(R.dimen.glass_ring_gap) + res.getDimension(R.dimen.glass_ring_width);
         android.graphics.RectF drawn = new android.graphics.RectF(-reach, -reach, button.getWidth() + reach, button.getHeight() + reach);
         // Focused, the button grows about its centre, and the ring and halo with it.
         float grown = androidx.core.content.res.ResourcesCompat.getFloat(res, R.dimen.nj_focus_scale_control);
@@ -234,12 +233,15 @@ public class HomeEmptyStateTest {
         settle(home);
         assertFalse("the saved PC may still answer", shows(home, R.id.console_empty));
         assertTrue("Home says it is still loading", shows(home, R.id.console_loading));
-        // Its first answer: paired and awake. Its card comes, and "No PCs yet" never showed.
+        // Its first answer: paired and awake. Its games come, and "No PCs yet" never showed.
         HostFeed feed = ReflectionHelpers.getField(home, "feed");
         feed.update(nativeHost("tower", "Tower", true));
         settle(home);
         assertFalse(shows(home, R.id.console_empty));
-        assertTrue(hasHostCard(home, "tower"));
+        assertFalse("Home has its games", ReflectionHelpers.<HomeModel>getField(home, "model").library.isEmpty());
+        // Beside games the PC stands in the frame's picker, not on a card.
+        assertFalse(hasHostCard(home, "tower"));
+        assertTrue(shows(home, R.id.home_pc));
         assertFalse(feed.waiting());
     }
 
@@ -292,16 +294,22 @@ public class HomeEmptyStateTest {
     /** nightjar#7: saved paired PCs render cached greyed apps immediately on startup while reachability checks run. */
     @Test
     public void aSavedPcWithCachedGamesRendersGreyedAppsImmediatelyBeforeFirstAnswer() throws Exception {
-        cachedGamesBeforeFirstAnswer(true);
+        cachedGamesBeforeFirstAnswer();
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    public void aTvWithCachedGamesShowsThePcInItsPickerDuringTheFirstCheck() throws Exception {
+        cachedGamesBeforeFirstAnswer();
     }
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-port-xxhdpi")
     public void aPhoneWithCachedGamesShowsTheSinglePcInItsFooterDuringTheFirstCheck() throws Exception {
-        cachedGamesBeforeFirstAnswer(false);
+        cachedGamesBeforeFirstAnswer();
     }
 
-    private void cachedGamesBeforeFirstAnswer(boolean expectPcCard) throws Exception {
+    private void cachedGamesBeforeFirstAnswer() throws Exception {
         rig.transport.reply("tower", "library", com.limelight.nativeapi.NativeApiFixtures.ok(
                 com.limelight.nativeapi.NativeApiFixtures.library("r1",
                         com.limelight.nativeapi.NativeApiFixtures.game("steam:11", 11, "Portal", "steam:11", false))));
@@ -318,9 +326,8 @@ public class HomeEmptyStateTest {
         HostFeed feed = ReflectionHelpers.getField(home, "feed");
         assertTrue("background reachability check is still running", feed.waiting());
         assertFalse("not hidden behind an empty screen", shows(home, R.id.console_empty));
-        assertEquals("the TV keeps its PC card and the phone has a permanent footer", expectPcCard,
-                hasHostCard(home, "tower"));
-        if (!expectPcCard) assertTrue("the saved PC is available in the footer", shows(home, R.id.home_pc));
+        assertFalse("beside games a PC has no card", hasHostCard(home, "tower"));
+        assertTrue("the saved PC is in the frame's picker", shows(home, R.id.home_pc));
         HomeModel model = ReflectionHelpers.getField(home, "model");
         assertFalse("cached games are populated immediately", model.library.isEmpty());
         assertEquals("Portal", model.library.get(0).title);
@@ -575,20 +582,5 @@ public class HomeEmptyStateTest {
         assertTrue("console_empty must show when settled and model is empty even with !noHosts (R-1)", shows(home, R.id.console_empty));
         View openPcs = home.findViewById(R.id.console_empty_hosts);
         assertTrue("Open PCs action is visible and focusable", openPcs.getVisibility() == View.VISIBLE && openPcs.isFocusable());
-    }
-
-    @Test
-    public void footFadeReachesFullCanvasOpacityByFloatingPillTop() {
-        int canvas = 0xFF090A0D;
-        int[] colors = HomeChrome.footColors(canvas);
-        assertEquals(HomeChrome.FOOT_STOPS.length, colors.length);
-        // At or before 50% of the 148dp+ fade height (above the 74dp floating pill top), alpha must be 255.
-        int idx = -1;
-        for (int i = 0; i < HomeChrome.FOOT_STOPS.length; i++) {
-            if (HomeChrome.FOOT_STOPS[i] <= 0.50f) idx = i;
-        }
-        assertTrue("a fade stop exists at or before 0.50f", idx >= 0);
-        assertEquals("foot fade reaches full opacity before the floating pill top (R-2/R-3)",
-                255, android.graphics.Color.alpha(colors[idx]));
     }
 }

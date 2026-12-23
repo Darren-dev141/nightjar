@@ -10,9 +10,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.preference.PreferenceManager;
 import android.provider.Settings;
-import android.util.TypedValue;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
+
+import androidx.core.content.res.ResourcesCompat;
 
 import com.limelight.R;
 
@@ -65,6 +66,11 @@ public final class Motion {
     /** Even Full motion must not schedule custom transitions when the OS has stopped animators. */
     public static boolean canAnimate(Context context) {
         return !REDUCE.equals(setting(context)) && animatorsEnabled() && systemAnimatorScale(context) > 0f;
+    }
+
+    /** How far a press pushes a control in: 1 under Reduce motion. */
+    static float pressScale(Context context) {
+        return reduced(context) ? 1f : ResourcesCompat.getFloat(context.getResources(), R.dimen.nj_press_scale);
     }
 
     /** Only the incoming content moves. No snapshot of a retired PC or Work session is retained. */
@@ -189,30 +195,8 @@ public final class Motion {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled();
     }
 
-    /**
-     * The focus animator of a control: the theme's (high contrast makes the ring thicker, reduced motion drops
-     * the zoom), and the still one when the stream's theme, which has no overlays, is asked under Reduce motion.
-     */
-    public static StateListAnimator controlFocus(Context context) {
-        return AnimatorInflater.loadStateListAnimator(context, controlFocusId(context));
-    }
-
-    /**
-     * The focus animator of a full-width row, such as a menu's actions: the control's ring without its zoom, which
-     * pushed a row's edges past the rows above and below it. Reduced motion's still rings already have no zoom.
-     */
-    public static StateListAnimator rowFocus(Context context) {
-        int id = controlFocusId(context);
-        if (id == R.animator.tv_control_focus) id = R.animator.tv_row_focus;
-        else if (id == R.animator.tv_control_focus_hc) id = R.animator.tv_row_focus_hc;
-        return AnimatorInflater.loadStateListAnimator(context, id);
-    }
-
-    private static int controlFocusId(Context context) {
-        TypedValue value = new TypedValue();
-        int id = context.getTheme().resolveAttribute(R.attr.nightjarControlFocusAnimator, value, true) &&
-                value.resourceId != 0 ? value.resourceId : R.animator.tv_control_focus;
-        if (id == R.animator.tv_control_focus && reduced(context)) id = R.animator.tv_control_focus_static;
-        return id;
+    /** What a press moves on a control made in code. Focus moves nothing: its ring says it. */
+    public static StateListAnimator press(Context context) {
+        return AnimatorInflater.loadStateListAnimator(context, reduced(context) ? R.animator.press_still : R.animator.press);
     }
 }

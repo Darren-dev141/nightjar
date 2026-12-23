@@ -26,7 +26,7 @@ The [quick start](quick-start.md) walks you through adding a PC, pairing and sta
 | Find my way around Home, a game's page and the PC's options | [Home and the session menu](console.md) |
 | Stream isolated Windows apps in Work mode | [Games and Work](console.md#games-and-work) |
 | Sync per-game profiles, settings and cover art across devices (Host Hub Sync) | [Features](features.md#library) · [Host feature support](PARITY-MATRIX.md) |
-| Use the 4-tab Control Center during a stream, or leave a game | [The Control Center](controls.md#the-control-center) · [Leaving a game](controls.md#leaving-a-game) |
+| Use the Control Center during a stream, or leave a game | [The Control Center](controls.md#the-control-center) · [Leaving a game](controls.md#leaving-a-game) |
 | Wake or put the PC to sleep, or install a host update with one tap | [Wake a sleeping PC](pairing.md#wake-a-sleeping-pc) · [The PC's power and host updates](console.md#the-pcs-power-and-host-updates) |
 | Pause the game on the PC, or save a clip of the last moments | [Quick Suspend](console.md#quick-suspend) · [Instant Replay](console.md#instant-replay) |
 | Keep the PC's desktop hidden while a game starts | [The launch curtain](console.md#the-launch-curtain) |
@@ -63,7 +63,7 @@ The [quick start](quick-start.md) walks you through adding a PC, pairing and sta
 | Choose a codec, HDR, a refresh rate or an upscaler | [Video and latency](video-and-latency.md) |
 | Load a custom Vulkan GPU driver on Snapdragon Adreno or ARM Mali / MediaTek | [Custom GPU drivers](video-and-latency.md#custom-gpu-drivers) |
 | Keep audio playing on the PC's speakers too for specific games | [Sound](video-and-latency.md#sound) · [Features](features.md#sound) |
-| Keep the picture clear of a camera cutout or curved edges | [Video size](video-and-latency.md#video-size) · [Picture position](video-and-latency.md#picture-position) |
+| Keep the picture clear of a camera cutout or curved edges | [Video scaling](video-and-latency.md#video-scaling) · [Picture position](video-and-latency.md#picture-position) |
 | Keep a VRR screen on the game's rhythm | [Real VRR](real-vrr.md) |
 | See camera turns on the next refresh with Frame Warp 2 (3D projection) | [Frame Warp](video-and-latency.md#frame-warp) |
 | Let Nightjar pick resolution, frame rate and bitrate | [Recovery and automatic quality](recovery-and-quality.md) |
@@ -87,6 +87,7 @@ The [quick start](quick-start.md) walks you through adding a PC, pairing and sta
 | Page | Contents |
 | --- | --- |
 | [Troubleshooting](TROUBLESHOOTING.md) | Symptoms, causes and fixes, and how to share a problem report |
+| [AI troubleshooting](https://github.com/RamazanKara/Rubylight/blob/main/docs/ai-troubleshooting.md) | Let your AI assistant read a stream's measurements and suggest a setting, on a computer |
 | [Stream health](stream-health.md) | Reading the Stream Doctor (**Why did my stream stutter?**): the cause, one-tap fixes with undo and upscaler advice |
 | [FAQ](faq.md) | Short answers to common questions |
 
@@ -128,7 +129,6 @@ Design notes, measurements and audits for contributors. They describe internals 
 | [Refresh rate switching](expected-refresh-switch.md), [HDR on Android displays](expected-hdr10.md) | How the Android app requests refresh rates and HDR, and reports refusals |
 | [HDR on the GPU renderer straight to the display](kms-gpu-hdr.md) | Linux without a desktop session: HDR on video planes, the GPU renderer's HDR through Mesa's `VK_KHR_display`, and the Mesa crash that keeps it off |
 | [Client roaming](protocol/client-roaming.md), [host cursor shapes](protocol/cursor-shape.md), [Frame Warp](protocol/frame-warp.md), [motion cover](protocol/motion-cover.md) | Protocol extensions proposed for Moonlight-compatible hosts |
-| [Android audit, October 2026](android-audit-2026-10.md) | Audit findings and their resolution |
 | [Rename history](RENAME.md) | The renames to Nightjar, and the identifiers that keep their old names |
 | [Demo mode](demo/README.md) | The offline demo fixtures used for screenshots and the promotional video |
 

@@ -124,6 +124,8 @@ final class NvHttpLaunch {
                 .put("party_audio", app != null && role == NvApp.Role.STREAM && app.getControl() != NvApp.Control.TERMINATE);
         j.put("hdr_static_only", sc.getHdrStaticOnly());
         // nightjar-core asks only a PC that offers it.
+        Boolean pcSurround = ctx.spatialSound == null ? null : ctx.spatialSound.headphoneSurround();
+        if (pcSurround != null) j.put("headphone_surround", pcSurround.booleanValue());
         j.put("motion_cover", role == NvApp.Role.STREAM && sc.getMotionCover());
         int[] other = sc.getOtherScreen();
         // Only beside the screen's own size: a launch at a reduced one has no pair to name.

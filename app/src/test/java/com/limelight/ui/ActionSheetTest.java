@@ -13,7 +13,7 @@ import static org.junit.Assert.*;
 @Config(sdk = 28, application = Application.class)
 public class ActionSheetTest {
     @Test @Config(qualifiers = "television")
-    public void focusedTvTogglesHaveRoomToGrow() {
+    public void focusedTvTogglesHaveRoomForTheirRing() {
         try (var controller = Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup().visible()) {
             ActionSheet sheet = new ActionSheet(controller.get(), "Menu");
             var row = sheet.addToggleRow();
@@ -25,7 +25,11 @@ public class ActionSheetTest {
             row.layout(0, 0, 600, row.getMeasuredHeight());
             first.requestFocus();
             first.jumpDrawablesToCurrentState();
-            assertTrue(second.getLeft() - first.getRight() > first.getWidth() * (first.getScaleX() - 1) / 2);
+            android.content.res.Resources res = first.getResources();
+            float ring = res.getDimension(R.dimen.glass_ring_gap) + res.getDimension(R.dimen.glass_ring_width);
+            assertTrue("the ring stands outside the toggle, clear of the next one", second.getLeft() - first.getRight() > ring);
+            assertTrue("and of the row's own edge", first.getLeft() >= ring && first.getTop() >= ring);
+            assertFalse(row.getClipChildren());
             sheet.dismiss();
         }
     }
@@ -89,7 +93,7 @@ public class ActionSheetTest {
 
     /**
      * TV run on a TCL C6K: the focused row of the PC menu grew 2.5 % and its left edge stood about 12 px out of line
-     * with the rows under it. A row takes the ring and keeps its size; a side-by-side toggle may still grow.
+     * with the rows under it. A row and a toggle take the ring and keep their size.
      */
     @Test @Config(qualifiers = "television")
     public void tvMenuRowsTakeTheRingWithoutZooming() {
@@ -110,7 +114,8 @@ public class ActionSheetTest {
             }
             toggle.requestFocus();
             toggle.jumpDrawablesToCurrentState();
-            assertEquals(1.025f, toggle.getScaleX(), 0.001f);
+            assertEquals(1f, toggle.getScaleX(), 0.001f);
+            assertTrue(glass(toggle).ringShown());
             sheet.dismiss();
         }
     }
@@ -150,7 +155,7 @@ public class ActionSheetTest {
             row.requestFocus();
             row.jumpDrawablesToCurrentState();
             assertTrue(glass(row).ringShown());
-            assertEquals(row.getResources().getDimension(R.dimen.dialog_button_ring), glass(row).ringWidth(), 0.001f);
+            assertEquals(row.getResources().getDimension(R.dimen.glass_ring_width), glass(row).ringWidth(), 0.001f);
             assertEquals(1f, row.getScaleX(), 0.001f);
             sheet.dismiss();
         }
@@ -363,8 +368,8 @@ public class ActionSheetTest {
         }
     }
 
-    /** Nightjar #81: a Y the sheet has no tile for must not come back as Space and press the focused action. */
-    @Test public void aPadsYRunsOnlyTheTileThatShowsIt() {
+    /** Nightjar #81: a Y the sheet has nothing for must not come back as Space and press the focused action. */
+    @Test public void aPadsYDoesNotPressTheFocusedAction() {
         try (var controller = Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup()) {
             ActionSheet sheet = new ActionSheet(controller.get(), "Stream");
             boolean[] activated = {false};
@@ -375,25 +380,6 @@ public class ActionSheetTest {
                 assertTrue(sheet.dispatchKeyEvent(new android.view.KeyEvent(action, y)));
             }
             assertTrue(sheet.isShowing());
-            assertFalse(activated[0]);
-
-            // A handler that has nothing on Y leaves it swallowed; one with a Y tile runs it once per press.
-            int[] ran = {0};
-            boolean[] hasTile = {false};
-            sheet.setKeyHandler(key -> {
-                if (key != y || !hasTile[0]) return false;
-                ran[0]++;
-                return true;
-            });
-            for (int action : new int[] {android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
-                assertTrue(sheet.dispatchKeyEvent(new android.view.KeyEvent(action, y)));
-            }
-            assertEquals(0, ran[0]);
-            hasTile[0] = true;
-            for (int action : new int[] {android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
-                assertTrue(sheet.dispatchKeyEvent(new android.view.KeyEvent(action, y)));
-            }
-            assertEquals(1, ran[0]);
             assertFalse(activated[0]);
             sheet.dismiss();
         }
@@ -443,12 +429,10 @@ public class ActionSheetTest {
     }
 
     private static ActionSheet panel(android.app.Activity activity) {
-        ActionSheet sheet = new ActionSheet(activity, "Open World", true);
+        // Its button is not on the screen, so the window places it.
+        ActionSheet sheet = ActionSheet.under(activity, "Open World", new View(activity));
         sheet.setSubtitle("1440p · 144 FPS");
-        TileGrid grid = sheet.addTileGrid();
-        for (int i = 0; i < 24; i++) grid.addTile(R.drawable.ic_settings, "Tile " + i, null, null, null);
-        sheet.addFooterAction(R.drawable.ic_settings, "Disconnect", false);
-        sheet.addFooterAction(R.drawable.ic_stop, "Quit game", true);
+        for (int i = 0; i < 24; i++) sheet.addAction(R.drawable.ic_settings, "Row " + i);
         sheet.show();
         return sheet;
     }
@@ -460,13 +444,6 @@ public class ActionSheetTest {
         decor.layout(0, 0, width, height);
         android.view.ViewGroup bottom = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
         return (ActionSheet.PanelFrame) bottom.getChildAt(0);
-    }
-
-    private static boolean inScroll(View view) {
-        for (android.view.ViewParent parent = view.getParent(); parent != null; parent = parent.getParent()) {
-            if (parent instanceof androidx.core.widget.NestedScrollView) return true;
-        }
-        return false;
     }
 
     private static void tap(View view, float x, float y) {
@@ -486,42 +463,19 @@ public class ActionSheetTest {
         assertEquals("upright, the window's width less its margins", 688, ActionSheet.PanelFrame.panelWidth(720, 1600, 16, 2f));
     }
 
-    /**
-     * The stream menu was a sheet across the whole screen. As a panel it sits at the end edge in landscape with the
-     * stream beside it, only its grid scrolls, the ways out stay in view under it, and a tap beside it closes it.
-     */
+    /** A panel whose button is gone sits at the end edge in landscape with the page beside it, and a tap beside it closes it. */
     @Test @Config(qualifiers = "w960dp-h540dp-land")
-    public void aPanelFloatsAtTheEndWithItsWaysOutAlwaysInView() {
+    public void aPanelFloatsAtTheEndAndATapBesideItClosesIt() {
         try (var controller = Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup().visible()) {
             ActionSheet sheet = panel(controller.get());
             ActionSheet.PanelFrame frame = layOut(sheet, 960, 540);
             View body = frame.getChildAt(0);
             assertEquals(452, body.getWidth());
             assertEquals("docked at the end edge", frame.getWidth() - frame.getPaddingRight() - 12, body.getRight());
-            assertTrue("the stream shows beside it", body.getLeft() > 400);
+            assertTrue("the page shows beside it", body.getLeft() > 400);
             assertTrue("it stays inside the window", body.getTop() >= 0 && body.getBottom() <= 540);
             assertEquals(View.GONE, sheet.findViewById(R.id.action_sheet_close).getVisibility());
             assertEquals(View.VISIBLE, sheet.subtitle().getVisibility());
-
-            ActionSheet.FooterBar footer = null;
-            TileGrid grid = null;
-            java.util.ArrayDeque<View> walk = new java.util.ArrayDeque<>(java.util.List.of(body));
-            while (!walk.isEmpty()) {
-                View view = walk.pop();
-                if (view instanceof ActionSheet.FooterBar) footer = (ActionSheet.FooterBar) view;
-                if (view instanceof TileGrid) grid = (TileGrid) view;
-                if (view instanceof android.view.ViewGroup) {
-                    for (int i = 0; i < ((android.view.ViewGroup) view).getChildCount(); i++) walk.push(((android.view.ViewGroup) view).getChildAt(i));
-                }
-            }
-            assertNotNull(footer);
-            assertTrue(inScroll(grid));
-            assertFalse(inScroll(footer));
-            assertEquals(2, footer.getChildCount());
-            View exit = footer.getChildAt(1);
-            int[] where = new int[2];
-            exit.getLocationInWindow(where);
-            assertTrue("the last way out is on screen however long the grid is", where[1] + exit.getHeight() <= 540);
 
             tap(frame, body.getLeft() + 40, body.getTop() + 4);
             assertTrue("a tap on the panel's own surface keeps it", sheet.isShowing());
@@ -542,39 +496,38 @@ public class ActionSheetTest {
     }
 
     /**
-     * A phone held sideways: the ways out a slim row of capsules, each on one line, so the grid keeps most of the height.
+     * A phone held sideways: the ways out are a slim row of capsules, each on one line.
      */
     @Test @Config(qualifiers = "w800dp-h360dp-land")
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     public void aShortWindowKeepsTheFooterSlim() {
         try (var controller = Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup().visible()) {
-            ActionSheet sheet = panel(controller.get());
-            View body = layOut(sheet, 800, 360).getChildAt(0);
-            android.view.ViewGroup footer = (android.view.ViewGroup) ((android.view.ViewGroup) body).getChildAt(2);
-            assertTrue(footer instanceof ActionSheet.FooterBar);
+            var activity = controller.get();
+            ActionSheet.FooterBar footer = new ActionSheet.FooterBar(activity, 6);
+            ActionSheetRows.addFooterAction(activity, footer, R.drawable.ic_settings, "Disconnect", false, null, 8, true, false);
+            ActionSheetRows.addFooterAction(activity, footer, R.drawable.ic_stop, "Quit game", true, null, 8, true, false);
+            activity.setContentView(footer);
+            footer.measure(View.MeasureSpec.makeMeasureSpec(420, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            footer.layout(0, 0, 420, footer.getMeasuredHeight());
             View disconnect = footer.getChildAt(0), quit = footer.getChildAt(1);
             assertEquals("the ways out share a line", disconnect.getTop(), quit.getTop());
             assertEquals("side by side, as wide as each other", disconnect.getWidth(), quit.getWidth());
-            float density = body.getResources().getDisplayMetrics().density;
+            float density = footer.getResources().getDisplayMetrics().density;
             assertTrue("the ways out are slim: " + quit.getHeight(), quit.getHeight() <= 44 * density);
-            assertTrue("the footer leaves the grid most of the height: " + footer.getHeight(), footer.getHeight() <= 80 * density);
             for (int i = 0; i < footer.getChildCount(); i++) {
                 android.widget.TextView button = (android.widget.TextView) footer.getChildAt(i);
                 assertNotNull("the icon sits beside the label", button.getCompoundDrawablesRelative()[0]);
                 assertEquals("button " + i + " keeps its label whole", 0, button.getLayout().getEllipsisCount(0));
             }
-            sheet.dismiss();
         }
     }
 
     @Test public void otherSheetsStaySheets() {
         try (var controller = Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup()) {
             ActionSheet sheet = new ActionSheet(controller.get(), "PC actions");
-            var action = sheet.addFooterAction(R.drawable.ic_settings, "Disconnect", false);
             sheet.show();
             assertFalse(sheet.isPanel());
             assertEquals(View.VISIBLE, sheet.findViewById(R.id.action_sheet_close).getVisibility());
-            assertTrue("a footer action is a plain row in a sheet", inScroll(action));
             sheet.dismiss();
         }
     }

@@ -90,31 +90,6 @@ pub fn unpair_error_kind(error: &Error) -> UnpairFailureKind {
     }
 }
 
-/// Executes plain HTTP `serverinfo` followed by the chosen [`PairSecret`] pairing handshake.
-pub fn execute_pair(
-    client: &HostClient,
-    secret: &PairSecret,
-    known_otherwise: &[String],
-) -> Result<String, Result<PairFailureKind, Error>> {
-    let info = client
-        .server_info_http(true)
-        .map_err(|e| pair_error_kind(&e).map(Ok).unwrap_or(Err(e)))?;
-    if matches!(secret, PairSecret::Link(_)) && known_otherwise.contains(&info.unique_id) {
-        return Err(Ok(PairFailureKind::LinkCertMismatch));
-    }
-    let from_link = matches!(secret, PairSecret::Link(_));
-    let one_time = !matches!(secret, PairSecret::Pin(_));
-    let res = match secret {
-        PairSecret::Pin(pin) => client.pair(&info, pin),
-        PairSecret::OneTime { pin, passphrase } => {
-            client.pair_with_passphrase(&info, pin, passphrase)
-        }
-        PairSecret::Link(link) => client.pair_with_link(&info, link),
-    }
-    .map_err(|e| pair_error_kind(&e).map(Ok).unwrap_or(Err(e)))?;
-    pair_outcome_kind(res, from_link, one_time).map_err(Ok)
-}
-
 /// Checks current pair status on `client`, executes [`PairSecret`] pairing with full HTTP refusal
 /// and `in_game` classification, and returns the paired host certificate DER bytes.
 pub fn execute_pair_checked(

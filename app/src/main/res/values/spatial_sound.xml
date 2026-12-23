@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_spatial_sound">Spatial sound</string>
+    <string name="summary_checkbox_spatial_sound">Puts surround sound around you on headphones: this device does it if it can, otherwise your PC. When this device does it, the sound comes later. Applies to the next stream.</string>
+    <string name="spatial_sound_device">Spatial sound: this device does it</string>
+    <string name="spatial_sound_head_tracking">Spatial sound: this device does it, with head tracking</string>
+    <string name="spatial_sound_pc">Spatial sound: your PC does it</string>
+    <string name="spatial_sound_not_here">Spatial sound: not on this output</string>
+    <string name="spatial_sound_next_stream">Spatial sound: from the next stream</string>
+</resources>

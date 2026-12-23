@@ -1,6 +1,6 @@
-//! The first run's scan and what it finds: the pulse alone asks for frames while the page rests,
+//! The first run's scan and what it finds: its ruby ring alone asks for frames while the page rests,
 //! at most thirty a second and only while the network is searched with nothing found, and a found
-//! PC is a hardware card with the page's one amber action.
+//! PC is a card with the page's one ruby action.
 
 use super::*;
 use std::sync::Mutex;
@@ -46,27 +46,46 @@ fn asked(f: &Frames) -> Arc<Mutex<Vec<Duration>>> {
     asked
 }
 
-/// The pulse's rings in the last frame: circles in line around the window's middle, as (centre's
-/// height, radius, line width, colour).
-fn rings(f: &Frames) -> Vec<(f32, f32, f32, Color32)> {
-    fn walk(shape: &egui::Shape, middle: f32, out: &mut Vec<(f32, f32, f32, Color32)>) {
+/// The scan's rings in the last frame, the standing ones from the inside out and the ruby one last, as
+/// (centre, radius, line width, colour).
+fn rings(f: &Frames) -> Vec<(Pos2, f32, f32, Color32)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(Pos2, f32, f32, Color32)>) {
         match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, middle, out)),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
             egui::Shape::Circle(c)
-                if c.fill == Color32::TRANSPARENT
-                    && (c.center.x - middle).abs() < 0.5
-                    && c.center.y > chrome::PAGE_TOP =>
+                if c.fill == Color32::TRANSPARENT && [1.25, 1.75].contains(&c.stroke.width) =>
             {
-                out.push((c.center.y, c.radius, c.stroke.width, c.stroke.color));
+                out.push((c.center, c.radius, c.stroke.width, c.stroke.color));
             }
             _ => {}
         }
     }
     let mut out = Vec::new();
     for clipped in &f.shapes {
-        walk(&clipped.shape, f.size.x / 2.0, &mut out);
+        walk(&clipped.shape, &mut out);
     }
     out
+}
+
+/// The rings that stand, and with the ruby one that runs outwards.
+const STANDING: usize = 10;
+const SCANNING: usize = STANDING + 1;
+
+/// How many found PCs the scan shows: green dots on its rings.
+fn dots(f: &Frames) -> usize {
+    let rings = rings(f);
+    let on_a_ring = |at: Pos2| {
+        let (center, step) = (rings[0].0, rings[0].1);
+        let out = (at - center).length() / step;
+        out > 0.5 && (out - out.round()).abs() < 0.01
+    };
+    f.shapes
+        .iter()
+        .filter(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Circle(c)
+                if c.fill == *crate::theme::OK && on_a_ring(c.center))
+        })
+        .count()
 }
 
 fn at(f: &Frames, text: &str) -> Rect {
@@ -89,25 +108,27 @@ fn focused(f: &Frames) -> Rect {
 fn the_scan_asks_for_thirty_frames_a_second_at_most_and_stops_with_the_search() {
     let mut f = scanning();
     let before = rings(&f);
-    assert_eq!(before.len(), 3, "{before:?}");
+    assert_eq!(before.len(), SCANNING, "{before:?}");
     let asked = asked(&f);
     for _ in 0..6 {
         f.frame(Vec::new());
     }
     let delays = std::mem::take(&mut *asked.lock().unwrap());
-    assert!(!delays.is_empty(), "the pulse asks for its next frame");
+    assert!(!delays.is_empty(), "the scan asks for its next frame");
     let frame = Duration::from_secs_f32(1.0 / 30.0);
     assert!(
         delays.iter().all(|delay| *delay >= frame),
         "never sooner than a thirtieth of a second: {delays:?}"
     );
-    assert_ne!(rings(&f), before, "the rings move");
-    // The search stops: the rings stand, and the page asks for nothing.
+    let moved = rings(&f);
+    assert_ne!(moved[STANDING], before[STANDING], "the ruby ring moves");
+    assert_eq!(moved[..STANDING], before[..STANDING], "and it alone");
+    // The search stops: the ruby ring is gone, and the page asks for nothing.
     f.hosts.discovering = false;
     rest(&mut f);
     asked.lock().unwrap().clear();
     let standing = rings(&f);
-    assert_eq!(standing.len(), 3, "{standing:?}");
+    assert_eq!(standing.len(), STANDING, "{standing:?}");
     for _ in 0..4 {
         f.frame(Vec::new());
     }
@@ -120,20 +141,14 @@ fn the_scan_asks_for_thirty_frames_a_second_at_most_and_stops_with_the_search() 
 }
 
 #[test]
-fn a_found_pc_takes_the_pulses_place_and_the_page_rests() {
+fn a_found_pc_is_a_dot_on_the_scan_and_the_page_rests() {
     let mut f = scanning();
+    assert_eq!(dots(&f), 0);
     f.hosts = found(1);
     f.frame(Vec::new());
-    assert!(
-        !rings(&f).is_empty(),
-        "the pulse fades while the card rises"
-    );
+    assert_eq!(rings(&f).len(), STANDING, "the ruby ring stops at once");
     rest(&mut f);
-    assert!(
-        rings(&f).is_empty(),
-        "and is gone when it has landed: {:?}",
-        rings(&f)
-    );
+    assert_eq!((rings(&f).len(), dots(&f)), (STANDING, 1));
     let asked = asked(&f);
     for _ in 0..4 {
         f.frame(Vec::new());
@@ -148,7 +163,7 @@ fn a_found_pc_takes_the_pulses_place_and_the_page_rests() {
     none.discovering = true;
     f.hosts = none;
     rest(&mut f);
-    assert_eq!(rings(&f).len(), 3);
+    assert_eq!((rings(&f).len(), dots(&f)), (SCANNING, 0));
     assert!(!shows(&f, "Pair"), "{:?}", f.drawn);
 }
 
@@ -168,15 +183,15 @@ fn assert_standing_repaints(asked: &Mutex<Vec<Duration>>) {
 }
 
 #[test]
-fn with_reduced_motion_three_rings_stand_without_animation_repaints() {
+fn with_reduced_motion_the_scan_stands_without_animation_repaints() {
     let mut f = first_run_frames(Vec::new());
     f.l.settings.reduce_motion = ReduceMotion::Reduce;
     f.l.go(Screen::Hosts);
     rest(&mut f);
     let standing = rings(&f);
-    assert_eq!(standing.len(), 3, "{standing:?}");
+    assert_eq!(standing.len(), SCANNING, "{standing:?}");
     assert!(
-        standing
+        standing[..STANDING]
             .windows(2)
             .all(|w| w[0].0 == w[1].0 && w[1].1 > w[0].1 + 20.0),
         "one centre, apart from one another: {standing:?}"
@@ -190,17 +205,13 @@ fn with_reduced_motion_three_rings_stand_without_animation_repaints() {
 }
 
 #[test]
-fn high_contrast_shows_one_plain_ring_that_stands() {
+fn high_contrast_shows_a_scan_that_stands() {
     let mut f = first_run_frames(Vec::new());
     f.l.settings.high_contrast = true;
     f.l.go(Screen::Hosts);
     rest(&mut f);
     let ring = rings(&f);
-    assert_eq!(ring.len(), 1, "{ring:?}");
-    assert_eq!(
-        (ring[0].2, ring[0].3),
-        (2.0, crate::theme::obsidian_ruby::HC_RIM)
-    );
+    assert_eq!(ring.len(), SCANNING, "{ring:?}");
     let asked = asked(&f);
     for _ in 0..4 {
         f.frame(Vec::new());
@@ -209,8 +220,9 @@ fn high_contrast_shows_one_plain_ring_that_stands() {
     assert_eq!(rings(&f), ring);
 }
 
-/// The pulse stands clear of the chrome and of its words, which are centred under it with Add PC
-/// and the link, whole in the window, in the design's window, the smallest and an ultrawide.
+/// The scan's bird stands clear of the bar and of the page's words, which start at the page's margin
+/// with Add PC and the link under them, whole in the window, in the design's window, the smallest and
+/// an ultrawide.
 #[test]
 fn the_scan_and_its_words_fit_every_window() {
     for size in [
@@ -223,29 +235,24 @@ fn the_scan_and_its_words_fit_every_window() {
         f.size = size;
         f.l.go(Screen::Hosts);
         rest(&mut f);
-        let outer = rings(&f)
-            .into_iter()
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .expect("the rings");
+        let (center, step, ..) = rings(&f)[0];
+        let bird = Rect::from_center_size(center, Vec2::splat(2.0 * step));
         let (words, add, link) = (
             at(&f, "Searching for PCs\u{2026}"),
             at(&f, "Add PC"),
             at(&f, "How to connect"),
         );
         assert!(
-            outer.0 - outer.1 >= chrome::PAGE_TOP - 0.5,
-            "{size:?}: under the chrome, {outer:?}"
+            bird.top() >= frame::bar_end(&f.ctx) - 0.5 && bird.right() <= size.x,
+            "{size:?}: under the bar, {bird:?}"
         );
+        for text in [words, add, link] {
+            assert!(!bird.intersects(text), "{size:?}: {bird:?} {text:?}");
+        }
+        let left = frame::margins(&f.ctx).0;
+        assert!((words.left() - left).abs() < 2.0, "{size:?}: {words:?}");
         assert!(
-            outer.0 + outer.1 < words.top(),
-            "{size:?}: over its words, {outer:?} {words:?}"
-        );
-        assert!(
-            (words.center().x - size.x / 2.0).abs() < 1.0,
-            "{size:?}: {words:?}"
-        );
-        assert!(
-            words.bottom() <= add.top() && add.bottom() <= link.top() && link.bottom() <= size.y,
+            words.bottom() <= add.top() && link.bottom() <= size.y && link.right() <= size.x,
             "{size:?}: {words:?} {add:?} {link:?}"
         );
         assert!(
@@ -254,43 +261,48 @@ fn the_scan_and_its_words_fit_every_window() {
         );
         // The link's words keep 12 points clear of that focus ring, at its widest (high contrast's).
         let ring =
-            focused(&f).bottom() + design_tokens::HC_FOCUS_GAP + design_tokens::HC_FOCUS_RING_WIDTH;
+            focused(&f).expand(design_tokens::HC_FOCUS_GAP + design_tokens::HC_FOCUS_RING_WIDTH);
         assert!(
-            link.top() - ring >= 12.0,
-            "{size:?}: {link:?} under a ring that ends at {ring}"
+            !ring.expand(12.0).intersects(link),
+            "{size:?}: {link:?} beside a ring that ends at {ring:?}"
         );
     }
 }
 
 #[test]
-fn several_found_pcs_stack_with_the_one_amber_action_on_the_first() {
+fn several_found_pcs_share_a_row_with_the_one_ruby_action_on_the_first() {
     let mut f = scanning();
     f.hosts = found(3);
     rest(&mut f);
     let ids: Vec<u64> = f.hosts.list.iter().map(|host| host.id).collect();
-    let action = |f: &Frames, id: u64| {
-        f.ctx
-            .read_response(Id::unique(("found-card", id)).with("pair"))
-            .expect("its action")
-            .rect
-    };
-    let actions: Vec<Rect> = ids.iter().map(|id| action(&f, *id)).collect();
+    let place = |f: &Frames, id: Id| f.ctx.read_response(id).expect("it is drawn").rect;
+    let card = |id: u64| Id::unique(("found-card", id));
+    let cards: Vec<Rect> = ids.iter().map(|id| place(&f, card(*id))).collect();
     assert!(
-        actions.windows(2).all(|w| w[1].top() > w[0].bottom()
-            && w[1].left() == w[0].left()
-            && w[1].width() == w[0].width()),
-        "one column: {actions:?}"
+        cards.windows(2).all(|w| w[1].left() > w[0].right()
+            && w[1].top() == w[0].top()
+            && w[1].size() == w[0].size()),
+        "one row of cards the same size: {cards:?}"
     );
-    let names: Vec<Rect> = (0..3).map(|n| at(&f, &format!("PC {n}"))).collect();
+    let page = frame::margins(&f.ctx);
     assert!(
-        names
-            .iter()
-            .zip(&actions)
-            .all(|(name, action)| name.right() <= action.left()
-                && action.y_range().contains(name.center().y)),
-        "{names:?} {actions:?}"
+        cards[0].left() >= page.0 - 0.5 && cards[2].right() <= f.size.x - page.1 + 0.5,
+        "{cards:?}"
     );
-    // Amber once: the first card's Pair is the solid one, the others are amber words on a tint.
+    let actions: Vec<Rect> = ids
+        .iter()
+        .map(|id| place(&f, card(*id).with("pair")))
+        .collect();
+    for (n, (card, action)) in cards.iter().zip(&actions).enumerate() {
+        let name = at(&f, &format!("PC {n}"));
+        assert!(
+            card.contains_rect(name)
+                && card.contains_rect(*action)
+                && name.bottom() <= action.top(),
+            "{card:?} {name:?} {action:?}"
+        );
+    }
+    // Ruby once: the first card's Pair is the solid one.
     let mut inks = Vec::new();
     for clipped in &f.shapes {
         galley_inks(&clipped.shape, "Pair", &mut inks);
@@ -305,10 +317,13 @@ fn several_found_pcs_stack_with_the_one_amber_action_on_the_first() {
         focused(&f).contains(actions[0].center()),
         "the first has the focus"
     );
-    f.press(Key::ArrowDown);
+    // Over the first card's options to the next card.
+    f.press(Key::ArrowRight);
+    f.press(Key::ArrowRight);
     assert!(
-        focused(&f).contains(action(&f, ids[1]).center()),
-        "Down goes to the next card's"
+        focused(&f).contains(actions[1].center()),
+        "Right goes to the next card's: {:?}",
+        focused(&f)
     );
     let commands = f.press(Key::Enter);
     assert!(
@@ -336,10 +351,6 @@ fn a_found_card_says_how_the_pc_stands_and_where_and_takes_the_mouse() {
         card.contains_rect(name) && card.contains_rect(pair),
         "{card:?} {name:?} {pair:?}"
     );
-    assert!(
-        (card.center().x - f.size.x / 2.0).abs() < 0.5 && card.width() <= 560.0,
-        "{card:?}"
-    );
     // The card itself pairs too, and its options open beside it.
     let commands = f.click_at(name.center(), egui::PointerButton::Primary);
     assert!(
@@ -359,19 +370,27 @@ fn a_found_card_says_how_the_pc_stands_and_where_and_takes_the_mouse() {
     assert!(f.options_open(), "the other button opens the PC's options");
 }
 
-/// A window few points wide (the smallest one at the largest interface size) puts Pair under the
-/// card's words instead of cutting them.
+/// A window few points wide (the smallest one at the largest interface size) stacks the cards and
+/// keeps each whole.
 #[test]
-fn a_found_card_in_a_narrow_window_puts_pair_under_its_words() {
-    let mut f = first_run_frames(vec![record("Living Room PC", false, false)]);
-    f.hosts.list[0].reach = Reach::Online;
+fn found_cards_in_a_narrow_window_stand_under_each_other() {
+    let mut f = scanning();
+    f.hosts = found(2);
     f.size = vec2(480.0, 480.0);
-    f.l.go(Screen::Hosts);
     rest(&mut f);
-    let (name, pair) = (at(&f, "Living Room PC"), at(&f, "Pair"));
-    assert!(pair.top() >= name.bottom(), "{name:?} {pair:?}");
+    let cards: Vec<Rect> = f
+        .hosts
+        .list
+        .iter()
+        .map(|host| Id::unique(("found-card", host.id)))
+        .map(|id| f.ctx.read_response(id).expect("the card").rect)
+        .collect();
     assert!(
-        pair.right() <= f.size.x && name.right() <= f.size.x,
-        "{name:?} {pair:?}"
+        cards[1].top() >= cards[0].bottom() && cards[1].left() == cards[0].left(),
+        "{cards:?}"
     );
+    assert!(cards.iter().all(|c| c.left() >= 0.0 && c.right() <= 480.0));
+    let (name, pair) = (at(&f, "PC 0"), at(&f, "Pair"));
+    assert!(pair.top() >= name.bottom(), "{name:?} {pair:?}");
+    assert!(name.right() <= cards[0].right() && pair.right() <= cards[0].right());
 }

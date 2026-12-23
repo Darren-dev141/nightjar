@@ -2,11 +2,14 @@ package com.limelight;
 
 import android.app.Application;
 import android.content.Context;
+import android.preference.PreferenceManager;
 
+import com.limelight.nvstream.jni.NightjarJni;
+import com.limelight.utils.AppStart;
 import com.limelight.utils.CrashCapture;
 
 /**
- * Application entry point installing crash capture, PIN lock gating, OpenPlay, startup setup
+ * Application entry point installing crash capture, start-up timing, PIN lock gating, OpenPlay, startup setup
  * checks, and persistent USB forwarding permissions.
  */
 public class NightjarApplication extends Application {
@@ -17,16 +20,22 @@ public class NightjarApplication extends Application {
         super.attachBaseContext(base);
         crashCapture = new CrashCapture(this);
         crashCapture.installHandler();
+        AppStart.attached();
+        // The PIN lock and the theme need these before the first screen: they load while Android sets up the providers.
+        new Thread(NightjarJni::isAvailable, "native-load").start();
+        PreferenceManager.getDefaultSharedPreferences(this);
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
+        AppStart.install(this);
         crashCapture.start(this);
         com.limelight.pin.PinGate.install(this);
         com.limelight.console.OpenPlay.install(this);
         com.limelight.console.SetupCard.atStartAsync(this);
+        com.limelight.tips.StreamTips.followSetting(this);
         com.limelight.outside.GamesOutside.install(this);
-        com.limelight.binding.usb.UsbForwarding.syncPersistentPermission(this);
+        AppStart.whenUsable(() -> com.limelight.binding.usb.UsbForwarding.syncPersistentPermission(this));
     }
 }

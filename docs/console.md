@@ -15,22 +15,22 @@ When a paired Rubylight 8.0+ PC offers **Workstation Mode**, **Games** and **Wor
 
 ## Home
 
-On **Games**, check the PC name under the title. Choose **Resume** to return to a running game in one step. The ruby bookmark on its cover marks a running game. Choose the picture to see details, or open the three dots for more actions. Quitting a running game requires confirmation.
+On **Games**, the line above the title names the PC a game runs on. Choose **Resume** to return to it in one step. A green dot and **Running** under its cover mark a running game. Choose the picture to see details, or open the three dots for more actions. Quitting a running game requires confirmation.
 
 If nothing is running, Home offers a recently played game or one from the library. You can still select **Play** when artwork is missing.
 
-[Desktop preview](assets/shots/desktop-games.webp) · [Android preview](../site/assets/home-preview.webp) · Both use a sample library.
+[Desktop preview](assets/readme/desktop-home.webp) · [Android preview](assets/readme/phone-home.webp) · Both use a sample library.
 
 - **Favourites.** Games you starred. Open a game card's options (long-press it, or press **Y** or **X** on a controller, **F** or **Menu** on a keyboard) and choose **Add to favourites**, or use the star on the game's page. Favourites belong to one PC, so the same title on two PCs is two entries. A favourite whose PC is offline stays on Home with its saved cover.
 - **Recently played.** Return to another game without searching the whole library. Check its PC if you play the same game on several machines.
 - **Library.** The games of every paired PC, with cover art. A game installed on several PCs appears once, marked with the number of PCs.
-- **PCs.** Select the PC name to switch PCs or open its options. On a phone with one PC, use the picker at the bottom of Home. An offline PC keeps its last known games and offers **Wake up**. On Android, **Wake up** on Home's large game also starts that game once the PC answers.
+- **PCs.** Select the PC name at the top of Home to switch PCs or open its options. An offline PC keeps its last known games and offers **Wake up**. On Android, **Wake up** on Home's large game also starts that game once the PC answers.
 
 **Settings → App → Startup screen** defaults to **Home**. Choose **Show my PCs** to start with the PC list. **Continue my last game** and **A chosen game** start a game after a three-second countdown. These explicit choices take priority over the last Games or Work view. Switching views on its own never starts a stream. See the [settings reference](settings.md#app).
 
 ### View
 
-**View** on Home sets how the library is laid out, on Android and on Windows and Linux:
+**View**, the button at the first library row on Home, sets how the library is laid out, on Android and on Windows and Linux:
 
 - **Layout.** **Grid**, **Rows**, or **List**: a line per game with a small cover, its store and, from a Rubylight PC that sends it, when you last played it.
 - **Group by.** **Store** (a row per store), **Type** (games apart from other apps such as launchers and the desktop), **Collection** (below), **Installation** (the installed games, then the rest; offered while the library has both) or **None** (one library).
@@ -60,10 +60,10 @@ Selecting a game another device is playing shows "<game> is playing on <device>"
 
 When the host lists a game as not installed, **Play** is unavailable and the page says so, for example "Not installed on Living-room PC". A game the host cannot start says "Living-room PC can't start this game".
 
-On a TV the page keeps the backdrop that Home showed for the game. A row of chips above the title shows the state (**Running** or **Suspended**), the store (Steam, Epic, GOG, Microsoft), whether the game is installed, and HDR support. A screen reader reads the row as one item.
+On a TV the page keeps the backdrop that Home showed for the game. The line above the title says where the game runs or is suspended, that it is not installed, or which store it comes from and how long you played it. The line below says what matters now, such as another running game that **Play** would quit; otherwise it names the genre and HDR support.
 
 <p align="center">
-  <img src="assets/shots/tv-game-page.png" width="720" alt="A game's page on a TV: chips for Running, Steam and Installed, the PC name Living-room PC under the title, the Resume, Add to favourites and Quit game buttons, the stream settings 1920 x 1080, 60 FPS, 20 Mbps from the main settings, and the Quit the game when I leave the stream switch (demo library)">
+  <img src="assets/shots/tv-game-page.webp" width="720" alt="A running game’s page on a TV, with Resume, Favourite, Options, Quit game and the stream settings (demo data)">
 </p>
 
 ### Artwork and game info
@@ -91,20 +91,20 @@ non-commercial use under the Twitch Developer Services Agreement.
 
 Home and the PC list have dedicated TV layouts, chosen by Android's television mode. **Interface layout** in the settings is Android-only; Nightjar on the desktop has no TV layout.
 
-- **Library rows.** Recently played, one row per store, Other apps (games no store owns), and On your PCs, not added (games the host found in a store but has not added). A row shows up to 20 games; a longer row ends in an **All N games** tile that opens All games with that row's filter.
-- **Cards.** Each card shows a store chip. A game that is not installed is dimmed and says so. Selecting a game marked Not added asks the host to add it, when this device may launch games and the host supports it; otherwise the card says **Add it on the PC**.
+- **Library rows.** Recently played, one row per store, Other apps (games no store owns), and On your PCs, not added (games the host found in a store but has not added). A row shows up to 20 games. Its heading gives the number of all of them and opens All games with that row's filter.
+- **Cards.** A game that is not installed is dimmed and says so. Selecting a game marked Not added asks the host to add it, when this device may launch games and the host supports it; otherwise the card says **Add it on the PC**.
 - **All games.** Every game of the paired PCs in a poster grid, filtered by All, Installed, Not installed, each store in the library, Other apps or Not added. Focus stays on the same card when the library refreshes.
-- **PCs.** The cards share the row according to how many PCs you have and how large you set the text. Select a PC with a running app to see its title above the cards. The card shows the full cover when one is available. Remote button hints appear below the cards, and **Add PC** is at the top right.
+- **PCs.** One card per PC, with its state or the game it runs, and that game's cover when there is one. **OK** on a PC that runs a game opens its menu, which starts with **Resume**. Hints for the remote's buttons are below the cards, and **Add PC** is at the top right.
 - **Settings.** The sections form a rail on the left. Right moves into a section, Left returns to the rail, and Back returns to the rail before leaving Settings.
 
 <p align="center">
-  <img src="assets/shots/tv-home-stores.png" width="800" alt="Home on a TV: the Home, PCs and Settings bar, the focused game's title and PC, and the Epic Games row with store chips and a Not installed card (demo library)">
+  <img src="assets/shots/tv-home-stores.webp" width="800" alt="Home on a TV with the Epic Games shelf, the highlighted game’s art behind it and its Play button (demo data)">
 </p>
 
 ## On Windows and Linux
 
-- **Library rows.** Below the running game, favourites and recent titles, Home shows one row per store in the library (Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net, Xbox), the largest first, then **Other apps** for the apps no store owns, then the PCs. Installed games come first in a row. A row is as wide as the window; when it holds more games than fit, its last tile reads **All N** and opens All games with that store's filter. A library without stores is one **Library** row, and a library from a single store is that store's row; either is shown whole, with no **All N** tile.
-- **All games.** Opens from **All games** on Home once a PC has a game, or from a row's **All N** tile. Every game of the paired PCs as covers, in the order **View** sets, under filter chips: **All**, **Installed** and **Not installed** (when some games are installed and some not), one chip per store, and **Other apps** (beside stores). Each chip shows how many games it holds. A game that is not installed is dimmed and says **Not installed**; its page says **Not installed on** the PC and offers no Play until the PC installs it (a running game still resumes). The first game has focus when the page opens, Up reaches the chips, and Back returns to Home.
+- **Library rows.** Below the running game, favourites and recent titles, Home shows one row per store in the library (Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net, Xbox), the largest first, then **Other apps** for the apps no store owns. Installed games come first in a row. A row's heading shows how many games it holds and opens All games with that store's filter. A library without stores is one **Library** row, and a library from a single store is that store's row.
+- **All games.** Opens from the heading of a row on Home. Every game of the paired PCs as covers, in the order **View** sets, under filter chips: **All**, **Installed** and **Not installed** (when some games are installed and some not), one chip per store, and **Other apps** (beside stores). Each chip shows how many games it holds. A game that is not installed is dimmed and says **Not installed**; its page says **Not installed on** the PC and offers no Play until the PC installs it (a running game still resumes). The first game has focus when the page opens, Up reaches the chips, and Back returns to Home.
 - **Menus.** A game's or PC's menu opens by its card; see [PC and game menus on Windows and Linux](#pc-and-game-menus-on-windows-and-linux).
 - **Home.** In a wide window the title, PC and **Play** or **Resume** sit next to the artwork. In a narrow window they move underneath it. Press **Down** from the main action to reach the next row.
 - **Starting a stream.** **Play** fills the window with the game's cover, the PC and the current step until the stream takes over, and with a PC that offers the [launch curtain](#the-launch-curtain) the cover stays until the game is in front; **Cancel** stops the start. A start that fails turns into a card beside the cover with the reason, **Try again**, **Stream settings** (the stream's resolution, frame rate and bitrate; it opens Settings) and **Test the network**, which asks Moonlight's port-test server whether a firewall blocks the streaming ports and shows the answer in place. **Back** closes the card. See [troubleshooting](TROUBLESHOOTING.md#nightjar-for-windows-and-linux).
@@ -129,7 +129,7 @@ Open the Control Center during a stream and choose **Session and graphics** on i
 The menu queries the host only while it is open, and the Radeon state at most once a second, never on the video, audio or input paths.
 
 <p align="center">
-  <img src="assets/shots/stream-menu-radeon.png" width="720" alt="Session and graphics during a stream: the Wi-Fi link, and Radeon Anti-Lag, Radeon Chill with its maximum FPS and Frame Rate Target Control settings from the PC (demo)">
+  <img src="assets/shots/session-and-graphics.webp" width="720" alt="Session and graphics over a stream: Resume, Disconnect, End session and Quit game, the connection, and Radeon Anti-Lag and Radeon Chill from the PC (demo)">
 </p>
 
 ### Radeon panel
@@ -167,7 +167,7 @@ With a Rubylight PC that has **Instant replay & clips** on (**Settings → Pictu
 - The first screen is Home when **Startup screen** is on **Home** and a library exists, otherwise PCs. Back from either of the other two returns to the first screen; Back there leaves the app.
 - Switching does not stack screens. A game's page belongs to Home and stays underneath when you open PCs or Settings from it; Back from PCs then returns to Home, not to the game page, and **Home** in the bar closes the game page.
 - Settings opened from a menu or with **Ctrl+,** closes on Back.
-- Help is under **Settings → App → Help**, on **F1**, and in the pairing guide. On Windows and Linux, **Help** is in the bar right after Settings, and opens on **F1** or **?** from any page.
+- Help is under **Settings → App → Help**, on **F1**, and in the pairing guide. On Windows and Linux, **Help** (the question mark) is at the end of the bar, and opens on **F1** or **?** from any page.
 
 ### PC options on Android
 
@@ -210,19 +210,19 @@ On a host that offers them and allows them for this device, the PC's options can
 
 ### PC and game menus on Windows and Linux
 
-The header lists **Home**, **PCs**, **Settings** and **Help**; **Home** appears when a PC has a library. Back from PCs or Settings returns to Home, or to PCs when Home is off. **Start** on a controller, or **Settings** in the header, opens Settings over a library, game or PC page, and Back returns to that page. **Home** and **PCs** leave the page; while a file transfer runs there they ask first, as leaving cancels it. Settings has the sections **Video**, **Display & image**, **Controls**, **Audio**, **Streaming**, **App**, **Advanced** and **Debug**, listed on the left (chips on a narrow window); see the [settings reference](settings.md#nightjar-for-windows-and-linux).
+The bar on top of every page lists **Games**, **PCs** and **Settings**, with **Work** beside Games when a PC offers it. At its end are the search (**Ctrl+K**), the PC button, **Help** and the button that closes Nightjar. Back from PCs or Settings returns to Home, or to PCs when Home is off. **Start** on a controller, or **Settings** in the bar, opens Settings over a library, game or PC page, and Back returns to that page. **Games** and **PCs** leave the page; while a file transfer runs there they ask first, as leaving cancels it. Settings opens on **Essentials**, the few choices most players need. The other sections are in the list on the left, some of them under **More settings**; a narrow window shows the list first and each section as a page of its own; see the [settings reference](settings.md#nightjar-for-windows-and-linux).
 
 With two or more paired PCs, the PC button at the top opens a list of them; with one it opens that PC's options. **B** on Home offers to close Nightjar, with **Cancel** selected, and to shut down, restart or put to sleep the computer Nightjar runs on, whichever it supports (no Sleep on a Modern Standby PC), each after a confirmation.
 
 PCs and games have a menu that opens by the card, never covering the window or dimming the page:
 
-- **⋮** on the card opens it under the dots. A cover shows its ⋮ while the pointer is on it or it has focus.
+- **•••** on the card opens it under the dots. A cover shows them while the pointer is on it or it has focus.
 - A **right-click** opens it at the pointer.
 - **F2**, **F**, **Shift+F10** or a controller's **Y** or **X** (North or West button) open it beside the focused card.
 
 The menu stays inside the window, flipping above or to the left where it would not fit. The item that selecting the card does is marked **Enter**. **Escape** (the controller's **B**) closes it and gives focus back to the card, and a click outside closes it too.
 
-A PC's menu: **Open library** or **Pair**, **Resume** and **Quit running app**, **Pair with one-time PIN**, **Wake up**, **Sleep PC**, **Restart PC**, **Shut down PC**, **Update the PC's host**, **Pair another device**, **Files**, **Microphone only**, **PC settings**, **Rename**, **View details**, **Pairing help**, **Check again**, then **Unpair** and **Remove PC** last, under a divider, in red. Each appears under the same conditions as on Android. **Join co-op** and **Shared folders** are on the PC's details page. **Ctrl+N** on the PCs page adds a PC by address. Rename, Unpair and Remove behave as on Android; Unpair needs the PC online, and this device keeps its pairing until the PC confirms.
+A PC's menu: **Resume**, **Open library** or **Pair**, **Pair with one-time PIN**, **Wake up**, **Check again**, **Customize for this PC**, **Microphone only**, **Files**, **Pair another device** and, while a game runs, **Quit game**. **Manage PC** leads to **Rename**, **View details**, **Update the PC's streaming app**, **Unpair** and **Remove PC**; **Power** leads to **Sleep PC**, **Hibernate PC**, **Restart PC** and **Shut down PC**. Each appears under the same conditions as on Android. **Join co-op** and **Shared folders** are on the PC's details page. **Ctrl+N** on the PCs page adds a PC by address. Rename, Unpair and Remove behave as on Android; Unpair needs the PC online, and this device keeps its pairing until the PC confirms.
 
 A game's menu on Home and All games: **Game details**, **Add to favourites** or **Remove from favourites** (**Delete** on a favourite), **Hide game** or **Show game**, **Game settings** and **Open library**. **Game settings** needs the PC's app list, so it appears once that list has loaded. A favourite whose PC is away with no saved library still has its menu. On a PC's library page: **Play** or **Resume**, and **Game settings**.
 
@@ -232,7 +232,7 @@ A game's menu on Home and All games: **Game details**, **Add to favourites** or 
 
 - **Interface scale.** 85, 100, 115, 130 or 150 percent. The app's screens scale while touch targets stay at least 48 dp; the system font size applies on top.
 - **Interface layout.** **Automatic**, **TV** or **Handheld**: TV gives a handheld docked to a TV the TV layouts; Handheld gives a TV the touch layouts.
-- **High contrast.** Black surfaces, outlines on cards, and a thick amber focus ring on every control. Body and secondary text reach a contrast ratio of at least 7:1, focus rings at least 3:1.
+- **High contrast.** Black surfaces, outlines on cards, and a thick white focus ring on every control. Body and secondary text reach a contrast ratio of at least 7:1, focus rings at least 3:1.
 - **Reduce motion.** **Follow system**, **Reduce** or **Full**. Follow system reduces motion when Android's animation scale is 0. Reduce replaces the TV focus zoom with a still ring and removes sliding transitions.
 
 Every focusable element shows a visible ring when focused with a D-pad or controller, and the app supports TalkBack.

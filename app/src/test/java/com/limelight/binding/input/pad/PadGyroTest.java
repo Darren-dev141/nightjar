@@ -32,7 +32,7 @@ public class PadGyroTest {
         layout.addCustomButton(new PadCustomButton("fire"));
         layout.addCustomButton(new PadCustomButton("zoom"));
         PadTouchZone zone = layout.touchZone("zone1");
-        zone.gyro = PadGyroConfig.always().tune(175, true).hold(Arrays.asList("fire", "zoom"));
+        zone.gyro = PadGyroConfig.always().tune(175, PadGyroCurve.MEDIUM).hold(Arrays.asList("fire", "zoom"));
         String saved = layout.serialize();
         assertEquals(saved, PadLayout.parse(saved).serialize());
         PadLayout copy = layout.copy();
@@ -44,7 +44,7 @@ public class PadGyroTest {
         assertNull(copy.touchZone(zone.id).gyro);
         assertEquals(saved, layout.serialize());
         copy.copyFrom(layout);
-        copy.touchZone(zone.id).gyro = zone.gyro.tune(150, true);
+        copy.touchZone(zone.id).gyro = zone.gyro.tune(150, PadGyroCurve.MEDIUM);
         assertEquals(PadLayoutCodec.WireMatch.DIFFERENT, PadLayoutCodec.compareWire(copy, layout));
         assertTrue(PadCustomButtonCodec.applyJson(copy, PadCustomButtonCodec.toJson(layout)));
         assertEquals(saved, copy.serialize());
@@ -53,9 +53,31 @@ public class PadGyroTest {
         assertNull(PadLayout.parse(saved + saved.substring(saved.indexOf("|kbm="))).touchZone(zone.id).gyro);
     }
 
+    @Test public void builtInButtonsAreSavedApartFromCustomOnes() {
+        PadLayout layout = PadLayout.parse(LEGACY);
+        layout.addCustomButton(new PadCustomButton("LT"));
+        PadTouchZone zone = layout.touchZone("zone1");
+        zone.gyro = PadGyroConfig.always().hold(Arrays.asList("LT", PadGyroConfig.id(PadLayout.Control.LT)));
+        String saved = layout.serialize();
+        assertTrue(saved, saved.contains("g1:h:100:0:LT:@LT"));
+        assertEquals(saved, PadLayout.parse(saved).serialize());
+        PadLayout json = new PadLayout();
+        assertTrue(PadCustomButtonCodec.applyJson(json, PadCustomButtonCodec.toJson(layout)));
+        assertEquals(zone.gyro, json.touchZone("zone1").gyro);
+        PadLayout copy = layout.copy();
+        copy.removeCustomButton("LT");
+        assertEquals(Collections.singletonList("@LT"), copy.touchZone("zone1").gyro.buttons);
+        layout.clearCustomButtons();
+        assertEquals(Collections.singletonList("@LT"), layout.touchZone("zone1").gyro.buttons);
+        // A stick, a whole cluster and a name this version does not know turn it off, as every bad list does.
+        for (String id : new String[]{"@LEFT_STICK", "@FACE", "@NEW", "@", "@LT:@LT"}) {
+            assertEquals(LEGACY, PadLayout.parse(LEGACY + ",,g1:h:100:0:" + id).serialize());
+        }
+    }
+
     @Test public void malformedAndAmbiguousOwnershipFailsClosed() {
         for (String tail : new String[]{"g1:a:100:1:fire", "g1:h:100:0", "g1:h:100:0:missing",
-                "g1:h:100:0:bad id", "g1:a:999:0", "g1:a:100:x", "g1:a:100:1,more", "g2:a:100:0"}) {
+                "g1:h:100:0:bad id", "g1:a:999:0", "g1:a:100:4", "g1:a:100:", "g1:a:100:01", "g1:a:100:x", "g1:a:100:1,more", "g2:a:100:0"}) {
             assertEquals(LEGACY, PadLayout.parse(LEGACY + ",," + tail).serialize());
         }
         String enabled = LEGACY + ",,g1:a:100:0";
@@ -66,6 +88,48 @@ public class PadGyroTest {
         PadGyroConfig.select(two, two.touchZone("zone2"), PadGyroConfig.always());
         assertNull(two.touchZone("zone1").gyro);
         assertEquals("zone2", PadGyroConfig.owner(PadLayout.parse(two.serialize())).id);
+    }
+
+    @Test public void theOldSwitchIsLinearOrMediumBothWays() {
+        // What 8.0.2 wrote comes back as it was, with what it did, and those two are written as 8.0.2 reads them.
+        String off = LEGACY + ",,g1:a:100:0", on = LEGACY + ",,g1:a:175:1";
+        assertEquals(PadGyroCurve.LINEAR, PadLayout.parse(off).touchZone("zone1").gyro.curve);
+        assertEquals(PadGyroCurve.MEDIUM, PadLayout.parse(on).touchZone("zone1").gyro.curve);
+        for (String saved : new String[]{off, on}) assertEquals(saved, PadLayout.parse(saved).serialize());
+        assertEquals(PadGyroCurve.LINEAR, PadGyroConfig.always().curve);
+        for (PadGyroCurve curve : PadGyroCurve.values()) {
+            PadLayout layout = PadLayout.parse(off);
+            PadTouchZone zone = layout.touchZone("zone1");
+            zone.gyro = zone.gyro.tune(150, curve);
+            assertEquals(zone.gyro, PadLayout.parse(layout.serialize()).touchZone("zone1").gyro);
+            PadLayout json = new PadLayout();
+            assertTrue(PadCustomButtonCodec.applyJson(json, PadCustomButtonCodec.toJson(layout)));
+            assertEquals(zone.gyro, json.touchZone("zone1").gyro);
+            // 8.0.2 takes 0 and 1 and turns gyro aiming off for the rest; it never reads another curve instead.
+            boolean known = layout.serialize().matches(".*,g1:a:150:[01]");
+            assertEquals(curve == PadGyroCurve.LINEAR || curve == PadGyroCurve.MEDIUM, known);
+        }
+    }
+
+    @Test public void curvesRiseEvenlyFromTheUnchangedSlowTurn() {
+        PadGyroCurve slower = null;
+        for (PadGyroCurve curve : PadGyroCurve.values()) {
+            assertEquals(curve + " starts without a jump", 1, curve.gain(0), 0);
+            assertTrue(curve + " leaves a small correction precise", curve.gain(.1f) <= 1.1f);
+            float before = 1, turned = 0;
+            for (int step = 1; step <= 500; step++) {
+                float speed = step / 100f, gain = curve.gain(speed);
+                assertTrue(curve + " at " + speed, gain >= before && gain - before <= .0101f);
+                assertTrue(curve + ": a faster turn aims further, " + speed, speed * gain > turned);
+                if (curve == PadGyroCurve.LINEAR) assertEquals(1, gain, 0);
+                if (curve == PadGyroCurve.MEDIUM) assertEquals(1 + Math.min(speed, 2) * .5f, gain, .00001f);
+                if (slower != null) assertTrue(curve + " over " + slower, gain > slower.gain(speed));
+                before = gain;
+                turned = speed * gain;
+            }
+            assertEquals("No more past full speed", curve.gain(PadGyroCurve.FULL_SPEED), curve.gain(100), 0);
+            slower = curve;
+        }
     }
 
     private static class Mouse implements PadTouchZoneHandler.PointerOut {
@@ -90,7 +154,7 @@ public class PadGyroTest {
                 }
             }
             PadTouchZone zone = new PadTouchZone();
-            zone.gyro = PadGyroConfig.always().tune(200, true);
+            zone.gyro = PadGyroConfig.always().tune(200, PadGyroCurve.MEDIUM);
             Mouse mouse = new Mouse();
             PadGyroAim aim = new PadGyroAim(zone, mouse, null);
             for (int i = 0; i <= hz; i++) aim.sample(1 + i * (1_000_000_000L / hz), 0, 0, -1);

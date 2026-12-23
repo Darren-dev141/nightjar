@@ -3,7 +3,6 @@ package com.limelight.workstation;
 
 import android.content.Context;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -66,37 +65,28 @@ final class WorkViewersView extends LinearLayout {
         setSaveEnabled(false);
         setSaveFromParentEnabled(false);
 
-        activeViewersList = new LinearLayout(context);
-        activeViewersList.setOrientation(VERTICAL);
-        activeViewersList.setSaveEnabled(false);
-        activeViewersList.setSaveFromParentEnabled(false);
-        WorkStyle.addWithTopMargin(this, activeViewersList, 0);
+        activeViewersList = WorkStyle.column(context);
+        addView(activeViewersList);
 
-        inviteToggle = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_viewers_invite), false);
+        inviteToggle = WorkStyle.button(context, context.getString(R.string.ws_viewers_invite), false);
         inviteToggle.setId(View.generateViewId());
-        WorkStyle.addWithTopMargin(this, inviteToggle, 4);
 
-        inviteCard = WorkStyle.card(context);
-        WorkStyle.addWithTopMargin(this, inviteCard, 6);
-        instructionView = WorkStyle.supporting(context,
-                context.getString(R.string.ws_viewers_instruction));
-        WorkStyle.addWithTopMargin(inviteCard, instructionView, 0);
-
-        refreshButton = WorkStyle.smallButton(context,
-                context.getString(R.string.ws_viewers_refresh), false);
+        inviteCard = WorkStyle.column(context);
+        addView(inviteCard);
+        refreshButton = WorkStyle.button(context, context.getString(R.string.ws_viewers_refresh), false);
         refreshButton.setId(View.generateViewId());
-        WorkStyle.addWithTopMargin(inviteCard, refreshButton, 6);
+        WorkRow instruction = new WorkRow(context, "", null).add(refreshButton);
+        instructionView = instruction.addNote(context.getString(R.string.ws_viewers_instruction));
+        inviteCard.addView(instruction);
 
-        eligibleList = new LinearLayout(context);
-        eligibleList.setOrientation(VERTICAL);
-        eligibleList.setSaveEnabled(false);
-        eligibleList.setSaveFromParentEnabled(false);
-        WorkStyle.addWithTopMargin(inviteCard, eligibleList, 4);
+        eligibleList = WorkStyle.column(context);
+        inviteCard.addView(eligibleList);
 
         emptyView = WorkStyle.supporting(context, "");
         emptyView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        WorkStyle.addWithTopMargin(inviteCard, emptyView, 6);
+        int side = getResources().getDimensionPixelSize(R.dimen.row_padding);
+        emptyView.setPaddingRelative(side, 0, side, side);
+        inviteCard.addView(emptyView);
 
         inviteToggle.setOnClickListener(v -> {
             expanded = !expanded;
@@ -128,6 +118,7 @@ final class WorkViewersView extends LinearLayout {
         }
         if (current == null) {
             setVisibility(GONE);
+            inviteToggle.setVisibility(GONE);
             inviteToggle.setText("");
             inviteToggle.setSelected(false);
             ViewCompat.setStateDescription(inviteToggle, null);
@@ -138,6 +129,7 @@ final class WorkViewersView extends LinearLayout {
             return;
         }
         setVisibility(VISIBLE);
+        inviteToggle.setVisibility(VISIBLE);
         boolean pending = state.viewerRequestPending();
         instructionView.setText(context.getString(R.string.ws_viewers_instruction));
         refreshButton.setText(context.getString(pending
@@ -214,9 +206,7 @@ final class WorkViewersView extends LinearLayout {
             final WorkHostState.Member viewer = viewers.get(i);
             if (viewer.visit == 0L) continue;
             final String displayName = displayName(context, viewer.device);
-            LinearLayout row = WorkStyle.row(context);
-            TextView nameView = WorkStyle.text(context, displayName);
-            MaterialButton remove = WorkStyle.smallButton(context,
+            MaterialButton remove = WorkStyle.button(context,
                     context.getString(R.string.ws_viewers_remove), false);
             remove.setId(View.generateViewId());
             remove.setContentDescription(context.getString(
@@ -226,8 +216,7 @@ final class WorkViewersView extends LinearLayout {
                 state.removeViewer(viewer.visit);
                 render();
             });
-            attachRow(context, row, nameView, remove);
-            WorkStyle.addWithTopMargin(activeViewersList, row, 4);
+            activeViewersList.addView(new WorkRow(context, displayName, null).add(remove));
             viewerRows.add(new ViewerRow(remove));
         }
     }
@@ -240,11 +229,9 @@ final class WorkViewersView extends LinearLayout {
         for (int i = 0; i < invitees.size(); i++) {
             final WorkHostState.Invitee invitee = invitees.get(i);
             final String displayName = displayName(context, invitee.name);
-            LinearLayout row = WorkStyle.row(context);
-            TextView nameView = WorkStyle.text(context, displayName);
-            MaterialButton action = WorkStyle.smallButton(context, context.getString(
+            MaterialButton action = WorkStyle.button(context, context.getString(
                     invitee.invited ? R.string.ws_viewers_invited
-                            : R.string.ws_viewers_invite_action), !invitee.invited);
+                            : R.string.ws_viewers_invite_action), false);
             action.setId(View.generateViewId());
             action.setContentDescription(context.getString(
                     invitee.invited ? R.string.ws_viewers_invited_a11y
@@ -254,21 +241,14 @@ final class WorkViewersView extends LinearLayout {
                 state.inviteViewer(invitee);
                 render();
             });
-            attachRow(context, row, nameView, action);
-            WorkStyle.addWithTopMargin(eligibleList, row, 6);
+            eligibleList.addView(new WorkRow(context, displayName, null).add(action));
             eligibleRows.add(new EligibleRow(invitee, action));
         }
     }
 
-    private static void attachRow(@NonNull Context context, @NonNull LinearLayout row,
-                                  @NonNull TextView nameView, @NonNull MaterialButton action) {
-        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        row.addView(nameView, nameParams);
-        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        buttonParams.setMarginStart(WorkStyle.dp(context, 8));
-        row.addView(action, buttonParams);
+    /** Opens the invitation. It stands in the row that says who is watching. */
+    MaterialButton inviteToggle() {
+        return inviteToggle;
     }
 
     @NonNull

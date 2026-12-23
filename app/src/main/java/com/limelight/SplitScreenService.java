@@ -46,7 +46,7 @@ public class SplitScreenService extends Service implements InputManager.InputDev
     static final int MSG_INPUT = 8;
     /** Side to here: side {@code arg1}'s Control Center opened ({@code arg2} 1) or closed (0). */
     static final int MSG_PANEL = 9;
-    /** Side to here, then here to side {@code arg1}: show that side in the open Control Center, on {@link #KEY_TAB}. */
+    /** Side to here, then here to side {@code arg1}: show that side in the open Control Center, on {@link #KEY_MODULE}. */
     static final int MSG_PANEL_SHOW = 10;
 
     /** No side: the Control Center is closed. */
@@ -65,7 +65,7 @@ public class SplitScreenService extends Service implements InputManager.InputDev
     static final String KEY_GAMES = "games";
     static final String KEY_PANEL = "panel";
     static final String KEY_DRIVER = "driver";
-    static final String KEY_TAB = "tab";
+    static final String KEY_MODULE = "module";
     static final String KEY_LAYOUT = "layout";
 
     private final Messenger[] sides = new Messenger[2];

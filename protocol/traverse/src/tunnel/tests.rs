@@ -455,6 +455,7 @@ fn closing_a_device_tunnel_releases_media_ports_promptly_and_reconnect_retries()
         }),
         stun_servers: Vec::new(),
         bootstrap: Vec::new(),
+        head_start: Duration::ZERO,
     };
 
     let first = ClientTunnel::start(make_config());

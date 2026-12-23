@@ -283,7 +283,7 @@ pub struct CardView {
 }
 
 impl CardView {
-    /// The switch between the sides, over the Control Center's tabs.
+    /// The switch between the sides, over the Control Center's modules.
     pub fn switch(&self) -> super::control_center::SideSwitch<'_> {
         super::control_center::SideSwitch {
             sides: Side::BOTH.map(|side| {
@@ -335,6 +335,7 @@ pub struct AddView {
 pub fn show_add_section(ui: &mut Ui, view: &mut AddView) -> Option<CardAction> {
     use crate::glyphs::Icon as G;
     use crate::menu_style;
+    use control_center_cards as cards;
     if view.hosts.is_empty() {
         menu_style::note(ui, tr("Split screen needs another paired PC."));
         return None;
@@ -343,8 +344,9 @@ pub fn show_add_section(ui: &mut Ui, view: &mut AddView) -> Option<CardAction> {
         ui,
         tr("Play a second PC's game beside this one: this stream keeps its half."),
     );
-    menu_style::row(ui, G::Screen, tr("Layout"), |ui| {
+    cards::choice(ui, tr("Layout"), |ui, width| {
         Combo::from_id_salt("split-add-layout")
+            .width(width)
             .selected_text(tr(layout_label(view.layout)))
             .show_ui(ui, |ui| {
                 for layout in [Layout::SideBySide, Layout::TopBottom] {
@@ -353,12 +355,13 @@ pub fn show_add_section(ui: &mut Ui, view: &mut AddView) -> Option<CardAction> {
             })
     });
     let before = view.host;
-    menu_style::row(ui, G::Plus, tr("PC"), |ui| {
+    cards::choice(ui, tr("PC"), |ui, width| {
         let shown = view
             .host
             .and_then(|id| view.hosts.iter().find(|h| h.id == id))
             .map_or_else(|| tr("Pick a PC").to_owned(), |h| h.name.clone());
         Combo::from_id_salt("split-add-pc")
+            .width(width)
             .selected_text(shown)
             .show_ui(ui, |ui| {
                 for host in &view.hosts {
@@ -375,12 +378,13 @@ pub fn show_add_section(ui: &mut Ui, view: &mut AddView) -> Option<CardAction> {
         .map(|h| h.games.clone());
     match games {
         Some(Some(games)) => {
-            menu_style::row(ui, G::Play, tr("Game"), |ui| {
+            cards::choice(ui, tr("Game"), |ui, width| {
                 let shown = view
                     .app
                     .and_then(|id| games.iter().find(|(g, _)| *g == id))
                     .map_or_else(|| tr("Pick a game").to_owned(), |(_, name)| name.clone());
                 Combo::from_id_salt("split-add-game")
+                    .width(width)
                     .selected_text(shown)
                     .show_ui(ui, |ui| {
                         for (id, name) in &games {
@@ -408,51 +412,56 @@ pub fn show_add_section(ui: &mut Ui, view: &mut AddView) -> Option<CardAction> {
     }
 }
 
-/// Draws split screen's rows in the Control Center: what both sides share, and the shown side's end.
+/// Draws split screen's page in the Control Center: a tile for what happens at once, then the share.
 pub fn show_section(ui: &mut Ui, view: &CardView) -> Option<CardAction> {
     use crate::glyphs::Icon as G;
-    use crate::menu_style;
-    let mut out = None;
-    if menu_style::action(ui, G::Controller, tr("Who plays where"), None).clicked() {
-        out = Some(CardAction::Selector);
-    }
-    let mut share = view.share;
-    super::control_center_cards::stacked(
-        ui,
-        G::Sliders,
-        &format!(
-            "{} · {}",
-            tr("Bitrate share"),
-            share_line(view.layout, share)
-        ),
-        |ui, _| {
-            // The line above says the share in both sides' percent.
-            let width = ui.available_width();
-            let response = crate::theme::bare_slider(
-                ui,
-                egui::Id::unique("split-share"),
-                &mut share,
-                SHARE_MIN..=SHARE_MAX,
-                f64::from(SHARE_STEP),
-                width,
-                true,
-            );
-            // The PCs hear of a new share once the slider settles, not at every step of a drag.
-            if share != view.share && (!response.dragged() || response.drag_stopped()) {
-                out = Some(CardAction::Share(share));
-            }
-        },
-    );
+    use control_center_cards as cards;
     let (other, words) = match view.layout {
         Layout::SideBySide => (Layout::TopBottom, tr("Switch to top and bottom")),
         Layout::TopBottom => (Layout::SideBySide, tr("Switch to side by side")),
     };
-    if menu_style::action(ui, G::Screen, words, None).clicked() {
-        out = Some(CardAction::Layout(other));
-    }
-    if menu_style::action(ui, G::Leave, tr("End this side"), None).clicked() {
-        out = Some(CardAction::EndSide(view.current));
-    }
+    let tiles = [
+        (G::Controller, tr("Who plays where"), CardAction::Selector),
+        (G::Screen, words, CardAction::Layout(other)),
+        (
+            G::Leave,
+            tr("End this side"),
+            CardAction::EndSide(view.current),
+        ),
+    ];
+    let mut out = None;
+    cards::grid(ui, tiles.len(), |ui, n, width| {
+        let (icon, label, action) = tiles[n];
+        let tile = cards::Card {
+            icon: Some(icon),
+            label,
+            state: None,
+            on: None,
+            cap: None,
+        };
+        if cards::card(ui, egui::Id::unique(("split-tile", n)), width, &tile).clicked() {
+            out = Some(action);
+        }
+    });
+    ui.add_space(cards::GAP);
+    let mut share = view.share;
+    let line = share_line(view.layout, share);
+    cards::wide(ui, G::Sliders, tr("Bitrate share"), Some(&line), |ui| {
+        let width = ui.available_width();
+        let response = crate::theme::bare_slider(
+            ui,
+            egui::Id::unique("split-share"),
+            &mut share,
+            SHARE_MIN..=SHARE_MAX,
+            f64::from(SHARE_STEP),
+            width,
+            true,
+        );
+        // The PCs hear of a new share once the slider settles, not at every step of a drag.
+        if share != view.share && (!response.dragged() || response.drag_stopped()) {
+            out = Some(CardAction::Share(share));
+        }
+    });
     out
 }
 

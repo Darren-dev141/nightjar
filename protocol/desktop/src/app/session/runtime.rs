@@ -1,8 +1,6 @@
 //! Stream runtime helpers: Windows timer resolution, pending failure dialogs, Linux start
 //! diagnostics, in-stream settings persistence and stream-menu input routing.
 
-use std::path::Path;
-
 use super::super::*;
 
 #[cfg(windows)]
@@ -502,7 +500,7 @@ pub(super) fn save_stream_settings(
     // Opened once, by whatever way: the connecting screen stops saying how.
     if streaming.menu_visible && !settings.control_center_opened {
         settings.control_center_opened = true;
-        disk_io.note_control_center_opened(store, waker);
+        discrete_changed = true;
     }
     let opacity = streaming.take_overlay_opacity_change();
     // Keep my bitrate turned on or off in the stream menu: Lower bitrate's choice in the main
@@ -585,23 +583,21 @@ impl PendingSave {
 }
 
 type OscLayouts = (
-    PathBuf,
+    Store,
     nightjar_policy::onscreen_pad::PadLayout,
     nightjar_policy::onscreen_pad::PadLayout,
 );
 
 #[derive(Default)]
 struct DiskWorkerQueue {
-    settings: Option<(PathBuf, Box<config::Settings>)>,
-    /// The settings folder in which to note that the Control Center was opened.
-    opened: Option<PathBuf>,
+    settings: Option<(Store, Box<config::Settings>)>,
     osc: Option<OscLayouts>,
     stop: bool,
 }
 
 impl DiskWorkerQueue {
     fn is_empty(&self) -> bool {
-        self.settings.is_none() && self.opened.is_none() && self.osc.is_none()
+        self.settings.is_none() && self.osc.is_none()
     }
 }
 
@@ -625,7 +621,7 @@ impl DiskIoWorker {
             .spawn(move || {
                 let (lock, cvar) = &*worker_shared;
                 loop {
-                    let (settings_job, opened_job, osc_job) = {
+                    let (settings_job, osc_job) = {
                         let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
                         while queue.is_empty() && !queue.stop {
                             queue = cvar.wait(queue).unwrap_or_else(|e| e.into_inner());
@@ -633,22 +629,16 @@ impl DiskIoWorker {
                         if queue.is_empty() {
                             return;
                         }
-                        (queue.settings.take(), queue.opened.take(), queue.osc.take())
+                        (queue.settings.take(), queue.osc.take())
                     };
-                    if let Some((dir, settings)) = settings_job
-                        && let Err(e) = write_stream_settings_file(&dir, &settings)
+                    if let Some((store, settings)) = settings_job
+                        && let Err(e) = store.save_settings(&settings)
                     {
-                        let _ = error_tx.send(e);
+                        let _ = error_tx.send(e.to_string());
                         waker();
                     }
-                    if let Some(dir) = opened_job
-                        && let Err(e) =
-                            Store::at(dir).and_then(|store| store.note_control_center_opened())
-                    {
-                        eprintln!("nightjar: that the Control Center was opened is not saved: {e}");
-                    }
-                    if let Some((dir, landscape, portrait)) = osc_job
-                        && let Err(e) = write_osc_layouts(&dir, &landscape, &portrait)
+                    if let Some((store, landscape, portrait)) = osc_job
+                        && let Err(e) = store.save_osc_layouts(&landscape, &portrait)
                     {
                         let _ = error_tx.send(e.to_string());
                         waker();
@@ -662,28 +652,22 @@ impl DiskIoWorker {
         })
     }
 
-    fn enqueue_settings(&self, dir: PathBuf, settings: config::Settings) {
+    fn enqueue_settings(&self, store: Store, settings: config::Settings) {
         let (lock, cvar) = &*self.shared;
         let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
-        queue.settings = Some((dir, Box::new(settings)));
-        cvar.notify_one();
-    }
-
-    fn enqueue_opened(&self, dir: PathBuf) {
-        let (lock, cvar) = &*self.shared;
-        lock.lock().unwrap_or_else(|e| e.into_inner()).opened = Some(dir);
+        queue.settings = Some((store, Box::new(settings)));
         cvar.notify_one();
     }
 
     fn enqueue_osc(
         &self,
-        dir: PathBuf,
+        store: Store,
         landscape: nightjar_policy::onscreen_pad::PadLayout,
         portrait: nightjar_policy::onscreen_pad::PadLayout,
     ) {
         let (lock, cvar) = &*self.shared;
         let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
-        queue.osc = Some((dir, landscape, portrait));
+        queue.osc = Some((store, landscape, portrait));
         cvar.notify_one();
     }
 
@@ -704,38 +688,6 @@ impl Drop for DiskIoWorker {
     fn drop(&mut self) {
         self.stop_and_join();
     }
-}
-
-fn write_stream_settings_file(dir: &Path, settings: &config::Settings) -> Result<(), String> {
-    let path = dir.join("settings.json");
-    // Preserve Store's unreadable-file guard so a non-UTF-8/unreadable settings.json is never overwritten.
-    if let Err(e) = std::fs::read_to_string(&path)
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        return Err(format!(
-            "{} could not be read, so it is left as it is to keep what it holds",
-            path.display()
-        ));
-    }
-    config::Store::at(dir.to_path_buf())
-        .and_then(|store| store.save_settings(settings))
-        .map_err(|e| e.to_string())
-}
-
-/// Saves both touch layouts. A save that fails, on a full disk for one, leaves the layout that was
-/// saved before.
-fn write_osc_layouts(
-    dir: &Path,
-    landscape: &nightjar_policy::onscreen_pad::PadLayout,
-    portrait: &nightjar_policy::onscreen_pad::PadLayout,
-) -> std::io::Result<()> {
-    for (name, layout) in [
-        ("osc_layout_landscape.json", landscape),
-        ("osc_layout_portrait.json", portrait),
-    ] {
-        config::write_private(&dir.join(name), &serde_json::to_vec_pretty(layout)?)?;
-    }
-    Ok(())
 }
 
 /// Manages non-blocking background disk persistence during an active stream so problem-report
@@ -809,18 +761,6 @@ impl StreamDiskIo {
         ));
     }
 
-    /// Only that, not all the settings: in a stream started from the command line they are as old as
-    /// its start, and the launcher beside it may have saved others since.
-    fn note_control_center_opened(&mut self, store: &Store, waker: &hosts::Waker) {
-        if store.is_read_only() {
-            return;
-        }
-        match self.ensure_worker(waker) {
-            Ok(worker) => worker.enqueue_opened(store.dir().to_path_buf()),
-            Err(e) => self.pending_errors.push_back(e),
-        }
-    }
-
     pub(crate) fn schedule_osc(&mut self, now: Instant, immediate: bool, pointer_dragging: bool) {
         self.osc_pending = Some(PendingSave::schedule(
             self.osc_pending,
@@ -892,9 +832,7 @@ impl StreamDiskIo {
             self.settings_pending = None;
             if !store.is_read_only() {
                 match self.ensure_worker(waker) {
-                    Ok(worker) => {
-                        worker.enqueue_settings(store.dir().to_path_buf(), settings.clone())
-                    }
+                    Ok(worker) => worker.enqueue_settings(store.clone(), settings.clone()),
                     Err(e) => self.pending_errors.push_back(e),
                 }
             }
@@ -906,7 +844,7 @@ impl StreamDiskIo {
             if !store.is_read_only() {
                 match self.ensure_worker(waker) {
                     Ok(worker) => worker.enqueue_osc(
-                        store.dir().to_path_buf(),
+                        store.clone(),
                         streaming.mobile.pad_layout_landscape.clone(),
                         streaming.mobile.pad_layout_portrait.clone(),
                     ),
@@ -935,9 +873,7 @@ impl StreamDiskIo {
         if !store.is_read_only() {
             if self.settings_pending.take().is_some() {
                 match self.ensure_worker(waker) {
-                    Ok(worker) => {
-                        worker.enqueue_settings(store.dir().to_path_buf(), settings.clone())
-                    }
+                    Ok(worker) => worker.enqueue_settings(store.clone(), settings.clone()),
                     Err(e) => self.pending_errors.push_back(e),
                 }
             }
@@ -946,7 +882,7 @@ impl StreamDiskIo {
             {
                 match self.ensure_worker(waker) {
                     Ok(worker) => worker.enqueue_osc(
-                        store.dir().to_path_buf(),
+                        store.clone(),
                         streaming.mobile.pad_layout_landscape.clone(),
                         streaming.mobile.pad_layout_portrait.clone(),
                     ),
@@ -1023,13 +959,13 @@ mod disk_io_tests {
 
         let mut io = StreamDiskIo::default();
         let worker = io.ensure_worker(&waker).unwrap();
-        worker.enqueue_settings(dir.clone(), settings.clone());
+        worker.enqueue_settings(store.clone(), settings.clone());
         settings.overlay_opacity = 80;
-        worker.enqueue_settings(dir.clone(), settings.clone());
+        worker.enqueue_settings(store.clone(), settings.clone());
         let mut land = PadLayout::default_landscape();
         land.controls.values_mut().for_each(|c| c.scale = 1.25);
         let port = PadLayout::default_portrait();
-        worker.enqueue_osc(dir.clone(), land.clone(), port.clone());
+        worker.enqueue_osc(store.clone(), land.clone(), port.clone());
 
         io.flush_and_join(&settings, &store, None, &waker);
         assert!(io.take_settings_error().is_none());
@@ -1063,7 +999,7 @@ mod disk_io_tests {
         let store = Store::at(dir.clone()).unwrap();
         let before = PadLayout::default_landscape();
         let port = PadLayout::default_portrait();
-        write_osc_layouts(&dir, &before, &port).unwrap();
+        store.save_osc_layouts(&before, &port).unwrap();
         let allow = |mode| {
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
         };
@@ -1080,7 +1016,7 @@ mod disk_io_tests {
         let waker: hosts::Waker = std::sync::Arc::new(|| {});
         let mut io = StreamDiskIo::default();
         let worker = io.ensure_worker(&waker).unwrap();
-        worker.enqueue_osc(dir.clone(), moved, port);
+        worker.enqueue_osc(store.clone(), moved, port);
         io.flush_and_join(&store.settings(), &store, None, &waker);
         allow(0o700);
 
@@ -1102,17 +1038,19 @@ mod disk_io_tests {
             crate::startup::session_now_ns()
         ));
         let store = Store::at(dir.clone()).unwrap();
-        let ours = store.settings();
+        let mut ours = store.settings();
         assert!(ours.fps != 90 && !ours.control_center_opened);
+        let launcher = Store::at(dir.clone()).unwrap();
         let theirs = config::Settings {
             fps: 90,
-            ..ours.clone()
+            ..launcher.settings()
         };
-        store.save_settings(&theirs).unwrap();
+        launcher.save_settings(&theirs).unwrap();
 
         let waker: hosts::Waker = std::sync::Arc::new(|| {});
         let mut io = StreamDiskIo::default();
-        io.note_control_center_opened(&store, &waker);
+        ours.control_center_opened = true;
+        io.schedule_settings(Instant::now(), true, false);
         io.flush_and_join(&ours, &store, None, &waker);
         let saved = store.settings();
         assert!(saved.control_center_opened);
@@ -1121,7 +1059,7 @@ mod disk_io_tests {
     }
 
     #[test]
-    fn write_stream_settings_file_preserves_unreadable_settings_file() {
+    fn a_streams_save_preserves_an_unreadable_settings_file() {
         let dir = std::env::temp_dir().join(format!(
             "nightjar-stream-unreadable-{}-{}",
             std::process::id(),
@@ -1133,7 +1071,18 @@ mod disk_io_tests {
         let raw_bytes = vec![0xff, 0xfe, 0x00, 0x01];
         std::fs::write(&path, &raw_bytes).unwrap();
 
-        let err = write_stream_settings_file(&dir, &config::Settings::default()).unwrap_err();
+        let store = Store::at(dir.clone()).unwrap();
+        let waker: hosts::Waker = std::sync::Arc::new(|| {});
+        let mut io = StreamDiskIo::default();
+        let worker = io.ensure_worker(&waker).unwrap();
+        worker.enqueue_settings(store.clone(), config::Settings::default());
+        // The worker says it before it stops.
+        let err = io
+            .error_rx
+            .as_ref()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap();
         assert!(err.contains("could not be read"));
         assert_eq!(std::fs::read(&path).unwrap(), raw_bytes);
         let _ = std::fs::remove_dir_all(&dir);

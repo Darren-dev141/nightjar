@@ -85,25 +85,6 @@ public final class RumblePolicy {
         return Math.min(255, (shapeMotor(level, feel) & 0xFFFF) >>> 8);
     }
 
-    /** Scales an unsigned 16-bit motor level by a percentage, capped at full strength. */
-    public static short scaleMotor(short motor, int strengthPercent) {
-        long pct = Math.max(0L, (long) strengthPercent);
-        long scaled = ((motor & 0xFFFFL) * pct) / 100L;
-        return (short) Math.min(0xFFFEL, scaled);
-    }
-
-    /**
-     * The one amplitude (0-255) for a device with a single motor: each motor scaled by the
-     * strength percent (capped at full), then 80% of the big motor and 33% of the small one, then
-     * the feel's curve. Standard is the mix alone, so strength still sets it at every percent.
-     */
-    public static int singleMotorAmplitude(short lowFreqMotor, short highFreqMotor, Feel feel, int strengthPercent) {
-        int low = (scaleMotor(lowFreqMotor, strengthPercent) & 0xFFFF) >>> 8;
-        int high = (scaleMotor(highFreqMotor, strengthPercent) & 0xFFFF) >>> 8;
-        int mixed = (int) ((low * 0.80) + (high * 0.33));
-        return shapeAmplitude(Math.min(255, mixed), feel);
-    }
-
     /** The PWM period a device without amplitude control is pulsed over, in milliseconds. */
     public static final long PWM_PERIOD_MS = 20;
 

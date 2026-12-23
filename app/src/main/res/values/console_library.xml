@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The TV library's cards: the chips over a poster and the colours they need beside the theme's amber. -->
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- A game running now: the dot of the Running chip. Green reads as "live" next to the amber the rest of the app uses. -->
-    <!-- The night ok tone in both themes, because the chip always sits on the dark scrim over art. -->
-    <color name="status_live">@color/night_status_ok</color>
     <!-- Chips sit on any art: 72% black keeps 13sp white text above 7:1 on the brightest cover. -->
     <color name="card_chip_scrim">#B8000000</color>
     <color name="card_chip_text">#FFFFFFFF</color>
@@ -30,13 +27,6 @@
         <item name="android:textSize">10sp</item>
         <item name="android:lineHeight" tools:targetApi="p">12sp</item>
         <item name="lineHeight">12sp</item>
-    </style>
-
-    <!-- The count on a row's "All N" tile. -->
-    <style name="TextAppearance.Nightjar.TileCount" parent="TextAppearance.Nightjar.ScreenTitle">
-        <item name="android:textSize">40sp</item>
-        <item name="android:lineHeight" tools:targetApi="p">48sp</item>
-        <item name="lineHeight">48sp</item>
     </style>
 
     <!-- One chip over a poster: a pill, its text or glyph white. -->
@@ -71,9 +61,10 @@
         <item name="android:textAppearance">@style/TextAppearance.Nightjar.CardChip.Small</item>
     </style>
 
-    <!-- A filter above All games: a shell-bar item (amber container when chosen, amber ring on focus) with the store's
-         glyph and the count. -->
+    <!-- A filter over the search's covers: the shell bar's words with the store's glyph. No GlassTabs stands behind the row, so
+         the chosen one's neutral fill and the focus ring are its own. -->
     <style name="Widget.Nightjar.FilterChip" parent="Widget.Nightjar.ShellItem">
+        <item name="android:background">@drawable/work_segment</item>
         <item name="iconSize">16dp</item>
         <item name="iconPadding">8dp</item>
         <item name="android:layout_marginEnd">@dimen/space_s</item>

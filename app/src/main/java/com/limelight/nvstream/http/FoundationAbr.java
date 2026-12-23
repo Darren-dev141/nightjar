@@ -12,8 +12,6 @@ import org.json.JSONObject;
 import java.io.IOException;
 
 public final class FoundationAbr implements AutoCloseable {
-    public static final long FEEDBACK_INTERVAL_MS = 3000;
-
     private final long handle;
     private final HandleReaper.Token reaper;
 
@@ -61,16 +59,6 @@ public final class FoundationAbr implements AutoCloseable {
     public static boolean supported(String capabilities) throws IOException {
         try { return new JSONObject(capabilities).getBoolean("supported"); }
         catch (JSONException e) { throw new IOException("Invalid ABR capabilities", e); }
-    }
-
-    public static int initialBitrate(String configured) throws IOException {
-        try {
-            JSONObject obj = new JSONObject(configured);
-            if (!obj.optBoolean("success", false)) {
-                throw new IOException(obj.optString("error", "ABR configuration rejected"));
-            }
-            return Math.max(0, obj.optInt("initialBitrate", 0));
-        } catch (JSONException e) { throw new IOException("Invalid ABR configuration", e); }
     }
 
     @Override public void close() { reaper.close(); }

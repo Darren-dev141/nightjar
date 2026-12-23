@@ -6,7 +6,6 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.MotionEvent;
@@ -79,7 +78,7 @@ public final class PcKeyboardView extends View {
         labelSecondary = highContrast ? label : color(context, R.color.nj_color_label_secondary);
         stroke.setStyle(Paint.Style.STROKE);
         text.setTextAlign(Paint.Align.CENTER);
-        text.setTypeface(Typeface.DEFAULT_BOLD);
+        text.setTypeface(AppTheme.boldFace(context));
         setFocusable(false);
         setContentDescription(context.getString(R.string.pc_keyboard_title));
     }

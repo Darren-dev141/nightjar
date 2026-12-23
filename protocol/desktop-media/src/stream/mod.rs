@@ -6,6 +6,7 @@
 //! contributors): positional keys, the Ctrl+Alt+Shift combos, raising every key when focus
 //! is lost, relative capture with absolute fallback.
 
+mod assist;
 mod automatic_mouse;
 mod bitrate;
 pub mod color_probe;
@@ -30,6 +31,7 @@ mod quality;
 mod rate_change;
 pub(crate) mod recovery;
 mod system_keys;
+pub mod tips;
 mod tone_map;
 #[cfg(windows)]
 mod voice_capture;
@@ -70,6 +72,12 @@ pub mod macos_vt;
 mod metalfx;
 pub mod session_lock;
 mod shader;
+// The Mac looks once a second; iOS and tvOS tell of a new route themselves.
+#[cfg_attr(target_vendor = "apple", allow(dead_code))]
+mod output_watch;
+#[cfg(target_os = "linux")]
+mod pactl;
+pub mod spatial_sound;
 pub mod split;
 mod upscale;
 pub fn metalfx_supported() -> bool {
@@ -209,7 +217,7 @@ use nightjar_core::control::{ClientMessage, ControlEvent};
 use nightjar_core::http::foundation::AbrRequest;
 use nightjar_core::http::{
     App, AppRole, Availability, Error as HttpError, Feature, HardwareMetrics, HostApiError,
-    HostClient, LaunchRequest,
+    HostClient, LaunchRequest, NativeCapabilities,
 };
 #[cfg(test)]
 use nightjar_core::http::{ClientIdentity, ServerInfo};
@@ -595,6 +603,8 @@ pub struct Streaming {
     guide_waiting: bool,
     /// The PC's night mode and headphone surround switches in the stream controls.
     pub host_audio: menu_extras::HostAudio,
+    /// The output this device plays on now, for Spatial sound.
+    spatial_sound: spatial_sound::Live,
     /// Join requests and guests of this device's game, on a PC that offers them.
     pub guests: guests::Guests,
     /// Suspend game and Resume game, on a PC that announced Quick Suspend (0x554B).
@@ -619,6 +629,8 @@ pub struct Streaming {
     /// The stream doctor: its report in the stream menu and after the stream, and the bitrate trial.
     doctor: doctor::Doctor,
     doctor_v2: doctor_v2::DoctorV2,
+    /// What this stream leaves for the stream tips.
+    tips: tips::Tips,
     /// Rate changes over 0x553C, on a stream that takes them.
     pub rate_change: Option<rate_change::RateChange>,
     /// Instant replay over 0x554A, on a stream that offers it.

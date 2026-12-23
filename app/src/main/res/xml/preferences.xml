@@ -897,6 +897,11 @@
             android:entryValues="@array/audio_config_values"
             android:defaultValue="2" />
         <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_spatial_sound"
+            android:title="@string/title_checkbox_spatial_sound"
+            android:dialogMessage="@string/summary_checkbox_spatial_sound"
+            android:defaultValue="false" />
+        <com.limelight.preferences.MaterialSwitchPreference
             android:key="checkbox_host_audio"
             android:title="@string/title_checkbox_host_audio"
             android:dialogMessage="@string/hint_host_audio"
@@ -1224,6 +1229,12 @@
             android:key="checkbox_home_artwork"
             android:title="@string/title_home_artwork"
             android:dialogMessage="@string/summary_home_artwork"
+            android:defaultValue="true" />
+        <!-- Off deletes what was measured (TipBook). -->
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="stream_tips"
+            android:title="@string/title_stream_tips"
+            android:dialogMessage="@string/summary_stream_tips"
             android:defaultValue="true" />
         <!-- Lists the Debug section (StreamSettings.debugListed); a changed Debug setting lists it anyway. -->
         <com.limelight.preferences.MaterialSwitchPreference

@@ -199,9 +199,9 @@ public class StreamMenuNavigationTest {
             assertEquals("Keyboard", menu.reveal(KEYBOARD).getText().toString());
             assertNotNull(menu.row(DISCONNECT));
             assertNotNull(menu.reveal(KEYBOARD_KEYS));
-            assertEquals(ControlCenterModel.CONTROLS_PC, menu.module());
+            assertEquals(ControlCenterModel.CONTROLLER, menu.module());
             assertEquals("Open the PC’s menu", menu.reveal(HOST_MENU).getText().toString());
-            assertEquals(ControlCenterModel.CONTROLS_PC, menu.module());
+            assertEquals(ControlCenterModel.PC, menu.module());
             menu.row(HOST_MENU).performClick();
             assertEquals(Arrays.asList(HOST_MENU), chosen);
             assertEquals(StreamMenu.Page.MAIN, menu.page());
@@ -248,7 +248,7 @@ public class StreamMenuNavigationTest {
                     menu.row(KEYBOARD).getText().toString());
             assertNull("Only the on-screen keyboard stays on Quick", menu.row(PC_KEYBOARD));
             assertFalse("The PC keyboard is an action too", menu.reveal(PC_KEYBOARD).isCheckable());
-            assertEquals(ControlCenterModel.CONTROLS_PC, menu.module());
+            assertEquals(ControlCenterModel.CONTROLLER, menu.module());
             assertEquals(activity.getString(R.string.pc_keyboard_title), menu.row(PC_KEYBOARD).getText().toString());
             MaterialButton overlay = menu.reveal(OVERLAY);
             assertEquals(ControlCenterModel.QUICK, menu.module());
@@ -264,6 +264,39 @@ public class StreamMenuNavigationTest {
             menu.row(DISCONNECT).performClick();
             assertEquals(Arrays.asList(OVERLAY, KEYBOARD, DISCONNECT), chosen);
         }
+    }
+
+    @Test
+    public void spatialSoundSaysWhoDoesItOnAudio() throws Exception {
+        try (var controller = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity activity = controller.get();
+            activity.setTheme(R.style.StreamTheme);
+            StreamMenu.Options state = options(nativeApiHost(), NvApp.Role.STREAM);
+            state.headphoneSurroundOffered = state.nightModeOffered = true;
+            state.hostAudio = NativeApiFixtures.audio(NativeApiFixtures.audioJson(false, false));
+            StreamMenu menu = new StreamMenu(activity, () -> state, item -> { });
+            menu.show();
+            assertNotNull(menu.reveal(HEADPHONE_SURROUND));
+            assertNull("Nothing with the setting off", spatialLine(menu));
+
+            // This device places the sound: the PC's switch would place it twice.
+            state.spatialSound = activity.getString(R.string.spatial_sound_device);
+            state.spatialSoundByDevice = true;
+            menu.refresh();
+            assertNull(menu.row(HEADPHONE_SURROUND));
+            assertNotNull(menu.reveal(NIGHT_MODE));
+            assertEquals(state.spatialSound, spatialLine(menu));
+
+            // Headphones pulled out: the open page follows.
+            state.spatialSound = activity.getString(R.string.spatial_sound_not_here);
+            menu.refresh();
+            assertEquals(state.spatialSound, spatialLine(menu));
+        }
+    }
+
+    private static String spatialLine(StreamMenu menu) {
+        android.widget.TextView line = menu.spatialSoundNote();
+        return line == null ? null : line.getText().toString();
     }
 
     @Test
@@ -390,8 +423,8 @@ public class StreamMenuNavigationTest {
             assertNotNull("the page that opens has something to choose", first);
             assertTrue("and the focus starts on it", first.isFocusedByDefault());
             assertNotSame(menu.row(DISCONNECT), first);
-            assertNotNull("Reconnect is on Controls & PC", menu.reveal(RECONNECT));
-            assertEquals(ControlCenterModel.CONTROLS_PC, menu.module());
+            assertNotNull("Reconnect is on Power", menu.reveal(RECONNECT));
+            assertEquals(ControlCenterModel.POWER, menu.module());
             // Back opened the menu; Back again only closes it.
             menu.sheet().onBackPressed();
             assertFalse(menu.sheet().isShowing());

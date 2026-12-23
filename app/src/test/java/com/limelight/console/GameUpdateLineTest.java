@@ -132,11 +132,11 @@ public class GameUpdateLineTest {
             assertEquals("nothing is known yet", View.GONE, update.getVisibility());
             ComputerDetails tower = nativeHost("tower", "Tower", true);
             page.render(page(portal(WAITING, false, true, true), true), tower);
-            TextView note = page.findViewById(R.id.detail_note);
+            TextView note = page.findViewById(R.id.hero_line);
             assertEquals(View.VISIBLE, note.getVisibility());
             assertEquals("Update waiting", note.getText().toString());
             assertEquals(View.VISIBLE, update.getVisibility());
-            assertTrue(page.findViewById(R.id.detail_play).isEnabled());
+            assertTrue(page.findViewById(R.id.hero_play).isEnabled());
 
             tower.permission = ComputerDetails.PERMISSION_VIEW;
             page.render(page(portal(WAITING, false, true, true), true), tower);
@@ -148,7 +148,8 @@ public class GameUpdateLineTest {
             assertEquals(View.GONE, update.getVisibility());
 
             page.render(page(portal(null, false, true, true), true), tower);
-            assertEquals(View.GONE, note.getVisibility());
+            assertFalse("nothing to wait for: " + note.getText(),
+                    note.isShown() && note.getText().toString().contains("Updat"));
         } finally {
             controller.pause().stop().destroy();
         }

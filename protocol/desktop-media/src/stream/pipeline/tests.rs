@@ -320,11 +320,12 @@ fn a_muted_stream_opens_no_audio_output() {
     // This device's output refuses Dolby before it opens anything, so a muted renderer that
     // takes it is not that output.
     assert_eq!(
-        audio_renderer(shared.clone(), 0, false, String::new()).init(&audio_setup(CODEC_AC3)),
+        audio_renderer(shared.clone(), 0, false, String::new(), false)
+            .init(&audio_setup(CODEC_AC3)),
         Err(-1)
     );
     for codec in [CODEC_OPUS, CODEC_PCM, CODEC_AC3] {
-        let mut muted = audio_renderer(shared.clone(), 0, true, String::new());
+        let mut muted = audio_renderer(shared.clone(), 0, true, String::new(), false);
         assert_eq!(muted.init(&audio_setup(codec)), Ok(()), "codec {codec}");
         muted.start();
         muted.play(Some(&[0; 8]));

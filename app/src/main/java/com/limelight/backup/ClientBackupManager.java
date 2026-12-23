@@ -269,10 +269,6 @@ public final class ClientBackupManager {
             this.removed = removed;
             this.changedKeys = Collections.unmodifiableList(changedKeys);
         }
-
-        public int totalChanges() {
-            return added + changed + removed;
-        }
     }
 
     /** Non-destructive summary & diff shown to the user before applying a backup. */
@@ -297,11 +293,6 @@ public final class ClientBackupManager {
             this.touchLayouts = touchLayouts;
             this.includesPairingIdentity = includesPairingIdentity;
             this.pairingIdentityChanges = pairingIdentityChanges;
-        }
-
-        public int totalChanges() {
-            return preferences.totalChanges() + profiles.totalChanges() + touchLayouts.totalChanges()
-                    + (pairingIdentityChanges ? 1 : 0);
         }
     }
 

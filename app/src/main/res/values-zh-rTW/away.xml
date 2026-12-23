@@ -11,4 +11,6 @@
     <string name="away_ready_connect_at_home">就快好了：請在電腦開著時，在家用網路中開啟一次 Nightjar。之後，此裝置就能從其他網路連線到電腦。</string>
     <string name="away_ready_not_offered">這台電腦的串流應用程式不支援「透過網際網路遊玩」。若要在外遊玩，請在電腦和此裝置上使用 Tailscale 等 VPN。</string>
     <string name="away_wake_unlikely">此裝置不在 %1$s 所在的網路中，從這裡發出的喚醒訊號通常無法送達。請家裡的人開啟電腦，或在出門前讓電腦保持開機。</string>
+    <string name="away_looking">此裝置不在這台電腦的網路中，因此 Nightjar 正在透過網際網路尋找這台電腦。這可能需要一兩分鐘。</string>
+    <string name="pc_offline_looking">離線 · 正在透過網際網路尋找…</string>
 </resources>

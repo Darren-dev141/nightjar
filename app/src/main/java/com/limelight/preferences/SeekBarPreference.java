@@ -25,8 +25,9 @@ import java.util.Locale;
 
 // Based on a Stack Overflow example: http://stackoverflow.com/questions/1974193/slider-on-my-preferencescreen
 /**
- * Numeric slider {@link DialogPreference} supporting linear or logarithmic scales, preset chips,
- * D-pad stepping, and throttled haptic ticks.
+ * A number set with a slider, on a linear or logarithmic scale. The slider stands in the row itself: a finger drags it, a D-pad on
+ * the row steps it with Left and Right, and the value is stored when the finger or the key is let go. The row's press opens the same
+ * slider in a dialog with single steps, presets and the explanation. Ticks are throttled ({@link #SLIDER_TICK_MS}).
  */
 public class SeekBarPreference extends DialogPreference
 {
@@ -53,6 +54,8 @@ public class SeekBarPreference extends DialogPreference
     private int currentValue;
     // Value shown in the open dialog; persisted only when the user confirms
     private int dialogValue;
+    // What the row's own slider was moved to and has not stored yet.
+    private Integer moved;
     // A fast drag crosses a value every frame, and some vendors play the tick hard enough that
     // 60-144 a second buzzes: the slider ticks at most once per SLIDER_TICK_MS.
     static final long SLIDER_TICK_MS = 30;
@@ -92,9 +95,72 @@ public class SeekBarPreference extends DialogPreference
         presets = presetsId == 0 ? new int[0] : context.getResources().getIntArray(presetsId);
     }
 
+    /** The row's slider keeps one touch listener for its life, which asks the setting the row is bound to now. */
+    private static final class RowSlider implements com.google.android.material.slider.Slider.OnSliderTouchListener {
+        SeekBarPreference owner;
+        View row;
+
+        @Override public void onStartTrackingTouch(com.google.android.material.slider.Slider slider) { }
+
+        @Override public void onStopTrackingTouch(com.google.android.material.slider.Slider slider) {
+            owner.storeMoved();
+        }
+    }
+
+    private void bindSlider(View row) {
+        StepSlider slider = row.findViewById(R.id.settings_slider);
+        if (slider == null) return;
+        RowSlider bound = (RowSlider) slider.getTag();
+        if (bound == null) {
+            slider.setTag(bound = new RowSlider());
+            slider.addOnSliderTouchListener(bound);
+            slider.showValueAboveOnly();
+        }
+        bound.owner = this;
+        bound.row = row;
+        TextView value = row.findViewById(android.R.id.summary);
+        TextView note = row.findViewById(R.id.settings_note);
+        int stored = shouldPersist() ? getPersistedInt(defaultValue) : currentValue;
+        slider.setOnPositionChangeListener(null);
+        setUpScale(slider);
+        slider.setPosition(valueToPosition(clamp(moved != null ? moved : stored, minValue, maxValue)));
+        slider.setPositionText(position -> formatValue(positionToValue(position)));
+        slider.setOnPositionChangeListener((moving, position) -> {
+            int now = positionToValue(position);
+            if (now != (moved != null ? moved : stored)) tick(moving, SystemClock.uptimeMillis());
+            moved = now;
+            value.setText(formatValue(now));
+        });
+        // The summary is the value, and after it what is worth knowing about it (SettingNote).
+        value.setText(formatValue(moved != null ? moved : stored));
+        value.setVisibility(View.VISIBLE);
+        CharSequence rest = SettingNote.after(getSummary());
+        note.setText(rest);
+        note.setVisibility(rest == null ? View.GONE : View.VISIBLE);
+    }
+
+    /** Stores what the row's slider was moved to, unless the page refuses it. */
+    void storeMoved() {
+        if (moved == null) return;
+        int value = moved;
+        moved = null;
+        if (value != (shouldPersist() ? getPersistedInt(defaultValue) : currentValue) && callChangeListener(value)) {
+            currentValue = value;
+            persistInt(value);
+        }
+        notifyChanged();
+    }
+
+    private void setUpScale(StepSlider slider) {
+        slider.setMax(logScale ? LOG_POSITIONS : maxValue - minValue);
+        if (logScale) slider.setKeyStep(LOG_POSITIONS / 100);
+        else if (keyStepSize != 0) slider.setKeyStep(keyStepSize);
+    }
+
     @Override
     protected void onBindView(View view) {
         super.onBindView(view);
+        bindSlider(view);
         // The explanation is the dialog's message; TalkBack reaches it from the row itself,
         // as on a switch (MaterialSwitchPreference).
         Runnable showExplanation = dialogMessage == null ? null : () -> UiHelper.showDialog(context,
@@ -106,6 +172,14 @@ public class SeekBarPreference extends DialogPreference
             public void onInitializeAccessibilityNodeInfo(View host,
                     androidx.core.view.accessibility.AccessibilityNodeInfoCompat info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
+                StepSlider slider = host.findViewById(R.id.settings_slider);
+                if (slider != null && isEnabled()) {
+                    info.setClassName(slider.getAccessibilityClassName());
+                    info.setRangeInfo(androidx.core.view.accessibility.AccessibilityNodeInfoCompat.RangeInfoCompat.obtain(
+                            androidx.core.view.accessibility.AccessibilityNodeInfoCompat.RangeInfoCompat.RANGE_TYPE_INT, 0, slider.getMax(), slider.getPosition()));
+                    info.addAction(androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_FORWARD);
+                    info.addAction(androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_BACKWARD);
+                }
                 if (showExplanation != null) {
                     info.addAction(new androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat(
                             R.id.preference_help, context.getString(R.string.setting_help, getTitle())));
@@ -113,6 +187,14 @@ public class SeekBarPreference extends DialogPreference
             }
 
             @Override public boolean performAccessibilityAction(View host, int action, Bundle args) {
+                StepSlider slider = host.findViewById(R.id.settings_slider);
+                boolean forward = action == androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD;
+                if (slider != null && isEnabled() && (forward || action == androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD)) {
+                    int stored = shouldPersist() ? getPersistedInt(defaultValue) : currentValue;
+                    moved = positionToValue(Math.max(0, Math.min(slider.getMax(), valueToPosition(stored) + (forward ? 1 : -1) * slider.getKeyStep())));
+                    storeMoved();
+                    return true;
+                }
                 if (action == R.id.preference_help && showExplanation != null) {
                     showExplanation.run();
                     return true;
@@ -209,13 +291,16 @@ public class SeekBarPreference extends DialogPreference
         showDialogValue(value);
     }
 
+    private void tick(View slider, long now) {
+        if (now - lastSliderTick < SLIDER_TICK_MS) return;
+        lastSliderTick = now;
+        Haptics.perform(slider, Haptics.Kind.STEP);
+    }
+
     /** The slider dragged to a value at uptime {@code now}: shows it, ticking at most once per SLIDER_TICK_MS. */
     void slideTo(View slider, int value, long now) {
         // A tick per value the user sees change, not per slider position (a log scale has 1000).
-        if (value != dialogValue && now - lastSliderTick >= SLIDER_TICK_MS) {
-            lastSliderTick = now;
-            Haptics.perform(slider, Haptics.Kind.STEP);
-        }
+        if (value != dialogValue) tick(slider, now);
         dialogValue = value;
         valueText.setText(formatValue(dialogValue));
     }
@@ -306,13 +391,7 @@ public class SeekBarPreference extends DialogPreference
             currentValue = getPersistedInt(defaultValue);
         }
 
-        seekBar.setMax(logScale ? LOG_POSITIONS : maxValue - minValue);
-        if (logScale) {
-            seekBar.setKeyStep(LOG_POSITIONS / 100);
-        }
-        else if (keyStepSize != 0) {
-            seekBar.setKeyStep(keyStepSize);
-        }
+        setUpScale(seekBar);
         showDialogValue(clamp(currentValue, minValue, maxValue));
 
         ScrollView scroll = new ScrollView(context);

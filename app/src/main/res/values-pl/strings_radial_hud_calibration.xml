@@ -6,8 +6,6 @@
     <string name="radial_wheel_mouse">Mysz</string>
     <string name="radial_wheel_keyboard">Klawiatura</string>
     <string name="radial_wheel_hud">HUD</string>
-    <string name="radial_wheel_win_key">Win</string>
-    <string name="radial_wheel_game_bar">Game Bar</string>
     <string name="radial_wheel_mic_mute">Wycisz mik.</string>
     <string name="radial_wheel_mic_unmute">Włącz\nmik.</string>
     <string name="radial_wheel_save_clip">Zapisz klip</string>
@@ -31,7 +29,7 @@
     <string name="hud_metric_rtt_loss">RTT i utrata klatek</string>
     <string name="hud_metric_host_hw">CPU i GPU komputera</string>
     <string name="hud_hdr_contrast">Wzmocnienie kontrastu HDR</string>
-    <string name="hud_drag_hint">Przeciągnij HUD na ekranie podczas strumienia, aby ustawić go z prowadnicami przyciągania do krawędzi i środka.</string>
+    <string name="hud_drag_hint">Przeciągnij HUD na ekranie podczas strumieniowania, aby ustawić go z prowadnicami przyciągania do krawędzi i środka.</string>
     <string name="hud_reset_position">Resetuj położenie</string>
     <string name="stick_calibration_title">Kalibruj drążki analogowe</string>
     <string name="stick_calibration_summary">Zmierz punkt spoczynkowy i pełny zakres wychylenia dla każdego kontrolera, aby usunąć dryf</string>

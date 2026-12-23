@@ -1,6 +1,9 @@
 package com.limelight.console;
 
+import android.content.Context;
 import android.content.SharedPreferences;
+
+import com.limelight.ui.GlassForm;
 
 /**
  * How Home lays out its games: a grid that scrolls down or shelves that scroll sideways, the library in one part or a
@@ -29,13 +32,16 @@ public final class HomeView {
     public enum Size {
         SMALL(0.75f), MEDIUM(1f), LARGE(1.3f);
 
-        /** A card's width against the medium card's. */
+        /** A card's width against the medium card's; a TV's large one is {@link HomeView#coverScale}'s. */
         public final float scale;
 
         Size(float scale) {
             this.scale = scale;
         }
     }
+
+    /** A TV's large cover: with its part's heading and its ring it fills what a low stage leaves ({@link GameStage#setLow}). */
+    private static final float LARGE_ON_TV = 1.18f;
 
     public static final String KEY_LAYOUT = "home_view_layout";
     public static final String KEY_GROUP = "home_view_group";
@@ -59,6 +65,18 @@ public final class HomeView {
         this.size = size;
         this.sort = sort;
         this.order = order;
+    }
+
+    /** How wide Home's covers are against the medium one here. Under a TV's stage at its full height nothing larger than that fits. */
+    float coverScale(Context context) {
+        if (size != Size.LARGE || GlassForm.of(context) != GlassForm.TELEVISION) return size.scale;
+        return lowStage(context) ? LARGE_ON_TV : Size.MEDIUM.scale;
+    }
+
+    /** Whether a TV's stage gives up height for large covers. Larger type needs all of it for the stage's own words. */
+    boolean lowStage(Context context) {
+        return size == Size.LARGE && GlassForm.of(context) == GlassForm.TELEVISION
+                && context.getResources().getConfiguration().fontScale <= 1f;
     }
 
     /** The look Home had before it could be changed: the phone's grid, the TV's shelves per store. */

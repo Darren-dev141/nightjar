@@ -2,6 +2,7 @@
 package com.limelight.nvstream.http;
 
 import com.limelight.nvstream.ConnectionContext;
+import com.limelight.nvstream.ConnectionStartup;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.preferences.HostDisplayChoice;
 import com.limelight.utils.ClipboardSync;
@@ -13,8 +14,6 @@ import java.io.InputStream;
 import java.io.StringReader;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.security.PrivateKey;
-import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -55,12 +54,7 @@ public class NvHTTPLaunchParityTest {
 
     private NvHTTP http() throws IOException {
         return new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984,
-                "1234567890abcdef", null, new LimelightCryptoProvider() {
-            public X509Certificate getClientCertificate() { return null; }
-            public PrivateKey getClientPrivateKey() { return null; }
-            public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
-            public String encodeBase64String(byte[] data) { return ""; }
-        });
+                "1234567890abcdef", null, ConnectionStartup.crypto());
     }
 
     private String fixture(String name) throws Exception {

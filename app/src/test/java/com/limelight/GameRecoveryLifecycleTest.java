@@ -485,6 +485,48 @@ public class GameRecoveryLifecycleTest {
         }
     }
 
+    /** The pad goes on after the connection dropped: a press meant for the game used to close the stream for good. */
+    @Test public void aButtonPressedAsTheStreamIsLostKeepsTheRecovery() throws Exception {
+        Game game = establishedGame();
+        try {
+            assertTrue(game.streamRecovery.tryAutomaticRecovery());
+            com.limelight.ui.ConnectingScreen spinner = ReflectionHelpers.getField(game, "spinner");
+            assertNotNull(spinner);
+            for (int action : new int[] {android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
+                spinner.dialog().dispatchKeyEvent(new android.view.KeyEvent(0, 0, action, android.view.KeyEvent.KEYCODE_BUTTON_B,
+                        0, 0, 1, 0, 0, android.view.InputDevice.SOURCE_GAMEPAD));
+            }
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertFalse(spinner.isDismissed());
+            // The first attempt comes at once, in a stream of its own: B must not have called it off.
+            assertNotNull(awaitRecoveryLaunch(game, 1));
+        } finally {
+            cleanupRecovery(game);
+        }
+    }
+
+    /** The PC refuses the reconnect for good: why it did stays up under the presses meant for the game. */
+    @Test @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aRefusedReconnectOutlastsThePressesMeantForTheGame() {
+        for (boolean reconnect : new boolean[] {true, false}) {
+            Game game = recoveryGame();
+            try {
+                game.setIntent(new Intent(game, Game.class).putExtra("Reconnect", reconnect));
+                game.streamRecovery.showStartupFailure("Refused", false, false);
+                android.app.Dialog page = game.streamMenu;
+                for (int action : new int[] {android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
+                    page.dispatchKeyEvent(new android.view.KeyEvent(0, 0, action, android.view.KeyEvent.KEYCODE_BUTTON_B,
+                            0, 0, 1, 0, 0, android.view.InputDevice.SOURCE_GAMEPAD));
+                }
+                org.robolectric.shadows.ShadowLooper.idleMainLooper();
+                assertEquals("a first start's page closes at once", reconnect, page.isShowing());
+                assertEquals(!reconnect, game.isFinishing());
+            } finally {
+                cleanupRecovery(game);
+            }
+        }
+    }
+
     @Test public void aReconnectOverAnOpenConnectingWindowRemovesTheOldOne() throws Exception {
         Game game = establishedGame();
         try {

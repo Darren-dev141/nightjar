@@ -158,7 +158,7 @@ public final class HostMenu {
             }
         } else {
             sheet.setSubtitle(activity.getString(state == PcGridAdapter.RowState.WAKING ? R.string.pc_status_waking
-                    : state == PcGridAdapter.RowState.OFFLINE ? R.string.pc_offline : R.string.pc_checking));
+                    : state == PcGridAdapter.RowState.OFFLINE ? Away.offlineText(details) : R.string.pc_checking));
             if (WakeOnLanSender.isEnabled(activity)) {
                 if (details.state != ComputerDetails.State.ONLINE && WakeTargets.hasMac(activity, details)) {
                     primary(WAKE, R.drawable.ic_power, activity.getString(R.string.pcview_menu_send_wol));
@@ -250,7 +250,7 @@ public final class HostMenu {
 
     private void primary(int id, int icon, String label) {
         MaterialButton button = sheet.addAction(icon, label);
-        button.setTypeface(AppTheme.uiTypeface(activity, true, android.graphics.Typeface.DEFAULT_BOLD));
+        button.setTypeface(AppTheme.strongFace(activity));
         button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
                 Math.max(button.getTextSize(), activity.getResources().getDimension(R.dimen.nj_type_body_size)));
         choose(button, id);

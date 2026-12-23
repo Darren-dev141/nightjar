@@ -3,6 +3,4 @@
     <!-- A game or PC that is live (running, ready to stream) on the TV screens: the dot in its chip or status line. -->
     <!-- The night ok tone in both themes: TV status sits on dark scrims and backdrops (media rule). -->
     <color name="tv_status_live">@color/night_status_ok</color>
-    <!-- The pill behind a chip over art or the backdrop: 72% black, so 13sp text reads over any cover. -->
-    <color name="tv_chip_scrim">#B8000000</color>
 </resources>

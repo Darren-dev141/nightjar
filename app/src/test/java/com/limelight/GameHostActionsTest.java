@@ -50,6 +50,50 @@ public class GameHostActionsTest {
         KnownCapabilities.clear();
     }
 
+    private static final int HEADPHONES = 2, SPEAKERS = 1;
+
+    @Test public void aNewOutputSwitchesThePcsHeadphoneSurroundAndAFailureLeavesIt() throws Exception {
+        int[] output = {HEADPHONES};
+        com.limelight.binding.audio.SpatialSound sound = com.limelight.binding.audio.SpatialSoundFakes.on(() -> output[0]);
+        List<Boolean> written = new ArrayList<>();
+        GameHostActions.HostAudioRead on = () -> NativeApiFixtures.audio(NativeApiFixtures.audioJson(false, true));
+        GameHostActions.HostSurroundWrite write = value -> {
+            written.add(value);
+            return NativeApiFixtures.audio(NativeApiFixtures.audioJson(false, value));
+        };
+        // The same headphones: nothing to do.
+        GameHostActions.followOutput(sound, on, write);
+        assertTrue(written.isEmpty());
+        output[0] = SPEAKERS;
+        assertEquals(Boolean.FALSE, GameHostActions.followOutput(sound, on, write)
+                .get(com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND).value);
+        output[0] = HEADPHONES;
+        GameHostActions.followOutput(sound, () -> NativeApiFixtures.audio(NativeApiFixtures.audioJson(false, false)), write);
+        assertEquals(java.util.Arrays.asList(false, true), written);
+        // No answer, and a refusal: the stream goes on as it is.
+        output[0] = SPEAKERS;
+        assertNull(GameHostActions.followOutput(sound, () -> { throw new java.io.IOException("gone"); }, write));
+        assertEquals(Boolean.TRUE, GameHostActions.followOutput(sound, on, value -> { throw new java.io.IOException("refused"); })
+                .get(com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND).value);
+        assertEquals(2, written.size());
+        // Nothing reached the PC, so the next look at the same speakers asks again.
+        GameHostActions.followOutput(sound, on, write);
+        assertEquals(java.util.Arrays.asList(false, true, false), written);
+    }
+
+    /** Rubylight up to 8.0.2: whatever is written last starts the game's next stream. */
+    @Test public void aPcThatKeepsLiveChangesIsReadButNeverWrittenTo() {
+        int[] output = {HEADPHONES};
+        com.limelight.binding.audio.SpatialSound sound = com.limelight.binding.audio.SpatialSoundFakes.on(() -> output[0]);
+        String older = NativeApiFixtures.audioJson(false, true).replace("\"changes_end_with_stream\":true,", "");
+        GameHostActions.HostSurroundWrite never = value -> { throw new AssertionError("its setting stays"); };
+        for (int now : new int[] {SPEAKERS, HEADPHONES, SPEAKERS}) {
+            output[0] = now;
+            assertEquals(Boolean.TRUE, GameHostActions.followOutput(sound, () -> NativeApiFixtures.audio(older), never)
+                    .get(com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND).value);
+        }
+    }
+
     @Test public void curtainRequiresConfirmedCoverageUnlessTurningOff() {
         for (Mode mode : new Mode[]{Mode.BLANK, Mode.POSTER}) {
             assertFalse(GameHostActions.curtainConfirmed(mode, new Status(mode, false, false, true, 0)));

@@ -175,11 +175,6 @@ public final class FramePacingPolicy {
                 && framePacing == com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_BALANCED;
     }
 
-    /** How far a refresh may be from a whole multiple of the stream's rate, per multiple. */
-    static final double RATE_TOLERANCE_HZ = 0.5;
-    /** The most refreshes fractional V-Sync holds a frame for. */
-    static final int MAX_HELD_REFRESHES = 4;
-
     public static int refreshesPerFrame(double refreshHz, double fps, boolean vrr, boolean fractional) {
         return NightjarPolicyJni.vsyncRefreshesPerFrame(refreshHz, fps, vrr, fractional);
     }
@@ -195,7 +190,6 @@ public final class FramePacingPolicy {
     }
 
     static final long EARLY_FOR_NS = 2_000_000_000L;
-    static final long MAX_REPORT_PERIOD_NS = 41_700_000L;
     static final long EARLY_SPARE_NS = 3_000_000L;
 
     static boolean earlyForTurn(long releaseNs, long turnNs, long intervalNs, long deadlineNs) {

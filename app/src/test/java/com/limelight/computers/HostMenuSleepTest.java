@@ -159,8 +159,8 @@ public class HostMenuSleepTest {
                 assertNull(HostMenuFixture.button(menu, R.string.pcview_menu_send_wol));
                 menu.dismiss();
                 com.limelight.PcView.ComputerObject obj = new com.limelight.PcView.ComputerObject(offline);
-                assertEquals(0, PcGridAdapter.actionWord(screen, obj));
-                assertEquals(R.string.pc_accessibility_actions, PcGridAdapter.mainActionLabel(screen, obj));
+                assertEquals(R.string.files_refresh, PcGridAdapter.actionWord(screen, obj));
+                assertEquals(R.string.files_refresh, PcGridAdapter.mainActionLabel(screen, obj));
             } finally {
                 android.preference.PreferenceManager.getDefaultSharedPreferences(screen).edit().clear().commit();
             }

@@ -247,10 +247,6 @@ public final class AudioHapticsEngine {
         }
     }
 
-    public long getDroppedFrames() {
-        return nativeBridge.droppedFrames();
-    }
-
     /** Submits interleaved PCM samples into the lock-free native tap when enabled. */
     public int pushPcm(short[] pcm, int length, int channels, int sampleRate) {
         if (stopped || paused || !config.enabled || pcm == null || length <= 0 || channels <= 0) {

@@ -66,13 +66,13 @@ fn update_banner_fits_an_iphone_and_an_apple_tv() {
             vec2(320.0, 568.0),
             true,
             insets(0.0, 0.0),
-            BOTTOM_TAB_BAR_ROOM,
+            design_tokens::SIZE_TAB_BAR_HEIGHT,
         ),
         (
             vec2(393.0, 852.0),
             true,
             insets(0.0, 34.0),
-            BOTTOM_TAB_BAR_ROOM,
+            design_tokens::SIZE_TAB_BAR_HEIGHT,
         ),
         (vec2(1920.0, 1080.0), false, insets(80.0, 60.0), 0.0),
     ] {
@@ -677,7 +677,7 @@ fn the_details_page_lists_co_op_sessions_only_where_the_pc_offers_them_and_joins
     let mut commands = listed(&mut f);
     assert!(
         shows(&f, "Portal 2")
-            && shows(&f, "Free slots: 1")
+            && f.drawn.iter().any(|t| t.contains("Free slots: 1"))
             && shows(&f, "Player 1: Fold7")
             && shows(&f, "Player 2: Free"),
         "{:?}",
@@ -1216,6 +1216,22 @@ fn the_sleep_offer_arriving_moves_nothing_under_cancel() {
     );
 }
 
+/// Whichever of `lines` shows is in the warnings' colour, not the ink of the text around it.
+fn assert_warns(f: &Frames, lines: &[&str]) {
+    let inks: Vec<_> = f
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if lines.contains(&text.galley.text()) => {
+                Some(text.galley.job.sections[0].format.color)
+            }
+            _ => None,
+        })
+        .collect();
+    let shown = lines.iter().filter(|line| shows(f, line)).count();
+    assert_eq!(inks, vec![*crate::theme::ERROR; shown]);
+}
+
 #[test]
 fn power_confirmations_explain_when_this_device_cannot_wake_the_pc() {
     let off = "Wake-on-LAN is turned off in Settings.";
@@ -1237,6 +1253,7 @@ fn power_confirmations_explain_when_this_device_cannot_wake_the_pc() {
         assert_eq!(shows(&f, condition), !enabled || !mac);
         assert_eq!(shows(&f, off), !enabled);
         assert_eq!(shows(&f, button), !mac);
+        assert_warns(&f, &[off, button]);
         assert!(focus_shows(&f, "Cancel"));
         for action in [PcPower::Hibernate, PcPower::ShutDown, PcPower::Restart] {
             f.l.ask(Dialog::ConfirmPcPower {
@@ -1277,6 +1294,7 @@ fn power_confirmations_explain_when_this_device_cannot_wake_the_pc() {
             );
             assert_eq!(shows(&f, off), !enabled && action != PcPower::Restart);
             assert_eq!(shows(&f, button), !mac && action != PcPower::Restart);
+            assert_warns(&f, &[off, button]);
             assert!(f.press(Key::Enter).is_empty() && f.no_dialog());
         }
     }

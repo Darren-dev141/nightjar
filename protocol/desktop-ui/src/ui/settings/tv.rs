@@ -68,6 +68,8 @@ const HIDDEN: &[&str] = &[
     "controller_audio",
     "usb_forwarding",
     // Audio
+    // The TV can't place sound itself, and its speakers want none that is made for headphones.
+    "spatial_sound",
     "audio_output_device",
     "microphone",
     "mic_input_device",
@@ -300,7 +302,10 @@ mod tests {
         assert!(!APPLE_TV_HIDDEN.contains(&"hdr_calibration"));
         assert!(!hides("sdr_10bit"), "TVs decode 10-bit SDR");
         // The LG app opens the TV's own keyboard; tvOS has none over a stream.
-        assert_eq!(hides("keyboard_follows_text_fields"), cfg!(target_os = "tvos"));
+        assert_eq!(
+            hides("keyboard_follows_text_fields"),
+            cfg!(target_os = "tvos")
+        );
         assert!(
             !HIDDEN.contains(&"hide_connection_warnings")
                 && !APPLE_TV_HIDDEN.contains(&"hide_connection_warnings")

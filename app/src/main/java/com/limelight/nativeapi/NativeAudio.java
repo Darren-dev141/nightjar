@@ -40,10 +40,16 @@ public final class NativeAudio {
     }
 
     public final long revision;
+    /**
+     * A change of a setting this stream's launch named ends with the stream. An older host starts the next stream with
+     * it, so only the player's own change goes there.
+     */
+    public final boolean changesEndWithStream;
     public final List<Setting> settings;
 
-    NativeAudio(long revision, List<Setting> settings) {
+    NativeAudio(long revision, boolean changesEndWithStream, List<Setting> settings) {
         this.revision = revision;
+        this.changesEndWithStream = changesEndWithStream;
         this.settings = Collections.unmodifiableList(settings);
     }
 
@@ -66,7 +72,7 @@ public final class NativeAudio {
                     setting.isNull("reason") ? null : setting.optString("reason", null),
                     setting.isNull("message") ? null : setting.optString("message", null)));
         }
-        return new NativeAudio(json.optLong("revision"), settings);
+        return new NativeAudio(json.optLong("revision"), json.optBoolean("changes_end_with_stream"), settings);
     }
 
     /** POST /audio/settings turning one switch on or off. */

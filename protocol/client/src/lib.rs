@@ -43,6 +43,7 @@ pub mod wol;
 pub mod work_audio;
 pub mod work_clipboard;
 pub mod work_connection;
+mod work_consent;
 pub mod work_files;
 pub mod work_input;
 pub mod work_video;

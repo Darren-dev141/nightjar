@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A TV: cards stand side by side, and two rows of them fit over the keys' line. -->
+    <!-- A low window, which the largest app size makes of a TV: a card in the largest type stands whole over the keys. -->
+    <dimen name="pc_card_padding">@dimen/nj_space_m</dimen>
+    <integer name="pc_card_lines">1</integer>
+    <dimen name="pc_card_gap">@dimen/nj_space_l</dimen>
+    <dimen name="pair_panel_padding">28dp</dimen>
+</resources>

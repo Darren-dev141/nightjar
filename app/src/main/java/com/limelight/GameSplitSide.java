@@ -176,7 +176,8 @@ public abstract class GameSplitSide extends Game {
         getIntent().putExtra(SplitScreen.EXTRA_LAYOUT, layout.key);
         setPairRule(this, layout);
         // The first side's process put the two together, so it moves both.
-        if (halves != null && layoutChanges()) moveHalves(halves, layout);
+        // layoutChanges()'s own check, spelled out where Android's lint looks for it.
+        if (halves != null && WindowSdkExtensions.getInstance().getExtensionVersion() >= 3) moveHalves(halves, layout);
         if (connected || connecting) streamRecovery.reconnectStream();
     }
 
@@ -196,7 +197,7 @@ public abstract class GameSplitSide extends Game {
         if (splitSelector != null) splitSelector.refresh();
     }
 
-    /** What the Control Center needs of split screen: the two sides it shows, and the split screen tab. */
+    /** What the Control Center needs of split screen: the two sides it shows, and the split screen module. */
     com.limelight.ui.StreamMenu.Split splitOptions() {
         com.limelight.ui.StreamMenu.Split options = new com.limelight.ui.StreamMenu.Split();
         for (int i = 0; i < 2; i++) options.names[i] = splitSelector.sideTitle(i);

@@ -43,7 +43,6 @@ public final class NightjarHttpJni {
                                            String deviceName);
     public static native void clientDestroy(long handle);
     public static native void clientCancelPendingRequests(long handle);
-    public static native int clientGetHttpsPort(long handle);
     public static native void clientSetServerCertDer(long handle, byte[] certDer);
     public static native void setSecondScreen(boolean secondScreen);
 
@@ -82,7 +81,6 @@ public final class NightjarHttpJni {
     public static native String parseHardwareMetrics(String rawJson);
     public static native String getNetworkPath(long handle, String capsJson);
     public static native String parseNetworkPath(String rawJson);
-    public static native String getInternetPlay(long handle, String capsJson);
 
     // Foundation ABR & Probes
     public static native String supportsFoundationAbr(long handle);

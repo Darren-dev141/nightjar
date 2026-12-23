@@ -338,7 +338,6 @@ impl Hosts {
                     if !matches!(host.art.get(&app), Some(Art::Ready(_))) {
                         continue;
                     }
-                    let amb_id = host.ambient.get(&app).map(egui::TextureHandle::id);
                     let Some(Art::Ready(texture)) = Arc::make_mut(&mut host.art).get_mut(&app)
                     else {
                         unreachable!()
@@ -349,7 +348,7 @@ impl Hosts {
                         image,
                         egui::TextureOptions::LINEAR,
                     );
-                    crate::ambient::rebind_art(ctx, old_art_id, sharp.id(), amb_id);
+                    crate::ambient::rebind_art(ctx, old_art_id, sharp.id());
                     *texture = sharp;
                     match sized {
                         Some(sized) => {
@@ -367,6 +366,7 @@ impl Hosts {
                     app,
                     version,
                     image,
+                    prepared,
                 } => {
                     let frame = self.art_frame;
                     let mut landed = None;
@@ -381,6 +381,9 @@ impl Hosts {
                                     image,
                                     egui::TextureOptions::LINEAR,
                                 );
+                                if let Some(prepared) = prepared {
+                                    crate::ambient::register_prepared(ctx, texture.id(), prepared);
+                                }
                                 landed = Some(texture.id());
                                 Art::Ready(texture)
                             }
@@ -419,7 +422,6 @@ impl Hosts {
                     app,
                     version,
                     image,
-                    ambient,
                     prepared,
                     sized,
                 } => {
@@ -434,25 +436,6 @@ impl Hosts {
                         .get_mut(id)
                         .filter(|h| h.art_versions.get(&app) == Some(&version) && !keeps(h))
                     {
-                        let amb_id = match ambient {
-                            Some(ambient) => {
-                                Arc::make_mut(&mut host.ambient_glow)
-                                    .insert(app, crate::ambient::glow_of(&ambient));
-                                let handle = ctx.load_texture(
-                                    format!("ambient-{id}-{app}"),
-                                    ambient,
-                                    egui::TextureOptions::LINEAR,
-                                );
-                                let tex_id = handle.id();
-                                Arc::make_mut(&mut host.ambient).insert(app, handle);
-                                Some(tex_id)
-                            }
-                            None => {
-                                Arc::make_mut(&mut host.ambient_glow).remove(&app);
-                                Arc::make_mut(&mut host.ambient).remove(&app);
-                                None
-                            }
-                        };
                         let art = match image {
                             Some(image) => {
                                 let texture = ctx.load_texture(
@@ -461,12 +444,7 @@ impl Hosts {
                                     egui::TextureOptions::LINEAR,
                                 );
                                 if let Some(prepared) = prepared {
-                                    crate::ambient::register_prepared(
-                                        ctx,
-                                        Some(texture.id()),
-                                        amb_id,
-                                        prepared,
-                                    );
+                                    crate::ambient::register_prepared(ctx, texture.id(), prepared);
                                 }
                                 landed = Some(texture.id());
                                 Art::Ready(texture)
@@ -1618,8 +1596,6 @@ fn invalidate_host_cover_textures(host: &mut Host, updated_covers: &[u32]) {
     let hero_art = Arc::make_mut(&mut host.hero_art);
     let versions = Arc::make_mut(&mut host.art_versions);
     let hero_versions = Arc::make_mut(&mut host.hero_art_versions);
-    let ambient = Arc::make_mut(&mut host.ambient);
-    let glow = Arc::make_mut(&mut host.ambient_glow);
     let sized = Arc::make_mut(&mut host.art_sized);
     let retry = Arc::make_mut(&mut host.art_retry);
     let hero_retry = Arc::make_mut(&mut host.hero_art_retry);
@@ -1629,8 +1605,6 @@ fn invalidate_host_cover_textures(host: &mut Host, updated_covers: &[u32]) {
         hero_art.remove(&app);
         versions.remove(&app);
         hero_versions.remove(&app);
-        ambient.remove(&app);
-        glow.remove(&app);
         sized.remove(&app);
         retry.remove(&app);
         hero_retry.remove(&app);

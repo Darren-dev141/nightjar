@@ -21,11 +21,11 @@ import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.ActionSheet;
 import com.limelight.ui.AdapterFragment;
 import com.limelight.ui.AdapterFragmentCallbacks;
-import com.limelight.ui.GlassForm;
 import com.limelight.ui.NightjarActivity;
 import com.limelight.ui.ShellBar;
 import com.limelight.ui.TopAppBar;
 import com.limelight.update.UpdateFlow;
+import com.limelight.utils.AppStart;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.UiHelper;
@@ -199,6 +199,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         findViewById(R.id.pc_list_help).setOnClickListener(v -> viewActions.showPairingGuide());
         viewChrome.updateEmptyState();
         pcGridAdapter.notifyDataSetChanged();
+        if (inForeground) viewChrome.resumeTip();
     }
 
     /** Its chrome follows the form: a rotation into another form lays it out again. */
@@ -217,14 +218,11 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        if (savedInstanceState == null) {
-            // Reclaim any orphaned SAF grants from prior crashed/killed file transfers while keeping unrelated or live held grants.
-            com.limelight.files.FileShareIntents.releaseStaleGrants(this, com.limelight.files.RunningTransfers.activeGrantUris());
-        }
-
-        // Once per phone and app version: lets Automatic skip codecs that decode slower here. Before Home takes over the
-        // start, which would otherwise leave it unmeasured until the PC list is opened.
-        DecoderBenchmark.runIfNeeded(this);
+        // Once per phone and app version: lets Automatic skip codecs that decode slower here. Asked for before Home takes over
+        // the start, which would otherwise leave it unmeasured until the PC list is opened.
+        final android.content.Context app = getApplicationContext();
+        // Without a renderer read before, this is the first start ever: the next one measures.
+        if (!GlPreferences.readPreferences(this).glRenderer.isEmpty()) AppStart.whenUsable(() -> DecoderBenchmark.runIfNeeded(app));
 
         // Home is the launch screen once a host has shown its games; the list of PCs stays one tap away. It then looks for
         // app updates, which this screen does when it stays.
@@ -243,6 +241,11 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
             return;
         }
         openPlayPage = openPlay != null || savedInstanceState != null ? openPlay : askedGames();
+
+        if (savedInstanceState == null) {
+            // Reclaim any orphaned SAF grants from prior crashed/killed file transfers while keeping unrelated or live held grants.
+            com.limelight.files.FileShareIntents.releaseStaleGrants(this, com.limelight.files.RunningTransfers.activeGrantUris());
+        }
 
         // Assume we're in the foreground when created to avoid a race
         // between binding to CMS and onResume()
@@ -337,6 +340,12 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
                 Service.BIND_AUTO_CREATE);
 
         pcGridAdapter = new PcGridAdapter(this, PreferenceConfiguration.readPreferences(this));
+        // Whatever the list shows new, the frame's picker lists too. Until a PC is known it keeps the name it has.
+        pcGridAdapter.registerDataSetObserver(new android.database.DataSetObserver() {
+            @Override public void onChanged() {
+                if (pcGridAdapter.getCount() > 0) publishPcs();
+            }
+        });
 
         initializeViews();
 
@@ -448,6 +457,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
 
         inForeground = true;
         viewChrome.onResume();
+        viewChrome.resumeTip();
         if (completeOnCreateCalled) {
             // A host's library can arrive while this screen is away, which makes Home available.
             ShellBar.refresh(this);
@@ -473,6 +483,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         super.onPause();
 
         inForeground = false;
+        viewChrome.pauseTip();
         if (transfersButton != null) { transfersButton.run(); transfersButton = null; }
         if (pcMenu != null) pcMenu.dismiss();
         // Pairing keeps running: people leave to type the PIN into the host's web page on this
@@ -484,6 +495,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
     protected void onStop() {
         super.onStop();
 
+        viewChrome.stopTip();
         Dialog.closeDialogs(PcView.this);
     }
 
@@ -510,8 +522,9 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         viewChrome.placeListFooter();
     }
 
-    private void layOutUnderChrome(int left, int top, int right, int bottom) {
-        viewChrome.layOutUnderChrome(left, top, right, bottom);
+    @VisibleForTesting
+    void layOutInFrame(int left, int top, int right, int bottom) {
+        viewChrome.layOutInFrame(left, top, right, bottom);
     }
 
     @Override
@@ -556,6 +569,10 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         return null;
     }
 
+    boolean isInForeground() {
+        return inForeground;
+    }
+
     HostActions hostActions() {
         return hostActions;
     }
@@ -592,6 +609,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
                 pcGridAdapter.notifyDataSetChanged();
 
                 if (pcGridAdapter.getCount() == 0) {
+                    publishPcs();
                     // Show the "Discovery in progress" view
                     viewChrome.updateEmptyState();
                 }
@@ -601,7 +619,18 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         }
     }
 
-    private void updateComputer(ComputerDetails details) {
+    private void publishPcs() {
+        List<ComputerDetails> pcs = new ArrayList<>();
+        java.util.Map<String, String> games = new java.util.HashMap<>();
+        for (int i = 0; i < pcGridAdapter.getCount(); i++) {
+            ComputerObject computer = (ComputerObject) pcGridAdapter.getItem(i);
+            pcs.add(computer.details);
+            if (computer.runningGame != null) games.put(computer.details.uuid, computer.runningGame.getAppName());
+        }
+        com.limelight.console.PcPicker.publish(this, pcs, games);
+    }
+
+    void updateComputer(ComputerDetails details) {
         ComputerObject existingEntry = null;
 
         for (int i = 0; i < pcGridAdapter.getCount(); i++) {
@@ -650,7 +679,7 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
 
     @Override
     public int getAdapterFragmentLayoutId() {
-        return GlassForm.of(this) == GlassForm.PHONE ? R.layout.pc_grid_view : R.layout.pc_grid_cards;
+        return R.layout.pc_grid_view;
     }
 
     @Override
@@ -666,6 +695,8 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
         String runningGameList;
         /** When this device last sent the PC a wake signal, in elapsed realtime; 0 for never. */
         public long wakeSentAt;
+        /** Check again has asked it and waits for the answer. */
+        public boolean checking;
         /** What a poll last had the grid draw this row from: every field of the PC, and whether it was waking. */
         private Object[] drawnFields;
         private boolean drawnWaking;

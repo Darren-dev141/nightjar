@@ -74,35 +74,4 @@ public final class WorkFreeformLauncher {
         host.setInputRouter(inputRouter);
         return host;
     }
-
-    /**
-     * Launches one published surface in freeform when it is an application and freeform is
-     * supported; otherwise runs {@code fallback} (for example showing the in-app switcher).
-     */
-    public static boolean launchSurface(@NonNull Context context,
-                                        @Nullable WorkSessionBridge.Surface surface,
-                                        @Nullable Rect bounds,
-                                        @Nullable Runnable fallback) {
-        if (surface == null || !surface.isApplication()) {
-            if (fallback != null) fallback.run();
-            return false;
-        }
-        boolean launched = launch(context, surface.appId, bounds);
-        if (!launched && fallback != null) fallback.run();
-        return launched;
-    }
-
-    /**
-     * Launches one application in freeform if possible, otherwise opens the in-app
-     * {@link WorkWindowSwitcher} so phones, handhelds and TVs keep an explicit app switcher.
-     */
-    public static boolean launchOrSwitch(@NonNull Context context, long appId,
-                                         @Nullable Rect bounds,
-                                         @Nullable WorkWindowSwitcher switcher) {
-        boolean launched = launch(context, appId, bounds);
-        if (!launched && switcher != null) {
-            switcher.show();
-        }
-        return launched;
-    }
 }

@@ -19,12 +19,13 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
-/** The ring around a connecting cover: one thin track, one arc of light with its head at the top, and nothing when it is bare. */
+/** The small ring before the PC's name: a faint track, one ruby arc about its top, and nothing in the middle. */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = 34, application = Application.class, qualifiers = "w412dp-h915dp-port-night-mdpi")
 public class ConnectingRingTest {
-    private static final int SIZE = 280;
+    private static final int SIZE = 64;
+    private static final float RADIUS = ConnectingRing.radius(SIZE, SIZE, ConnectingRing.STROKE_DP);
 
     private static Bitmap drawn(ConnectingRing ring) {
         ring.measure(View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY));
@@ -35,11 +36,11 @@ public class ConnectingRingTest {
     }
 
     /** The strongest alpha across the ring's stroke on the line from the middle at {@code degrees} (0 is the top, clockwise). */
-    private static int inkAt(Bitmap picture, float radius, float degrees) {
+    private static int inkAt(Bitmap picture, float degrees) {
         int most = 0;
-        for (float r = radius - 2f; r <= radius + 2f; r += .5f) {
-            int x = Math.round(SIZE / 2f + r * (float) Math.sin(Math.toRadians(degrees)));
-            int y = Math.round(SIZE / 2f - r * (float) Math.cos(Math.toRadians(degrees)));
+        for (float r = RADIUS - 2f; r <= RADIUS + 1f; r += .5f) {
+            int x = (int) (SIZE / 2f + r * (float) Math.sin(Math.toRadians(degrees)));
+            int y = (int) (SIZE / 2f - r * (float) Math.cos(Math.toRadians(degrees)));
             most = Math.max(most, picture.getPixel(x, y) >>> 24);
         }
         return most;
@@ -47,49 +48,33 @@ public class ConnectingRingTest {
 
     @Test
     public void theRingKeepsItsStrokeInsideTheView() {
-        assertEquals(136f, ConnectingRing.radius(280, 280, 4f), 0f);
-        assertEquals("the shorter side decides", 96f, ConnectingRing.radius(280, 200, 4f), 0f);
-        assertEquals(0f, ConnectingRing.radius(0, 0, 4f), 0f);
+        assertEquals(6.75f, ConnectingRing.radius(16, 16, 2.5f), 0f);
+        assertEquals("the shorter side decides", 4.75f, ConnectingRing.radius(16, 12, 2.5f), 0f);
+        assertEquals(0f, ConnectingRing.radius(0, 0, 2.5f), 0f);
     }
 
     @Test
-    public void aFaintTrackAndAnArcThatEndsBrightestAtTheTop() {
+    public void aFaintTrackAndAnArcAboutTheTop() {
         try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup()) {
-            ConnectingRing ring = new ConnectingRing(controller.get());
-            Bitmap picture = drawn(ring);
-            float radius = ConnectingRing.radius(SIZE, SIZE, 4f);
-            int track = inkAt(picture, radius, 180f);
-            assertTrue("a whole ring is there, faint", track > 0 && track < 60);
-            assertEquals("the same all round, away from the arc", track, inkAt(picture, radius, 90f), 2);
-            int head = inkAt(picture, radius, -2f);
-            assertTrue("the arc's head is ink", head > 200);
-            int tail = inkAt(picture, radius, -ConnectingRing.ARC_DEGREES + 6f);
-            assertTrue("its tail fades into the track", tail < head / 3);
-            assertTrue(inkAt(picture, radius, -ConnectingRing.ARC_DEGREES / 2f) > tail);
-            assertEquals("nothing in the middle, where the cover is", 0, picture.getPixel(SIZE / 2, SIZE / 2) >>> 24);
+            Bitmap picture = drawn(new ConnectingRing(controller.get()));
+            int track = inkAt(picture, 180f);
+            assertTrue("a whole ring is there, faint: " + track, track > 0 && track < 60);
+            assertEquals("the same all round, away from the arc", track, inkAt(picture, 120f), 4);
+            for (float at : new float[] {0f, -ConnectingRing.ARC_DEGREES / 2f + 8f, ConnectingRing.ARC_DEGREES / 2f - 8f}) {
+                assertTrue("the arc is ink at " + at, inkAt(picture, at) > 200);
+            }
+            assertEquals("nothing in the middle", 0, picture.getPixel(SIZE / 2, SIZE / 2) >>> 24);
         }
     }
 
     @Test
-    public void bareItDrawsNothing() {
-        try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup()) {
-            ConnectingRing ring = new ConnectingRing(controller.get());
-            ring.setBare(true);
-            Bitmap picture = drawn(ring);
-            float radius = ConnectingRing.radius(SIZE, SIZE, 4f);
-            for (float at = 0f; at < 360f; at += 15f) assertEquals(0, inkAt(picture, radius, at));
-        }
-    }
-
-    @Test
-    public void inHighContrastTheArcIsSolid() {
+    public void inHighContrastTheTrackIsPlainToSee() {
         PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication())
                 .edit().putBoolean(AppTheme.HIGH_CONTRAST, true).commit();
         try (var controller = Robolectric.buildActivity(MotionTest.Screen.class).setup()) {
             Bitmap picture = drawn(new ConnectingRing(controller.get()));
-            float radius = ConnectingRing.radius(SIZE, SIZE, 4f);
-            assertTrue(inkAt(picture, radius, -ConnectingRing.ARC_DEGREES + 6f) > 200);
-            assertTrue("and the track is the rim, plain to see", inkAt(picture, radius, 180f) > 100);
+            assertTrue(inkAt(picture, 0f) > 200);
+            assertTrue("the track is the rim", inkAt(picture, 180f) > 100);
         }
     }
 

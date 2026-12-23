@@ -8,6 +8,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
@@ -21,10 +22,10 @@ import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.TextView;
 
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.material.button.MaterialButton;
 import com.limelight.PcViewLifecycleTest;
 import com.limelight.R;
 import com.limelight.computers.ComputerManagerListener;
@@ -53,7 +54,7 @@ import java.util.List;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.TimeUnit;
 
-/** The All games screen on a TV: chips over the grid, a filter that empties, focus across a refresh, Home. */
+/** The All games screen on a TV: the head over the grid, a filter that empties, focus across a refresh, Home. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, application = Application.class, qualifiers = "w960dp-h540dp-television-xhdpi",
         shadows = PcViewLifecycleTest.NoNativeMoonBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
@@ -175,12 +176,25 @@ public class AllGamesScreenTest {
         return adapter.item(list.getChildAdapterPosition(focused)).game.title;
     }
 
-    private static View chip(Grid grid, String key) {
-        ViewGroup row = grid.filterRow();
-        for (int i = 0; i < row.getChildCount(); i++) {
-            if (key.equals(row.getChildAt(i).getTag())) return row.getChildAt(i);
-        }
-        throw new AssertionError("no chip " + key);
+    /** The filter's drop-down, opened, and the row in it for {@code key}. */
+    private static View option(Grid grid, String key) {
+        grid.findViewById(R.id.all_games_platform_trigger).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        View overlay = grid.findViewById(R.id.glass_filter_popover_overlay);
+        assertNotNull("the drop-down is open", overlay);
+        View row = overlay.findViewWithTag(key);
+        assertNotNull("a row for " + key, row);
+        return row;
+    }
+
+    private static String text(Grid grid, int id) {
+        return ((android.widget.TextView) grid.findViewById(id)).getText().toString();
+    }
+
+    private static int[] at(View view) {
+        int[] at = new int[2];
+        view.getLocationInWindow(at);
+        return at;
     }
 
     private static boolean isInside(View parent, View child) {
@@ -191,79 +205,95 @@ public class AllGamesScreenTest {
     }
 
     @Test
-    public void onATelevisionThePageStandsOnTheStageAndTheGridFadesUnderTheHeading() {
+    public void onATelevisionTheHeadStandsStillAndNamesTheGameTheKeysAreOn() {
         tower(DOOM, HADES, PORTAL);
         Grid grid = open(null);
-        assertEquals("the stage of the other pages, not a flat canvas", View.VISIBLE,
-                grid.findViewById(R.id.all_games_stage).getVisibility());
         View rows = list(grid);
-        assertTrue("rows fade out at the grid's edge instead of a hard crop", rows.isVerticalFadingEdgeEnabled());
-        // Over the glow's room above the first row too, so no row stands unfaded under the focused title.
-        assertEquals(grid.getResources().getDimensionPixelSize(R.dimen.all_games_fade)
-                        + Math.round(AllGamesActivity.GLOW_ROOM_DP * grid.getResources().getDisplayMetrics().density),
-                rows.getVerticalFadingEdgeLength());
-        assertEquals("the fade starts at the frame's edge", 0, rows.getPaddingTop());
+        assertTrue("rows fade out under the head instead of a hard crop", rows.isVerticalFadingEdgeEnabled());
         // On the real TV the bottom fade ended at the bottom padding's edge, a hard line with bright rows below it.
         assertTrue("rows fade at the top only", rows instanceof TopFadeRecyclerView);
         assertEquals(0f, ReflectionHelpers.<Float>callInstanceMethod(rows, "getBottomFadingEdgeStrength"), 0f);
-        // And the stage stopped at the TV margin, a lighter frame inset from the screen's edge.
-        HomeShellTest.focusAfter(grid, list(grid).getFocusedChild(), View.FOCUS_RIGHT);
-        View stage = grid.findViewById(R.id.all_games_stage);
-        View content = grid.findViewById(android.R.id.content);
-        assertTrue("the TV margin is there", content.getPaddingLeft() > 0);
-        int[] stageAt = new int[2];
-        int[] contentAt = new int[2];
-        stage.getLocationInWindow(stageAt);
-        content.getLocationInWindow(contentAt);
-        assertEquals("the stage runs edge to edge", contentAt[0], stageAt[0]);
-        assertEquals(contentAt[1], stageAt[1]);
-        assertEquals(content.getWidth(), stage.getWidth());
-        assertEquals(content.getHeight(), stage.getHeight());
+        assertEquals(View.VISIBLE, grid.findViewById(R.id.page_name).getVisibility());
+        assertEquals("Doom", text(grid, R.id.page_name));
+        // Over the name what the covers do not say: its store, whether it runs or is missing, an update, and its PC.
+        String about = text(grid, R.id.page_title);
+        assertEquals(ShelfAdapter.CardHolder.metaOf(grid, ((ShelfAdapter) list(grid).getAdapter()).item(0).game), about);
+        assertTrue(about, about.startsWith("Steam · ") && about.contains("Tower"));
+        assertEquals("the game's line has no number after it", "", text(grid, R.id.page_count));
+        assertEquals("a screen reader still hears the page's name", grid.getString(R.string.console_all_games_title),
+                String.valueOf(grid.findViewById(R.id.page_title).getContentDescription()));
+        View next = HomeShellTest.focusAfter(grid, list(grid).getFocusedChild(), View.FOCUS_RIGHT);
+        next.requestFocus();
+        settle();
+        assertEquals("Hades", text(grid, R.id.page_name));
+        assertTrue(text(grid, R.id.page_title), text(grid, R.id.page_title).startsWith("Epic"));
+        View head = grid.findViewById(R.id.all_games_header);
+        assertTrue("the first row is under the head",
+                at(list(grid).getFocusedChild())[1] >= at(head)[1] + head.getHeight());
     }
 
-    /**
-     * On TV the focused poster's glow was cut square at the grid frame's top and left: the frame clipped 12 dp above the first
-     * row and 24 dp beside it. The frame stands 40 dp further out there, and the list pads by as much.
-     */
+    /** Covers without names say as little during a search: the head goes on under the field, without the filters. */
     @Test
-    public void onATelevisionTheFocusedPostersGlowHasRoomInsideTheGridsFrame() {
+    public void onATelevisionASearchStillNamesTheGameTheKeysAreOn() {
         tower(DOOM, HADES, PORTAL);
         Grid grid = open(null);
-        View first = list(grid).getFocusedChild();
-        HomeShellTest.focusAfter(grid, first, View.FOCUS_RIGHT);
-        View frame = (View) list(grid).getParent();
-        int room = Math.round(40 * grid.getResources().getDisplayMetrics().density);
-        int top = list(grid).getTop() + first.getTop();
-        int start = list(grid).getLeft() + first.getLeft();
-        assertTrue("above the first row: " + top, top >= room);
-        assertTrue("beside the first poster: " + start, start >= room);
-        assertTrue("and at the end", list(grid).getPaddingRight() >= room && list(grid).getRight() == frame.getWidth());
-        int[] title = new int[2];
-        int[] card = new int[2];
-        grid.findViewById(R.id.all_games_focus).getLocationInWindow(title);
-        first.getLocationInWindow(card);
-        assertTrue("the first row stays under the focused title",
-                card[1] >= title[1] + grid.findViewById(R.id.all_games_focus).getHeight());
+        assertNotNull(list(grid).getFocusedChild());
+        grid.findViewById(R.id.home_search).performClick();
+        ((android.widget.EditText) grid.findViewById(R.id.home_search_field)).setText("por");
+        settle();
+        View head = grid.findViewById(R.id.all_games_header), bar = grid.findViewById(R.id.home_search_bar);
+        View filters = grid.findViewById(R.id.all_games_dropdown_scroll);
+        assertEquals(View.VISIBLE, head.getVisibility());
+        assertEquals("no filters under a search", View.GONE, filters.getVisibility());
+        View card = list(grid).getChildAt(0);
+        card.requestFocus();
+        settle();
+        assertEquals("Portal", text(grid, R.id.page_name));
+        assertTrue(text(grid, R.id.page_title), text(grid, R.id.page_title).startsWith("Steam"));
+        assertTrue("the head is under the field", at(head)[1] >= at(bar)[1] + bar.getHeight());
+        assertTrue("and the covers under the head", at(list(grid).getChildAt(0))[1] >= at(head)[1] + head.getHeight());
+        View up = card.focusSearch(View.FOCUS_UP);
+        assertTrue("Up goes back to the field", up != null && isInside(bar, up));
+
+        grid.getOnBackPressedDispatcher().onBackPressed();
+        settle();
+        assertEquals(View.VISIBLE, filters.getVisibility());
+        assertEquals(View.VISIBLE, head.getVisibility());
     }
 
-    /**
-     * On the real TV a lower row that took focus scrolled to the frame's very top, 40 dp up in the focus line: its title stood
-     * over the poster and the glow was cut square there. Walking down and back up, the focused row keeps that room.
-     */
+    /** The cover that has the keys can say its name while the page is being laid out: the number stays beside the title. */
     @Test
-    public void onATelevisionALowerFocusedRowStaysUnderTheFocusLineWithItsGlowRoom() {
+    public void theCountStandsOnTheTitlesLineWhenTheNameComesDuringALayout() {
+        tower(DOOM, HADES, PORTAL);
+        Grid grid = open(null);
+        com.limelight.ui.PageHead head = grid.findViewById(R.id.all_games_header);
+        TextView title = grid.findViewById(R.id.page_title), count = grid.findViewById(R.id.page_count);
+        for (boolean named : new boolean[] {false, true, false, true}) {
+            View.OnLayoutChangeListener during = (v, l, t, r, b, ol, ot, or, ob) -> head.setNamed(named);
+            head.addOnLayoutChangeListener(during);
+            head.requestLayout();
+            settle();
+            head.removeOnLayoutChangeListener(during);
+            assertEquals(named, grid.findViewById(R.id.page_name).getVisibility() == View.VISIBLE);
+            assertTrue(count.getBaseline() > 0);
+            assertEquals("one line, named " + named, title.getTop() + title.getBaseline(), count.getTop() + count.getBaseline());
+        }
+    }
+
+    /** Walking down and back up, the row in focus stands whole between the head and the keys' line. */
+    @Test
+    public void onATelevisionTheRowInFocusStandsWholeUnderTheHead() {
         String[] games = new String[40];
         for (int i = 0; i < games.length; i++) games[i] = game(i + 1, "Game " + (i + 1), "steam", true, null);
         tower(games);
         Grid grid = open(null);
         RecyclerView list = list(grid);
-        View focusLine = grid.findViewById(R.id.all_games_focus);
-        int firstTop = list.getTop() + list.getFocusedChild().getTop();
-        int room = Math.round(AllGamesActivity.GLOW_ROOM_DP * grid.getResources().getDisplayMetrics().density);
-        assertTrue("the first row has the glow's room: " + firstTop, firstTop >= room);
+        View head = grid.findViewById(R.id.all_games_header), hints = grid.findViewById(R.id.all_games_hints);
+        View cover = list.getFocusedChild().findViewById(R.id.console_cover_frame);
+        assertEquals("a cover is 2:3", cover.getWidth() * 3 / 2, cover.getHeight(), 2);
         boolean scrolled = false;
-        for (int direction : new int[] {View.FOCUS_DOWN, View.FOCUS_UP}) {
-            for (int step = 0; step < 4; step++) {
+        for (int direction : new int[] {View.FOCUS_DOWN, View.FOCUS_RIGHT, View.FOCUS_UP}) {
+            for (int step = 0; step < (direction == View.FOCUS_RIGHT ? 3 : 4); step++) {
                 View next = HomeShellTest.focusAfter(grid, list.getFocusedChild(), direction);
                 assertNotNull("step " + step, next);
                 assertTrue(isInside(list, next));
@@ -272,72 +302,19 @@ public class AllGamesScreenTest {
                 HomeShellTest.focusAfter(grid, list.getFocusedChild(), direction);
                 scrolled |= list.computeVerticalScrollOffset() > 0;
                 View card = list.getFocusedChild();
-                int[] line = new int[2];
-                int[] at = new int[2];
-                focusLine.getLocationInWindow(line);
-                card.getLocationInWindow(at);
-                int top = list.getTop() + card.getTop();
-                String where = (direction == View.FOCUS_DOWN ? "down " : "up ") + step + ": card at " + top + " in the frame";
-                assertTrue(where + ", the first row's place " + firstTop, top >= firstTop);
-                // As drawn, with the focus scale: what a person sees stays under the focus line.
-                assertTrue(where + ", drawn at " + at[1] + ", under the focus line ending at " + (line[1] + focusLine.getHeight()),
-                        at[1] >= line[1] + focusLine.getHeight());
+                String where = direction + " step " + step + ": card " + at(card)[1] + ".." + (at(card)[1] + card.getHeight());
+                assertTrue(where + ", the head ends at " + (at(head)[1] + head.getHeight()),
+                        at(card)[1] >= at(head)[1] + head.getHeight());
+                assertTrue(where + ", the keys' line starts at " + (at(hints)[1] + hints.getPaddingTop()),
+                        at(card)[1] + card.getHeight() <= at(hints)[1] + hints.getHeight());
             }
         }
         assertTrue("the grid scrolled at all", scrolled);
     }
 
-    /**
-     * On the real TV the frame ended 120 px above the screen's bottom, and every focused row's ring and glow were cut there.
-     * The frame now reaches the TV's safe edge, and a poster is at most as tall as leaves its focused row as much room below
-     * as the first row has above, where the glow fits: walking down and back up, every focused row fits whole.
-     */
+    /** A handheld in the forced TV layout rotates without the page being made again: the grid takes the new window. */
     @Test
-    public void onATelevisionAFocusedRowsRingAndGlowFitTheFrame() {
-        String[] games = new String[40];
-        for (int i = 0; i < games.length; i++) games[i] = game(i + 1, "Game " + (i + 1), "steam", true, null);
-        tower(games);
-        Grid grid = open(null);
-        RecyclerView list = list(grid);
-        View frame = (View) list.getParent();
-        int screen = grid.getWindow().getDecorView().getHeight();
-        int[] at = new int[2];
-        frame.getLocationInWindow(at);
-        assertEquals("the frame ends at the safe edge", screen - Math.round(screen * AllGamesActivity.SAFE_EDGE),
-                at[1] + frame.getHeight());
-        int above = list.getFocusedChild().getTop();
-        int fitRoom = Math.round(AllGamesActivity.FIT_ROOM_DP * grid.getResources().getDisplayMetrics().density);
-        View cover = list.getFocusedChild().findViewById(R.id.console_cover_frame);
-        assertEquals("a poster stays 2:3", cover.getWidth() * 3 / 2, cover.getHeight(), 2);
-        for (int direction : new int[] {View.FOCUS_DOWN, View.FOCUS_RIGHT, View.FOCUS_UP}) {
-            for (int step = 0; step < (direction == View.FOCUS_RIGHT ? 3 : 6); step++) {
-                View card = list.getFocusedChild();
-                String where = direction + " step " + step + ": card " + card.getTop() + ".." + card.getBottom()
-                        + " in a frame of " + list.getHeight();
-                assertTrue(where + ", room above " + above, card.getTop() >= above);
-                assertTrue(where, list.getHeight() - card.getBottom() >= above + fitRoom);
-                View next = HomeShellTest.focusAfter(grid, card, direction);
-                assertNotNull(where, next);
-                next.requestFocus();
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
-            }
-        }
-        // The last row comes up to the same place.
-        list.scrollToPosition(39);
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
-        list.getLayoutManager().findViewByPosition(39).requestFocus();
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
-        View last = list.getFocusedChild();
-        assertTrue("last row " + last.getTop() + ".." + last.getBottom() + " of " + list.getHeight(),
-                list.getHeight() - last.getBottom() >= above + fitRoom && last.getTop() >= above);
-    }
-
-    /**
-     * A handheld in the forced TV layout rotates without the page being made again, and the frame kept the height it had
-     * in the old orientation: focused rows ran off the screen. It ends at the new screen's safe edge.
-     */
-    @Test
-    public void onATelevisionLayoutARotationKeepsTheFrameAtTheSafeEdge() {
+    public void onATelevisionLayoutARotationGivesTheGridTheNewWindow() {
         String[] games = new String[20];
         for (int i = 0; i < games.length; i++) games[i] = game(i + 1, "Game " + (i + 1), "steam", true, null);
         tower(games);
@@ -351,86 +328,55 @@ public class AllGamesScreenTest {
         Grid grid = open(null);
         View decor = grid.getWindow().getDecorView();
         int before = decor.getHeight();
+        int columns = ((androidx.recyclerview.widget.GridLayoutManager) list(grid).getLayoutManager()).getSpanCount();
         RuntimeEnvironment.setQualifiers("+w540dp-h960dp-port");
         controller.configurationChange(RuntimeEnvironment.getApplication().getResources().getConfiguration());
         settle();
         assertSame("rotated in place", grid, controller.get());
-        int screen = decor.getHeight();
-        assertNotEquals("the window turned", before, screen);
-        View frame = (View) list(grid).getParent();
-        int[] at = new int[2];
-        frame.getLocationInWindow(at);
-        assertEquals("the frame ends at the new safe edge", screen - Math.round(screen * AllGamesActivity.SAFE_EDGE),
-                at[1] + frame.getHeight());
+        assertNotEquals("the window turned", before, decor.getHeight());
+        assertEquals("the grid ends with the window", decor.getHeight(), at(list(grid))[1] + list(grid).getHeight());
+        assertTrue("fewer covers in a row",
+                ((androidx.recyclerview.widget.GridLayoutManager) list(grid).getLayoutManager()).getSpanCount() < columns);
     }
 
-    /** A phone keeps its frame and posters as wide as their columns: the TV's fit is the TV's. */
+    /** On a phone the head leaves with the covers, which fill their columns. */
     @Test
     @Config(qualifiers = "w411dp-h891dp-xxhdpi")
-    public void onAPhoneTheGridKeepsItsFrameAndFullWidthPosters() {
-        String[] games = new String[12];
+    public void onAPhoneTheHeadScrollsAwayAndCoversFillTheirColumns() {
+        String[] games = new String[40];
         for (int i = 0; i < games.length; i++) games[i] = game(i + 1, "Game " + (i + 1), "steam", true, null);
         tower(games);
         Grid grid = open(null);
         RecyclerView list = list(grid);
-        View frame = (View) list.getParent();
-        assertEquals(0, ((ViewGroup.MarginLayoutParams) frame.getLayoutParams()).bottomMargin);
-        assertEquals(((View) frame.getParent()).getHeight(), frame.getBottom());
         int columns = ((androidx.recyclerview.widget.GridLayoutManager) list.getLayoutManager()).getSpanCount();
+        assertEquals(3, columns);
         int content = list.getWidth() - list.getPaddingLeft() - list.getPaddingRight();
         View card = list.getChildAt(0);
         ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) card.getLayoutParams();
-        assertEquals(content / columns, card.getWidth() + margins.leftMargin + margins.rightMargin);
-    }
-
-    /** The frame's glow room stands over the focus line and filters: a touch there was the grid's on touch-capable TVs. */
-    @Test
-    public void onATelevisionATouchInTheGlowRoomIsForWhatLiesUnderIt() {
-        tower(DOOM, HADES, PORTAL);
-        Grid grid = open(null);
-        View frame = (View) list(grid).getParent();
-        int room = Math.round(AllGamesActivity.GLOW_ROOM_DP * grid.getResources().getDisplayMetrics().density);
-        List<String> got = new ArrayList<>();
-        list(grid).setOnTouchListener((v, e) -> got.add("grid") && false);
-        grid.findViewById(R.id.all_games_focus).setOnTouchListener((v, e) -> got.add("focus") && false);
-        grid.findViewById(R.id.all_games_filters_scroll).setOnTouchListener((v, e) -> got.add("filters") && false);
-        int[] at = new int[2];
-        frame.getLocationInWindow(at);
-        View decor = grid.getWindow().getDecorView();
-
-        touch(decor, at[0] + frame.getWidth() / 2f, at[1] + room / 2f);
-        assertFalse("the grid takes none of it: " + got, got.contains("grid"));
-        assertTrue("what lies under it does: " + got, got.contains("focus") || got.contains("filters"));
-
-        got.clear();
-        touch(decor, at[0] + frame.getWidth() / 2f, at[1] + room + 4);
-        assertTrue("below the strip it is the grid's: " + got, got.contains("grid"));
-    }
-
-    private static void touch(View root, float x, float y) {
-        long now = android.os.SystemClock.uptimeMillis();
-        for (int action : new int[] {android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP}) {
-            android.view.MotionEvent event = android.view.MotionEvent.obtain(now, now, action, x, y, 0);
-            event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-            root.dispatchTouchEvent(event);
-            event.recycle();
-        }
+        assertEquals(content / columns, card.getWidth() + margins.leftMargin + margins.rightMargin, 1);
+        View head = grid.findViewById(R.id.all_games_header);
+        assertEquals("a phone's covers have their names", View.GONE, grid.findViewById(R.id.page_name).getVisibility());
+        assertTrue("the first row is under the head", at(card)[1] >= at(head)[1] + head.getHeight());
+        list.scrollBy(0, head.getBottom());
+        settle();
+        assertTrue("the head left with the covers", at(head)[1] + head.getHeight() <= 0);
     }
 
     @Test
-    public void theFirstGameHasFocusAndTheDpadMovesBetweenTheChipsAndTheGrid() {
+    public void theFirstGameHasFocusAndTheDpadMovesBetweenTheToolsAndTheGrid() {
         tower(DOOM, HADES, PORTAL);
         Grid grid = open(null);
         assertEquals("Doom", focusedTitle(grid));
-        assertTrue(chip(grid, HomeModel.FILTER_ALL).isSelected());
+        assertEquals(grid.getString(R.string.console_filter_all_platforms), text(grid, R.id.all_games_platform_trigger));
 
+        View tools = grid.findViewById(R.id.all_games_dropdown_row);
         View first = list(grid).getFocusedChild();
         View up = HomeShellTest.focusAfter(grid, first, View.FOCUS_UP);
         assertNotNull("up from the first row", up);
-        assertTrue("up from the first row reaches the chips", isInside(grid.filterRow(), up));
-        View down = HomeShellTest.focusAfter(grid, chip(grid, HomeModel.FILTER_ALL), View.FOCUS_DOWN);
-        assertNotNull("down from the chips", down);
-        assertTrue("down from the chips is the grid again", isInside(list(grid), down));
+        assertTrue("up from the first row reaches the head's tools", isInside(tools, up));
+        View down = HomeShellTest.focusAfter(grid, grid.findViewById(R.id.all_games_platform_trigger), View.FOCUS_DOWN);
+        assertNotNull("down from the tools", down);
+        assertTrue("down from the tools is the grid again", isInside(list(grid), down));
     }
 
     @Test
@@ -438,12 +384,13 @@ public class AllGamesScreenTest {
         tower(DOOM, HADES, PORTAL);
         Grid grid = open("store:epic");
         assertEquals("store:epic", grid.filter());
+        assertEquals("Epic Games", text(grid, R.id.all_games_platform_trigger));
         assertEquals(1, list(grid).getAdapter().getItemCount());
 
         tower(DOOM, PORTAL);
         refresh();
         assertEquals(HomeModel.FILTER_ALL, grid.filter());
-        assertTrue(chip(grid, HomeModel.FILTER_ALL).isSelected());
+        assertEquals(grid.getString(R.string.console_filter_all_platforms), text(grid, R.id.all_games_platform_trigger));
         assertEquals(2, list(grid).getAdapter().getItemCount());
     }
 
@@ -474,17 +421,20 @@ public class AllGamesScreenTest {
     }
 
     @Test
-    public void aCountThatChangesKeepsTheChipsAndSaysTheNewCount() {
+    public void aFilterIsPickedFromItsDropDownAndTheHeadCountsItsGames() {
         tower(DOOM, HADES, PORTAL);
         Grid grid = open(null);
-        View steam = chip(grid, "store:steam");
-        assertTrue(((MaterialButton) steam).getText().toString().endsWith("2"));
+        assertTrue(option(grid, "store:steam").performClick());
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("store:steam", grid.filter());
+        assertEquals("Steam", text(grid, R.id.all_games_platform_trigger));
+        assertEquals("2", text(grid, R.id.page_count));
 
         tower(game(4, "Celeste", "steam", true, null), DOOM, HADES, PORTAL);
         refresh();
-        assertSame("the chip is kept", steam, chip(grid, "store:steam"));
-        assertTrue(((MaterialButton) steam).getText().toString().endsWith("3"));
-        assertTrue(steam.getContentDescription().toString().contains("3"));
+        assertEquals("the filter is kept", "store:steam", grid.filter());
+        assertEquals("3", text(grid, R.id.page_count));
+        assertTrue(grid.findViewById(R.id.all_games_platform_trigger).getContentDescription().toString().contains("3"));
     }
 
     @Test
@@ -496,50 +446,57 @@ public class AllGamesScreenTest {
         assertFalse(shadowOf(grid).getNextStartedActivity() != null);
     }
 
-    /** Home's top row on a TV: the tabs in glass, then the PC capsule naming the PC and Search, which a remote reaches along it. */
+    /** The frame's bar on a TV: the destinations, then Search and the picker naming the PC, which a remote reaches along it. */
     @Test
-    public void onATelevisionTheTopRowHasHomesPcCapsuleAndSearch() {
+    public void onATelevisionTheBarHasSearchAndThePcPicker() {
         tower(DOOM, HADES, PORTAL);
         Grid grid = open(null);
-        View row = grid.findViewById(R.id.all_games_top_row);
-        View capsule = grid.findViewById(R.id.all_games_pc);
-        View sort = grid.findViewById(R.id.all_games_sort);
-        View search = grid.findViewById(R.id.all_games_search);
-        assertEquals(View.VISIBLE, capsule.getVisibility());
-        assertEquals("Tower", ((android.widget.TextView) capsule.findViewById(R.id.home_pc_name)).getText().toString());
-        assertEquals("Tower", capsule.getContentDescription().toString());
-        assertTrue(isInside(row, capsule));
-        assertTrue(isInside(row, sort));
-        assertTrue(isInside(row, search));
-        assertTrue("the tabs stand in glass, as on Home", isInside(grid.findViewById(R.id.all_games_tabs), grid.findViewById(R.id.shell_bar)));
+        View bar = grid.findViewById(R.id.shell_top);
+        View picker = grid.findViewById(R.id.home_pc);
+        View search = grid.findViewById(R.id.home_search);
+        assertEquals(View.VISIBLE, picker.getVisibility());
+        assertEquals("Tower", ((android.widget.TextView) picker.findViewById(R.id.home_pc_name)).getText().toString());
+        assertTrue("the picker says which PC and whether it answers", picker.getContentDescription().toString().startsWith("Tower, "));
+        assertTrue(isInside(bar, picker));
+        assertTrue(isInside(bar, search));
+        assertTrue("the bar is Home's", grid.findViewById(R.id.shell_home).isSelected());
         ViewGroup tabs = grid.findViewById(R.id.shell_bar_items);
-        assertEquals("right past the last tab is the capsule", R.id.all_games_pc,
-                tabs.getChildAt(tabs.getChildCount() - 1).getNextFocusRightId());
-        assertEquals(R.id.all_games_sort, capsule.getNextFocusRightId());
-        assertEquals(R.id.all_games_search, sort.getNextFocusRightId());
+        assertEquals("right past the last tab is Search", R.id.home_search, tabs.getChildAt(tabs.getChildCount() - 1).getNextFocusRightId());
+        assertEquals(R.id.home_pc, search.getNextFocusRightId());
 
-        // One PC: the capsule opens its options, the PCs page's list.
-        capsule.performClick();
+        // One PC: the picker opens its options, the PCs page's list.
+        picker.performClick();
         shadowOf(Looper.getMainLooper()).idle();
         android.app.Dialog options = org.robolectric.shadows.ShadowDialog.getLatestDialog();
         assertTrue("the PC's options", options instanceof com.limelight.ui.ActionSheet && options.isShowing());
         options.dismiss();
     }
 
-    /** Search on the page: the field takes the top row's place, the grid narrows as one types, and Back brings every game back. */
+    /** Search on the page: the grid narrows as one types, and Back brings every game back. A TV's head stays, under the field. */
     @Test
     public void searchNarrowsTheGridAndBackBringsEveryGameBack() {
+        searchNarrowsTheGrid(View.VISIBLE);
+    }
+
+    /** Away from a TV the field takes the head's place. */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    public void onAPhoneTheSearchFieldTakesTheHeadsPlace() {
+        searchNarrowsTheGrid(View.INVISIBLE);
+    }
+
+    private void searchNarrowsTheGrid(int headDuringSearch) {
         tower(DOOM, HADES, PORTAL);
         Grid grid = open(null);
         RecyclerView list = list(grid);
-        View search = grid.findViewById(R.id.all_games_search);
+        View search = grid.findViewById(R.id.home_search);
         View bar = grid.findViewById(R.id.home_search_bar);
         android.widget.EditText field = grid.findViewById(R.id.home_search_field);
         assertEquals(View.GONE, bar.getVisibility());
 
         search.performClick();
         assertEquals(View.VISIBLE, bar.getVisibility());
-        assertEquals("the field takes the row's place", View.INVISIBLE, grid.findViewById(R.id.all_games_top_row).getVisibility());
+        assertEquals("the head during a search", headDuringSearch, grid.findViewById(R.id.all_games_header).getVisibility());
         assertTrue(field.hasFocus());
 
         field.setText("por");
@@ -553,45 +510,46 @@ public class AllGamesScreenTest {
         assertEquals(View.VISIBLE, empty.getVisibility());
         assertEquals(grid.getString(R.string.library_no_matches), empty.getText().toString());
 
-        // A search keeps to the chosen filter.
-        field.setText("");
-        grid.findViewById(R.id.all_games_filters).findViewWithTag("store:steam").performClick();
-        field.setText("o");
-        shadowOf(Looper.getMainLooper()).idle();
-        assertEquals("Doom and Portal are on Steam", 2, list.getAdapter().getItemCount());
-
         grid.getOnBackPressedDispatcher().onBackPressed();
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(View.GONE, bar.getVisibility());
-        assertEquals(View.VISIBLE, grid.findViewById(R.id.all_games_top_row).getVisibility());
-        assertEquals("every Steam game again", 2, list.getAdapter().getItemCount());
+        assertEquals(View.VISIBLE, grid.findViewById(R.id.all_games_header).getVisibility());
+        assertEquals("every game again", 3, list.getAdapter().getItemCount());
         assertFalse("Back closed the search, not the screen", grid.isFinishing());
         assertEquals(View.GONE, grid.findViewById(R.id.all_games_empty).getVisibility());
+
+        // A search keeps to the chosen filter.
+        assertTrue(option(grid, "store:steam").performClick());
+        shadowOf(Looper.getMainLooper()).idle();
+        search.performClick();
+        field.setText("o");
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("Doom and Portal are on Steam", 2, list.getAdapter().getItemCount());
     }
 
-    /** A phone keeps its tabs in the floating bottom dock; the capsule and Search stand at the end of the title's line. */
+    /** A phone's page below Games has the way back and Search at its top, and the bar at its foot. */
     @Test
     @Config(qualifiers = "w411dp-h891dp-xxhdpi")
-    public void onAPhoneTheCapsuleAndSearchStandOnTheTitlesLine() {
+    public void onAPhoneTheWayBackAndSearchStandOverTheTitle() {
         tower(DOOM, HADES);
         Grid grid = open(null);
-        View titleRow = grid.findViewById(R.id.all_games_title_row);
-        assertTrue(isInside(titleRow, grid.findViewById(R.id.all_games_pc)));
-        assertTrue(isInside(titleRow, grid.findViewById(R.id.all_games_search)));
-        assertEquals("phone hides top tab row so covers flow to top", View.GONE, grid.findViewById(R.id.all_games_top_row).getVisibility());
-        assertTrue("phone places tabs in floating bottom dock",
-                isInside(grid.findViewById(R.id.all_games_bottom_row), grid.findViewById(R.id.shell_bar)));
-        assertEquals(View.VISIBLE, grid.findViewById(R.id.all_games_pc).getVisibility());
+        View top = grid.findViewById(R.id.home_top_row);
+        assertTrue(isInside(top, grid.findViewById(R.id.shell_back)));
+        assertTrue(isInside(top, grid.findViewById(R.id.home_search)));
+        assertNull("the picker is on the top level", grid.findViewById(R.id.home_pc));
+        assertTrue(isInside(grid.findViewById(R.id.shell_bottom), grid.findViewById(R.id.shell_bar)));
 
-        grid.findViewById(R.id.all_games_search).performClick();
-        assertEquals("the title's line keeps its title", View.INVISIBLE, grid.findViewById(R.id.all_games_tools).getVisibility());
-        assertEquals(View.VISIBLE, grid.findViewById(R.id.all_games_title).getVisibility());
+        grid.findViewById(R.id.home_search).performClick();
+        assertEquals(View.INVISIBLE, grid.findViewById(R.id.all_games_header).getVisibility());
         grid.getOnBackPressedDispatcher().onBackPressed();
-        assertEquals(View.VISIBLE, grid.findViewById(R.id.all_games_tools).getVisibility());
+        assertEquals(View.VISIBLE, grid.findViewById(R.id.all_games_header).getVisibility());
+        assertFalse(grid.isFinishing());
+        grid.findViewById(R.id.shell_back).performClick();
+        assertTrue(grid.isFinishing());
     }
 
     @Test
-    public void notAddedDefaultsToHostOrderAndSortSheetFlipsIt() {
+    public void notAddedDefaultsToHostOrderAndItsSortFlipsIt() {
         rig.transport.reply("tower", "capabilities", ok("{\"api_version\":1,\"features\":[\"library\",\"library.unadded\"],"
                 + "\"permissions\":{\"list\":true,\"view\":true,\"launch\":true}}"));
         tower(DOOM,
@@ -605,33 +563,18 @@ public class AllGamesScreenTest {
         assertEquals("Alpha Second", adapter.item(1).game.title);
         assertEquals("Middle Third", adapter.item(2).game.title);
 
-        grid.findViewById(R.id.all_games_sort).performClick();
+        assertEquals("Not added starts in the PC's order", grid.getString(R.string.home_view_sort_host_order),
+                text(grid, R.id.all_games_sort_trigger));
+        grid.findViewById(R.id.all_games_sort_trigger).performClick();
         shadowOf(Looper.getMainLooper()).idle();
-        android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
-        assertTrue(dialog instanceof com.limelight.ui.ActionSheet && dialog.isShowing());
-        View content = dialog.findViewById(android.R.id.content);
-        MaterialButton hostOrder = findButton(content, grid.getString(R.string.home_view_sort_host_order));
+        View hostOrder = grid.findViewById(R.id.glass_filter_popover_overlay).findViewWithTag(HomeView.Sort.HOST_ORDER.name());
         assertNotNull(hostOrder);
-        assertTrue("Not added highlights Host order by default", hostOrder.isChecked());
-        // Tapping Host order again flips it to descending.
+        assertTrue(hostOrder.isSelected());
+        // Picked again it turns round.
         assertTrue(hostOrder.performClick());
+        shadowOf(Looper.getMainLooper()).idle();
         assertEquals("Middle Third", adapter.item(0).game.title);
         assertEquals("Alpha Second", adapter.item(1).game.title);
         assertEquals("Zeta Best", adapter.item(2).game.title);
-        dialog.dismiss();
-    }
-
-    private static MaterialButton findButton(View view, String label) {
-        if (view instanceof MaterialButton && label.contentEquals(((MaterialButton) view).getText())) {
-            return (MaterialButton) view;
-        }
-        if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) {
-                MaterialButton found = findButton(group.getChildAt(i), label);
-                if (found != null) return found;
-            }
-        }
-        return null;
     }
 }

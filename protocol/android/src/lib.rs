@@ -7,6 +7,7 @@
 //! `android_present_clock.c`), which built on moonlight-common-c (GPL-3.0, Cameron Gutman and
 //! contributors); the golden tests in `client/tests` keep what it recorded.
 
+pub mod advice;
 pub mod audio_haptics;
 mod bridge;
 pub mod capabilities;
@@ -63,6 +64,7 @@ pub mod sharp_color;
 pub mod simple_profile;
 pub mod split_screen;
 mod slab;
+pub mod spatial_sound;
 pub mod stream_menu;
 pub mod stun;
 mod touchpad;

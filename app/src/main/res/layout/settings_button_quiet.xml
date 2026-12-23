@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A button inside a row of a page (RowPage): no fill until it is touched. -->
+<com.limelight.ui.GlassButton xmlns:android="http://schemas.android.com/apk/res/android" style="@style/Widget.Nightjar.Glass.Link"
+    android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="@dimen/touch_target" />

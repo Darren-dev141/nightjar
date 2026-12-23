@@ -51,17 +51,15 @@ public class AdaptiveLayoutTest {
         assertEquals(WindowWidthSizeClass.MEDIUM, WindowSizeClass.compute(600, 800).getWindowWidthSizeClass());
         assertEquals(WindowWidthSizeClass.MEDIUM, WindowSizeClass.compute(839, 800).getWindowWidthSizeClass());
         assertEquals(WindowWidthSizeClass.EXPANDED, WindowSizeClass.compute(840, 800).getWindowWidthSizeClass());
-        assertEquals(1, AdaptiveLayout.gridColumns(360, 720, true, false, false));
-        assertEquals(2, AdaptiveLayout.gridColumns(600, 360, true, false, false));
-        assertEquals(4, AdaptiveLayout.gridColumns(1200, 800, true, false, false));
-        assertEquals(2, AdaptiveLayout.gridColumns(360, 720, false, false, false));
-        assertEquals(4, AdaptiveLayout.gridColumns(800, 360, false, false, false));
-        assertEquals(6, AdaptiveLayout.gridColumns(800, 360, false, true, false));
-        assertEquals(5, AdaptiveLayout.gridColumns(800, 360, false, true, true));
-        assertEquals(1, AdaptiveLayout.gridColumns(180, 200, false, false, false));
+        // PCs: a phone's one, two beside each other from two cards' width on, and fewer in large type.
+        assertEquals(1, PcGrid.columns(360, 340, 12, 1f));
+        assertEquals(1, PcGrid.columns(691, 340, 12, 1f));
+        assertEquals(2, PcGrid.columns(692, 340, 12, 1f));
+        assertEquals(3, PcGrid.columns(1200, 340, 16, 1f));
+        assertEquals(1, PcGrid.columns(864, 340, 16, 2f));
+        assertEquals("never none", 1, PcGrid.columns(100, 340, 16, 1f));
         for (int width = 550; width < 1700; width++) {
-            assertTrue(AdaptiveLayout.gridColumns(width + 1, 360, true, false, false) >=
-                    AdaptiveLayout.gridColumns(width, 360, true, false, false));
+            assertTrue(PcGrid.columns(width + 1, 340, 16, 1f) >= PcGrid.columns(width, 340, 16, 1f));
         }
     }
 

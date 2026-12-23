@@ -235,7 +235,9 @@ fn available_now(
         // Only commands with a name are listed: none leaves the page with Back alone.
         commands: s.facts.server_commands.iter().any(|name| !name.is_empty()),
         session: s.session_page_available(),
-        host_audio: !s.host_audio.switches().is_empty() || s.host_audio.problem().is_some(),
+        host_audio: !s.host_audio.switches().is_empty()
+            || s.host_audio.problem().is_some()
+            || !s.spatial_sound_text().is_empty(),
         controller_audio: s.controller_audio_available(),
         usb: s.usb.is_some() || s.usb_refused.is_some(),
         controller_settings: !s.closes_app,
@@ -340,8 +342,8 @@ fn split_side(ctx: &egui::Context, s: &Streaming) -> Option<egui::Rect> {
         .map(|view| super::overlay::split_half_points(ctx, view.area))
 }
 
-/// A page of the Control Center that no module draws (Session and graphics, Shortcuts & help):
-/// it stands in the dock's frame with the tab bar at rest, as a page a card opened does, and brings
+/// A page of the Control Center that no module draws (Session and graphics, Help):
+/// it stands in the dock's frame without the modules, as a page a card opened does, and brings
 /// its own ways back, so no footer is pinned under it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show_page(

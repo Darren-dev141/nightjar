@@ -1,28 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Dramatic magnified translucent liquid-glass Search pill with crisp icon, query field, gamepad-only (Y) cue, and clear button. -->
+<!-- The search field: the way back inside it at its start (a remote has a key for that and sees the glyph), Clear at its end. -->
 <com.limelight.ui.GlassSurface xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/home_search_bar"
-    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="54dp"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/touch_target"
     android:visibility="gone">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="54dp"
-        android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="20dp" android:paddingEnd="10dp">
-        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_glass_search"
-            android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="@dimen/touch_target"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <com.limelight.ui.GlassIconButton android:id="@+id/home_search_close" android:layout_width="@dimen/touch_target"
+            android:layout_height="@dimen/touch_target" android:padding="13dp" android:scaleType="fitCenter" android:src="@drawable/ic_arrow_back"
+            android:contentDescription="@string/sheet_back" app:tint="?attr/colorOnSurface" />
+        <ImageView android:id="@+id/home_search_glyph" android:layout_width="@dimen/touch_target" android:layout_height="@dimen/touch_target"
+            android:padding="13dp" android:src="@drawable/ic_glass_search" android:visibility="gone" android:importantForAccessibility="no"
+            app:tint="?attr/colorOnSurface" />
         <EditText android:id="@+id/home_search_field" android:layout_width="0dp" android:layout_height="wrap_content"
-            android:minHeight="48dp" android:layout_weight="1"
-            android:layout_marginStart="14dp" android:background="@null" android:hint="@string/library_search"
+            android:minHeight="@dimen/touch_target" android:layout_weight="1" android:background="@null" android:hint="@string/library_search"
             android:importantForAutofill="no" android:imeOptions="actionSearch|flagNoExtractUi" android:inputType="text|textNoSuggestions"
-            android:maxLines="1" android:textAppearance="@style/TextAppearance.Nightjar.Glass.Size17"
+            android:maxLines="1" android:textAppearance="@style/TextAppearance.Nightjar.Body"
             android:textColor="?attr/colorOnSurface" android:textColorHint="?attr/colorOnSurfaceVariant" />
-        <TextView android:id="@+id/home_search_pad_badge" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:minWidth="26dp" android:minHeight="26dp" android:paddingStart="6dp" android:paddingEnd="6dp"
-            android:layout_marginEnd="6dp" android:gravity="center" android:text="Y"
-            android:background="@drawable/bg_store_micro_badge" android:textColor="#FFFFFFFF"
-            android:textAppearance="@style/TextAppearance.Nightjar.Caption" android:fontFamily="?attr/nightjarFaceBold"
-            android:visibility="gone" android:importantForAccessibility="no" />
-        <com.limelight.ui.GlassIconButton android:id="@+id/home_search_clear" android:layout_width="@dimen/touch_target" android:layout_height="@dimen/touch_target" android:padding="14dp"
-            android:background="?attr/selectableItemBackgroundBorderless" android:scaleType="fitCenter" android:src="@drawable/ic_close"
-            android:contentDescription="@string/library_clear_search" android:visibility="gone"
-            app:tint="?attr/colorOnSurfaceVariant" />
+        <com.limelight.ui.GlassIconButton android:id="@+id/home_search_clear" android:layout_width="@dimen/touch_target"
+            android:layout_height="@dimen/touch_target" android:padding="14dp" android:scaleType="fitCenter" android:src="@drawable/ic_close"
+            android:contentDescription="@string/library_clear_search" android:visibility="gone" app:tint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 </com.limelight.ui.GlassSurface>

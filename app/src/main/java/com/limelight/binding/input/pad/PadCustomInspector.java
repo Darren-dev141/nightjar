@@ -7,7 +7,6 @@ import android.graphics.Color;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.TextPaint;
@@ -47,7 +46,7 @@ final class PadCustomInspector {
     private TextView gyroMode, gyroValue;
     private LinearLayout gyroOptions;
     private SeekBar gyroSensitivity;
-    private SwitchCompat gyroAcceleration;
+    private final TextView[] gyroCurveChips = new TextView[PadGyroCurve.values().length];
 
     // Zone inspector widgets
     private final TextView[] kindChips = new TextView[4];
@@ -256,16 +255,27 @@ final class PadCustomInspector {
                 gyroValue, PadTouchZone.MAX_SENSITIVITY - PadTouchZone.MIN_SENSITIVITY, progress -> {
                     PadTouchZone z = editor.selectedZone();
                     if (z == null || z.gyro == null) return;
-                    z.gyro = z.gyro.tune(progress + PadTouchZone.MIN_SENSITIVITY, z.gyro.accelerate);
+                    z.gyro = z.gyro.tune(progress + PadTouchZone.MIN_SENSITIVITY, z.gyro.curve);
                 });
-        gyroAcceleration = makeSwitch(context.getString(R.string.touch_gyro_accel), checked -> {
-            PadTouchZone z = editor.selectedZone();
-            if (binding || z == null || z.gyro == null) return;
-            editor.recordCheckpoint();
-            z.gyro = z.gyro.tune(z.gyro.sensitivity, checked);
-            editor.notifyEdited();
-        });
-        gyroOptions.addView(gyroAcceleration);
+        String gyroCurveTitle = context.getString(R.string.touch_gyro_accel);
+        gyroOptions.addView(makeSectionLabel(gyroCurveTitle), marginLp(0, gap, 0, dp(4)));
+        LinearLayout gyroCurveRow = makeRow(gap);
+        for (PadGyroCurve curve : PadGyroCurve.values()) {
+            int i = curve.ordinal();
+            TextView chip = makeChip(context.getString(curveLabels[i]));
+            // The zone's own acceleration has the same four names just above.
+            chip.setContentDescription(gyroCurveTitle + ", " + chip.getText());
+            chip.setOnClickListener(v -> {
+                PadTouchZone z = editor.selectedZone();
+                if (z == null || z.gyro == null || z.gyro.curve == curve) return;
+                editor.recordCheckpoint();
+                z.gyro = z.gyro.tune(z.gyro.sensitivity, curve);
+                editor.notifyEdited();
+            });
+            gyroCurveChips[i] = chip;
+            gyroCurveRow.addView(chip, weightLp(i < gyroCurveChips.length - 1 ? gap : 0));
+        }
+        gyroOptions.addView(gyroCurveRow, marginLp(0, 0, 0, gap));
         lookCol.addView(gyroOptions);
         lookGroup = lookCol;
         zoneSection.addView(lookCol);
@@ -453,7 +463,9 @@ final class PadCustomInspector {
             if (zone.gyro != null) {
                 gyroSensitivity.setProgress(zone.gyro.sensitivity - PadTouchZone.MIN_SENSITIVITY);
                 gyroValue.setText(java.text.NumberFormat.getPercentInstance().format(zone.gyro.sensitivity / 100d));
-                gyroAcceleration.setChecked(zone.gyro.accelerate);
+                for (PadGyroCurve curve : PadGyroCurve.values()) {
+                    setChipSelected(gyroCurveChips[curve.ordinal()], curve == zone.gyro.curve);
+                }
             }
             int sensProg = Math.max(0, Math.min(
                     PadTouchZone.MAX_SENSITIVITY - PadTouchZone.MIN_SENSITIVITY,
@@ -554,7 +566,7 @@ final class PadCustomInspector {
         tile.setHorizontallyScrolling(false);
         tile.setEllipsize(TextUtils.TruncateAt.END);
         tile.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tile.setTypeface(Typeface.DEFAULT_BOLD);
+        tile.setTypeface(AppTheme.boldFace(context));
         tile.setMinHeight(Math.round(48 * d));
         tile.setMinWidth(Math.round(96 * d));
         tile.setPadding(padH, padV, padH, padV);
@@ -591,7 +603,7 @@ final class PadCustomInspector {
             badgeRim.setStyle(Paint.Style.STROKE);
             text.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f,
                     context.getResources().getDisplayMetrics()));
-            text.setTypeface(Typeface.DEFAULT_BOLD);
+            text.setTypeface(AppTheme.boldFace(context));
         }
 
         void draw(Context context, Canvas canvas, PadLayout draft, float w, float h, String selectedZoneId) {
@@ -795,7 +807,7 @@ final class PadCustomInspector {
         label.setText(title);
         label.setTextColor(ContextCompat.getColor(context, R.color.nj_surface_control_center_label_secondary));
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setTypeface(AppTheme.boldFace(context));
         ViewCompat.setAccessibilityHeading(label, true);
         return label;
     }
@@ -825,7 +837,7 @@ final class PadCustomInspector {
         int textCol = ContextCompat.getColor(context,
                 hc ? R.color.nj_surface_control_center_label : R.color.nj_color_danger_text);
         chip.setTextColor(ColorStateList.valueOf(textCol));
-        chip.setTypeface(Typeface.DEFAULT_BOLD);
+        chip.setTypeface(AppTheme.boldFace(context));
         chip.setBackground(destructiveChipBackground(context, density));
         return chip;
     }

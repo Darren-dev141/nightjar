@@ -6,6 +6,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <string>
 
 namespace vkr {
 
@@ -105,6 +107,32 @@ inline OutputChoice vkSelectOutput(const OutputSurfaceFormat* formats, size_t co
         choice.colorSpace = formats[0].colorSpace;
     }
     return choice;
+}
+
+// What became of the static HDR10 metadata the PC sent with the picture
+enum class HdrMetadataState : int {
+    kNone = 0,     // The PC sent none, or no peak
+    kGiven,        // Passed on
+    kPlaceholder,  // Left out: a 10000 nit peak, from a host that does not know the display's
+    kUnsupported,  // The driver has no VK_EXT_hdr_metadata
+};
+
+// What the problem report says about the static HDR10 metadata given with the picture, in nits: a
+// screen tone maps by it, its black level included (nightjar#360). ownMaxCll and ownMaxFall: the PC
+// sent no such light level, and the renderer put the peak in its place.
+inline std::string hdrMetadataReport(HdrMetadataState state, float peak, float black, float maxCll, bool ownMaxCll,
+                                     float maxFall, bool ownMaxFall) {
+    switch (state) {
+        case HdrMetadataState::kNone: return ", no HDR metadata from the PC";
+        case HdrMetadataState::kPlaceholder: return ", placeholder HDR metadata left out";
+        case HdrMetadataState::kUnsupported: return ", HDR metadata not supported here";
+        case HdrMetadataState::kGiven: break;
+    }
+    char text[128];
+    snprintf(text, sizeof(text), ", HDR metadata %.0f to %.4f nits, MaxCLL %.0f%s, MaxFALL %.0f%s",
+             static_cast<double>(peak), static_cast<double>(black), static_cast<double>(maxCll),
+             ownMaxCll ? " (ours)" : "", static_cast<double>(maxFall), ownMaxFall ? " (ours)" : "");
+    return text;
 }
 
 }  // namespace vkr

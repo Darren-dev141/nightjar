@@ -43,7 +43,7 @@ Open the **Control Center** without leaving your game.
 | [Apple TV](tvos.md) | Press **Play/Pause** on the remote. | See [Apple TV controls](tvos.md#controls). |
 | [LG webOS](webos.md) | Hold **BACK** on the remote. | **Start+Back** |
 
-On Android and desktop, **Quick**, **Picture**, **Audio** and **Controls & PC** show the actions available to this device. Choose **Picture** to adjust bitrate where supported. See [the Control Center](controls.md#the-control-center) for every action.
+Its sections, from **Quick** to **Power**, show the actions available to this device. Choose **Picture** to adjust bitrate where supported. See [the Control Center](controls.md#the-control-center) for every action.
 
 - **Disconnect** ends this connection. The game stays open unless the host is set to close it when the last device leaves. Select the same game to resume.
 - **Reconnect stream** (desktop **Reconnect**) restarts the connection to the running game.

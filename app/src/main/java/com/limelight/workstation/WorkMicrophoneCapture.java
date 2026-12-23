@@ -244,11 +244,6 @@ public final class WorkMicrophoneCapture {
         }
     }
 
-    /** Current monotonic capture generation (for route-ownership validation). */
-    public long currentGeneration() {
-        return captureGeneration.get();
-    }
-
     public boolean isActive() {
         return active;
     }

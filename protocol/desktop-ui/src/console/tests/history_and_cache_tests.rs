@@ -52,11 +52,11 @@ fn host_cards_say_what_they_know() {
 fn the_stream_summary_reads_like_the_android_one() {
     assert_eq!(
         stream_summary(1920, 1080, 60, 20_000),
-        "1920 × 1080, 60 FPS, 20 Mbps"
+        "1920\u{a0}×\u{a0}1080, 60\u{a0}FPS, 20\u{a0}Mbps"
     );
     assert_eq!(
         stream_summary(2560, 1440, 120, 37_500),
-        "2560 × 1440, 120 FPS, 37.5 Mbps"
+        "2560\u{a0}×\u{a0}1440, 120\u{a0}FPS, 37.5\u{a0}Mbps"
     );
 }
 

@@ -478,6 +478,30 @@ fn nothing_that_holds_the_key_prints_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Two windows that start on a new device each make a key: both go on with the one saved first.
+#[test]
+fn the_second_window_of_a_new_device_takes_the_first_ones_key() {
+    let dir = temp_dir("first-key");
+    let file = |identity: &ClientIdentity| IdentityFile {
+        unique_id: OWN_ID.into(),
+        certificate_pem: identity.certificate_pem().into(),
+        private_key_pem: identity.private_key_pem().into(),
+    };
+    let (first, second) = (file(&fixture()), file(&fixture_other()));
+    let windows = [IdentityStore::open(&dir), IdentityStore::open(&dir)];
+    assert!(windows[0].save_first(&first).unwrap() == first);
+    assert!(windows[1].save_first(&second).unwrap() == first);
+    assert!(windows[1].identity().unwrap() == Some(first.clone()));
+    // One that can't be read may be recovered, so it is no missing one.
+    std::fs::write(dir.join("identity.json"), "{ damaged").unwrap();
+    assert!(windows[1].save_first(&second).is_err());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("identity.json")).unwrap(),
+        "{ damaged"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The new key goes in with a copy of the old one kept, and a stop right after leaves no PC that
 /// claims to be paired: the offer comes back.
 #[test]

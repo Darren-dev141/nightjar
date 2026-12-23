@@ -11,4 +11,6 @@
     <string name="away_ready_connect_at_home">Sắp xong: hãy mở Nightjar một lần trong mạng gia đình khi PC đang bật. Sau đó, thiết bị này có thể kết nối với PC từ các mạng khác.</string>
     <string name="away_ready_not_offered">Ứng dụng stream của PC này không có “Chơi qua internet”. Để chơi khi không ở nhà, hãy dùng VPN như Tailscale trên PC và trên thiết bị này.</string>
     <string name="away_wake_unlikely">Thiết bị này không ở trong mạng của %1$s, nên tín hiệu đánh thức gửi từ đây thường không đến được. Hãy nhờ người ở nhà bật PC hoặc để PC bật trước khi bạn ra ngoài.</string>
+    <string name="away_looking">Thiết bị này không ở trong mạng của PC này nên Nightjar đang tìm PC qua internet. Việc này có thể mất một hoặc hai phút.</string>
+    <string name="pc_offline_looking">Ngoại tuyến · Đang tìm qua internet…</string>
 </resources>

@@ -10,7 +10,7 @@ pub use nightjar_policy::pin::{
     MAX_DIGITS, MIN_DIGITS, Mode, Outcome, PinCrypto, PinGate, PinStoreBackend, Problem, RETRY_MS,
     Saved, View, app_needed, contains, grace_of, stream_key, stream_needed, throttle, within_grace,
 };
-pub use store::{PinStore, import_legacy_json, write_private};
+pub use store::{PinStore, import_legacy_json};
 
 #[cfg(test)]
 mod tests;

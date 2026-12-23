@@ -1,161 +1,11 @@
-//! A PC's own pages (details, address, co-op sessions, shared folders) and the shortcut
-//! and controller pages.
+//! A PC's own pages (details, address, co-op sessions, shared folders) and the controller page.
 
 use super::host_details_limiter::value_row;
+use super::settings::{RowAct, more_button};
 use super::*;
 use nightjar_policy::{away::Advice, internet_path::InternetPath};
 
 impl Launcher {
-    pub(super) fn shortcuts_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
-        button_line(ui, |ui| {
-            let button = primary_button(ui, "New shortcut");
-            self.focus_item(&button, "new-shortcut", true);
-            if button.clicked() {
-                self.dialog = Dialog::Shortcut {
-                    id: None,
-                    name: String::new(),
-                    chord: String::new(),
-                    combo: None,
-                    error: None,
-                };
-                self.focus_dialog = true;
-            }
-            if self.has_files() {
-                if quiet_button(ui, "Import…").clicked() {
-                    commands.push(Command::ImportShortcuts);
-                }
-                if quiet_button(ui, "Export…").clicked() {
-                    commands.push(Command::ExportShortcuts);
-                }
-            }
-        });
-        ui.add_space(16.0);
-        column(ui, SETTINGS_W, |ui| {
-            let mut moved = None;
-            // What opens a dialog, for the focus to come back to.
-            let mut openers: Vec<(String, Response)> = Vec::new();
-            let last = self.shortcuts.data.len().saturating_sub(1);
-            for (index, shortcut) in self.shortcuts.data.iter().enumerate() {
-                row(ui, &shortcut.name, &shortcut.keys.join(" + "), |ui| {
-                    button_line(ui, |ui| {
-                        let up = ui
-                            .add_enabled_ui(index > 0, |ui| quiet_button(ui, "Move up"))
-                            .inner;
-                        name_for_item(ui, &up, &shortcut.name);
-                        if up.clicked() {
-                            moved = Some((shortcut.id.clone(), index - 1));
-                        }
-                        let down = ui
-                            .add_enabled_ui(index < last, |ui| quiet_button(ui, "Move down"))
-                            .inner;
-                        name_for_item(ui, &down, &shortcut.name);
-                        if down.clicked() {
-                            moved = Some((shortcut.id.clone(), index + 1));
-                        }
-                        let edit = quiet_button(ui, "Edit");
-                        name_for_item(ui, &edit, &shortcut.name);
-                        openers.push((format!("shortcut-edit:{}", shortcut.id), edit.clone()));
-                        if edit.clicked() {
-                            self.dialog = Dialog::Shortcut {
-                                id: Some(shortcut.id.clone()),
-                                name: shortcut.name.clone(),
-                                chord: shortcut.keys.join(" + "),
-                                combo: self
-                                    .pad_shortcuts
-                                    .as_ref()
-                                    .and_then(|pads| pads.combo_of(shortcut.into())),
-                                error: None,
-                            };
-                            self.focus_dialog = true;
-                        }
-                        let button = quiet_button(ui, "Delete");
-                        name_for_item(ui, &button, &shortcut.name);
-                        openers.push((format!("shortcut-delete:{}", shortcut.id), button.clone()));
-                        if button.clicked() {
-                            self.dialog = Dialog::DeleteShortcut {
-                                id: shortcut.id.clone(),
-                                name: shortcut.name.clone(),
-                            };
-                            self.focus_dialog = true;
-                        }
-                        button
-                    })
-                    .inner
-                });
-            }
-            for (key, response) in openers {
-                self.focus_item(&response, &key, false);
-            }
-            if let Some((id, to)) = moved {
-                match self.shortcuts.move_to(&id, to) {
-                    Ok(()) => commands.push(Command::SaveShortcuts),
-                    Err(error) => eprintln!("nightjar: could not move a shortcut: {error}"),
-                }
-            }
-        });
-    }
-
-    /// Settings → Controls → Stream hotkeys: each of the desktop's stream hotkeys with its chord,
-    /// changed, turned off or reset here. A change applies at once, in a running stream too.
-    pub(super) fn stream_hotkeys_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
-        use crate::shortcuts::{self, Action, Chord};
-        column(ui, SETTINGS_W, |ui| {
-            for (n, bound) in shortcuts::hotkeys().into_iter().enumerate() {
-                let Some(action) = Action::from_hotkey(bound.id) else {
-                    continue;
-                };
-                let keys = match (&bound.keys, bound.taken) {
-                    (Some(keys), _) => Chord::of_keys(keys).text(),
-                    // A file with two actions on one chord: the earlier one has it.
-                    (None, Some(other)) => trf(
-                        "Already used by {}",
-                        &[&Action::from_hotkey(other).map_or(other, |a| tr(a.label()))],
-                    ),
-                    (None, None) => tr("Off").to_owned(),
-                };
-                row(ui, action.label(), &keys, |ui| {
-                    button_line(ui, |ui| {
-                        let change = quiet_button(ui, "Change");
-                        self.focus_item(&change, &format!("hotkey:{}", bound.id), n == 0);
-                        let name = tr(action.label());
-                        name_for_item(ui, &change, &format!("{name}, {keys}"));
-                        if change.clicked() {
-                            self.dialog = Dialog::StreamHotkey {
-                                id: bound.id,
-                                error: None,
-                            };
-                            self.focus_dialog = true;
-                        }
-                        // A refusal (the last way out, a default another action has now) is said in
-                        // a toast; nothing changes.
-                        let off = ui
-                            .add_enabled_ui(bound.keys.is_some(), |ui| quiet_button(ui, "Off"))
-                            .inner;
-                        name_for_item(ui, &off, name);
-                        if off.clicked() {
-                            match shortcuts::turn_off_hotkey(bound.id) {
-                                Ok(()) => commands.push(Command::SaveHotkeys),
-                                Err(message) => self.toast(message),
-                            }
-                        }
-                        let reset = ui
-                            .add_enabled_ui(bound.changed, |ui| quiet_button(ui, "Reset"))
-                            .inner;
-                        name_for_item(ui, &reset, name);
-                        if reset.clicked() {
-                            match shortcuts::reset_hotkey(bound.id) {
-                                Ok(()) => commands.push(Command::SaveHotkeys),
-                                Err(message) => self.toast(message),
-                            }
-                        }
-                        change
-                    })
-                    .inner
-                });
-            }
-        });
-    }
-
     pub(super) fn controllers_page(
         &mut self,
         ui: &mut Ui,
@@ -176,6 +26,7 @@ impl Launcher {
         } else {
             self.test_exit_hold = None;
         }
+        self.close_row_menu_on_arrival();
         let selected = if self.controller_key.is_empty() {
             tr("Choose a controller")
         } else {
@@ -185,38 +36,54 @@ impl Launcher {
             self.settings.controllers,
             self.settings.multi_controller,
         );
-        let chooser = Combo::from_id_salt("controller-model")
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
-                for pad in &pads.pads {
-                    let line =
-                        crate::pads_view::player_line(players.sent_index(pad.index), &pad.name);
-                    if ui
-                        .selectable_label(pad.key == self.controller_key, line)
-                        .clicked()
-                    {
-                        commands.push(Command::EditController {
-                            key: pad.key.clone(),
-                            name: pad.name.clone(),
-                        });
-                    }
-                }
-                for (key, mapping) in &pads.mappings {
-                    if !pads.pads.iter().any(|p| &p.key == key)
-                        && ui
-                            .selectable_label(
-                                *key == self.controller_key,
-                                trf("{} (disconnected)", &[&mapping.name]),
-                            )
-                            .clicked()
-                    {
-                        commands.push(Command::EditController {
-                            key: key.clone(),
-                            name: mapping.name.clone(),
-                        });
-                    }
-                }
-            });
+        // The controller, and what can be done with all of its mapping at the end of its name.
+        let (chooser, more) = ui
+            .horizontal(|ui| {
+                let end = CONTROL_HEIGHT + ui.spacing().item_spacing.x;
+                let room = vec2(ui.available_width() - end, CONTROL_HEIGHT);
+                let across = Layout::left_to_right(Align::Center);
+                let chooser = ui.allocate_ui_with_layout(room, across, |ui| {
+                    ui.set_max_width(room.x);
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                    Combo::from_id_salt("controller-model")
+                        .selected_text(selected)
+                        .show_ui(ui, |ui| {
+                            for pad in &pads.pads {
+                                let player = players.sent_index(pad.index);
+                                let line = crate::pads_view::player_line(player, &pad.name);
+                                if ui
+                                    .selectable_label(pad.key == self.controller_key, line)
+                                    .clicked()
+                                {
+                                    commands.push(Command::EditController {
+                                        key: pad.key.clone(),
+                                        name: pad.name.clone(),
+                                    });
+                                }
+                            }
+                            for (key, mapping) in &pads.mappings {
+                                if !pads.pads.iter().any(|p| &p.key == key)
+                                    && ui
+                                        .selectable_label(
+                                            *key == self.controller_key,
+                                            trf("{} (disconnected)", &[&mapping.name]),
+                                        )
+                                        .clicked()
+                                {
+                                    commands.push(Command::EditController {
+                                        key: key.clone(),
+                                        name: mapping.name.clone(),
+                                    });
+                                }
+                            }
+                        })
+                });
+                let name = &self.controller_mapping.name;
+                let more = (!self.controller_key.is_empty())
+                    .then(|| more_button(ui, Id::unique("controller-more"), name));
+                (chooser.inner, more)
+            })
+            .inner;
         if std::mem::take(&mut self.focus_screen) {
             chooser.response.request_focus();
         }
@@ -235,12 +102,16 @@ impl Launcher {
             ui.label(tr("Connect a controller to create a mapping."));
             return;
         }
-        if quiet_button(ui, "Reset mapping").clicked() {
+        let acts = [RowAct::new((), Icon::Refresh, en("Reset mapping"))];
+        if let Some(more) = more
+            && self.row_menu(ui, &more, &acts).is_some()
+        {
             self.controller_mapping = Mapping {
                 name: self.controller_mapping.name.clone(),
                 ..Default::default()
             };
         }
+        ui.add_space(space::S);
         // Rows whose label says it all: the list beside each names what it is set to.
         const NO_HINT: &str = "";
         let mapping = &mut self.controller_mapping;
@@ -628,12 +499,7 @@ impl Launcher {
             match &state {
                 None => {}
                 Some(CheckState::Running) => {
-                    ui.horizontal(|ui| {
-                        spinner(ui, 10.0);
-                        ui.label(
-                            RichText::new(tr("Checking your paired PC…")).color(ON_SURFACE_VARIANT),
-                        );
-                    });
+                    waiting_row(ui, tr("Checking your paired PC…"));
                 }
                 Some(CheckState::Cancelled) => {
                     ui.label(
@@ -768,15 +634,12 @@ impl Launcher {
             .inner;
         let (refresh, close) = (refresh_button.clicked(), close_button.clicked());
         if open.loading || open.joining.is_some() {
-            ui.horizontal(|ui| {
-                spinner(ui, 10.0);
-                let doing = if open.joining.is_some() {
-                    tr("Joining…")
-                } else {
-                    tr("Loading…")
-                };
-                ui.label(RichText::new(doing).color(ON_SURFACE_VARIANT));
-            });
+            let doing = if open.joining.is_some() {
+                tr("Joining…")
+            } else {
+                tr("Loading…")
+            };
+            waiting_row(ui, doing);
         }
         if let Some(error) = &open.error {
             ui.label(RichText::new(error).color(ERROR));
@@ -803,40 +666,43 @@ impl Launcher {
                 ui.label(RichText::new(tr("No co-op session is running. Start one with “<game> (Co-op)” in the library.")).color(ON_SURFACE_VARIANT));
             }
             for session in &coop.sessions {
-                let line = folder_line(ui, &session.title, &phase_text(session), |ui| {
-                    if session.joinable {
-                        ui.add_enabled_ui(open.joining.is_none(), |ui| {
-                            primary_button(ui, join_label(session))
-                        })
-                        .inner
-                    } else {
-                        ui.label(String::new())
+                let facts = format!(
+                    "{} · {}",
+                    phase_text(session),
+                    trf("Free slots: {}", &[&session.free_slots])
+                );
+                let players = |ui: &mut Ui| {
+                    for player in &session.players {
+                        let who = player.name.as_deref();
+                        let words = slot_text(player.slot, who, player.you, player.away);
+                        let ink = if player.you {
+                            ON_SURFACE
+                        } else {
+                            ON_SURFACE_VARIANT
+                        };
+                        let words = RichText::new(words).font(regular(text::LABEL)).color(ink);
+                        ui.label(words);
                     }
+                    if let Some(why) = session.refusal.as_deref().filter(|_| !session.joinable) {
+                        ui.label(RichText::new(why).color(ERROR));
+                    }
+                };
+                let quiet = *ON_SURFACE_VARIANT;
+                let asked = item_row(ui, &session.title, &facts, quiet, players, |ui| {
+                    session.joinable
+                        && ui
+                            .add_enabled_ui(open.joining.is_none(), |ui| {
+                                primary_button(ui, join_label(session))
+                            })
+                            .inner
+                            .clicked()
                 });
-                if session.joinable && line.clicked() {
+                if asked {
                     join = Some(session.id);
                 }
-                ui.label(
-                    RichText::new(trf("Free slots: {}", &[&session.free_slots]))
-                        .font(regular(text::CAPTION))
-                        .color(OUTLINE),
-                );
-                for player in &session.players {
-                    let text =
-                        slot_text(player.slot, player.name.as_deref(), player.you, player.away);
-                    let color = if player.you {
-                        ON_SURFACE
-                    } else {
-                        ON_SURFACE_VARIANT
-                    };
-                    ui.label(RichText::new(text).color(color));
-                }
-                if let Some(refusal) = session.refusal.as_deref().filter(|_| !session.joinable) {
-                    ui.label(RichText::new(refusal).color(ERROR));
-                }
-                ui.add_space(6.0);
             }
             if !coop.games.is_empty() {
+                ui.add_space(space::M);
                 ui.label(
                     RichText::new(tr("Co-op games on this PC"))
                         .font(semibold(text::BODY))
@@ -856,7 +722,7 @@ impl Launcher {
                     "Co-op streams take controllers only: keyboard and mouse stay on the PC.",
                 ))
                 .font(regular(text::CAPTION))
-                .color(OUTLINE),
+                .color(ON_SURFACE_VARIANT),
             );
         }
         self.focus_instead(
@@ -937,10 +803,7 @@ impl Launcher {
             .inner;
         let (refresh, close) = (refresh_button.clicked(), close_button.clicked());
         if open.loading {
-            ui.horizontal(|ui| {
-                spinner(ui, 10.0);
-                ui.label(RichText::new(tr("Loading…")).color(ON_SURFACE_VARIANT));
-            });
+            waiting_row(ui, tr("Loading…"));
         }
         if let Some(transfer) = &open.transfer {
             let (done, total) = transfer.progress.get();
@@ -949,32 +812,14 @@ impl Launcher {
             } else {
                 en("Downloading {}: {} of {}")
             };
-            ui.label(
-                RichText::new(trf(
-                    template,
-                    &[&transfer.name, &size_text(done), &size_text(total)],
-                ))
-                .color(ON_SURFACE_VARIANT),
-            );
-            ui.horizontal(|ui| {
-                let fraction = if total == 0 {
-                    0.0
-                } else {
-                    done as f32 / total as f32
-                };
-                let wide = if safe_area::duo_narrow(ui.ctx()) {
-                    180.0
-                } else {
-                    320.0
-                };
-                ui.add(egui::ProgressBar::new(fraction).desired_width(wide));
-                cancel = quiet_button(ui, "Cancel").clicked();
+            let sizes = (size_text(done), size_text(total));
+            let words = trf(template, &[&transfer.name, &sizes.0, &sizes.1]);
+            let stays = tr("Leaving this page cancels the transfer.");
+            let bar = |ui: &mut Ui| progress_bar(ui, done, total);
+            cancel = item_row(ui, &words, stays, *ON_SURFACE_VARIANT, bar, |ui| {
+                quiet_button(ui, "Cancel").clicked()
             });
-            ui.label(
-                RichText::new(tr("Leaving this page cancels the transfer."))
-                    .font(regular(text::CAPTION))
-                    .color(OUTLINE),
-            );
+            ui.add_space(space::S);
         }
         if let Some(error) = &open.transfer_error {
             ui.label(RichText::new(error).color(ERROR));
@@ -985,7 +830,7 @@ impl Launcher {
         if let Some(done) = &open.done {
             ui.label(RichText::new(done).color(ON_SURFACE));
         }
-        ui.add_space(6.0);
+        ui.add_space(space::S);
         match &open.place {
             Place::Folders => {
                 if !open.loading && open.error.is_none() && open.folders.is_empty() {
@@ -1136,31 +981,15 @@ impl Launcher {
             .inner;
         let (refresh, close) = (refresh_button.clicked(), close_button.clicked());
         if open.loading {
-            ui.horizontal(|ui| {
-                spinner(ui, 10.0);
-                ui.label(RichText::new(tr("Loading…")).color(ON_SURFACE_VARIANT));
-            });
+            waiting_row(ui, tr("Loading…"));
         }
         if let Some(dl) = &open.downloading {
             let (done, total) = dl.progress.get();
-            ui.label(
-                RichText::new(trf(
-                    en("Saving {}: {} of {}"),
-                    &[&dl.title, &size_text(done), &size_text(total)],
-                ))
-                .color(ON_SURFACE_VARIANT),
-            );
-            let fraction = if total == 0 {
-                0.0
-            } else {
-                (done as f32 / total as f32).clamp(0.0, 1.0)
-            };
-            let wide = if safe_area::duo_narrow(ui.ctx()) {
-                180.0
-            } else {
-                320.0
-            };
-            ui.add(egui::ProgressBar::new(fraction).desired_width(wide));
+            let sizes = (size_text(done), size_text(total));
+            let words = trf(en("Saving {}: {} of {}"), &[&dl.title, &sizes.0, &sizes.1]);
+            let bar = |ui: &mut Ui| progress_bar(ui, done, total);
+            item_row(ui, &words, "", *ON_SURFACE_VARIANT, bar, |_| {});
+            ui.add_space(space::S);
         }
         if let Some(error) = &open.action_error {
             ui.label(RichText::new(error).color(ERROR));
@@ -1184,7 +1013,7 @@ impl Launcher {
         {
             commands.push(Command::ShareFile(saved.clone()));
         }
-        ui.add_space(6.0);
+        ui.add_space(space::S);
         if !open.loading && open.error.is_none() && open.clips.is_empty() {
             ui.label(
                 RichText::new(tr(en("No clips saved on this PC yet."))).color(ON_SURFACE_VARIANT),
@@ -1223,7 +1052,7 @@ impl Launcher {
                                 ui.data(|d| d.get_temp::<String>(asked)).as_ref() != Some(&clip.id);
                             let yes = ui
                                 .add_enabled_ui(!busy_delete, |ui| {
-                                    quiet_button(ui, en("Confirm delete"))
+                                    danger_button(ui, en("Confirm delete"))
                                 })
                                 .inner;
                             let no = text_button(ui, "Cancel");
@@ -1298,49 +1127,63 @@ pub(super) fn folder_line(
     info: &str,
     control: impl FnOnce(&mut Ui) -> Response,
 ) -> Response {
-    if safe_area::duo_narrow(ui.ctx()) {
-        ui.label(
-            RichText::new(name)
-                .font(semibold(text::BODY))
-                .color(ON_SURFACE),
-        );
-        ui.label(
-            RichText::new(info)
-                .font(regular(text::CAPTION))
-                .color(ON_SURFACE_VARIANT),
-        );
-        let response = control(ui);
-        name_for_item(ui, &response, name);
-        ui.add_space(space::S);
-        return response;
-    }
-    let response = ui
-        .horizontal(|ui| {
-            ui.label(
-                RichText::new(name)
-                    .font(semibold(text::BODY))
-                    .color(ON_SURFACE),
-            );
-            ui.label(
-                RichText::new(info)
-                    .font(regular(text::CAPTION))
-                    .color(ON_SURFACE_VARIANT),
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), control)
-                .inner
-        })
-        .inner;
+    let response = item_row(ui, name, info, *ON_SURFACE_VARIANT, |_| {}, control);
     name_for_item(ui, &response, name);
     response
 }
 
 /// Tells a screen reader which row a button is for, where every row has the same ones. `name` is as
 /// the PC or the player wrote it, never translated.
-fn name_for_item(ui: &Ui, button: &Response, name: &str) {
+pub(super) fn name_for_item(ui: &Ui, button: &Response, name: &str) {
     if button.sense.senses_click() {
         ui.ctx()
             .accesskit_node_builder(button.id, |node| node.set_description(name));
     }
+}
+
+/// A row for something of the user's own (a file, a clip, a session): its name, which is never
+/// translated, a line about it in `ink` with whatever goes `under` that, and its `control`. Rows one
+/// after another share a surface, as settings do.
+pub(super) fn item_row<R>(
+    ui: &mut Ui,
+    name: &str,
+    line: &str,
+    ink: Color32,
+    under: impl FnOnce(&mut Ui),
+    control: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let mut out = None;
+    group_row(ui, |ui| {
+        let sharing = Sharing::of(ui, name, !line.is_empty());
+        let words = |ui: &Ui, width: f32| {
+            let mut lines = vec![WordLine::name(ui, name, width)];
+            if !line.is_empty() {
+                let font = regular(text::LABEL);
+                lines.push(WordLine::new(ui, line, font, ink, width));
+            }
+            lines
+        };
+        out = Some(words_and_control(ui, &sharing, words, control));
+        ui.spacing_mut().item_spacing.y = 2.0;
+        under(ui);
+    });
+    out.expect("a row draws what it holds")
+}
+
+/// How far a transfer is: a thin ruby line on its track.
+pub(super) fn progress_bar(ui: &mut Ui, done: u64, total: u64) {
+    const WIDEST: f32 = 320.0;
+    let fraction = (done as f64 / total.max(1) as f64).clamp(0.0, 1.0);
+    ui.add_space(space::XS);
+    ui.scope(|ui| {
+        ui.visuals_mut().extreme_bg_color = shade::TINT_TRACK_FILL.get();
+        ui.add(
+            egui::ProgressBar::new(fraction as f32)
+                .desired_width(ui.available_width().min(WIDEST))
+                .desired_height(4.0)
+                .fill(*MOON),
+        );
+    });
 }
 
 /// What the remote access check found; an error as it came.
@@ -1388,6 +1231,6 @@ pub(super) fn remote_report(
             "These are application-request measurements, not video packet loss or input latency.",
         ))
         .font(regular(text::CAPTION))
-        .color(OUTLINE),
+        .color(ON_SURFACE_VARIANT),
     );
 }

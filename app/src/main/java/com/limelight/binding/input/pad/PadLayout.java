@@ -299,7 +299,7 @@ public final class PadLayout {
 
     public void clearCustomButtons() {
         for (PadTouchZone zone : touchZones) {
-            if (zone.gyro != null && !zone.gyro.buttons.isEmpty()) zone.gyro = null;
+            if (zone.gyro != null) zone.gyro = zone.gyro.withoutCustomButtons();
         }
         customButtons.clear();
     }
@@ -578,10 +578,6 @@ public final class PadLayout {
 
     static void defaultCenter(Control control, float width, float height, float u, float density, float[] out) {
         PadLayoutDefaults.defaultCenter(control, width, height, u, density, out);
-    }
-
-    static float[] steamCenters(float width, float height, float u, float density) {
-        return PadLayoutDefaults.steamCenters(width, height, u, density);
     }
 
     /**

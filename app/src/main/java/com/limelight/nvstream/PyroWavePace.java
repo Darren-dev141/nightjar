@@ -12,13 +12,8 @@ import java.util.function.BooleanSupplier;
 public final class PyroWavePace {
     public static final int MIN_PROBE_KBPS = 5000;
     public static final int MAX_PROBE_KBPS = 3000000;
-    public static final int MAX_PACE_KBPS = 9999999;
     public static final int DURATION_MS = 2000;
-    public static final int WIRE_OVERHEAD = 134;
     public static final int PROBE_EXTRA_BYTES = 48;
-    public static final int JUMBO_PROBE_KBPS = 100000;
-    public static final int JUMBO_PROBE_FPS = 60;
-    public static final double JUMBO_LOSS_MARGIN_PERCENT = 0.5;
 
     private PyroWavePace() {}
 
@@ -27,22 +22,6 @@ public final class PyroWavePace {
         public double senderMs, lossPercent = 100, worstWindowLossPercent = 100, worstFrameLossPercent = 100;
 
         public double missingTailFramePercent() { return frames == 0 ? 100.0 : 100.0 * missingTailFrames / frames; }
-
-        public static Result fromJson(org.json.JSONObject j) {
-            Result r = new Result();
-            r.expected = j.optLong("expected");
-            r.sent = j.optLong("sent");
-            r.received = j.optLong("received");
-            r.senderMs = j.optDouble("sender_ms");
-            r.lossPercent = j.optDouble("loss", 100);
-            r.worstWindowLossPercent = j.optDouble("worst_window_loss", 100);
-            r.frames = j.optLong("frames");
-            r.damagedFrames = j.optLong("damaged_frames");
-            r.excessiveLossFrames = j.optLong("excessive_loss_frames");
-            r.missingTailFrames = j.optLong("missing_tail_frames");
-            r.worstFrameLossPercent = j.optDouble("worst_frame_loss", 100);
-            return r;
-        }
 
         public static Result fromJsonObj(Json.Obj j) {
             Result r = new Result();
@@ -98,10 +77,6 @@ public final class PyroWavePace {
     }
     public static boolean measured(Result r) { return r != null && NightjarPolicyJni.paceMeasured(r.toJson()); }
     public static boolean qualified(Result r) { return r != null && NightjarPolicyJni.paceQualified(r.toJson()); }
-    public static int jumboProbeSize(int configured) { return NightjarPolicyJni.paceJumboProbeSize(configured); }
-    public static boolean jumboPasses(Result jumbo, Result control) {
-        return jumbo != null && NightjarPolicyJni.paceJumboPasses(jumbo.toJson(), control == null ? null : control.toJson());
-    }
     public static int wireKbps(int imageKbps, int fps, int packetSize, int fec, int minParity) {
         return NightjarPolicyJni.paceWireKbps(imageKbps, fps, packetSize, fec, minParity);
     }

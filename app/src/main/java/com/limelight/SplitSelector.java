@@ -8,7 +8,7 @@ import com.limelight.ui.MenuRow;
 /**
  * Split screen's selector (see {@link SplitScreen}): where each controller and the keyboard and mouse are moved to
  * a side. There is one, over the whole screen; the first side shows it, whichever side asked for it. The Control
- * Center's split screen tab opens it. Main thread only.
+ * Center's split screen page opens it. Main thread only.
  */
 final class SplitSelector {
     private final GameSplitSide game;
@@ -56,7 +56,7 @@ final class SplitSelector {
             return;
         }
         if (selector == null) {
-            selector = new ActionSheet(game, game.getString(R.string.split_screen_who_plays_where), true);
+            selector = new ActionSheet(game, game.getString(R.string.split_screen_who_plays_where));
             selector.subtitle().setSingleLine(false);
             selector.setOnClosed(() -> {
                 // Closed here (Back, a tap outside), not by the coordinator.
@@ -84,7 +84,7 @@ final class SplitSelector {
             if (("pad:" + pad[0]).equals(moved)) first = row;
         }
         selector.setFirstAction(first);
-        selector.addFooterAction(R.drawable.ic_check, game.getString(R.string.pad_edit_done), false)
+        selector.addPrimary(game.getString(R.string.pad_edit_done))
                 .setOnClickListener(v -> game.split.setSelector(false));
         if (selector.isShowing()) selector.focusFirstAction();
     }

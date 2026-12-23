@@ -318,6 +318,9 @@ impl<'a> App<'a> {
             return;
         };
         self.close_stream_keyboard();
+        self.keep_tip_stream(&running);
+        // A stream that failed has its own card, which says what to do.
+        self.tip_due.now = message.is_none();
         nightjar_desktop_ui::theme::set_over_video(&self.egui, false);
         self.guide_check_until = None;
         self.close_menu();

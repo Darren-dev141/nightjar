@@ -155,66 +155,7 @@ fn solid_glass_has_no_boundary_and_samples_nothing() {
     crate::theme::set_high_contrast(false);
 }
 
-#[test]
-fn the_ambient_fades_in_asking_for_frames_only_while_it_runs() {
-    crate::theme::own_palette();
-    let ctx = Context::default();
-    let texture = |name: &str| {
-        ctx.load_texture(
-            name,
-            egui::ColorImage::new([1, 1], vec![Color32::RED]),
-            egui::TextureOptions::LINEAR,
-        )
-    };
-    let (first, second) = (texture("first"), texture("second"));
-    let area = rect(0.0, 0.0, 100.0, 100.0);
-    let mut fade = glass::CrossFade::default();
-    let mut pass = |time: f64, show: Option<(u64, &TextureHandle)>| {
-        let input = egui::RawInput {
-            time: Some(time),
-            ..Default::default()
-        };
-        let mut backdrop = glass::Backdrop::default();
-        let mut output = ctx.run_ui(input, |ui| {
-            if let Some((key, texture)) = show {
-                fade.show(ui.ctx(), key, texture.clone());
-            }
-            backdrop = fade.backdrop(ui.ctx(), area);
-        });
-        output.textures_delta.clear();
-        let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
-        (backdrop, delay < std::time::Duration::from_secs(1))
-    };
-    let ms = f64::from(crate::ui::design_tokens::MOTION_AMBIENT_MS) / 1000.0;
-    pass(1.0, Some((1, &first)));
-    pass(1.0 + ms * 2.0, None);
-    let (done, _) = pass(1.0 + ms * 3.0, None);
-    assert_eq!(done.base, None);
-    assert_eq!(
-        done.top.map(|l| (l.texture, l.alpha)),
-        Some((first.id(), 1.0))
-    );
-
-    let (halfway, asks) = pass(10.0, Some((2, &second)));
-    assert!(asks, "a running fade asks for its next frame");
-    assert_eq!(halfway.base.map(|l| l.texture), Some(first.id()));
-    assert_eq!(
-        halfway.top.map(|l| (l.texture, l.alpha)),
-        Some((second.id(), 0.0))
-    );
-    let (halfway, _) = pass(10.0 + ms / 2.0, Some((2, &second)));
-    let alpha = halfway.top.expect("the new ambient").alpha;
-    assert!(
-        (alpha - 0.5).abs() < 0.01,
-        "{alpha}: the same key does not restart it"
-    );
-    pass(10.0 + ms * 2.0, None);
-    let (done, asks) = pass(10.0 + ms * 3.0, None);
-    assert_eq!(done.base, None, "the old one lets go");
-    assert!(!asks, "a finished fade leaves the launcher idle");
-}
-
-fn cover(ctx: &Context, n: usize) -> (TextureHandle, egui::ColorImage) {
+fn cover(ctx: &Context, n: usize) -> TextureHandle {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("../../app/src/debug/assets/demo/art/{}.jpg", n + 1));
     let image = image::load_from_memory(&std::fs::read(&path).expect("the demo cover"))
@@ -222,14 +163,7 @@ fn cover(ctx: &Context, n: usize) -> (TextureHandle, egui::ColorImage) {
         .to_rgba8();
     let size = [image.width() as usize, image.height() as usize];
     let image = egui::ColorImage::from_rgba_unmultiplied(size, &image);
-    (
-        ctx.load_texture(
-            format!("cover-{n}"),
-            image.clone(),
-            egui::TextureOptions::LINEAR,
-        ),
-        image,
-    )
+    ctx.load_texture(format!("cover-{n}"), image, egui::TextureOptions::LINEAR)
 }
 
 /// Rows of covers filling the window, so glass over them has something to blur.
@@ -282,25 +216,7 @@ fn glass_fixture_screenshots() {
                 live_glass::set_tier(&fixture.ctx, tier);
             }
             let ctx = fixture.ctx.clone();
-            let loaded: Vec<_> = (0..12).map(|n| cover(&ctx, n)).collect();
-            let covers: Vec<TextureHandle> = loaded.iter().map(|(t, _)| t.clone()).collect();
-            let ambient = ctx.load_texture(
-                "ambient",
-                crate::ambient::bake(&loaded[0].1),
-                egui::TextureOptions::LINEAR,
-            );
-            let screen = rect(0.0, 0.0, 1280.0, 800.0);
-            glass::set_backdrop(
-                &ctx,
-                glass::Backdrop {
-                    base: Some(glass::Layer {
-                        texture: ambient.id(),
-                        alpha: 1.0,
-                        area: screen.expand2(screen.size() * 0.14),
-                    }),
-                    top: None,
-                },
-            );
+            let covers: Vec<TextureHandle> = (0..12).map(|n| cover(&ctx, n)).collect();
             let canvas = fixture.paint(&|ctx, screen| {
                 let content = shelf(screen, &covers);
                 let capsule = rect(40.0, 20.0, 1200.0, 48.0);

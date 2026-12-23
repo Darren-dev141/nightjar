@@ -280,6 +280,10 @@ fn home_offers_split_screen_beside_the_pc_picker_with_two_pcs() {
     f.click_at(split.center(), egui::PointerButton::Primary);
     f.settle();
     assert_eq!(f.l.screen, Screen::SplitScreen);
+    assert!(
+        f.drawn.iter().any(|t| t == "Games") && f.l.place().is_none(),
+        "Back leads to Games"
+    );
     // The LG TV app plays one stream.
     f.l.tv = true;
     f.l.go(Screen::Home);
@@ -328,6 +332,7 @@ fn split_screen_page_screenshots() {
     f.l.split_draft.share = 65;
     f.l.go(Screen::SplitScreen);
     f.settle();
+    scrolled(&mut f);
     f.shoot(&dir, "split-setup-ready");
     f.l.split_draft.bitrate_kbps = 60_000;
     f.settle();

@@ -22,25 +22,28 @@ try {
   page.on('requestfailed', request => errors.push(request.url()));
   await page.goto(homepage.href);
 
-  // The card needs a readable wordmark at thumbnail size and no clickable controls.
+  // The card keeps the wordmark, the headline and the app, which runs over the bottom edge below its Resume button.
   await page.addStyleTag({ content: `
-    .site-header, .actions, main > :not(.overview), .site-footer { display: none; }
-    .introduction { min-height: 100vh; width: calc(100% - 132px); }
-    .brand { gap: 16px; font-size: 44px; margin-bottom: 48px; }
-    .brand img { width: 66px; height: 66px; }
-    .overview h1 { font-size: 66px; }
-    .overview .lead { font-size: 24px; max-width: 34ch; }
+    html { overflow: hidden; }
+    .main-nav, .language, .lead, .actions, figcaption, main > :not(.overview), .site-footer { display: none !important; }
+    .wrap { width: 1080px; }
+    .site-header .wrap { min-height: 0; padding-top: 52px; }
+    .site-header .brand { min-height: 0; margin: 0; padding: 0; gap: 14px; font-size: 36px; }
+    .site-header .brand img { width: 48px; height: 48px; }
+    .introduction { padding-block: 24px 38px; }
+    .introduction h1 { font-size: 84px; white-space: nowrap; }
   ` });
   await page.evaluate(async () => {
-    document.querySelector('.invitation').prepend(document.querySelector('.site-header .brand'));
     await document.fonts.ready;
-    await Promise.all([...document.querySelectorAll('.introduction img')].map(img => img.decode()));
-    for (const selector of ['.brand', 'h1', '.lead', '.handheld']) {
-      const box = document.querySelector('.introduction ' + selector).getBoundingClientRect();
+    await Promise.all([...document.querySelectorAll('.site-header img, .overview img')].map(img => img.decode()));
+    for (const selector of ['.brand', 'h1']) {
+      const box = document.querySelector(selector).getBoundingClientRect();
       if (!box.width || box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) {
         throw new Error('Social card layout does not fit: ' + selector);
       }
     }
+    const app = document.querySelector('.overview img').getBoundingClientRect();
+    if (app.left < 0 || app.right > innerWidth || innerHeight - app.top < app.width * .33) throw new Error('Social card shows too little of the app');
   });
   if (errors.length) throw new Error('Missing local assets: ' + errors.join(', '));
   await page.screenshot({ path: output, type: 'png' });

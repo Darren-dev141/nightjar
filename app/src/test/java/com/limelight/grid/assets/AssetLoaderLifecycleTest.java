@@ -35,7 +35,7 @@ import static org.junit.Assert.*;
 public class AssetLoaderLifecycleTest {
     @After
     public void tearDown() {
-        MemoryAssetLoader.trimMemory(true);
+        new MemoryAssetLoader().clearCache();
     }
 
     @Test

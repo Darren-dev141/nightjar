@@ -4,6 +4,8 @@
 use super::*;
 use crate::http::{HostCapabilities, ServerInfo};
 
+mod away_start;
+
 #[test]
 fn only_a_matching_marker_and_nonzero_final_suffix_identify_a_sibling() {
     let extra = std::collections::BTreeMap::from([("nightjar_sibling_of".into(), "pc#1".into())]);
@@ -235,10 +237,10 @@ fn site_local_and_public_ip_helpers_classify_rfc1918_v6_and_public() {
 }
 
 #[test]
-fn poll_policy_probe_plan_punches_now_and_tuple_transitions() {
+fn poll_policy_probe_plan_path_plan_and_tuple_transitions() {
     use super::{
-        CandidateSlot, EndpointSlot, HostReachState, HostSlots, PollTupleState,
-        accept_applist_response, port_matches_active_address, probe_plan, punches_now,
+        CandidateSlot, EndpointSlot, HostReachState, HostSlots, PollTupleState, Whereabouts,
+        accept_applist_response, path_plan, port_matches_active_address, probe_plan,
         should_clear_cert_on_unpair,
     };
 
@@ -285,9 +287,38 @@ fn poll_policy_probe_plan_punches_now_and_tuple_transitions() {
         port_matches_active_address(false, Some(47989), 47989, 47984),
         0
     );
-    assert!(!punches_now(false, false, false));
-    assert!(punches_now(true, true, false));
-    assert!(punches_now(true, false, true));
+
+    use HostReachState::{Offline, Online, Unknown};
+    let plan = |state, failed, at| {
+        let plan = path_plan(state, failed, false, || at);
+        (plan.beside, plan.waits)
+    };
+    // No round of a PC that does not read as offline yet waits for its path, away or not: one that
+    // is off reads as offline as soon as its addresses say so.
+    for state in [Unknown, Online] {
+        for failed in 0..3 {
+            for at in [
+                Whereabouts::NoNetwork,
+                Whereabouts::MaybeHome,
+                Whereabouts::Away,
+            ] {
+                assert!(!plan(state, failed, at).1);
+            }
+        }
+    }
+    // It runs beside them from the first round away, and from the second where this may be home.
+    assert!(plan(Unknown, 0, Whereabouts::Away).0);
+    assert!(!plan(Unknown, 0, Whereabouts::MaybeHome).0);
+    assert!(plan(Unknown, 1, Whereabouts::MaybeHome).0);
+    assert!(!plan(Unknown, 1, Whereabouts::NoNetwork).0);
+    // A PC that was online: a missed poll says little at home.
+    assert!(!plan(Online, 0, Whereabouts::Away).0);
+    assert!(plan(Online, 1, Whereabouts::Away).0);
+    assert!(!plan(Online, 2, Whereabouts::MaybeHome).0);
+    // Offline, or connected through a path, it is waited for, wherever this device is.
+    let unasked = || -> Whereabouts { panic!("not asked") };
+    assert!(path_plan(Offline, 3, false, unasked).waits);
+    assert!(path_plan(Online, 0, true, unasked).waits);
 
     assert!(should_clear_cert_on_unpair(false, false, true));
     assert!(!should_clear_cert_on_unpair(true, false, true));

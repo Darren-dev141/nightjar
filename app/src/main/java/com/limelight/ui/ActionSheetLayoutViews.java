@@ -197,7 +197,8 @@ final class ActionSheetLayoutViews {
             int height = MeasureSpec.getSize(heightSpec) - getPaddingTop() - getPaddingBottom();
             LayoutParams params = (LayoutParams) panel.getLayoutParams();
             float density = getResources().getDisplayMetrics().density;
-            if (anchor != null && anchor.isAttachedToWindow()) {
+            boolean hung = anchor != null && anchor.isAttachedToWindow();
+            if (hung) {
                 int base = panelWidth(width, height, margin, density);
                 params.width = columns > 1 && width > height
                         ? Math.max(base, Math.min(width - 2 * margin,
@@ -219,6 +220,15 @@ final class ActionSheetLayoutViews {
                 params.setMargins(margin, margin, margin, margin);
             }
             super.onMeasure(widthSpec, heightSpec);
+            if (hung) keepWhole(params, height);
+        }
+
+        /** An anchor low on the page leaves little room under it: the panel moves up over it before its rows have to scroll. */
+        private void keepWhole(LayoutParams params, int height) {
+            int under = params.topMargin;
+            panel.measure(MeasureSpec.makeMeasureSpec(params.width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(Math.max(0, height - 2 * margin), MeasureSpec.AT_MOST));
+            params.topMargin = Math.max(margin, Math.min(under, height - margin - panel.getMeasuredHeight()));
         }
 
         private boolean outside(android.view.MotionEvent event) {

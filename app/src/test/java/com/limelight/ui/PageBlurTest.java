@@ -329,12 +329,6 @@ public class PageBlurTest {
             assertFalse("a sheet over the stream", blurred(sheet.getWindow()));
             sheet.dismiss();
 
-            ActionSheet menu = new ActionSheet(stream, "Skybound", true);
-            menu.show();
-            assertNull(menu.pageBlur());
-            assertFalse("the stream menu", blurred(menu.getWindow()));
-            menu.dismiss();
-
             View anchor = new View(stream);
             stream.setContentView(anchor);
             ActionSheet hung = ActionSheet.under(stream, "PC", anchor);
@@ -387,21 +381,6 @@ public class PageBlurTest {
             assertTrue("a panel hung under Home's capsule", blurred(hung.getWindow()));
             assertTrue(dimmed(hung.getWindow()));
             hung.dismiss();
-        }
-    }
-
-    @Test
-    public void aPanelWithoutAnAnchorIsTheStreamMenusAndLeavesThePageAlone() {
-        try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
-            Activity activity = page(controller);
-            MenuBlurWindow.enabledForTest = true;
-            // The debug showcase shows the stream menu on a page: it keeps its own glass, with no dim and no whole-page blur.
-            ActionSheet menu = new ActionSheet(activity, "Skybound", true);
-            menu.show();
-            assertNull(menu.pageBlur());
-            assertFalse(blurred(menu.getWindow()));
-            assertFalse(dimmed(menu.getWindow()));
-            menu.dismiss();
         }
     }
 }

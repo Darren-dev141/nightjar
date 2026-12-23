@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_tip_sooner">Auf diesem Gerät erscheinen %1$s-Bilder %2$s ms früher als mit %3$s.</string>
+    <string name="stream_tip_sooner_pacing">Auf diesem Gerät zeigt „%1$s“ Bilder %2$s ms früher als „%3$s“, und genauso gleichmäßig.</string>
+    <string name="stream_tip_steadier">Auf diesem Gerät läuft das Bild mit %1$s gleichmäßiger als mit %2$s.</string>
+    <string name="stream_tip_loss">In %1$s der letzten %2$s Streams mit %3$s gingen Bilder verloren.</string>
+    <string name="stream_tip_decoder">Dieses Gerät braucht %1$s ms für ein %2$s-Bild, aber alle %3$s ms kommt ein neues.</string>
+    <string name="stream_tip_heat">Dieses Gerät wird mit %2$s nach %1$s Minuten heiß.</string>
+    <string name="stream_tip_heat_steady">Dieses Gerät wird mit %2$s nach %1$s Minuten heiß. %3$s liefen stabil.</string>
+    <string name="stream_tip_room_wifi">Dein WLAN schafft %1$s ohne Verluste. Du nutzt %2$s.</string>
+    <string name="stream_tip_room">Dein Netzwerk schafft %1$s ohne Verluste. Du nutzt %2$s.</string>
+    <string name="stream_tip_missed">%1$s hat hier nicht das Erwartete gebracht. Zurück zu %2$s?</string>
+    <string name="stream_tip_heading">Stream-Tipp</string>
+    <string name="stream_tip_switch">Zu %1$s wechseln</string>
+    <string name="stream_tip_try">%1$s ausprobieren</string>
+    <string name="stream_tip_back">Zurück zu %1$s</string>
+    <string name="stream_tip_keep">%1$s behalten</string>
+    <string name="stream_tip_no">Nein danke</string>
+    <string name="stream_tip_why">Warum?</string>
+    <string name="stream_tip_why_title">Warum dieser Tipp?</string>
+    <string name="stream_tip_side">%1$s · Streams: %2$s · %3$s Min.</string>
+    <string name="stream_tip_shown">Angezeigt nach %1$s ms</string>
+    <string name="stream_tip_decoded">Dekodiert in %1$s ms</string>
+    <string name="stream_tip_uneven">Fehlende Bilder in %1$s %% der Sekunden</string>
+    <string name="stream_tip_lossy">Verlorene Bilder in %1$s %% der Sekunden</string>
+    <string name="stream_tip_hot">Heiß nach %1$s Min.</string>
+    <string name="stream_tip_large">Große Bilder kamen mit %1$s an</string>
+    <string name="stream_tip_source">Von diesem Gerät in deinen eigenen Streams von %1$s gemessen. Nichts wurde irgendwohin gesendet.</string>
+    <string name="stream_tip_promise">Die Änderung gilt für %1$s ab dem nächsten Stream. Nightjar prüft dann, ob sie geholfen hat.</string>
+    <string name="stream_tip_done">Für %2$s ist jetzt %1$s eingestellt.</string>
+    <string name="stream_tip_undo">Rückgängig</string>
+    <string name="stream_tip_mbps">%1$s Mbit/s</string>
+    <string name="title_stream_tips">Stream-Tipps</string>
+    <string name="summary_stream_tips">Nach einigen Streams schlägt Nightjar eine Einstellung vor, die auf diesem Gerät besser läuft, mit den Zahlen dazu. Gemessen wird nur auf diesem Gerät, und nichts ändert sich von selbst. Ausschalten löscht die Messwerte.</string>
+    <string name="stream_tip_router">Dein WLAN-Router verlässt alle %1$s Sekunden seinen Kanal, um nach anderen zu sehen, und jedes Mal stockt das Bild.</string>
+    <string name="stream_tip_router_hint">Ein fester WLAN-Kanal in den Einstellungen des Routers kann das beenden.</string>
+    <string name="stream_tip_seen">Gesehen in Streams: %1$s von %2$s</string>
+</resources>

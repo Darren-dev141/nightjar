@@ -12,7 +12,7 @@ pub(crate) use helpers::{
     effective_launcher_window_mode, launcher_focus_after_stream, launcher_gamepad_input_allowed,
     pointer_input, sc26_stream_local_routing_allowed, ui_gamepad_navigation_allowed, window_shown,
 };
-use helpers::{decodes_on_device, synth_sc26_mouse_button, synth_sc26_mouse_motion};
+use helpers::{decodes_on_device, launcher_button, synth_sc26_mouse_button, synth_sc26_mouse_motion};
 
 /// Dispatch focus before launcher shortcuts and the normal egui fallback. The wheel turns the window
 /// under the pointer, focused or not, as every desktop does.
@@ -367,12 +367,12 @@ impl App {
         unsafe {
             match SDL_EventType(event.r#type) {
                 SDL_EVENT_GAMEPAD_BUTTON_DOWN => {
+                    let button = launcher_button(&mut self.launcher, &event.gbutton);
                     let swap = if self.streaming.is_some() {
                         split::menu_pads(self.split.as_ref(), &self.pads).swap_face_buttons
                     } else {
                         self.launcher.settings.swap_face_buttons
                     };
-                    let button = SDL_GamepadButton(i32::from(event.gbutton.button));
                     let key = match button {
                         SDL_GAMEPAD_BUTTON_DPAD_UP => Some(egui::Key::ArrowUp),
                         SDL_GAMEPAD_BUTTON_DPAD_DOWN => Some(egui::Key::ArrowDown),
@@ -1439,22 +1439,8 @@ impl App {
             state_changed = true;
             self.identity = None;
             match result {
-                Ok(identity) => {
-                    let saved = nightjar_core::hosts::IdentityFile {
-                        unique_id: identity.unique_id().to_owned(),
-                        certificate_pem: identity.certificate_pem().to_owned(),
-                        private_key_pem: identity.private_key_pem().to_owned(),
-                    };
-                    if let Err(e) = self.identity_store.save_identity(&saved) {
-                        eprintln!("nightjar: saving the pairing key failed: {e}");
-                        self.launcher.notify(
-                                crate::strings::tr("Could not save this choice"),
-                                crate::strings::trf(
-                                    "The pairing key could not be saved, so the PCs paired with this device have to be paired again after a restart: {}",
-                                    &[&e],
-                                ),
-                            );
-                    }
+                Ok(made) => {
+                    let identity = self.keep_first_identity(made);
                     self.hosts.set_identity(Arc::new(identity));
                     self.launcher.identity_ready = true;
                     self.hosts.poll(true, None);
@@ -1478,6 +1464,7 @@ impl App {
         }
         let had_pending_end = self.pending_end.is_some();
         self.show_pending_end();
+        self.tip_step();
         if had_pending_end && self.pending_end.is_none() {
             state_changed = true;
         }
@@ -1728,7 +1715,7 @@ impl App {
                     app,
                     device: Some(device),
                 } if self.streaming.is_none() && !self.launch_pending() => {
-                    eprintln!("nightjar: the stream moved to {device}");
+                    eprintln!("nightjar: the stream moved to {device:?}");
                     self.show_moved(id, app, device);
                 }
                 HostEvent::MoveWatched {

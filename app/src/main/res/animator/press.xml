@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A press pushes a control in a little; focus moves nothing.
+     One animator with several values, never a set: Android 10 and older restart a set for ever when its view was let go
+     before it was ever on a screen. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <objectAnimator android:duration="90" android:interpolator="@android:interpolator/fast_out_slow_in">
+            <propertyValuesHolder android:propertyName="scaleX" android:valueTo="@dimen/nj_press_scale" />
+            <propertyValuesHolder android:propertyName="scaleY" android:valueTo="@dimen/nj_press_scale" />
+        </objectAnimator>
+    </item>
+    <item>
+        <objectAnimator android:duration="150" android:interpolator="@android:interpolator/fast_out_slow_in">
+            <propertyValuesHolder android:propertyName="scaleX" android:valueTo="1" />
+            <propertyValuesHolder android:propertyName="scaleY" android:valueTo="1" />
+        </objectAnimator>
+    </item>
+</selector>

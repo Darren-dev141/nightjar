@@ -55,6 +55,8 @@ public class StreamConfiguration {
     private boolean hdrStaticOnly;
     private boolean frameWarp;
     private boolean motionCover;
+    private boolean spatialSound;
+    private String audioOutputDevice;
     private boolean rateChange;
     // A foldable's screen that is not in use, {width, height} in the stream's orientation; null for none.
     private int[] otherScreen;
@@ -189,6 +191,13 @@ public class StreamConfiguration {
         /** "HDR10 only": asks a PC that can for a stream without HDR10+ and HDR Vivid. */
         public StreamConfiguration.Builder setHdrStaticOnly(boolean staticOnly) {
             config.hdrStaticOnly = staticOnly;
+            return this;
+        }
+
+        /** Place this stream's sound around the player ({@code binding.audio.SpatialSound}), who listens on the preferred output. */
+        public StreamConfiguration.Builder setSpatialSound(boolean spatialSound, String audioOutputDevice) {
+            config.spatialSound = spatialSound;
+            config.audioOutputDevice = audioOutputDevice;
             return this;
         }
 
@@ -408,6 +417,14 @@ public class StreamConfiguration {
 
     public boolean getHdrStaticOnly() {
         return hdrStaticOnly;
+    }
+
+    public boolean getSpatialSound() {
+        return spatialSound;
+    }
+
+    public String getAudioOutputDevice() {
+        return audioOutputDevice;
     }
 
     public boolean getMotionCover() {

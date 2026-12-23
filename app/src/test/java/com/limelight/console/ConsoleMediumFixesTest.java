@@ -13,8 +13,6 @@ import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Looper;
 import android.util.LruCache;
-import android.view.InputDevice;
-import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 
@@ -31,7 +29,6 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.ui.ActionSheet;
 import com.limelight.ui.GlassHost;
-import com.limelight.ui.InputSource;
 
 import org.junit.After;
 import org.junit.Test;
@@ -75,7 +72,7 @@ public class ConsoleMediumFixesTest {
     public void cleanupCaches() {
         HeroArtLoader.clearMemoryCache();
         CoverLoaders.clearMemoryCache();
-        MemoryAssetLoader.trimMemory(true);
+        new MemoryAssetLoader().clearCache();
     }
 
     @Test
@@ -93,7 +90,7 @@ public class ConsoleMediumFixesTest {
         assertTrue(HeroArtLoader.memoryCacheSizeForTest() > 0);
         assertTrue(infoMem.size() > 0);
 
-        HeroArtLoader.handleTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
+        com.limelight.grid.assets.ArtMemory.trim(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
         assertEquals(0, HeroArtLoader.memoryCacheSizeForTest());
         assertEquals(0, infoMem.size());
 
@@ -174,7 +171,7 @@ public class ConsoleMediumFixesTest {
     }
 
     @Test
-    public void gameDetailViewDismissesProfileSheetAndDedupsRepeatedInput() {
+    public void gameDetailViewDismissesProfileSheet() {
         Intent intent = new Intent(RuntimeEnvironment.getApplication(), GameDetailShellTest.Detail.class)
                 .putExtra(GameDetailActivity.EXTRA_HOST_UUID, "tower")
                 .putExtra(GameDetailActivity.EXTRA_APP_ID, 11)
@@ -189,23 +186,6 @@ public class ConsoleMediumFixesTest {
             ActionSheet profile = new ActionSheet(activity, "Profile");
             ReflectionHelpers.setField(detailView, "profileSheet", profile);
             profile.show();
-
-            // Repeated identical input/vendor calls should hit early return after first update.
-            detailView.onInput(InputSource.PAD, 0x054c);
-            detailView.onInput(InputSource.PAD, 0x054c);
-            detailView.updateBackBadge(true, 0x054c);
-            assertEquals(InputSource.PAD, ReflectionHelpers.getField(detailView, "lastInputSource"));
-            assertEquals(Integer.valueOf(0x054c), ReflectionHelpers.getField(detailView, "lastPadVendor"));
-
-            // Non-pad pointer motion switches input badge to NONE without getDevice() lookup; repeat stays idempotent.
-            MotionEvent mouseMove = MotionEvent.obtain(0, 0, MotionEvent.ACTION_HOVER_MOVE, 10f, 10f, 0);
-            mouseMove.setSource(InputDevice.SOURCE_MOUSE);
-            activity.dispatchGenericMotionEvent(mouseMove);
-            assertEquals(InputSource.NONE, ReflectionHelpers.getField(detailView, "lastInputSource"));
-            assertEquals(Integer.valueOf(0), ReflectionHelpers.getField(detailView, "lastPadVendor"));
-            activity.dispatchGenericMotionEvent(mouseMove);
-            mouseMove.recycle();
-            assertEquals(InputSource.NONE, ReflectionHelpers.getField(detailView, "lastInputSource"));
 
             controller.pause().stop().destroy();
             assertNull("onDestroy must clear GameDetailView profileSheet",

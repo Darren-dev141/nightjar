@@ -8,7 +8,6 @@ import com.limelight.Game;
 import com.limelight.PcViewLifecycleTest;
 import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
-import com.limelight.nvstream.http.LimelightCryptoProvider;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -47,12 +46,7 @@ public class NvConnectionNeverReplaceTest {
 
     private NvHTTP pcRunning(int game) throws Exception {
         return new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984, "device", null,
-                new LimelightCryptoProvider() {
-                    public java.security.cert.X509Certificate getClientCertificate() { return null; }
-                    public java.security.PrivateKey getClientPrivateKey() { return null; }
-                    public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
-                    public String encodeBase64String(byte[] data) { return ""; }
-                }) {
+                ConnectionStartup.crypto()) {
             @Override public int getCurrentGame(String serverInfo) { return game; }
             @Override public boolean quitApp() {
                 quits.incrementAndGet();
@@ -109,12 +103,7 @@ public class NvConnectionNeverReplaceTest {
         ConnectionContext start = start(true, app);
         AtomicInteger launches = new AtomicInteger();
         NvHTTP pc = new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984, "device", null,
-                new LimelightCryptoProvider() {
-                    public java.security.cert.X509Certificate getClientCertificate() { return null; }
-                    public java.security.PrivateKey getClientPrivateKey() { return null; }
-                    public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
-                    public String encodeBase64String(byte[] data) { return ""; }
-                }) {
+                ConnectionStartup.crypto()) {
             @Override public int getCurrentGame(String serverInfo) { return 0; }
             @Override public boolean launchApp(ConnectionContext c, String verb, int appId, boolean hdr) throws java.io.IOException {
                 launches.incrementAndGet();

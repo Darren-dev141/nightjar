@@ -157,9 +157,8 @@ public final class SplitScreenSetup {
         layoutRow.setOnClickListener(v -> sheet.showActionPage(v, activity.getString(R.string.home_view_layout), () -> {
             sheet.setSubtitle(activity.getString(R.string.split_screen_layout_help));
             for (SplitScreen.Layout choice : SplitScreen.Layout.values()) {
-                sheet.addAction(choice == layout ? R.drawable.ic_check : 0, activity.getString(
-                        choice == SplitScreen.Layout.TOP_BOTTOM ? R.string.split_screen_top_bottom
-                                : R.string.split_screen_side_by_side)).setOnClickListener(c -> {
+                sheet.addChoice(activity.getString(choice == SplitScreen.Layout.TOP_BOTTOM ? R.string.split_screen_top_bottom
+                        : R.string.split_screen_side_by_side), null, choice == layout).setOnClickListener(c -> {
                     layout = choice;
                     sheet.goBack();
                     fill();
@@ -172,8 +171,8 @@ public final class SplitScreenSetup {
         resolutionRow.setOnClickListener(v -> sheet.showActionPage(v, activity.getString(R.string.native_info_resolution), () -> {
             sheet.setSubtitle(activity.getString(R.string.split_screen_resolution_help));
             int[] own = screenSize();
-            sheet.addAction(resolution == null ? R.drawable.ic_check : 0,
-                    activity.getString(R.string.split_screen_resolution_own, own[0], own[1])).setOnClickListener(c -> {
+            sheet.addChoice(activity.getString(R.string.split_screen_resolution_own, own[0], own[1]), null,
+                    resolution == null).setOnClickListener(c -> {
                 resolution = null;
                 sheet.goBack();
                 showBitrate.run();
@@ -181,7 +180,7 @@ public final class SplitScreenSetup {
             });
             for (int[] size : RESOLUTIONS) {
                 boolean current = resolution != null && resolution[0] == size[0] && resolution[1] == size[1];
-                sheet.addAction(current ? R.drawable.ic_check : 0, size[0] + " × " + size[1]).setOnClickListener(c -> {
+                sheet.addChoice(size[0] + " × " + size[1], null, current).setOnClickListener(c -> {
                     resolution = size;
                     sheet.goBack();
                     showBitrate.run();
@@ -199,7 +198,7 @@ public final class SplitScreenSetup {
         });
         for (int side = 0; side < 2; side++) fillSide(side);
         sheet.setFirstAction(layoutRow);
-        sheet.addFooterAction(R.drawable.ic_play, activity.getString(R.string.split_screen_start), false)
+        sheet.addPrimary(activity.getString(R.string.split_screen_start))
                 .setOnClickListener(v -> start());
         sheet.show();
     }
@@ -302,14 +301,12 @@ public final class SplitScreenSetup {
                 sheet.setSubtitle(activity.getString(R.string.split_screen_pc_help));
                 for (ComputerDetails pc : pcs) {
                     boolean current = side.pc != null && side.pc.uuid.equals(pc.uuid);
-                    int icon = current ? R.drawable.ic_check : R.drawable.ic_monitor;
-                    (pc.state == ComputerDetails.State.ONLINE ? sheet.addAction(icon, pc.displayName())
-                            : sheet.addAction(icon, pc.displayName(), activity.getString(R.string.pc_offline)))
-                            .setOnClickListener(c -> {
-                                pick(sides, index, pc, beforeStart == null);
-                                sheet.goBack();
-                                showSides.forEach(Runnable::run);
-                            });
+                    String offline = pc.state == ComputerDetails.State.ONLINE ? null : activity.getString(R.string.pc_offline);
+                    sheet.addChoice(pc.displayName(), offline, current).setOnClickListener(c -> {
+                        pick(sides, index, pc, beforeStart == null);
+                        sheet.goBack();
+                        showSides.forEach(Runnable::run);
+                    });
                 }
             }));
             gameRow.setOnClickListener(v -> {
@@ -327,12 +324,11 @@ public final class SplitScreenSetup {
                     for (NvApp app : apps) {
                         if (app.isControlAction()) continue;
                         boolean current = side.app != null && side.app.getAppId() == app.getAppId();
-                        sheet.addAction(current ? R.drawable.ic_check : R.drawable.ic_gamepad, app.getAppName())
-                                .setOnClickListener(c -> {
-                                    side.app = app;
-                                    sheet.goBack();
-                                    gameRow.setValue(app.getAppName());
-                                });
+                        sheet.addChoice(app.getAppName(), null, current).setOnClickListener(c -> {
+                            side.app = app;
+                            sheet.goBack();
+                            gameRow.setValue(app.getAppName());
+                        });
                     }
                 });
             });
@@ -346,21 +342,19 @@ public final class SplitScreenSetup {
         });
         profileRow.setOnClickListener(v -> sheet.showActionPage(v, activity.getString(R.string.profiles_subtitle), () -> {
             sheet.setSubtitle(activity.getString(R.string.split_screen_profile_help));
-            sheet.addAction(side.profile == null ? R.drawable.ic_check : 0,
-                    activity.getString(R.string.split_screen_profile_usual)).setOnClickListener(c -> {
+            sheet.addChoice(activity.getString(R.string.split_screen_profile_usual), null, side.profile == null).setOnClickListener(c -> {
                 side.profile = null;
                 sheet.goBack();
                 showBitrate.run();
                 profileRow.setValue(profileName(profiles, side));
             });
             for (Map.Entry<String, String> profile : profiles.names.entrySet()) {
-                sheet.addAction(profile.getKey().equals(side.profile) ? R.drawable.ic_check : 0, profile.getValue())
-                        .setOnClickListener(c -> {
-                            side.profile = profile.getKey();
-                            sheet.goBack();
-                            showBitrate.run();
-                            profileRow.setValue(profileName(profiles, side));
-                        });
+                sheet.addChoice(profile.getValue(), null, profile.getKey().equals(side.profile)).setOnClickListener(c -> {
+                    side.profile = profile.getKey();
+                    sheet.goBack();
+                    showBitrate.run();
+                    profileRow.setValue(profileName(profiles, side));
+                });
             }
         }));
         MenuRow outputRow = sheet.addStatusRow(group, activity.getString(R.string.split_screen_sound_output),
@@ -398,7 +392,7 @@ public final class SplitScreenSetup {
             for (int i = 0; i < keys.length && i < labels.length; i++) {
                 String key = keys[i];
                 String label = labels[i];
-                sheet.addAction(key.equals(current) ? R.drawable.ic_check : 0, label).setOnClickListener(c -> {
+                sheet.addChoice(label, null, key.equals(current)).setOnClickListener(c -> {
                     set.accept(key);
                     sheet.goBack();
                     row.setValue(label);

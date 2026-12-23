@@ -16,6 +16,11 @@ public final class DemoAllGames extends AllGamesActivity {
         return DemoConsole.repository(this);
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        DemoLibraryTime.watch(this, com.limelight.R.id.all_games_grid);
+    }
+
     @Override protected Class<? extends GameDetailActivity> detailActivity() {
         return DemoGameDetail.class;
     }

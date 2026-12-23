@@ -103,6 +103,7 @@ public class SettingsKeysTest {
             com.limelight.ui.AppTheme.THEME,
             com.limelight.ui.AppTheme.HIGH_CONTRAST,
             com.limelight.ui.AppTheme.HOME_ARTWORK,
+            com.limelight.tips.TipBook.SETTING,
             com.limelight.binding.input.GyroDiagnosticOverlay.PREF_SHOW_DIAGNOSTICS,
             com.limelight.ui.AppTheme.UI_SCALE,
             com.limelight.ui.AppTheme.CONTROL_CENTER_SCALE,
@@ -383,6 +384,7 @@ public class SettingsKeysTest {
         reads.put("checkbox_show_touchpad_button", new Read(false, true, c -> c.showTouchpadButton));
         reads.put("checkbox_osc_steam_controls", new Read(false, true, c -> c.oscSteamControls));
         reads.put("seekbar_osc_opacity", new Read(90, 50, c -> c.oscOpacity));
+        reads.put("checkbox_spatial_sound", new Read(false, true, c -> c.spatialSound));
         reads.put("checkbox_host_audio", new Read(false, true, c -> c.playHostAudio));
         reads.put("checkbox_enable_mic", new Read(false, true, c -> c.enableMic));
         reads.put("list_mic_echo_cancel", new Read("auto", "off", c -> c.micEcho));

@@ -34,6 +34,9 @@ final class PcViewTestSupport {
     final java.util.List<String> invalidated = new java.util.concurrent.CopyOnWriteArrayList<>();
     /** What the manager holds for a PC by now, when a test says so. */
     final java.util.Map<String, ComputerDetails> saved = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The PCs asked at once, and what each then answers. */
+    final java.util.List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+    final java.util.Map<String, ComputerDetails> answers = new java.util.concurrent.ConcurrentHashMap<>();
     long wakeClock;
 
     enum Input { TOUCH_MORE, LONG_PRESS, MOUSE_RIGHT_CLICK, DPAD_RIGHT_THEN_CENTER, MENU_KEY, SHIFT_F10, BUTTON_X }
@@ -68,6 +71,10 @@ final class PcViewTestSupport {
             @Override public void renameComputer(String uuid, String alias) { renamed.put(uuid, alias); }
             @Override public void removeComputer(ComputerDetails computer) { removed.add(computer); }
             @Override public void invalidateStateForComputer(String uuid) { invalidated.add(uuid); }
+            @Override public ComputerDetails pollComputerNow(String uuid) {
+                asked.add(uuid);
+                return answers.get(uuid);
+            }
             @Override public String getUniqueId() { return "client"; }
             @Override public ComputerDetails getComputer(String uuid) {
                 ComputerDetails live = saved.get(uuid);
@@ -274,14 +281,10 @@ final class PcViewTestSupport {
         return left;
     }
 
-    /** The grid marks the tile it selects; its ring takes that state from it. */
+    /** The grid marks the card it selects, and the card draws the ring while the grid has the focus. */
     static boolean wearsRing(GridView grid, int position) {
-        android.view.View tile = grid.getChildAt(position - grid.getFirstVisiblePosition());
-        if (tile == null || !tile.isSelected()) return false;
-        for (int state : tile.findViewById(R.id.grid_ring).getDrawableState()) {
-            if (state == android.R.attr.state_selected) return true;
-        }
-        return false;
+        android.view.View card = grid.getChildAt(position - grid.getFirstVisiblePosition());
+        return card instanceof com.limelight.ui.PcRow && ((com.limelight.ui.PcRow) card).ringShown();
     }
 
     static void saveName(Library screen, ComputerDetails computer, String typed) {

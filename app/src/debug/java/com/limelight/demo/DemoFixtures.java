@@ -6,6 +6,7 @@ import android.view.WindowManager;
 
 import com.limelight.binding.video.DisplayFrameRatePolicy;
 import com.limelight.computers.HostCapabilityCache;
+import com.limelight.grid.assets.ArtMemory;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostCapabilities;
 import com.limelight.nvstream.http.NvApp;
@@ -32,10 +33,12 @@ public final class DemoFixtures {
     public static final String PC_UUID = "d3e00000-0000-4000-8000-000000000001";
     public static final String[] TITLES = {"Desktop", "Racing Game", "Open World", "Space Sim",
             "Puzzle Night", "Retro Arcade", "Strategy", "Music Studio", "Ocean Explorer", "Skybound"};
+    /** Living-room PC runs the app's own version, so no picture offers an update. */
+    public static final String HOST_VERSION = com.limelight.BuildConfig.VERSION_NAME;
     // Living-room PC's host: a Rubylight with every permission, so the stream menu and the PC settings
     // show their full layouts. It has no PyroWave, and nothing here is ever sent to or read from a host.
     private static final String HOST = "{\"v\":1,\"gameStream\":false,\"sunshineVersion\":true,\"paired\":true," +
-            "\"rustHostVersion\":\"6.4.5\",\"permission\":4294967295,\"serverCommands\":1,\"frameLimiter\":true," +
+            "\"rustHostVersion\":\"" + HOST_VERSION + "\",\"permission\":4294967295,\"serverCommands\":1,\"frameLimiter\":true," +
             "\"virtualDisplayCapable\":true,\"pyroWaveFields\":false,\"pyroWaveProbeBytes\":0,\"pyroWaveCodecs\":0," +
             "\"encoderBitrate\":true,\"hardwareMetricsVersion\":1,\"networkPathVersion\":0," +
             "\"controllerPreparation\":true,\"currentGameUuid\":true}";
@@ -133,10 +136,40 @@ public final class DemoFixtures {
         }
         // Every game of the native library has its own cover, which carries its title. A JPEG under the
         // cache's .png name: the box art loader reads whatever format the file holds.
+        if (noArt) ArtMemory.trim(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND);
         for (int i = 0; i < DemoConsole.LIBRARY.length; i++) {
             NvApp app = new NvApp(DemoConsole.LIBRARY[i][0], i + 1, true);
-            if (noArt) continue;
+            if (noArt) {
+                // An earlier start of the demo may have left it.
+                CacheHelper.deleteCacheFile(context.getCacheDir(), "boxart", PC_UUID, app.getAssetCacheKey() + ".png");
+                continue;
+            }
             try (InputStream input = context.getAssets().open("demo/art/" + (i + 1) + ".jpg");
+                 OutputStream output = CacheHelper.openCacheFileForOutput(context.getCacheDir(),
+                         "boxart", PC_UUID, app.getAssetCacheKey() + ".png")) {
+                byte[] buffer = new byte[8192];
+                for (int count; (count = input.read(buffer)) != -1;) output.write(buffer, 0, count);
+            }
+        }
+        // Wide art where HeroArtLoader looks before it asks a PC, for the games DemoConsole says have some.
+        for (int id : DemoConsole.WIDE) {
+            NvApp app = new NvApp(DemoConsole.LIBRARY[id - 1][0], id, true);
+            String name = app.getAssetCacheKey() + "_" + Integer.toHexString(DemoConsole.wideArt(id).hashCode()) + ".img";
+            if (noArt) {
+                CacheHelper.deleteCacheFile(context.getCacheDir(), "heroart", PC_UUID, name);
+                continue;
+            }
+            try (InputStream input = context.getAssets().open("demo/wide/" + id + ".jpg");
+                 OutputStream output = CacheHelper.openCacheFileForOutput(context.getCacheDir(), "heroart", PC_UUID, name)) {
+                byte[] buffer = new byte[8192];
+                for (int count; (count = input.read(buffer)) != -1;) output.write(buffer, 0, count);
+            }
+        }
+        // A big library repeats the covers, each game with a file of its own; written once, a start reads what is there.
+        for (int i = 0; i < DemoConsole.more && !noArt; i++) {
+            NvApp app = new NvApp(DemoConsole.moreTitle(i), DemoConsole.MORE_ID + i, true);
+            if (CacheHelper.cacheFileExists(context.getCacheDir(), "boxart", PC_UUID, app.getAssetCacheKey() + ".png")) continue;
+            try (InputStream input = context.getAssets().open("demo/art/" + (i % DemoConsole.LIBRARY.length + 1) + ".jpg");
                  OutputStream output = CacheHelper.openCacheFileForOutput(context.getCacheDir(),
                          "boxart", PC_UUID, app.getAssetCacheKey() + ".png")) {
                 byte[] buffer = new byte[8192];

@@ -740,12 +740,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
         return presentation;
     }
 
-    public boolean isPolling() {
-        synchronized (pollLock) {
-            return pollFuture != null && !pollFuture.isCancelled();
-        }
-    }
-
     /** Testable seam around {@link ParcelFileDescriptor#adoptFd(int)} for JVM unit tests. */
     interface FdAdopter {
         @Nullable ParcelFileDescriptor adopt(int rawFd);
@@ -757,23 +751,10 @@ public final class WorkSessionController implements WorkHostState.Listener {
         this.fdAdopter = adopter;
     }
 
-    /** Test seam to toggle post-transition authenticated status refreshes deterministically. */
-    void setRefreshStatusAfterTransitionsForTest(boolean enabled) {
-        refreshStatusAfterTransitions = enabled;
-    }
-
     /** Test seam to bound graceful safety-executor drain timeout deterministically. */
     void setAgentShutdownTimeoutsForTest(long safetyMs, long takeoverMs) {
         agentSafetyShutdownTimeoutMs = Math.max(1L, safetyMs);
         agentTakeoverShutdownTimeoutMs = Math.max(1L, takeoverMs);
-    }
-
-    /** Refreshes authenticated host status first and then resumes with the fresh baseline. */
-    public void reconnectWithFreshStatus() {
-        if (!requireControl("resume")) return;
-        pendingAction = "resume";
-        suppressedTicket = null;
-        state.refreshStatusThen(state::resume);
     }
 
     private void syncShortcutModeFromPreferences() {
@@ -1094,10 +1075,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
         return latestAgentFeedback;
     }
 
-    public boolean isAgentFeedbackError() {
-        return latestAgentFeedbackError;
-    }
-
     public void addAgentStatusListener(@NonNull AgentStatusListener listener) {
         if (listener == null) return;
         agentListeners.addIfAbsent(listener);
@@ -1370,16 +1347,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 status.panicHotkeyRegistered ? status.panicHotkey : "", items);
     }
 
-    /** Reads the optional read-only routes once a controller is attached. */
-    public void refreshOptionalState() {
-        if (!projected || !state.hasAttachment()) return;
-        state.refreshDisplays();
-        state.refreshApps();
-        state.refreshViewers();
-        state.refreshPeripherals();
-        state.refreshManage();
-    }
-
     public void applyStatusJson(@NonNull Json.Obj status) {
         state.applyStatusJson(status);
     }
@@ -1518,10 +1485,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
 
     public void revokeBrowserGrant(@NonNull String token) {
         act("browser grant", () -> state.revokeBrowserGrant(token));
-    }
-
-    public void clearIssuedBrowserGrant() {
-        act("browser grant", state::clearIssuedBrowserGrant);
     }
 
     /**
@@ -2063,23 +2026,23 @@ public final class WorkSessionController implements WorkHostState.Listener {
             if (upload) {
                 if (!state.grants().canClipboardWrite()) {
                     return str("ws_err_clipboard_write_denied",
-                            "Clipboard write is not granted on the host.");
+                            "“Write clipboard” is off for this device on the PC.");
                 }
                 return str("ws_err_files_write_denied",
-                        "Files write access is not granted on the host.");
+                        "“Write files” is off for this device on the PC.");
             }
             if (!state.grants().canClipboardRead()) {
                 return str("ws_err_clipboard_read_denied",
-                        "Clipboard read is not granted on the host.");
+                        "“Read clipboard” is off for this device on the PC.");
             }
             return str("ws_err_files_read_denied",
-                    "Files read access is not granted on the host.");
+                    "“Read files” is off for this device on the PC.");
         }
         return upload
                 ? str("ws_err_files_write_denied",
-                        "Files write access is not granted on the host.")
+                        "“Write files” is off for this device on the PC.")
                 : str("ws_err_files_read_denied",
-                        "Files read access is not granted on the host.");
+                        "“Read files” is off for this device on the PC.");
     }
 
     private boolean downloadAllowed(boolean clipboard) {
@@ -3734,24 +3697,6 @@ public final class WorkSessionController implements WorkHostState.Listener {
                 pollFuture = null;
             }
         }
-    }
-
-    /**
-     * Opens one published application surface in a freeform window where Android supports it,
-     * otherwise opens the in-app {@link WorkWindowSwitcher}. Display surfaces are left to
-     * {@link WorkPresentation}.
-     */
-    public boolean openSurface(@NonNull WorkSessionBridge.Surface surface) {
-        if (surface == null || !surface.isApplication()) return false;
-        Context context = host.context();
-        WorkWindowSwitcher switcher = host.windowSwitcher();
-        if (context != null) {
-            return WorkFreeformLauncher.launchOrSwitch(context, surface.appId, null, switcher);
-        }
-        if (switcher != null) {
-            switcher.show();
-        }
-        return false;
     }
 
     // ------------------------------------------------------------------

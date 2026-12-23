@@ -8,7 +8,6 @@ import com.limelight.nvstream.ConnectionStartup;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.NvConnectionListener;
 import com.limelight.nvstream.StreamConfiguration;
-import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.jni.MoonBridge;
 
 import org.junit.Before;
@@ -36,12 +35,7 @@ public class UuidLaunchTest {
     private static final String UUID = "0F3C2B1A-1111-4222-8333-944455556666";
     // Every permission but List, so the client cannot look the UUID up in the app list.
     private static final String NO_LIST = Long.toString(0xFFFFFFFFL & ~ComputerDetails.PERMISSION_LIST);
-    private static final LimelightCryptoProvider CRYPTO = new LimelightCryptoProvider() {
-        @Override public java.security.cert.X509Certificate getClientCertificate() { return null; }
-        @Override public java.security.PrivateKey getClientPrivateKey() { return null; }
-        @Override public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
-        @Override public String encodeBase64String(byte[] data) { return ""; }
-    };
+    private static final LimelightCryptoProvider CRYPTO = ConnectionStartup.crypto();
 
     @Before public void resetHost() {
         FakeHost.listed = null;
@@ -75,16 +69,7 @@ public class UuidLaunchTest {
         NvConnectionListener listener = (NvConnectionListener) Proxy.newProxyInstance(
                 NvConnectionListener.class.getClassLoader(), new Class<?>[] {NvConnectionListener.class},
                 (proxy, method, args) -> null);
-        connection.start(null, new VideoDecoderRenderer() {
-            @Override public int setup(int format, int width, int height, int rate) { return -1; }
-            @Override public void start() {}
-            @Override public void stop() {}
-            @Override public void cleanup() {}
-            @Override public int getCapabilities() { return 0; }
-            @Override public void setHdrMode(boolean enabled, byte[] metadata) {}
-            @Override public int submitDecodeUnit(byte[] data, int length, int type, int frame, int frameType,
-                    char latency, long received, long queued, long receivedNs, long presentationUs) { return 0; }
-        }, listener);
+        connection.start(null, ConnectionStartup.refusingRenderer(), listener);
         Thread worker = ConnectionStartup.await(connection);
         if (worker.isAlive()) {
             connection.stop();

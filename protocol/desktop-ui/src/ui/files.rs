@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use egui::{Align, CornerRadius, Frame, Layout, Margin, Response, RichText, Ui};
+use egui::{RichText, Ui};
 use nightjar_policy::http::transfers::{
     Direction, Problem, Start, State, Transfer, Transfers, local_name, partial_path, upload_name,
 };
@@ -28,7 +28,10 @@ use nightjar_policy::http::{
     Reason, RemoteFile, TransferCancel, Uploaded,
 };
 
-use super::{Command, Launcher, View, primary_button, quiet_button, section, spinner, text_button};
+use super::pages::{folder_line, item_row, progress_bar};
+use super::{
+    Command, Launcher, View, primary_button, quiet_button, section, text_button, waiting_row,
+};
 use crate::hosts::{Host, Reach, Waker};
 use crate::strings::{en, tr, trf};
 use crate::theme::*;
@@ -765,57 +768,6 @@ fn title(transfer: &Transfer) -> String {
     }
 }
 
-/// A line of the page: a name and what to say about it on the left, `control` on the right.
-fn item(
-    ui: &mut Ui,
-    name: &str,
-    line: &str,
-    color: egui::Color32,
-    control: impl FnOnce(&mut Ui) -> Option<Response>,
-) -> Option<Response> {
-    let mut out = None;
-    Frame::new()
-        .fill(*SURFACE)
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::symmetric(18, 10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            if super::safe_area::duo_narrow(ui.ctx()) {
-                ui.label(
-                    RichText::new(name)
-                        .font(semibold(text::BODY))
-                        .color(ON_SURFACE),
-                );
-                ui.label(
-                    RichText::new(line)
-                        .font(regular(text::CAPTION))
-                        .color(color),
-                );
-                ui.horizontal(|ui| out = control(ui));
-                return;
-            }
-            ui.horizontal(|ui| {
-                let control_width = 180.0;
-                ui.vertical(|ui| {
-                    ui.set_width((ui.available_width() - control_width - 16.0).max(200.0));
-                    ui.label(
-                        RichText::new(name)
-                            .font(semibold(text::BODY))
-                            .color(ON_SURFACE),
-                    );
-                    ui.label(
-                        RichText::new(line)
-                            .font(regular(text::CAPTION))
-                            .color(color),
-                    );
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| out = control(ui));
-            });
-        });
-    ui.add_space(6.0);
-    out
-}
-
 /// The button over the launcher while a Files page that is not shown still transfers, or had
 /// transfers fail: how many, and a click opens that page again, where each transfer can be
 /// cancelled or tried again. True when clicked.
@@ -880,10 +832,7 @@ impl Launcher {
         });
         match &page.access {
             Access::Checking => {
-                ui.horizontal(|ui| {
-                    spinner(ui, 10.0);
-                    ui.label(RichText::new(tr("Asking the PC…")).color(ON_SURFACE_VARIANT));
-                });
+                waiting_row(ui, tr("Asking the PC…"));
             }
             Access::Failed(e) => {
                 ui.label(RichText::new(trf("Could not ask the PC: {}", &[e])).color(ERROR));
@@ -922,34 +871,29 @@ impl Launcher {
                 let failed = matches!(transfer.state, State::Failed { .. });
                 let line = status(transfer, folder.as_deref());
                 let id = transfer.id;
-                let button = item(
-                    ui,
-                    &title(transfer),
-                    &line,
-                    if failed { *ERROR } else { *ON_SURFACE_VARIANT },
-                    |ui| {
-                        if !transfer.state.is_finished() && !transfer.is_cancelling() {
-                            Some(quiet_button(ui, "Cancel"))
-                        } else if transfer.can_retry() {
-                            Some(quiet_button(ui, "Try again"))
-                        } else {
-                            None
-                        }
-                    },
-                );
-                if let State::Failed { message, .. } = &transfer.state {
-                    ui.label(
-                        RichText::new(message)
-                            .font(regular(text::CAPTION))
-                            .color(OUTLINE),
-                    );
-                }
-                if let Some(fraction) = transfer
-                    .fraction()
-                    .filter(|_| matches!(transfer.state, State::Running { .. }))
-                {
-                    ui.add(egui::ProgressBar::new(fraction as f32).desired_height(4.0));
-                }
+                let details = |ui: &mut Ui| {
+                    if let State::Failed { message, .. } = &transfer.state {
+                        ui.label(
+                            RichText::new(message)
+                                .font(regular(text::CAPTION))
+                                .color(ON_SURFACE_VARIANT),
+                        );
+                    }
+                    let running = matches!(transfer.state, State::Running { .. });
+                    if let Some(fraction) = transfer.fraction().filter(|_| running) {
+                        progress_bar(ui, (fraction * 1000.0) as u64, 1000);
+                    }
+                };
+                let ink = if failed { *ERROR } else { *ON_SURFACE_VARIANT };
+                let button = item_row(ui, &title(transfer), &line, ink, details, |ui| {
+                    if !transfer.state.is_finished() && !transfer.is_cancelling() {
+                        Some(quiet_button(ui, "Cancel"))
+                    } else if transfer.can_retry() {
+                        Some(quiet_button(ui, "Try again"))
+                    } else {
+                        None
+                    }
+                });
                 if let Some(button) = button {
                     self.focus_item(&button, &format!("transfer-{id}"), false);
                     if button.clicked() {
@@ -963,6 +907,7 @@ impl Launcher {
                 None => {}
             }
             if page.transfers.items().iter().any(|t| t.state.is_finished()) {
+                ui.add_space(space::S);
                 let clear = quiet_button(ui, "Clear finished");
                 self.focus_item(&clear, "files-clear", false);
                 if clear.clicked() {
@@ -973,10 +918,7 @@ impl Launcher {
 
         section(ui, "On the PC");
         if page.listing.is_some() {
-            ui.horizontal(|ui| {
-                spinner(ui, 10.0);
-                ui.label(RichText::new(tr("Reading the PC’s folder…")).color(ON_SURFACE_VARIANT));
-            });
+            waiting_row(ui, tr("Reading the PC’s folder…"));
         }
         let mut fetch = None;
         match &page.list {
@@ -986,7 +928,7 @@ impl Launcher {
                 ui.label(
                     RichText::new(message)
                         .font(regular(text::CAPTION))
-                        .color(OUTLINE),
+                        .color(ON_SURFACE_VARIANT),
                 );
             }
             Some(Ok(list)) => {
@@ -1005,23 +947,13 @@ impl Launcher {
                     );
                 }
                 for file in &list.files {
-                    let button = item(
-                        ui,
-                        &file.name,
-                        &size(file.size),
-                        *ON_SURFACE_VARIANT,
-                        |ui| {
-                            Some(
-                                ui.add_enabled_ui(may_download, |ui| quiet_button(ui, "Download"))
-                                    .inner,
-                            )
-                        },
-                    );
-                    if let Some(button) = button {
-                        self.focus_item(&button, &format!("file-{}", file.name), false);
-                        if button.clicked() {
-                            fetch = Some(file.clone());
-                        }
+                    let button = folder_line(ui, &file.name, &size(file.size), |ui| {
+                        ui.add_enabled_ui(may_download, |ui| quiet_button(ui, "Download"))
+                            .inner
+                    });
+                    self.focus_item(&button, &format!("file-{}", file.name), false);
+                    if button.clicked() {
+                        fetch = Some(file.clone());
                     }
                 }
             }

@@ -129,6 +129,19 @@ final class AudioBufferPolicy {
         return ((bytes + frameBytes - 1) / frameBytes) * frameBytes;
     }
 
+    /** What a track for Android's own spatial sound starts with: two of the normal mixer's 20 ms periods. */
+    static final int PLACED_TRACK_MS = 40;
+
+    /**
+     * The buffer of a surround track Android places around the listener. Its framework minimum is far
+     * above what the mixer takes at once (120 ms on a Fold 7, and every one of them is heard), and an
+     * Android that has a Spatializer starts a track at a threshold of our choice. It grows on underruns.
+     */
+    static int placedTrackFrames(int capacityFrames, int sampleRate, int outputFramesPerBuffer) {
+        return Math.min(capacityFrames,
+                Math.max(Math.max(0, sampleRate) / 1000 * PLACED_TRACK_MS, 2 * Math.max(0, outputFramesPerBuffer)));
+    }
+
     /**
      * Smallest buffer, in frames, the path an AudioTrack really got can run without underrunning.
      * A fast (low latency) track keeps the two-packet floor it always had, but holds at least one

@@ -326,6 +326,20 @@ jobs:
           fi
       - run: python3 scripts/apple_release.py publish --tag "$TAG" --dir dist
 
+  retry:
+    # GitHub cancels a job that it finds no Mac for. retry-apple-runner.yml waits for this run to end,
+    # checks that this was the cause and starts the job again, which brings this one along.
+    needs: [mac, ios, tvos]
+    if: ${{ always() && contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run retry-apple-runner.yml -R "$GITHUB_REPOSITORY" --ref main -f "run=$GITHUB_RUN_ID"
+
   homebrew:
     # Also when nothing was missing: that is how a tap that stayed behind catches up.
     needs: [plan, publish]

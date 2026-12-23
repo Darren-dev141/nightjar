@@ -187,8 +187,12 @@ impl Streaming {
     }
 
     /// [`LaunchPlan::start_bitrate`] of this stream; None too where the PC takes the number for
-    /// its encoder's own (over HTTP, or an older one), as a start with it would look worse.
+    /// its encoder's own (over HTTP, or an older one), as a start with it would look worse, and in
+    /// split screen, where it is a side's share of the whole screen's.
     pub fn start_bitrate(&self) -> Option<StartBitrate> {
+        if self.split.is_some() {
+            return None;
+        }
         self.rate_change
             .as_ref()
             .filter(|rates| rates.counts_as_start())?;
@@ -1445,6 +1449,7 @@ impl Streaming {
             }
             pads.stop_rumble();
             self.refresh_host_audio();
+            self.look_at_output();
         } else {
             self.end_menu_pages(window);
         }
@@ -1504,7 +1509,7 @@ impl Streaming {
         )
     }
 
-    /// Ctrl+Alt+Shift+H, or Shortcuts & help in the stream controls: the shortcut sheet opens over
+    /// Ctrl+Alt+Shift+H, or Help in the stream controls: the shortcut sheet opens over
     /// the stream (from the controls when they or the Session page are open), and the chord again
     /// closes it and the controls. It draws only while shown, like the controls.
     pub fn toggle_shortcut_sheet(&mut self, window: *mut SDL_Window, pads: &mut Gamepads) {

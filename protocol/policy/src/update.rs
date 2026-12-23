@@ -238,6 +238,13 @@ mod tests {
                 true
             ));
         }
+        for installer in [
+            None,
+            Some("com.google.android.packageinstaller"),
+            Some("com.butterpollo.client"),
+        ] {
+            assert!(!UpdatePolicy::is_managed_by_store(installer));
+        }
         assert!(UpdatePolicy::is_self_update_available(None, true));
         assert!(!UpdatePolicy::is_self_update_available(
             Some(PLAY_STORE),

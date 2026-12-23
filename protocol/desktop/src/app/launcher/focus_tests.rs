@@ -131,6 +131,78 @@ fn launcher_focus_cancels_queued_keys_until_gain() {
     )));
 }
 
+/// Escape, Enter or Space still held as the stream drops: its repeats come up under the reconnecting
+/// scene, where egui would take the first one for a new press.
+#[test]
+fn a_key_held_since_the_game_presses_nothing() {
+    for key in [SDLK_ESCAPE, SDLK_RETURN, SDLK_SPACE] {
+        let mut gui = Gui::new();
+        for (repeat, arrives) in [(true, false), (false, true)] {
+            // SAFETY: zero is valid for this SDL union and the keyboard payload.
+            let mut event: SDL_Event = unsafe { std::mem::zeroed() };
+            event.r#type = SDL_EVENT_KEY_DOWN.0;
+            event.key.which = SDL_KeyboardID(1);
+            event.key.key = key;
+            event.key.down = true;
+            event.key.repeat = repeat;
+            gui.handle(&event, SCALE);
+            let pressed = gui
+                .take_events()
+                .iter()
+                .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }));
+            assert_eq!(pressed, arrives, "{:#x} repeat {repeat}", key.0);
+        }
+    }
+}
+
+/// The Enter that closed the Control Center is released into the game. Held for egui, the next one
+/// would be a repeat, which a reconnect takes for a key still down from the game.
+#[test]
+fn a_key_the_game_saw_released_is_fresh_after_the_stream() {
+    let mut gui = Gui::new();
+    let enter = |gui: &mut Gui| {
+        dispatch(gui, SDL_EVENT_KEY_DOWN);
+        frame(gui, |_| {});
+        gui.ctx.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Key { repeat, .. } => Some(*repeat),
+                _ => None,
+            })
+        })
+    };
+    assert_eq!(enter(&mut gui), Some(false));
+    gui.launcher_after_stream(true);
+    assert!(gui.window_focused());
+    frame(&mut gui, |_| {});
+    assert_eq!(enter(&mut gui), Some(false));
+}
+
+/// A reconnect waits until no button came for a second: X and Start too, which do nothing there.
+#[test]
+fn the_launcher_hears_of_every_controller_button() {
+    for button in [SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_WEST] {
+        let mut launcher = crate::ui::Launcher::new(
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            crate::stream_types::Display {
+                width: 1280,
+                height: 720,
+                refresh_hz: 60.,
+                refresh_reported: true,
+            },
+        );
+        // SAFETY: zero is valid for this SDL union and the gamepad payload.
+        let mut event: SDL_Event = unsafe { std::mem::zeroed() };
+        event.gbutton.button = button.0 as u8;
+        // SAFETY: written just above.
+        let press = unsafe { &event.gbutton };
+        let heard = super::launcher_button(&mut launcher, press);
+        assert!(heard == button, "{} for {}", heard.0, button.0);
+        assert!(launcher.pad_pressed);
+    }
+}
+
 #[test]
 fn launcher_focus_after_stream_follows_the_window_without_another_gain_event() {
     let mut gui = Gui::new();

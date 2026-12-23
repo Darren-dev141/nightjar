@@ -479,6 +479,8 @@ final class GameStreamUiSetup {
                         game.getIntent().getStringExtra(Game.EXTRA_SERVER_ID))
                 .setHostDisplay(game.prefConfig.hostDisplay)
                 .setAudioConfiguration(smallStream ? MoonBridge.AUDIO_CONFIGURATION_STEREO : game.prefConfig.audioConfiguration)
+                .setSpatialSound(game.prefConfig.spatialSound && !smallStream && !game.prefConfig.muteAudio,
+                        game.prefConfig.audioOutputDevice)
                 .setColorSpace(game.decoderRenderer.getPreferredColorSpace())
                 .setColorRange(game.decoderRenderer.getPreferredColorRange())
                 .setPersistGamepadsAfterDisconnect(!game.prefConfig.multiController)
@@ -631,6 +633,7 @@ final class GameStreamUiSetup {
         if (mediaStream && !game.decoderRenderer.isAvcSupported()) {
             if (game.spinner != null) { game.spinner.dismiss(); game.spinner = null; }
             conn.streamFailed = true;
+            conn.setEndedWithError(true);
             game.displayedFailureDialog = true;
             game.streamRecovery.showUnavailableStart(R.string.stream_h264_decoder_missing);
             return true;

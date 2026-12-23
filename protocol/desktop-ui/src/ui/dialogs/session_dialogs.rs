@@ -95,7 +95,7 @@ impl Launcher {
                 played_on,
             } => {
                 modal(ctx, "confirm-replace", |ui| {
-                    dialog_width(ui, 440.0);
+                    fit_width(ui, 440.0);
                     dialog_title(ui, trf("Close {} and start {}?", &[&running, &app]));
                     let why = match played_on {
                         Some(device) => trf(
@@ -132,7 +132,7 @@ impl Launcher {
             } => {
                 let (host, app, resume, join) = (*host, *app, *resume, *join);
                 modal(ctx, "continue-here", |ui| {
-                    dialog_width(ui, 440.0);
+                    fit_width(ui, 440.0);
                     dialog_title(ui, trf("{} is playing on {}", &[&name, &device]));
                     let what = if join {
                         trf(
@@ -174,7 +174,7 @@ impl Launcher {
             Dialog::NowPlaying { host, app, device } => {
                 let (host, app) = (*host, *app);
                 modal(ctx, "now-playing", |ui| {
-                    dialog_width(ui, 440.0);
+                    fit_width(ui, 440.0);
                     dialog_title(ui, now_playing_title(device));
                     dialog_buttons(ui, |ui| {
                         let ok = primary_button(ui, "OK");
@@ -195,7 +195,7 @@ impl Launcher {
             Dialog::GameCameBack { host, app } => {
                 let (host, app) = (*host, *app);
                 modal(ctx, "game-came-back", |ui| {
-                    dialog_width(ui, 440.0);
+                    fit_width(ui, 440.0);
                     dialog_title(ui, tr("The game came back to this device"));
                     dialog_buttons(ui, |ui| {
                         let resume = primary_button(ui, "Resume");
@@ -222,7 +222,7 @@ impl Launcher {
             Dialog::MoveFailed { host, app } => {
                 let (host, app) = (*host, *app);
                 modal(ctx, "move-failed", |ui| {
-                    dialog_width(ui, 440.0);
+                    fit_width(ui, 440.0);
                     dialog_title(ui, tr("The game did not move to the other device"));
                     dialog_buttons(ui, |ui| {
                         let too = primary_button(ui, "Stream here too");
@@ -242,7 +242,7 @@ impl Launcher {
             }
             Dialog::ConfirmAction { host, app, name } => {
                 modal(ctx, "host-action", |ui| {
-                    dialog_width(ui, 420.0);
+                    fit_width(ui, 420.0);
                     dialog_title(ui, format!("{name}?"));
                     ui.label(RichText::new(tr("This changes the session running on the PC. Ending an app can lose unsaved progress.")).color(ON_SURFACE_VARIANT));
                     dialog_buttons(ui, |ui| {
@@ -271,20 +271,8 @@ impl Launcher {
                 error,
             } => {
                 modal(ctx, "otp", |ui| {
-                    pairing_panel::fit_width(ui, 420.0);
+                    fit_width(ui, 420.0);
                     let pc = view.hosts.get(*host);
-                    if let Some(pc) = pc {
-                        let name = pc.display_name();
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(name)
-                                    .font(semibold(text::LABEL))
-                                    .color(ACCENT_TEXT),
-                            )
-                            .truncate(),
-                        )
-                        .on_hover_text(name);
-                    }
                     // A change of PC at the same address invalidates this form and
                     // its typed passphrase, even after the next frame has settled.
                     let target = pc.map(|pc| egui::util::hash((pc.id, &pc.record.unique_id)));
@@ -298,9 +286,13 @@ impl Launcher {
                     });
                     let ready =
                         same && pc.is_some_and(|pc| pc.reach == Reach::Online && !pc.paired());
-                    name_dialog(ui.heading(
-                        RichText::new(tr("Pair with one-time PIN")).font(bold(text::TITLE)),
-                    ));
+                    dialog_title(ui, tr("Pair with one-time PIN"));
+                    if let Some(pc) = pc {
+                        let name = pc.display_name();
+                        let words = RichText::new(name).color(ON_SURFACE);
+                        ui.add(egui::Label::new(words).truncate())
+                            .on_hover_text(name);
+                    }
                     let advice = match pc {
                         Some(_) if ready => {
                             tr("Enter the PIN and passphrase created on the PC.").to_owned()
@@ -347,7 +339,7 @@ impl Launcher {
                         ui.painter().rect_stroke(
                             field.rect,
                             radius::CONTROL,
-                            Stroke::new(2.0, *ACCENT_TEXT),
+                            Stroke::new(2.0, *ON_SURFACE),
                             egui::StrokeKind::Inside,
                         );
                         ui.add_space(space::S);
@@ -375,7 +367,7 @@ impl Launcher {
                         focused = true;
                     }
                     ui.data_mut(|d| d.insert_temp(pad_target_id, target));
-                    pairing_panel::form_actions(ui, |ui| {
+                    dialog_buttons(ui, |ui| {
                         let pair = pairing_panel::form_button(ui, tr("Pair"), Tone::Primary, ready);
                         if clicked_for(&pair, (target, ready)) && ready {
                             if pin.len() != 4
@@ -403,11 +395,10 @@ impl Launcher {
                 // A TV app has no clipboard to read.
                 let can_paste = crate::device::HAS_CLIPBOARD && !self.tv;
                 modal(ctx, "add-host", |ui| {
-                    pairing_panel::fit_width(ui, 420.0);
-                    name_dialog(ui.heading(RichText::new(tr("Add a PC")).font(bold(text::TITLE))));
+                    fit_width(ui, 420.0);
+                    dialog_title(ui, tr("Add a PC"));
                     // Keep the address and all buttons in reach above a controller keyboard.
                     if !keys_on_screen && ui.ctx().content_rect().height() >= 400.0 {
-                        ui.add_space(space::S);
                         ui.label(RichText::new(tr("Start the streaming app on your PC and connect both devices to the same network."))
                             .font(regular(text::BODY)).color(ON_SURFACE_VARIANT));
                     }
@@ -464,13 +455,12 @@ impl Launcher {
                         commands.push(Command::AddFromClipboard);
                         close = true;
                     }
-                    if from_moonlight
-                        && pairing_panel::wide_row(ui, tr("From Moonlight")).clicked()
+                    if from_moonlight && pairing_panel::wide_row(ui, tr("From Moonlight")).clicked()
                     {
                         flow.next = Some(Dialog::FromMoonlight);
                         close = true;
                     }
-                    pairing_panel::form_actions(ui, |ui| {
+                    dialog_buttons(ui, |ui| {
                         let ready = !text.trim().is_empty();
                         if (pairing_panel::form_button(ui, tr("Add"), Tone::Primary, ready)
                             .clicked()
@@ -528,12 +518,16 @@ impl Launcher {
                     }
                 });
             }
+            Dialog::TipReason => {
+                close = self.tip_reason(ctx, focus_first);
+                focused = focus_first;
+            }
             Dialog::Message { title, body } => {
                 // No PC at a typed address: the words may ask for a permission in Settings.
                 let permission = crate::device::HAS_APP_SETTINGS
                     && body.contains(tr(crate::ui::help::LOCAL_NETWORK_IOS));
                 modal(ctx, "message", |ui| {
-                    dialog_width(ui, 440.0);
+                    fit_width(ui, 440.0);
                     dialog_title(ui, title.as_str());
                     ui.label(RichText::new(tr(body.as_str())).color(ON_SURFACE_VARIANT));
                     dialog_buttons(ui, |ui| {
@@ -563,7 +557,7 @@ impl Launcher {
                     pc.reach != Reach::Online && self.wake_enabled_for(Some(&pc.record))
                 });
                 modal(ctx, "wake-failed", |ui| {
-                    dialog_width(ui, 440.0);
+                    fit_width(ui, 440.0);
                     dialog_title(ui, title.as_str());
                     ui.add(
                         egui::Label::new(RichText::new(body.as_str()).color(ON_SURFACE_VARIANT))
@@ -599,7 +593,7 @@ impl Launcher {
                 let (host, name) = (*host, name.clone());
                 modal(ctx, "confirm-close", |ui| {
                     let target = quit_target(ui, view, host, None);
-                    dialog_width(ui, 440.0);
+                    fit_width(ui, 440.0);
                     dialog_title(ui, tr("Quit the game on the PC?"));
                     ui.label(
                         RichText::new(trf(
@@ -667,7 +661,7 @@ impl Launcher {
                                 Ok(())
                             }
                         });
-                    dialog_width(ui, 440.0);
+                    fit_width(ui, 440.0);
                     let title = match &start {
                         Some((_, name)) => trf("Quit {} and start {}?", &[&running, &name]),
                         None => trf("Quit {}?", &[&running]),
@@ -739,7 +733,7 @@ impl Launcher {
             Dialog::ConfirmUsbGiveBack { count } => {
                 let count = *count;
                 modal(ctx, "confirm-usb-give-back", |ui| {
-                    dialog_width(ui, 440.0);
+                    fit_width(ui, 440.0);
                     dialog_title(ui, tr("Give USB devices back to Windows?"));
                     ui.label(RichText::new(trf("When Nightjar closed, it was still sharing USB devices through usbipd-win ({}). Windows asks for administrator rights to give them back to their own drivers. Not now leaves them shared; the Control Center’s USB devices section offers this again.", &[&count])).color(ON_SURFACE_VARIANT));
                     dialog_buttons(ui, |ui| {

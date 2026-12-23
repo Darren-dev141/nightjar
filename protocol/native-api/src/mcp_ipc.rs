@@ -8,12 +8,14 @@
 //! This module depends only on `serde` (matching the rest of
 //! `rubylight-native-api`); it never pulls in `rmcp` or transport crates.
 
+pub mod assist;
 pub mod guard;
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+pub use assist::{AssistCall, AssistToken};
 pub use guard::{
     APPROVAL_REQUEST_TIMEOUT_MS, AgentGuard, AgentGuardConfig, HUD_AUDIT_TAIL_LEN, HeldRelease,
     MAX_AUDIT_ENTRIES, MAX_MAX_ACTIONS_PER_SEC, MIN_MAX_ACTIONS_PER_SEC,
@@ -176,6 +178,8 @@ pub enum McpProfile {
     ComputerUse,
     /// Profile B: developer diagnostics, telemetry, logs, config, and fault injection.
     Dev,
+    /// AI troubleshooting ([`assist`]): stream measurements and proposed settings.
+    Troubleshoot,
 }
 
 /// Which endpoint owns the active streaming session or diagnostic surface.
@@ -911,6 +915,12 @@ pub enum McpOp {
         duration_ms: Option<u64>,
     },
     DevWatchdogs,
+
+    // AI troubleshooting: consent of its own, no screen, input or clipboard
+    Assist {
+        token: AssistToken,
+        call: AssistCall,
+    },
 }
 
 impl McpOp {
@@ -930,6 +940,7 @@ impl McpOp {
             | Self::DevConfig { .. }
             | Self::DevFaultInject { .. }
             | Self::DevWatchdogs => McpProfile::Dev,
+            Self::Assist { .. } => McpProfile::Troubleshoot,
         }
     }
 
@@ -949,6 +960,7 @@ impl McpOp {
             Self::DevConfig { .. } => "dev_config",
             Self::DevFaultInject { .. } => "dev_fault_inject",
             Self::DevWatchdogs => "dev_watchdogs",
+            Self::Assist { call, .. } => call.name(),
         }
     }
 }
@@ -995,6 +1007,10 @@ pub enum McpResult {
         detail: Option<String>,
     },
     DevWatchdogs(WatchdogReport),
+    /// The answer to an [`McpOp::Assist`], a JSON object as text.
+    Assist {
+        json: String,
+    },
 }
 
 #[cfg(test)]

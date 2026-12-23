@@ -22,7 +22,7 @@ Apple documents no such time, and [some systems show each picture a whole refres
 
 - A picture that comes a refresh late with nothing shown just before it needed more time. Two of them make the time longer.
 - One that comes late right behind another waited in a queue. Three in a row correct what Nightjar knows of the queue, and it drains.
-- Six that come earlier than expected make the time shorter.
+- Six that come earlier than expected make the time shorter, if they took clearly less than the known time. Otherwise fewer pictures waited than supposed, and the time stays.
 - Near a whole refresh (above 80 % of one), a refresh more is supposed once. A display that needs 6 ms at 120 Hz is below that. Phase lock asks for pictures at most 9/10 of a refresh early.
 
 In the model, displays that need a picture 0.5 to 9 ms before a refresh, and 0 to 2 refreshes more, all settle within two seconds.

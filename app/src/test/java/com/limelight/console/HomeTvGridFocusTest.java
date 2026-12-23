@@ -4,6 +4,7 @@ import static com.limelight.nativeapi.NativeApiFixtures.library;
 import static com.limelight.nativeapi.NativeApiFixtures.nativeHost;
 import static com.limelight.nativeapi.NativeApiFixtures.ok;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -101,6 +102,9 @@ public class HomeTvGridFocusTest {
     /** Home on a 1080p TV showing the model, after its own first loads have settled. */
     private static HomeShellTest.Home open(ActivityController<HomeShellTest.Home> controller, HomeModel model) {
         HomeShellTest.Home home = controller.get();
+        // With a PC service Home waits for its PCs; without one it hides the list behind its error after a while.
+        ReflectionHelpers.setField(ReflectionHelpers.getField(home, "feed"), "binder",
+                HomeShellCase.binder(new ArrayList<>(), new ArrayList<>()));
         // Past the settle and the wait for the PCs, so Home's own reload does not replace the model below.
         ShadowLooper.idleMainLooper(12, TimeUnit.SECONDS);
         ConsoleHomeListAdapter adapter = ReflectionHelpers.getField(home, "adapter");
@@ -108,6 +112,9 @@ public class HomeTvGridFocusTest {
         layOut(home);
         ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS);
         layOut(home);
+        // As after the first key: these tests move the focus themselves, and the page no longer places its start on the stage's Play.
+        ReflectionHelpers.setField(home, "atStart", false);
+        ReflectionHelpers.setField(home, "focusPending", false);
         return home;
     }
 
@@ -118,6 +125,16 @@ public class HomeTvGridFocusTest {
         root.measure(View.MeasureSpec.makeMeasureSpec(screen.widthPixels, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(screen.heightPixels, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, screen.widthPixels, screen.heightPixels);
+    }
+
+    /** A TV's list ends over the keys' names: what stands lower is cut there. */
+    private static void assertRingOverFoot(RecyclerView list, View card) {
+        float foot = card.getTop() + card.getHeight() + card.getTop() - ringTop(card);
+        assertTrue("the ring's foot at " + foot + " in a list cut at " + list.getClipBounds().bottom, foot <= list.getClipBounds().bottom);
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View other = list.getChildAt(i);
+            if (other.getTop() > card.getTop()) assertTrue("the next row at " + other.getTop() + " covers the ring's foot at " + foot, other.getTop() >= foot);
+        }
     }
 
     /** As a key does: the window's focus search and the move, then the scroll it starts runs to its end. */
@@ -145,7 +162,17 @@ public class HomeTvGridFocusTest {
 
     @Test
     public void aFocusedPosterRestsWithItsRingInsideTheListAndItsTitleAboveTheFirstRow() throws Exception {
-        prefs.edit().putString(HomeView.KEY_LAYOUT, "grid").putString(HomeView.KEY_GROUP, "store").commit();
+        restsWhole("medium");
+    }
+
+    /** Large covers had more height than the space under the stage: foot, ring or title was cut. */
+    @Test
+    public void soDoesALargeOneUnderTheLowerStage() throws Exception {
+        restsWhole("large");
+    }
+
+    private void restsWhole(String size) throws Exception {
+        prefs.edit().putString(HomeView.KEY_LAYOUT, "grid").putString(HomeView.KEY_GROUP, "store").putString(HomeView.KEY_SIZE, size).commit();
         ActivityController<HomeShellTest.Home> controller = Robolectric.buildActivity(HomeShellTest.Home.class).setup().visible();
         ConsoleRig rig = new ConsoleRig(temporary.newFolder());
         try {
@@ -162,6 +189,7 @@ public class HomeTvGridFocusTest {
             assertNotNull("the first card keeps its section's title on screen", title);
             assertEquals("the title starts the list", list.getPaddingTop(), title.getTop());
             assertTrue("the lifted card's ring stays inside the list", ringTop(first) >= 0);
+            assertRingOverFoot(list, first);
 
             for (int row = 2; row <= 4; row++) {
                 View card = press(list, View.FOCUS_DOWN);
@@ -169,12 +197,20 @@ public class HomeTvGridFocusTest {
                 assertTrue("row " + row + ": the ring stands below the list's clipped, faded edge (ring at " + ringTop(card)
                         + ", fade " + fade + ")", ringTop(card) >= fade);
                 assertTrue("and the card is on screen", card.getBottom() <= list.getHeight());
+                assertRingOverFoot(list, card);
             }
             for (int row = 0; row < 3; row++) press(list, View.FOCUS_UP);
             assertEquals(adapter.firstCard(), list.getChildAdapterPosition(list.getFocusedChild()));
             title = laidOut(list, 0);
             assertNotNull("back on the first row, its title comes back although it had left the list", title);
             assertEquals(list.getPaddingTop(), title.getTop());
+            // To the last row, where the list has no more to scroll.
+            for (int row = 0; row < 12; row++) {
+                View card = press(list, View.FOCUS_DOWN);
+                if (card == null || list.findContainingItemView(card) == null) break;
+                assertRingOverFoot(list, card);
+            }
+            assertFalse("the end of the list", list.canScrollVertically(1));
         } finally {
             rig.close();
             controller.pause().stop().destroy();
@@ -205,6 +241,8 @@ public class HomeTvGridFocusTest {
             ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS);
             View line = press(list, View.FOCUS_DOWN);
             assertEquals("Down goes to the first line", desktop + 3, list.getChildAdapterPosition(line));
+            assertEquals("a line is as wide as the list", list.getWidth() - list.getPaddingLeft() - list.getPaddingRight(), line.getWidth());
+            assertTrue("and lower than a poster: " + line.getHeight(), line.getHeight() < laidOut(list, desktop).getHeight() / 2 + 1);
             View back = press(list, View.FOCUS_UP);
             assertEquals("Up goes back to Desktop, not to Playnite", desktop, list.getChildAdapterPosition(back));
 
@@ -275,6 +313,10 @@ public class HomeTvGridFocusTest {
             // first card); this harness's window search does not reach the list from the foot bar, so the landing is
             // made as the window makes it.
             int entry = first + 3 * columns;
+            // The stage has the first screen: the row the search lands on is scrolled in, as it is for a person coming from the tabs.
+            list.scrollToPosition(entry);
+            layOut(home);
+            ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS);
             View in = laidOut(list, entry);
             assertNotNull("the fourth row is on screen", in);
             assertTrue(in.requestFocus(View.FOCUS_UP));

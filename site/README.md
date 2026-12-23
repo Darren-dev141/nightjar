@@ -29,8 +29,8 @@ It also fails when the assets, excluding video, exceed 6 MB.
 
 ## Media
 
-- `assets/nightjar.svg` is the folded bird in the site header. The app launcher
-  and favicon files stay separate.
+- `assets/nightjar.svg` is the folded bird in the site header and in the apps.
+  `scripts/make_icons.py` draws every launcher icon from it.
 - `assets/redline.webp` is original sample artwork. The homepage reuses it
   behind the custom `assets/handheld.svg` frame and on its display. Keep the
   display inset aligned with the frame when changing the illustration.
@@ -38,16 +38,16 @@ It also fails when the assets, excluding video, exceed 6 MB.
   Studio PC, Redline and a simulated session. Keep its caption and Work
   availability note in both languages when updating the capture.
 - `assets/shot-library.webp`, `shot-pcs.webp`, `shot-presets.webp` and
-  `shot-upscaling.webp`: dark-theme demo-mode captures from `docs/screenshots/demo/`
+  `shot-upscaling.webp`: dark-theme demo-mode captures by
+  [`capture-stills.ps1`](../docs/demo/README.md#capture-stills-and-the-guided-tour)
   (`library.png`, `pc-list.png`, `settings-presets.png`,
   `upscaling-options.png`), resized to 720 px wide. Both homepages link these
   as examples from an earlier version alongside the archived trailer.
-- `assets/shot-stream.webp`: `docs/screenshots/demo/landscape-compact.png`
+- `assets/shot-stream.webp`: its `landscape-compact.png`
   cropped to 16:9 (x 150 to 2070, so the compact overlay in the screen's
   top-left corner stays whole) and resized to 1600 × 900.
 - `assets/launcher.png` (192 × 192) and `assets/favicon.png` (32 × 32): the
-  launcher icon `app/src/main/res/mipmap-anydpi/ic_launcher.xml` (night circle,
-  amber moon, bird), rendered as SVG with a transparent background outside the circle.
+  launcher icon, drawn by `scripts/make_icons.py`. The Flatpak repository shows the first.
 - `assets/og.png` is the 1200 × 630 social card. The [renderer](../scripts/demo/social-card.mjs)
   opens the English homepage offline in dark mode. It keeps the wordmark, headline,
   description and handheld and hides the navigation and buttons.
@@ -82,7 +82,8 @@ For an existing Playwright installation, set `PLAYWRIGHT_MODULE` to its package
 directory and `PLAYWRIGHT_BROWSERS_PATH` to its local browser cache. You can also
 point `CHROMIUM_EXECUTABLE` at a specific browser. Pass an output path such as
 `site/_review/preview.png` to inspect the result before replacing the card.
-`scripts/demo/brand.py` still renders the README and store graphics separately.
+`scripts/make_icons.py` draws the icons and the TV banner, `scripts/demo/pictures.py` the
+README and store graphics.
 
 ## Privacy
 

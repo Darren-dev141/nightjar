@@ -1574,26 +1574,18 @@ pub(crate) fn join_running_target(
     if let LaunchApp::Ready(app) = launch_target(host, app_id, true) {
         return app;
     }
-    let uuid = host
+    let mut app = crate::hosts_model::running_app_unlisted(&host.ui_view(), app_id);
+    let running_uuid = host
         .info
         .as_ref()
-        .and_then(|info| info.current_game_uuid.clone())
-        .or_else(|| {
-            cli_app
-                .filter(|candidate| host.record.app_settings(candidate, app_id).is_some())
-                .map(str::to_owned)
-        })
-        .unwrap_or_default();
-    nightjar_core::http::App {
-        name: ui::at_sentence_start(&ui::running_name(&host.ui_view())),
-        id: app_id,
-        hdr_supported: false,
-        uuid,
-        host_index: None,
-        art_version: String::new(),
-        control: nightjar_core::http::AppControl::None,
-        monitor_resume: false,
+        .and_then(|i| i.current_game_uuid.as_ref());
+    if running_uuid.is_none()
+        && let Some(uuid) =
+            cli_app.filter(|candidate| host.record.app_settings(candidate, app_id).is_some())
+    {
+        app.uuid = uuid.to_owned();
     }
+    app
 }
 
 /// The app a microphone-only session stands for in the stream's title and logs.

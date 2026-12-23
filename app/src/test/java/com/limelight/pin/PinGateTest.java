@@ -8,7 +8,6 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
 import android.app.Application;
-import android.content.Context;
 import android.content.Intent;
 import android.provider.Settings;
 
@@ -30,7 +29,6 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.Set;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, application = Application.class,
@@ -64,56 +62,11 @@ public class PinGateTest {
         store.setMode(mode);
     }
 
-    // ---- The decision table ----
-
-    @Test
-    public void appLockAsksOnlyWithAPinInAppModeAndNothingUnlocked() {
-        for (PinStore.Mode mode : PinStore.Mode.values()) {
-            for (boolean pin : new boolean[] {false, true}) {
-                for (boolean unlocked : new boolean[] {false, true}) {
-                    boolean expected = pin && mode == PinStore.Mode.APP && !unlocked;
-                    assertEquals(mode + " pin=" + pin + " unlocked=" + unlocked, expected,
-                            PinGate.appNeeded(pin, mode, unlocked));
-                }
-            }
-        }
-    }
-
-    @Test
-    public void streamLockTable() {
-        Set<String> pcs = Collections.singleton(PC.toUpperCase());
-        // No PIN: never.
-        for (PinStore.Mode mode : PinStore.Mode.values()) {
-            assertFalse(PinGate.streamNeeded(false, mode, pcs, PC, false, false));
-        }
-        assertFalse(PinGate.streamNeeded(true, PinStore.Mode.OFF, pcs, PC, false, false));
-        assertTrue(PinGate.streamNeeded(true, PinStore.Mode.STREAMS, pcs, PC, false, false));
-        assertFalse("a grant covers one start", PinGate.streamNeeded(true, PinStore.Mode.STREAMS, pcs, PC, false, true));
-        assertTrue(PinGate.streamNeeded(true, PinStore.Mode.SELECTED, pcs, PC, false, false));
-        assertFalse(PinGate.streamNeeded(true, PinStore.Mode.SELECTED, pcs, OTHER, false, false));
-        assertFalse(PinGate.streamNeeded(true, PinStore.Mode.SELECTED, pcs, null, false, false));
-        assertFalse(PinGate.streamNeeded(true, PinStore.Mode.SELECTED, pcs, PC, false, true));
-        // App mode locks every start until the app is unlocked, and a grant does not stand in for that.
-        assertTrue(PinGate.streamNeeded(true, PinStore.Mode.APP, pcs, PC, false, false));
-        assertTrue(PinGate.streamNeeded(true, PinStore.Mode.APP, pcs, PC, false, true));
-        assertFalse(PinGate.streamNeeded(true, PinStore.Mode.APP, pcs, PC, true, false));
-    }
-
     @Test
     public void selectedPcsMatchIgnoringCase() {
         assertTrue(PinGate.contains(new HashSet<>(Arrays.asList("ABC-1", "x")), "abc-1"));
         assertFalse(PinGate.contains(new HashSet<>(Arrays.asList("ABC-1")), "abc-2"));
         assertFalse(PinGate.contains(Collections.<String>emptySet(), "abc-1"));
-    }
-
-    @Test
-    public void graceNeedsTheSameBootAndAPositiveTimeThatHasNotRunOut() {
-        long minute = 60_000;
-        assertTrue(PinGate.withinGrace(true, 0, 9 * minute, 10));
-        assertFalse(PinGate.withinGrace(true, 0, 10 * minute, 10));
-        assertFalse("another boot", PinGate.withinGrace(false, 0, minute, 10));
-        assertFalse("ask every time", PinGate.withinGrace(true, 0, 1, 0));
-        assertFalse("clock went backwards", PinGate.withinGrace(true, 5000, 1000, 10));
     }
 
     // ---- Stream starts ----

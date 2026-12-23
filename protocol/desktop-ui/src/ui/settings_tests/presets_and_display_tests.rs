@@ -117,11 +117,11 @@ fn presets_show_only_on_the_sections_they_change_with_chips_of_one_size() {
     assert!(shows(&f, "Presets"), "{:?}", f.drawn);
 }
 
-/// The four presets are one line of chips down to a 900-point window and past it: beside the
-/// label while the row has room for both, then under it. Narrower still they are two lines of two
-/// whose second chips start under each other, as on a phone, and no chip leaves the window.
+/// The presets stand under their label: one line of chips where the rows have their full width, and two
+/// columns whose second chips start under each other beside the list of a small window and on a phone. No
+/// chip leaves the window.
 #[test]
-fn the_presets_are_one_line_at_900_points_and_two_lines_of_two_in_a_narrow_window() {
+fn the_presets_are_one_line_in_a_wide_column_and_two_columns_in_a_narrow_one() {
     const CHIPS: [&str; 5] = [
         "Native (recommended)",
         "Enthusiast",
@@ -158,37 +158,33 @@ fn the_presets_are_one_line_at_900_points_and_two_lines_of_two_in_a_narrow_windo
     };
     // The chips' words start under the label's last line when they are under it.
     let under = |chips: &[Rect; 5], label: Rect| chips[0].top() > label.bottom() + 12.0;
-    for width in [1280.0, 960.0] {
+    for width in [1280.0, 760.0] {
         let (chips, label) = chips_at(width);
-        assert!(one_line(&chips), "{width}: one line, in order: {chips:?}");
         assert!(
-            chips[0].left() > label.right() && !under(&chips, label),
-            "{width}: beside the label: {chips:?} {label:?}"
+            one_line(&chips) && under(&chips, label),
+            "{width}: one line under the label: {chips:?} {label:?}"
         );
     }
-    let (chips, label) = chips_at(760.0);
-    assert!(
-        one_line(&chips) && under(&chips, label),
-        "one line under the label: {chips:?} {label:?}"
-    );
-    let (chips, label) = chips_at(520.0);
-    assert!(
-        under(&chips, label) && one_line(&chips[..2]) && one_line(&chips[2..4]),
-        "two columns under the label: {chips:?} {label:?}"
-    );
-    assert!(
-        chips[2].top() > chips[0].bottom(),
-        "the second line is under the first: {chips:?}"
-    );
-    assert!(
-        chips[4].top() > chips[2].bottom(),
-        "the third line is under the second: {chips:?}"
-    );
-    assert!(
-        (chips[0].left() - chips[2].left()).abs() < 1.0
-            && (chips[1].left() - chips[3].left()).abs() < 1.0,
-        "in two columns: {chips:?}"
-    );
+    for width in [960.0, 520.0] {
+        let (chips, label) = chips_at(width);
+        assert!(
+            under(&chips, label) && one_line(&chips[..2]) && one_line(&chips[2..4]),
+            "two columns under the label: {chips:?} {label:?}"
+        );
+        assert!(
+            chips[2].top() > chips[0].bottom(),
+            "the second line is under the first: {chips:?}"
+        );
+        assert!(
+            chips[4].top() > chips[2].bottom(),
+            "the third line is under the second: {chips:?}"
+        );
+        assert!(
+            (chips[0].left() - chips[2].left()).abs() < 1.0
+                && (chips[1].left() - chips[3].left()).abs() < 1.0,
+            "in two columns: {chips:?}"
+        );
+    }
 }
 
 /// Native puts back what the presets set, the desktop's defaults among them, and turns on every

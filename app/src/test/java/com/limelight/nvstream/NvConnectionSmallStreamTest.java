@@ -3,9 +3,7 @@ package com.limelight.nvstream;
 import android.app.Application;
 
 import com.limelight.R;
-import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.http.ComputerDetails;
-import com.limelight.nvstream.http.LimelightCryptoProvider;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.MoonBridge;
 
@@ -87,7 +85,7 @@ public class NvConnectionSmallStreamTest {
             config.setResolution(1280, 720).setRefreshRate(60).setBitrate(20000);
         }
         NvConnection connection = new NvConnection(RuntimeEnvironment.getApplication(),
-                new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984, "device", config.build(), crypto(), null);
+                new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984, "device", config.build(), ConnectionStartup.crypto(), null);
         NvConnectionListener listener = (NvConnectionListener) Proxy.newProxyInstance(
                 NvConnectionListener.class.getClassLoader(), new Class<?>[] {NvConnectionListener.class},
                 (proxy, method, args) -> {
@@ -98,27 +96,9 @@ public class NvConnectionSmallStreamTest {
                     }
                     return null;
                 });
-        connection.start(null, new VideoDecoderRenderer() {
-            @Override public int setup(int format, int width, int height, int rate) { return -1; }
-            @Override public void start() {}
-            @Override public void stop() {}
-            @Override public void cleanup() {}
-            @Override public int getCapabilities() { return 0; }
-            @Override public void setHdrMode(boolean enabled, byte[] metadata) {}
-            @Override public int submitDecodeUnit(byte[] data, int length, int type, int frame, int frameType,
-                    char latency, long received, long queued, long receivedNs, long presentationUs) { return 0; }
-        }, listener);
+        connection.start(null, ConnectionStartup.refusingRenderer(), listener);
         Thread worker = ConnectionStartup.await(connection);
         assertFalse("Connection startup did not finish", worker.isAlive());
-    }
-
-    private static LimelightCryptoProvider crypto() {
-        return new LimelightCryptoProvider() {
-            @Override public java.security.cert.X509Certificate getClientCertificate() { return null; }
-            @Override public java.security.PrivateKey getClientPrivateKey() { return null; }
-            @Override public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
-            @Override public String encodeBase64String(byte[] data) { return ""; }
-        };
     }
 
     @Implements(value = MoonBridge.class, isInAndroidSdk = false)

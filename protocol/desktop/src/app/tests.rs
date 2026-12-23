@@ -998,7 +998,7 @@ fn kms_overlay_leave_and_switch_reset_host_covers_and_launcher_textures() {
         uploaded
     };
 
-    // Draw launcher once to populate logo + ambient stage textures, and load a game cover.
+    // Draw launcher once to populate logo + stage textures, and load a game cover.
     let initial = draw_launcher(&gui, &hosts, &mut launcher);
     assert!(
         !initial.is_empty(),
@@ -1025,7 +1025,7 @@ fn kms_overlay_leave_and_switch_reset_host_covers_and_launcher_textures() {
     assert_eq!(gui_overlay, kms_renderer);
     assert!(overlay.curtain_art.is_none());
     reset_launcher_textures(&mut hosts, &mut launcher, &gui.ctx);
-    assert!(!hosts.list[0].art.contains_key(&7) && hosts.list[0].ambient.is_empty());
+    assert!(!hosts.list[0].art.contains_key(&7));
 
     // Simulate cover/launcher textures drawn while on the overlay, then leaving via `overlay_back_to_main`.
     hosts.insert_test_cover(7, &gui.ctx);
@@ -1037,7 +1037,7 @@ fn kms_overlay_leave_and_switch_reset_host_covers_and_launcher_textures() {
         &mut launcher
     ));
     assert!(gui_overlay.is_null());
-    assert!(!hosts.list[0].art.contains_key(&7) && hosts.list[0].ambient.is_empty());
+    assert!(!hosts.list[0].art.contains_key(&7));
     assert!(
         hosts.has_cover_version(7),
         "cover version stays so launcher reloads from cache"
@@ -1066,7 +1066,7 @@ fn kms_overlay_leave_and_switch_reset_host_covers_and_launcher_textures() {
     ));
     assert!(gui_overlay.is_null());
     reset_launcher_textures(&mut hosts, &mut launcher, &gui.ctx);
-    assert!(!hosts.list[0].art.contains_key(&7) && hosts.list[0].ambient.is_empty());
+    assert!(!hosts.list[0].art.contains_key(&7));
     let after_midstream_switch = draw_launcher(&gui, &hosts, &mut launcher);
     assert!(
         after_midstream_switch

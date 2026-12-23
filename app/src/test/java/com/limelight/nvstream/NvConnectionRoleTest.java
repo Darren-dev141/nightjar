@@ -3,7 +3,6 @@ package com.limelight.nvstream;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostHttpResponseException;
 import com.limelight.nvstream.http.LaunchConfirmation;
-import com.limelight.nvstream.http.LimelightCryptoProvider;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.NvHTTPRoleTest;
@@ -67,12 +66,7 @@ public class NvConnectionRoleTest {
     private NvHTTP http(ConnectionContext expected, String verb, AtomicInteger requests, List<Boolean> confirmed,
                         HostHttpResponseException... errors) throws IOException {
         return new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984, "device", null,
-                new LimelightCryptoProvider() {
-                    public java.security.cert.X509Certificate getClientCertificate() { return null; }
-                    public java.security.PrivateKey getClientPrivateKey() { return null; }
-                    public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
-                    public String encodeBase64String(byte[] data) { return ""; }
-                }) {
+                ConnectionStartup.crypto()) {
             @Override
             public boolean launchApp(ConnectionContext context, String actualVerb, int appId, boolean hdr)
                     throws IOException {
@@ -318,12 +312,7 @@ public class NvConnectionRoleTest {
             }
             AtomicInteger disconnects = new AtomicInteger();
             NvHTTP http = new NvHTTP(new ComputerDetails.AddressTuple("192.0.2.1", 47989), 47984, "device", null,
-                    new LimelightCryptoProvider() {
-                        public java.security.cert.X509Certificate getClientCertificate() { return null; }
-                        public java.security.PrivateKey getClientPrivateKey() { return null; }
-                        public byte[] getPemEncodedClientCertificate() { return new byte[0]; }
-                        public String encodeBase64String(byte[] data) { return ""; }
-                    }) {
+                    ConnectionStartup.crypto()) {
                 @Override
                 public boolean disconnectRole(NvApp.Role role) {
                     assertEquals(NvApp.Role.INPUT_ONLY, role);

@@ -79,6 +79,7 @@ mod ffi {
         pub fn nj_ios_audio_deactivate();
         pub fn nj_ios_audio_route_generation() -> u64;
         pub fn nj_ios_audio_is_interrupted() -> bool;
+        pub fn nj_ios_audio_route() -> i32;
         pub fn nj_ios_request_mic_permission();
         pub fn nj_ios_set_trigger(
             controller: *mut c_void,
@@ -536,6 +537,14 @@ pub fn audio_route_generation() -> u64 {
     {
         0
     }
+}
+
+/// What the sound comes out of: 1 headphones, 2 the device's own speakers, 3 other speakers, 0 for
+/// Bluetooth and USB, which may be either.
+#[cfg(any(target_os = "ios", target_os = "tvos"))]
+pub fn audio_route() -> i32 {
+    // SAFETY: reads the shared `AVAudioSession`'s route.
+    unsafe { ffi::nj_ios_audio_route() }
 }
 
 /// Returns true while an OS audio interruption (call, Siri) is active.

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_spatial_sound">Som espacial</string>
+    <string name="summary_checkbox_spatial_sound">Distribui o som surround ao seu redor nos fones: este dispositivo faz isso se puder; caso contrário, o seu PC. Quando este dispositivo faz isso, o som atrasa. Vale a partir da próxima transmissão.</string>
+    <string name="spatial_sound_device">Som espacial: este dispositivo faz isso</string>
+    <string name="spatial_sound_head_tracking">Som espacial: este dispositivo faz isso e acompanha sua cabeça</string>
+    <string name="spatial_sound_pc">Som espacial: o seu PC faz isso</string>
+    <string name="spatial_sound_not_here">Som espacial: não nesta saída</string>
+    <string name="spatial_sound_next_stream">Som espacial: a partir da próxima transmissão</string>
+</resources>

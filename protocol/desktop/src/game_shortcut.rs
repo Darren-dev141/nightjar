@@ -2,7 +2,7 @@
 //! and the Dynamic Launcher portal in a Flatpak, whose sandbox cannot write the host's menu. Each
 //! runs `nightjar --host <PC> --app <game> --keep-open`, which goes on as Play in the window does.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 
 use crate::hosts::Waker;
@@ -81,9 +81,9 @@ fn windows_argument(argument: &str) -> String {
 }
 
 /// The link's file name. It names the PC too, so it never replaces the shortcut a store made for the
-/// same game, and a second one for this PC replaces the first.
+/// same game. `copy` counts from 1 through games of one title on PCs of one name.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn link_name(target: &Target) -> String {
+fn link_name(target: &Target, copy: u32) -> String {
     let clean = |text: &str, most: usize| {
         // A mark that turns text round could dress the name up as another file's.
         let text: String = nightjar_policy::hosts::pairing::strip_bidi_controls(text)
@@ -93,11 +93,32 @@ fn link_name(target: &Target) -> String {
             .collect();
         text.trim().to_owned()
     };
-    format!(
-        "{} ({}).lnk",
-        clean(&target.title, 100),
-        clean(&target.pc, 40)
-    )
+    let name = format!("{} ({})", clean(&target.title, 100), clean(&target.pc, 40));
+    if copy == 1 {
+        format!("{name}.lnk")
+    } else {
+        format!("{name} ({copy}).lnk")
+    }
+}
+
+/// Where the link goes: over this game's own from before, never over another file. `starts` gives
+/// what a file that is there starts, and nothing when it is no link that can be read.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn link_path(
+    dir: &Path,
+    target: &Target,
+    line: &str,
+    starts: impl Fn(&Path) -> Option<String>,
+) -> PathBuf {
+    let mut copy = 1;
+    loop {
+        let path = dir.join(link_name(target, copy));
+        // A file that cannot be looked at counts as free: writing it then says why.
+        if !path.try_exists().unwrap_or(false) || starts(&path).as_deref() == Some(line) {
+            return path;
+        }
+        copy += 1;
+    }
 }
 
 /// The entry's file name: one for each game of each PC, the same on every press.
@@ -141,25 +162,46 @@ fn desktop_entry(program: &Path, target: &Target) -> String {
 
 #[cfg(windows)]
 fn make(target: &Target) -> Result<bool, String> {
+    let desktop = directories::UserDirs::new()
+        .and_then(|dirs| dirs.desktop_dir().map(Path::to_path_buf))
+        .ok_or_else(|| {
+            crate::strings::tr("Nightjar found no place for it on this computer.").to_owned()
+        })?;
+    write_link(&desktop, target).map(|()| true)
+}
+
+/// Writes the link into `dir`, on a thread that has not entered COM another way.
+#[cfg(windows)]
+fn write_link(dir: &Path, target: &Target) -> Result<(), String> {
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-        CoUninitialize, IPersistFile,
+        CoUninitialize, IPersistFile, STGM_READ,
     };
     use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
     use windows::core::{HSTRING, Interface};
 
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let link = directories::UserDirs::new()
-        .and_then(|dirs| dirs.desktop_dir().map(|dir| dir.join(link_name(target))))
-        .ok_or_else(|| {
-            crate::strings::tr("Nightjar found no place for it on this computer.").to_owned()
-        })?;
     let line = arguments(target)
         .iter()
         .map(|argument| windows_argument(argument))
         .collect::<Vec<_>>()
         .join(" ");
+    let starts = |link: &Path| -> windows::core::Result<String> {
+        // As long as a Windows command line gets, so nothing is cut off.
+        let mut text = vec![0_u16; 32 * 1024];
+        // SAFETY: COM is initialised on this thread; the call writes no more than `text` holds.
+        unsafe {
+            let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            shell
+                .cast::<IPersistFile>()?
+                .Load(&HSTRING::from(link), STGM_READ)?;
+            shell.GetArguments(&mut text)?;
+        }
+        let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+        Ok(String::from_utf16_lossy(&text[..end]))
+    };
     let write = || -> windows::core::Result<()> {
+        let link = link_path(dir, target, &line, |link| starts(link).ok());
         // SAFETY: COM is initialised on this thread, and every string lives across its call.
         unsafe {
             let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
@@ -174,14 +216,14 @@ fn make(target: &Target) -> Result<bool, String> {
                 .Save(&HSTRING::from(link.as_path()), true)
         }
     };
-    // SAFETY: this thread is this function's own; it leaves COM again below if it entered.
+    // SAFETY: this thread leaves COM again below if it entered here.
     let entered = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let written = entered.ok().and_then(|()| write());
     if entered.is_ok() {
         // SAFETY: matches the CoInitializeEx above; `write` dropped its interfaces.
         unsafe { CoUninitialize() };
     }
-    written.map(|()| true).map_err(|e| e.message())
+    written.map_err(|e| e.message())
 }
 
 #[cfg(target_os = "linux")]
@@ -304,19 +346,67 @@ mod tests {
     #[test]
     fn a_link_is_named_after_the_game_and_the_pc_in_a_name_windows_takes() {
         assert_eq!(
-            link_name(&target("Hades: II / \"Early\"?")),
+            link_name(&target("Hades: II / \"Early\"?"), 1),
             "Hades II  Early (Den).lnk"
         );
-        assert!(link_name(&target(&"x".repeat(400))).len() < 160);
-        assert_eq!(link_name(&target("Ha\u{202e}des")), "Hades (Den).lnk");
+        assert!(link_name(&target(&"x".repeat(400)), 1).len() < 160);
+        assert_eq!(link_name(&target("Ha\u{202e}des"), 1), "Hades (Den).lnk");
         // Whatever the PC calls its game, the link stays a file on the desktop.
         for hostile in ["..\\..\\Start Menu\\x", "../../x", "C:x", ""] {
-            let name = link_name(&target(hostile));
+            let name = link_name(&target(hostile), 1);
             assert!(
                 !name.contains(['\\', '/', ':']) && name.ends_with("(Den).lnk"),
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn two_games_of_one_title_get_a_link_each_and_the_same_game_keeps_its_own() {
+        let dir = std::env::temp_dir().join(format!("nightjar-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // The stand-in for a link holds what it starts as text.
+        let make = |app: &str| {
+            let mut target = target("Hades");
+            target.app = app.into();
+            let line = arguments(&target).join(" ");
+            let path = link_path(&dir, &target, &line, |link| {
+                std::fs::read_to_string(link).ok()
+            });
+            std::fs::write(&path, line).unwrap();
+            path.file_name().unwrap().to_string_lossy().into_owned()
+        };
+        assert_eq!(make("steam"), "Hades (Den).lnk");
+        assert_eq!(make("gog"), "Hades (Den) (2).lnk");
+        assert_eq!(make("steam"), "Hades (Den).lnk");
+        assert_eq!(make("gog"), "Hades (Den) (2).lnk");
+        // Neither is a file of that name which is no link of ours.
+        std::fs::write(dir.join("Hades (Den).lnk"), [0xff, 0xfe]).unwrap();
+        assert_eq!(make("steam"), "Hades (Den) (3).lnk");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Against the Windows shell itself: a link has to give back the very words it was given.
+    #[cfg(windows)]
+    #[test]
+    fn windows_finds_a_game_s_own_link_again() {
+        let dir = std::env::temp_dir().join(format!("nightjar-shell-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut target = target("Hades");
+        for app in [r#"Ha "des" \"#, "gog", r#"Ha "des" \"#, "gog"] {
+            target.app = app.into();
+            write_link(&dir, &target).unwrap();
+        }
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|file| file.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["Hades (Den) (2).lnk", "Hades (Den).lnk"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

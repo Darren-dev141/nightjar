@@ -481,7 +481,7 @@ final class GameOverlays {
     }
 
     /**
-     * Micro's smaller box (tighter padding, tabular figures) and the opacity: the panel's alpha scaled by it, the text by
+     * Micro's smaller box (tighter padding) and the opacity: the panel's alpha scaled by it, the text by
      * less (PerformanceOverlay.textAlpha). The corner, its margin and the cutout insets stay as they are.
      */
     private void styleOverlay(boolean micro, boolean customHud) {
@@ -494,50 +494,20 @@ final class GameOverlays {
                 && Boolean.valueOf(hdrContrast).equals(styledHdrContrast) && opacity == styledOpacity) {
             return;
         }
-        float density = game.performanceOverlayScroll.getResources().getDisplayMetrics().density;
-        boolean compactPadding = micro || hudStyle == PerformanceHudConfig.Style.MINI;
-        boolean backgroundReplaced = false;
+        View panel = game.performanceOverlayScroll;
+        TextView first = game.performanceOverlayView, second = secondOverlayColumn();
         if (!Boolean.valueOf(micro).equals(styledMicro) || hudStyle != styledHudStyle) {
-            int horizontal = Math.round((compactPadding ? 5 : 8) * density);
-            int vertical = Math.round((compactPadding ? 2 : 4) * density);
-            for (TextView column : new TextView[] {game.performanceOverlayView, secondOverlayColumn()}) {
-                column.setPadding(horizontal, column.getPaddingTop(), horizontal, column.getPaddingBottom());
-                column.setFontFeatureSettings(compactPadding || hudStyle == PerformanceHudConfig.Style.CLASSIC ? "tnum" : null);
-            }
-            View scroll = game.performanceOverlayScroll;
-            scroll.setPadding(scroll.getPaddingLeft(), vertical, scroll.getPaddingRight(), vertical);
-            if (hudStyle != styledHudStyle) {
-                if (hudStyle == PerformanceHudConfig.Style.CLASSIC) {
-                    android.graphics.drawable.GradientDrawable flat = new android.graphics.drawable.GradientDrawable();
-                    flat.setColor(0xD9000000);
-                    flat.setCornerRadius(2f * density);
-                    flat.setStroke(Math.max(1, Math.round(density)), 0x6640C463);
-                    scroll.setBackground(flat);
-                    backgroundReplaced = true;
-                } else if (!(scroll.getBackground() instanceof com.limelight.ui.GlassPanelDrawable)) {
-                    com.limelight.ui.StreamGlass.dressHud(scroll);
-                    backgroundReplaced = true;
-                }
-            }
+            com.limelight.ui.StatsPanel.pad(panel, micro || hudStyle == PerformanceHudConfig.Style.MINI, first, second);
         }
-        if (backgroundReplaced || opacity != styledOpacity || hdrContrast != Boolean.TRUE.equals(styledHdrContrast) || hudStyle != styledHudStyle) {
+        if (opacity != styledOpacity || !Boolean.valueOf(hdrContrast).equals(styledHdrContrast)) {
             boolean highContrast = com.limelight.ui.AppTheme.isHighContrast(game);
-            float panelScale = hudConfig != null
+            float fill = hudConfig != null
                     ? hudConfig.panelOpacityScale(opacity, highContrast)
                     : (highContrast ? 1f : Math.max(PerformanceOverlay.OPACITY_MIN, Math.min(100, opacity)) / 100f);
-            if (game.performanceOverlayScroll.getBackground() instanceof com.limelight.ui.GlassPanelDrawable panel) {
-                panel.setOpacityScale(panelScale);
-            } else if (game.performanceOverlayScroll.getBackground() != null) {
-                game.performanceOverlayScroll.getBackground().mutate().setAlpha(Math.round(255 * panelScale));
-            }
-            float text = hudConfig != null
+            float words = hudConfig != null
                     ? hudConfig.textAlpha(opacity, highContrast)
                     : PerformanceOverlay.textAlpha(opacity, highContrast);
-            float shadowRadius = hdrContrast ? 4f : 2f;
-            for (TextView column : new TextView[] {game.performanceOverlayView, secondOverlayColumn()}) {
-                column.setAlpha(text);
-                column.setShadowLayer(shadowRadius, 0f, 0f, 0xFF000000);
-            }
+            com.limelight.ui.StatsPanel.opacity(panel, fill, words, hdrContrast, first, second);
         }
         styledMicro = micro;
         styledHudStyle = hudStyle;
@@ -814,6 +784,8 @@ final class GameOverlays {
     }
 
     private void showOverlayText(CharSequence text, float textSp, boolean mayBeLong) {
+        com.limelight.ui.StatsPanel.face(!mayBeLong, styledHudStyle == PerformanceHudConfig.Style.CLASSIC,
+                game.performanceOverlayView, secondOverlayColumn());
         com.limelight.ui.OverlayFit.show(game.performanceOverlayView, secondOverlayColumn(), game.performanceOverlayScroll, text,
                 textSp, mayBeLong, overlayCanScroll());
     }

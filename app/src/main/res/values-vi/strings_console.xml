@@ -9,7 +9,6 @@
     <string name="console_hint_open">Mở</string>
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">Giữ OK</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">Thêm vào yêu thích</string>
     <string name="console_favourite_remove">Xóa khỏi yêu thích</string>
     <string name="console_favourite_description">Yêu thích</string>
@@ -26,8 +25,7 @@
     <string name="console_empty_open_hosts">Đến mục PC</string>
     <string name="console_detail_profile">Cài đặt stream</string>
     <string name="console_detail_replaces">%1$s đang chạy. Nếu bạn chơi trò chơi này, trò chơi kia sẽ bị đóng.</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
-    <string name="console_profile_main">Cài đặt chính</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">Đã chơi gần đây</string>
     <string name="console_row_other">Ứng dụng khác</string>
@@ -43,9 +41,6 @@
     <string name="console_filter_installed">Đã cài đặt</string>
     <string name="console_all_games_title">Tất cả trò chơi</string>
     <string name="console_all_games_empty">Không có trò chơi nào với bộ lọc này.</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="other">Tất cả %1$d trò chơi</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="other">%1$s: tất cả %2$d trò chơi</item>
     </plurals>
@@ -53,7 +48,6 @@
         <item quantity="other">%1$s, %2$d trò chơi</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">Đã cài đặt</string>
     <string name="console_wake_and_play">Đánh thức PC và chơi</string>
     <string name="console_wake_waiting">Đang chờ %1$s thức dậy…</string>
     <string name="console_wake_timeout">%1$s không được đánh thức kịp thời. Hãy kiểm tra Wake-on-LAN đã được thiết lập, rồi thử lại.</string>
@@ -67,6 +61,9 @@
     <string name="console_pc_off_body">Kiểm tra xem PC đã thức, có kết nối mạng và đang chạy ứng dụng phát trực tuyến chưa.</string>
     <string name="console_pc_off_title">Không thể kết nối với PC</string>
     <string name="console_host_cached_games">Trò chơi đã lưu: %1$d</string>
+    <string name="console_running_on">Đang chạy trên %1$s</string>
+    <string name="console_suspended_on">Đã tạm dừng trên %1$s</string>
+    <string name="console_played_time">Đã chơi %1$s</string>
     <string name="game_update_waiting">Đang chờ cập nhật</string>
     <string name="game_update_waiting_size">Đang chờ cập nhật, %1$s</string>
     <string name="game_update_running_percent">Đang cập nhật, %1$d%%</string>

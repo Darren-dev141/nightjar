@@ -1,7 +1,5 @@
 package com.limelight.binding.video;
 
-import android.os.Build;
-import android.view.View;
 
 import java.util.Locale;
 
@@ -12,7 +10,6 @@ import java.util.Locale;
  */
 public final class Android15ArrCompat {
     public static final int API_ANDROID_15 = 35;
-    public static final int API_ANDROID_16 = 36;
     /** Refresh rate threshold below which a high-Hz stream is considered clamped to 60 Hz. */
     static final float SIXTY_HZ_CLAMP_CEILING = 61.5f;
     /** Minimum voted rate that expects high refresh (> 60 Hz) output. */
@@ -34,24 +31,6 @@ public final class Android15ArrCompat {
         MIUI_HYPEROS,
         ANDROID15_GAME_DEFAULT,
         GENERIC
-    }
-
-    /** Resolved surface, view, and window refresh-rate voting plan. */
-    public static final class VotePlan {
-        public final Mode mode;
-        public final float surfaceFrameRateHz;
-        public final boolean seamlessOnly;
-        public final boolean powerSavingsBalanced;
-        public final float requestedViewFrameRate;
-
-        public VotePlan(Mode mode, float surfaceFrameRateHz, boolean seamlessOnly,
-                        boolean powerSavingsBalanced, float requestedViewFrameRate) {
-            this.mode = mode;
-            this.surfaceFrameRateHz = surfaceFrameRateHz;
-            this.seamlessOnly = seamlessOnly;
-            this.powerSavingsBalanced = powerSavingsBalanced;
-            this.requestedViewFrameRate = requestedViewFrameRate;
-        }
     }
 
     /** Structured display-pacing diagnostic exported to Stream Doctor 2.0. */
@@ -98,36 +77,6 @@ public final class Android15ArrCompat {
     }
 
     private Android15ArrCompat() {}
-
-    /**
-     * Resolves the surface, view, and window power-savings policy for Android 15 LTPO and
-     * Android 16 ARR panels. On API 35 non-ARR panels, {@code powerSavingsBalanced} stays
-     * {@code false} and {@code requestedViewFrameRate} carries the explicit target Hz so Android
-     * 15's game-default 60 Hz power-saving policy does not clamp 90/120/144 Hz streams (#116, #168).
-     */
-    public static VotePlan resolveVote(int sdkInt, boolean vrrRequested, boolean arrSupported,
-                                       float streamHz, float panelMaxHz, boolean mayReduceRefreshRate) {
-        float safeStreamHz = streamHz > 0f ? streamHz : 60f;
-        float safeMaxHz = panelMaxHz > 0f ? panelMaxHz : safeStreamHz;
-        if (sdkInt >= API_ANDROID_16 && vrrRequested && arrSupported) {
-            float arrTarget = Math.min(safeStreamHz, safeMaxHz);
-            float viewDefault = sdkInt >= API_ANDROID_15 ? View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT : 0f;
-            return new VotePlan(Mode.API36_ARR, arrTarget, true, true, viewDefault);
-        }
-        float targetHz;
-        if (vrrRequested) {
-            targetHz = safeMaxHz;
-        } else if (mayReduceRefreshRate || safeMaxHz < safeStreamHz) {
-            targetHz = safeStreamHz;
-        } else {
-            targetHz = safeMaxHz;
-        }
-        if (sdkInt >= API_ANDROID_15) {
-            // Explicit non-balanced window + explicit view Hz prevents Android 15 60 Hz LTPO clamp.
-            return new VotePlan(Mode.API35_LTPO_HIGH_HZ, targetHz, false, false, targetHz);
-        }
-        return new VotePlan(Mode.LEGACY_PINNED, targetHz, false, false, 0f);
-    }
 
     /** Detects the OEM refresh-management profile for Stream Doctor unlock guidance. */
     public static OemProfile detectOemProfile(String manufacturer, String brand, int sdkInt) {

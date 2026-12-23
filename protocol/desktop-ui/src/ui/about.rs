@@ -112,10 +112,10 @@ pub(super) fn credit_line(credit: &Credit) -> String {
 impl Launcher {
     pub(super) fn about_page(&mut self, ui: &mut Ui, commands: &mut Vec<Command>) {
         let focus = std::mem::take(&mut self.focus_screen);
-        column(ui, SETTINGS_W, |ui| {
+        column(ui, design_tokens::LAYOUT_SETTINGS_MAX_WIDTH, |ui| {
             ui.label(
                 RichText::new(NAME)
-                    .font(semibold(text::TITLE))
+                    .font(bold(text::LARGE_TITLE))
                     .color(ON_SURFACE),
             );
             ui.label(
@@ -128,10 +128,10 @@ impl Launcher {
             );
             ui.label(
                 RichText::new(COPYRIGHT)
-                    .font(regular(text::CAPTION))
+                    .font(regular(text::LABEL))
                     .color(ON_SURFACE_VARIANT),
             );
-            ui.add_space(space::M);
+            ui.add_space(space::L);
             ui.horizontal_wrapped(|ui| {
                 let source = quiet_button(ui, "Source and licenses");
                 if focus {
@@ -163,7 +163,7 @@ impl Launcher {
                 ui.add_space(space::XS);
                 ui.label(
                     RichText::new(status_text)
-                        .font(regular(text::CAPTION))
+                        .font(regular(text::LABEL))
                         .color(if warn { *WARN } else { *ON_SURFACE_VARIANT }),
                 );
             }
@@ -191,7 +191,7 @@ impl Launcher {
             ui.add_space(space::M);
             ui.label(
                 RichText::new(tr("Artwork from SteamGridDB. Game facts from IGDB.com."))
-                    .font(regular(text::CAPTION))
+                    .font(regular(text::LABEL))
                     .color(ON_SURFACE_VARIANT),
             );
         });
@@ -244,7 +244,7 @@ fn credit_row(ui: &mut Ui, name: &str, line: &str) {
             );
             ui.label(
                 RichText::new(line)
-                    .font(regular(text::CAPTION))
+                    .font(regular(text::LABEL))
                     .color(ON_SURFACE_VARIANT),
             );
         });

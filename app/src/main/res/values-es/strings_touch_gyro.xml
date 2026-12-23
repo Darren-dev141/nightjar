@@ -2,7 +2,7 @@
     <string name="touch_gyro">Apuntado con giroscopio</string>
     <string name="touch_gyro_off">Desactivado</string>
     <string name="touch_gyro_always">Siempre al jugar</string>
-    <string name="touch_gyro_hold">Al mantener pulsado cualquier botón seleccionado</string>
+    <string name="touch_gyro_hold">Mientras un botón seleccionado esté pulsado o activado</string>
     <string name="touch_gyro_move">¿Mover el apuntado con giroscopio a esta zona?</string>
     <string name="touch_gyro_add">Añade primero un botón personalizado.</string>
     <string name="touch_gyro_sensitivity">Sensibilidad del giroscopio</string>

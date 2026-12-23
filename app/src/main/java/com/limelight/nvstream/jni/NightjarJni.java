@@ -743,13 +743,6 @@ public final class NightjarJni {
                 version, destination, size, sha256, stagingPath, name);
     }
 
-    private static native String nativeWorkSessionOpen(
-            String address, int httpPort, int httpsPort, int workPort,
-            String serverCertificatePem, String uniqueId,
-            byte[] clientCertificateDer, byte[] clientPrivateKeyPkcs8,
-            String attachmentToken, long generation, String role, String scope,
-            boolean workspacesOffered);
-
     private static native String nativeWorkSessionOpenWithBinding(
             String address, int httpPort, int httpsPort, int workPort,
             String serverCertificatePem, String uniqueId,
@@ -851,10 +844,6 @@ public final class NightjarJni {
     private static native String nativeWorkSessionPollFileEvent(long handle);
 
     private static native int nativeWorkSessionTakeDownloadFd(long handle, long transferId);
-
-    private static native String nativeWorkSessionReconnect(
-            long handle, int workPort, String attachmentToken, long generation, String role,
-            String scope);
 
     private static native String nativeWorkSessionReconnectWithBinding(
             long handle, int workPort, String attachmentToken, long generation, String role,

@@ -43,6 +43,13 @@ public final class NightjarPolicyJni {
     public static native int meteredNotice(boolean metered, boolean onMobileData, int capKbps, boolean capShown,
                                            long toldAtMs, long nowMs, long utcOffsetMs);
 
+    // Who places a game's surround around the player (nightjar_policy::spatial_sound), for binding.audio.SpatialSound,
+    // whose bits these are.
+    public static native int spatialSoundPlan(boolean on, int device, boolean pcSurround, boolean pc714);
+    public static native int spatialSoundState(boolean on, int channels, int device, boolean pcSurround, boolean pc714,
+                                               boolean pcOn, String reason);
+    public static native int spatialSoundFollow(int by, int was, int device, boolean pcOn, boolean endsWithStream);
+
     // ClientHintBitrateController
     public static native int[] clientHintRange(int initialKbps);
     public static native long clientHintCreate(int initialKbps, int limitKbps, long nowMs);
@@ -142,8 +149,6 @@ public final class NightjarPolicyJni {
                                               int fps, long groupPackets);
     public static native boolean paceMeasured(String measurementJson);
     public static native boolean paceQualified(String measurementJson);
-    public static native int paceJumboProbeSize(int configured);
-    public static native boolean paceJumboPasses(String jumboJson, String controlJson);
     public static native long paceSearchCreate(int linkKbps, int floorKbps);
     public static native void paceSearchDestroy(long handle);
     public static native int paceSearchNextPace(long handle);
@@ -157,15 +162,12 @@ public final class NightjarPolicyJni {
     public static native String semVerNormalize(String text);
     public static native String releaseInfoParse(String json);
     public static native boolean releaseInfoIsUpdateFor(String releaseJson, String currentVersion);
-    public static native String releaseInfoApkAsset(String releaseJson, boolean root);
-    public static native String releaseInfoChecksumAsset(String releaseJson);
     public static native String checksumFileFind(String sums, String fileName);
     public static native String checksumFileHex(byte[] bytes);
     public static native String releaseNotesPlain(String markdown, int maxChars);
     public static native boolean updatePolicyIsCheckDue(boolean autoCheck, long lastCheckMs, long nowMs);
     public static native boolean updatePolicyShouldOffer(String releaseJson, String currentVersion,
                                                          String skippedVersion);
-    public static native boolean updatePolicyIsManagedByStore(String installerPackage);
     public static native boolean updatePolicyIsSelfUpdateAvailable(String installerPackage,
                                                                    boolean githubDistribution);
 

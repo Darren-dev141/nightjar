@@ -8,7 +8,6 @@ import com.limelight.nvstream.jni.NightjarInputJni;
  */
 public final class FixedStepMouse {
     public static final int MIN_STEP = 1;
-    public static final int MAX_STEP = 128;
 
     private FixedStepMouse() {}
 

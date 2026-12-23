@@ -1,7 +1,7 @@
 //! Source inventories for the desktop localization table tests (`SOURCES` and `MARKED_ONLY`).
 
 /// The UI sources, up to their test modules.
-pub(super) const SOURCES: [(&str, &str); 141] = [
+pub(super) const SOURCES: [(&str, &str); 167] = [
     ("strings.rs", include_str!("../../strings.rs")),
     ("app_types.rs", include_str!("../../app_types.rs")),
     ("clips.rs", include_str!("../../clips.rs")),
@@ -61,12 +61,28 @@ pub(super) const SOURCES: [(&str, &str); 141] = [
         include_str!("../../../../desktop-ui/src/ui/cards.rs"),
     ),
     (
+        "ui/covers.rs",
+        include_str!("../../../../desktop-ui/src/ui/covers.rs"),
+    ),
+    (
         "ui/chrome.rs",
         include_str!("../../../../desktop-ui/src/ui/chrome.rs"),
     ),
     (
-        "ui/chrome/capsules.rs",
-        include_str!("../../../../desktop-ui/src/ui/chrome/capsules.rs"),
+        "ui/chrome/back.rs",
+        include_str!("../../../../desktop-ui/src/ui/chrome/back.rs"),
+    ),
+    (
+        "ui/chrome/head.rs",
+        include_str!("../../../../desktop-ui/src/ui/chrome/head.rs"),
+    ),
+    (
+        "ui/chrome/hints.rs",
+        include_str!("../../../../desktop-ui/src/ui/chrome/hints.rs"),
+    ),
+    (
+        "ui/chrome/tools.rs",
+        include_str!("../../../../desktop-ui/src/ui/chrome/tools.rs"),
     ),
     (
         "ui/home.rs",
@@ -77,8 +93,24 @@ pub(super) const SOURCES: [(&str, &str); 141] = [
         include_str!("../../../../desktop-ui/src/ui/home/actions.rs"),
     ),
     (
-        "ui/hero_stage.rs",
-        include_str!("../../../../desktop-ui/src/ui/hero_stage.rs"),
+        "ui/home/tip.rs",
+        include_str!("../../../../desktop-ui/src/ui/home/tip.rs"),
+    ),
+    (
+        "ui/home/hero.rs",
+        include_str!("../../../../desktop-ui/src/ui/home/hero.rs"),
+    ),
+    (
+        "ui/home/shelves.rs",
+        include_str!("../../../../desktop-ui/src/ui/home/shelves.rs"),
+    ),
+    (
+        "ui/search.rs",
+        include_str!("../../../../desktop-ui/src/ui/search.rs"),
+    ),
+    (
+        "ui/stage.rs",
+        include_str!("../../../../desktop-ui/src/ui/stage.rs"),
     ),
     (
         "ui/demo.rs",
@@ -89,12 +121,28 @@ pub(super) const SOURCES: [(&str, &str); 141] = [
         include_str!("../../../../desktop-ui/src/ui/library.rs"),
     ),
     (
+        "ui/library/all_games.rs",
+        include_str!("../../../../desktop-ui/src/ui/library/all_games.rs"),
+    ),
+    (
         "ui/library/availability.rs",
         include_str!("../../../../desktop-ui/src/ui/library/availability.rs"),
     ),
     (
         "ui/library/helpers.rs",
         include_str!("../../../../desktop-ui/src/ui/library/helpers.rs"),
+    ),
+    (
+        "ui/library/nothing.rs",
+        include_str!("../../../../desktop-ui/src/ui/library/nothing.rs"),
+    ),
+    (
+        "ui/library/pc.rs",
+        include_str!("../../../../desktop-ui/src/ui/library/pc.rs"),
+    ),
+    (
+        "ui/library/play.rs",
+        include_str!("../../../../desktop-ui/src/ui/library/play.rs"),
     ),
     (
         "ui/pages.rs",
@@ -111,6 +159,10 @@ pub(super) const SOURCES: [(&str, &str); 141] = [
     (
         "ui/game.rs",
         include_str!("../../../../desktop-ui/src/ui/game.rs"),
+    ),
+    (
+        "ui/game/about.rs",
+        include_str!("../../../../desktop-ui/src/ui/game/about.rs"),
     ),
     (
         "ui/game/rows.rs",
@@ -135,6 +187,14 @@ pub(super) const SOURCES: [(&str, &str); 141] = [
     (
         "ui/settings/advanced_sections.rs",
         include_str!("../../../../desktop-ui/src/ui/settings/advanced_sections.rs"),
+    ),
+    (
+        "ui/settings/assist_card.rs",
+        include_str!("../../../../desktop-ui/src/ui/settings/assist_card.rs"),
+    ),
+    (
+        "ui/types.rs",
+        include_str!("../../../../desktop-ui/src/ui/types.rs"),
     ),
     (
         "ui/settings/choices.rs",
@@ -165,12 +225,28 @@ pub(super) const SOURCES: [(&str, &str); 141] = [
         include_str!("../../../../desktop-ui/src/ui/settings_previews/strip.rs"),
     ),
     (
+        "ui/settings/narrow.rs",
+        include_str!("../../../../desktop-ui/src/ui/settings/narrow.rs"),
+    ),
+    (
         "ui/settings/profiles.rs",
         include_str!("../../../../desktop-ui/src/ui/settings/profiles.rs"),
     ),
     (
+        "ui/settings/row.rs",
+        include_str!("../../../../desktop-ui/src/ui/settings/row.rs"),
+    ),
+    (
         "ui/settings/rows.rs",
         include_str!("../../../../desktop-ui/src/ui/settings/rows.rs"),
+    ),
+    (
+        "ui/settings/scope.rs",
+        include_str!("../../../../desktop-ui/src/ui/settings/scope.rs"),
+    ),
+    (
+        "ui/settings/shortcut_pages.rs",
+        include_str!("../../../../desktop-ui/src/ui/settings/shortcut_pages.rs"),
     ),
     (
         "ui/settings/ios.rs",
@@ -390,6 +466,10 @@ pub(super) const SOURCES: [(&str, &str); 141] = [
         include_str!("../../../../desktop-ui/src/ui/destinations.rs"),
     ),
     (
+        "ui/navigation.rs",
+        include_str!("../../../../desktop-ui/src/ui/navigation.rs"),
+    ),
+    (
         "workspaces.rs",
         include_str!("../../../../desktop-ui/src/workspaces.rs"),
     ),
@@ -519,6 +599,10 @@ pub(super) const SOURCES: [(&str, &str); 141] = [
         include_str!("../../../../desktop-ui/src/ui/work/overview.rs"),
     ),
     (
+        "ui/work/page.rs",
+        include_str!("../../../../desktop-ui/src/ui/work/page.rs"),
+    ),
+    (
         "ui/work/performance.rs",
         include_str!("../../../../desktop-ui/src/ui/work/performance.rs"),
     ),
@@ -530,10 +614,31 @@ pub(super) const SOURCES: [(&str, &str); 141] = [
         "ui/work/webauthn.rs",
         include_str!("../../../../desktop-ui/src/ui/work/webauthn.rs"),
     ),
+    (
+        "glyphs.rs",
+        include_str!("../../../../desktop-ui/src/glyphs.rs"),
+    ),
+    (
+        "network_test.rs",
+        include_str!("../../../../desktop-ui/src/network_test.rs"),
+    ),
+    (
+        "ui/dialogs/parts.rs",
+        include_str!("../../../../desktop-ui/src/ui/dialogs/parts.rs"),
+    ),
+    (
+        "ui/pcs/clips.rs",
+        include_str!("../../../../desktop-ui/src/ui/pcs/clips.rs"),
+    ),
+    (
+        "ui/work/head.rs",
+        include_str!("../../../../desktop-ui/src/ui/work/head.rs"),
+    ),
 ];
 
 /// Read for its marked texts and its toasts only: the stream code keeps its own overlay lines.
-pub(super) const MARKED_ONLY: [(&str, &str); 66] = [
+pub(super) const MARKED_ONLY: [(&str, &str); 68] = [
+    ("assist.rs", include_str!("../../assist.rs")),
     (
         "app/launch_probe.rs",
         include_str!("../../../../desktop/src/app/launch_probe.rs"),
@@ -625,6 +730,10 @@ pub(super) const MARKED_ONLY: [(&str, &str); 66] = [
     (
         "stream/notices.rs",
         include_str!("../../../../desktop-media/src/stream/notices.rs"),
+    ),
+    (
+        "stream/spatial_sound.rs",
+        include_str!("../../../../desktop-media/src/stream/spatial_sound.rs"),
     ),
     (
         "stream/menu_extras.rs",

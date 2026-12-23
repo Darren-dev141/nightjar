@@ -24,7 +24,7 @@ import java.io.IOException;
 /** The stream menu and what it runs: sheet lifecycle, options, controller navigation, leaving or ending the session, and server commands; host-side actions delegate to {@link GameHostActions}. */
 final class GameMenuActions {
     private final Game game;
-    private final GameHostActions hostActions;
+    final GameHostActions hostActions;
     // Stream Doctor 2.0's card, opened by "Why did my stream stutter?".
     private final GameStreamDoctor doctor;
 
@@ -165,10 +165,10 @@ final class GameMenuActions {
         return game.streamMenu != null && game.streamMenu.isShowing();
     }
 
-    /** Opens the Control Center on {@code tab}, as the other side's left it; false when this side cannot now. */
-    boolean showStreamMenuOn(String tab) {
+    /** Opens the Control Center on {@code module}, as the other side's left it; false when this side cannot now. */
+    boolean showStreamMenuOn(String module) {
         if (!game.foreground || !game.connected || game.streamMenu != null) return false;
-        if (tab != null) menuSession.openOn(tab);
+        if (module != null) menuSession.openOn(module);
         showStreamMenu(true);
         return true;
     }
@@ -413,6 +413,13 @@ final class GameMenuActions {
         options.partyAudioOffered = com.limelight.ui.PartyAudioSheet.hostOffers(game.conn.getHostDetails());
         options.hostAudio = hostActions.hostAudio();
         options.hostAudioUnread = hostActions.hostAudioUnread();
+        com.limelight.binding.audio.SpatialSound spatial = game.conn.spatialSound();
+        if (spatial != null) {
+            options.spatialSound = com.limelight.binding.audio.SpatialSound.text(game.getResources(),
+                    spatial.state(options.hostAudio == null ? null
+                            : options.hostAudio.get(com.limelight.nativeapi.NativeCapabilities.HEADPHONE_SURROUND)));
+            options.spatialSoundByDevice = spatial.by() == com.limelight.binding.audio.SpatialSound.BY_DEVICE;
+        }
         options.quickSuspendOffered = hostActions.quickSuspend.offered();
         options.quickSuspendPaused = hostActions.quickSuspend.paused();
         options.splitScreenOffered = game.app.getRole() == com.limelight.nvstream.http.NvApp.Role.STREAM && !DualScreen.isSecond(game.getIntent())

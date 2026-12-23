@@ -1,11 +1,13 @@
 #pragma once
 
-// The component swizzle of the decoder buffers' YCbCr conversion. Values match VkComponentSwizzle
-// and VkFormat (vulkan_renderer.cpp asserts them) and the PCI vendor ID in
+// The component swizzle of the decoder buffers' YCbCr conversion, and what the problem report says
+// about that conversion. Values match VkComponentSwizzle, VkSamplerYcbcrModelConversion,
+// VkSamplerYcbcrRange and VkFormat (vulkan_renderer_internal.h asserts them) and the PCI vendor ID in
 // VkPhysicalDeviceProperties::vendorID, kept independent of the Vulkan headers so the host tests
 // can run it.
 
 #include <cstdint>
+#include <string>
 
 namespace vkr {
 
@@ -43,6 +45,36 @@ Mapping ycbcrComponents(Mapping reported, uint32_t vendorId, int32_t format) {
     reported.r = static_cast<Swizzle>(b == kVkComponentSwizzleR ? kVkComponentSwizzleIdentity : b);
     reported.b = static_cast<Swizzle>(r == kVkComponentSwizzleB ? kVkComponentSwizzleIdentity : r);
     return reported;
+}
+
+constexpr int32_t kVkYcbcrModel709 = 2;
+constexpr int32_t kVkYcbcrModel601 = 3;
+constexpr int32_t kVkYcbcrModel2020 = 4;
+constexpr int32_t kVkYcbcrRangeFull = 0;
+constexpr int32_t kVkYcbcrRangeNarrow = 1;
+
+// A VkSamplerYcbcrModelConversion and a VkSamplerYcbcrRange in words
+inline std::string ycbcrCodingName(int32_t model, int32_t range) {
+    return (model == kVkYcbcrModel2020 ? "BT.2020" :
+            model == kVkYcbcrModel709 ? "BT.709" :
+            model == kVkYcbcrModel601 ? "BT.601" : "model " + std::to_string(model)) +
+           (range == kVkYcbcrRangeFull ? " full" :
+            range == kVkYcbcrRangeNarrow ? " limited" : " range " + std::to_string(range));
+}
+
+// What the problem report says about how the decoder's buffers became RGB: the coding the stream was
+// asked for, which the conversion uses, what the driver suggested for the first buffer, and the
+// buffer's format. A range the two disagree on moves black (nightjar#360). A part of its own (" | "),
+// as the report's log keeps 300 characters a line and breaks only between parts. Empty for RGB
+// buffers. Key is VulkanRenderer::ConversionKey, or any struct with the members read here.
+template <typename Key>
+std::string conversionReport(const Key& key) {
+    if (!key.ycbcr) return {};
+    return " | Vulkan input " +
+           ycbcrCodingName(static_cast<int32_t>(key.model), static_cast<int32_t>(key.range)) + " (first buffer says " +
+           ycbcrCodingName(static_cast<int32_t>(key.suggestedModel), static_cast<int32_t>(key.suggestedRange)) + ", " +
+           (key.externalFormat != 0 ? "external format " + std::to_string(key.externalFormat) :
+                                      "format " + std::to_string(static_cast<int32_t>(key.format))) + ")";
 }
 
 }  // namespace vkr

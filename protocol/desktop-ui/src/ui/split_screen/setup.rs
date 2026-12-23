@@ -350,7 +350,7 @@ impl Launcher {
             ui.ctx(),
             group,
             design_tokens::RADIUS_GROUP,
-            rows_fill(),
+            group_fill(),
         );
         ui.painter().extend(shapes);
         let mut top = group.top();
@@ -697,7 +697,6 @@ impl Launcher {
                     height: design_tokens::LAYOUT_TOUCH_MIN,
                     pad: 22.0,
                     font: text::BODY,
-                    ..Size::CONTROL
                 },
             );
             page.rows.push((Item::Start, start.rect));
@@ -949,17 +948,11 @@ fn paint_row(
     let mut right = rect.right() - ROW_PAD;
     match end {
         End::Switch(on) => {
-            let size = vec2(46.0, 28.0);
+            let size = vec2(design_tokens::SIZE_SWITCH_W, design_tokens::SIZE_SWITCH_H);
             let track = Rect::from_min_size(pos2(right - size.x, middle - size.y / 2.0), size);
             let mut shapes = Vec::new();
-            game::paint_switch(
-                ui,
-                &mut shapes,
-                track,
-                response.id.with("switch"),
-                *on,
-                true,
-            );
+            let along = ctx.animate_bool_responsive(response.id.with("switch"), *on);
+            widgets::switch_shapes(&mut shapes, ctx, track, along);
             ui.painter().extend(shapes);
             right = track.left() - space::M;
         }

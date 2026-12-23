@@ -9,7 +9,6 @@
     <string name="console_hint_open">開く</string>
     <string name="console_hint_key_ok">OK</string>
     <string name="console_hint_key_hold_ok">OK長押し</string>
-    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
     <string name="console_favourite_add">お気に入りに追加</string>
     <string name="console_favourite_remove">お気に入りから削除</string>
     <string name="console_favourite_description">お気に入り</string>
@@ -26,8 +25,7 @@
     <string name="console_empty_open_hosts">PC 一覧へ</string>
     <string name="console_detail_profile">ストリーム設定</string>
     <string name="console_detail_replaces">%1$s が実行中です。このゲームを開始すると終了します。</string>
-    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
-    <string name="console_profile_main">メイン設定</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
     <!-- tv-redesign-4 -->
     <string name="console_row_recent">最近プレイしたゲーム</string>
     <string name="console_row_other">その他のアプリ</string>
@@ -43,9 +41,6 @@
     <string name="console_filter_installed">インストール済み</string>
     <string name="console_all_games_title">すべてのゲーム</string>
     <string name="console_all_games_empty">このフィルタに該当するゲームはありません。</string>
-    <plurals name="console_all_tile_title">
-        <item quantity="other">全 %1$d 本</item>
-    </plurals>
     <plurals name="console_all_tile_description">
         <item quantity="other">%1$s: 全 %2$d 本</item>
     </plurals>
@@ -53,7 +48,6 @@
         <item quantity="other">%1$s、%2$d 本</item>
     </plurals>
     <!-- tv-redesign-5 -->
-    <string name="console_detail_installed">インストール済み</string>
     <string name="console_wake_and_play">PC をウェイクしてプレイ</string>
     <string name="console_wake_waiting">%1$s のウェイクを待っています…</string>
     <string name="console_wake_timeout">%1$s が時間内に起動しませんでした。Wake-on-LAN が設定されているか確認して、もう一度お試しください。</string>
@@ -67,6 +61,9 @@
     <string name="console_pc_off_body">PC がスリープ状態でなく、ネットワークに接続され、ストリーミングアプリが起動していることを確認してください。</string>
     <string name="console_pc_off_title">PC に接続できません</string>
     <string name="console_host_cached_games">保存済みのゲーム：%1$d</string>
+    <string name="console_running_on">%1$s で実行中</string>
+    <string name="console_suspended_on">%1$s で一時停止中</string>
+    <string name="console_played_time">プレイ時間 %1$s</string>
     <string name="game_update_waiting">更新待ち</string>
     <string name="game_update_waiting_size">更新待ち、%1$s</string>
     <string name="game_update_running_percent">更新中、%1$d%%</string>

@@ -450,6 +450,9 @@ impl Evidence {
             // Read before a launch, from serverinfo; the native feature says the same.
             Feature::LaunchCurtain if self.launch_curtain_offered => Availability::Supported,
             Feature::LaunchCurtain => self.serverinfo_version(self.launch_curtain_version),
+            Feature::HeadphoneSurround => {
+                self.native_feature(self.headphone_surround_offered, None)
+            }
             Feature::HubSync => self.native_feature(self.hub_sync_offered, None),
             // Proven by both serverinfo PartyAudioVersion 1 (the known version) and native `audio.party`.
             Feature::PartyAudio => {

@@ -178,7 +178,8 @@ impl Geometry {
     pub fn new(panel: Rect, layout: StudioLayout) -> Self {
         let mut stage = panel;
         stage.min.y += 22.0;
-        stage.max.y -= 28.0;
+        // The line over it, and the vibration test under it.
+        stage.max.y -= super::BUTTON_H + 4.0;
         let c = stage.center() + vec2(0.0, 5.0);
         let u = (stage.width() / 234.0)
             .min(stage.height() / 128.0)

@@ -15,8 +15,8 @@
     <string name="pc_problem_xbox_controllers_full">Windows 最多只向游戏显示四个 Xbox 手柄，而现在已有四个在使用。因此，你的一个手柄会作为 DualShock 4 工作。许多游戏也支持它，但并非全部。</string>
     <string name="pc_problem_hdr_picture_unlabelled">此游戏的画面看起来是 HDR10，但 Windows 没有这样标明。如果颜色发灰，请在游戏中关闭 HDR。</string>
     <string name="pc_problem_hdr_needs_real_display">此游戏仅在真实的 HDR 显示器上提供 HDR。请将 HDR 显示器或电视，或支持 HDR 的显卡欺骗器连接到电脑的显卡。</string>
-    <string name="pc_colour_looks_like_hdr10">此游戏的画面看起来是 HDR10，但 Windows 没有这样标明。如果颜色发灰，请按 HDR10 读取。如果之后颜色不对，请撤消。</string>
-    <string name="pc_colour_read_as_hdr10">在此串流中，电脑会按 HDR10 读取此游戏的画面。如果现在颜色不对，请撤消。</string>
+    <string name="pc_colour_looks_like_hdr10">此游戏的画面看起来是 HDR10，但 Windows 没有这样标明。如果颜色发灰，请按 HDR10 读取。如果之后颜色不对，请撤销。</string>
+    <string name="pc_colour_read_as_hdr10">在此串流中，电脑会按 HDR10 读取此游戏的画面。如果现在颜色不对，请撤销。</string>
     <string name="pc_colour_can_play_on">此游戏仅在真实的 HDR 显示器上提供 HDR，在你现在看到的虚拟显示器上不提供。从下次启动起，电脑可以在 %1$s 上运行它。</string>
     <string name="pc_colour_play_on_needs_host_control">此游戏仅在真实的 HDR 显示器上提供 HDR，在你现在看到的虚拟显示器上不提供。要在 %1$s 上玩，请在电脑的网页界面中为此设备开启“主机控制”。</string>
     <string name="pc_colour_play_on_is_the_owners">此游戏仅在真实的 HDR 显示器上提供 HDR，在你现在看到的虚拟显示器上不提供。开始串流的设备可以让电脑从下次启动起在 %1$s 上运行它。</string>

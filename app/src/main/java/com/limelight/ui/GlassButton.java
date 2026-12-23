@@ -9,36 +9,34 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.util.AttributeSet;
 
-import androidx.core.content.res.ResourcesCompat;
 import androidx.core.graphics.ColorUtils;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.limelight.R;
 
-/** Flat action button with an outside keyboard and controller focus ring. */
+/**
+ * A filled button without an outline, 12 dp round. One per screen is ruby ({@code glassMoon}), Quit game and Delete are danger, and a
+ * quiet one ({@code glassLink}) shows its fill only under a pointer or a finger. High contrast adds the rim. Focus is the ring outside.
+ */
 public class GlassButton extends MaterialButton {
+    /** What stays of the ink on a button that cannot be pressed. */
+    private static final int DISABLED_INK = 102;
+
     private final Motion.Feedback feedback = new Motion.Feedback();
-    private final boolean moon;
+    private boolean moon;
     private final boolean link;
-    private final boolean highContrast;
-    private final boolean day;
     private final FocusRing focusRing;
-    private final float focusScale;
     private final float pressScale;
+    private final int hover;
+    private final int press;
+    private final int rimWidth;
     private final GradientDrawable shape = new GradientDrawable();
     private final boolean constructed;
 
+    private final int quietInk;
     private boolean danger;
-    private int enabledTextColor;
-
-    /** A button that cannot be pressed uses a muted surface and border instead of alpha-washing the capsule. */
-    @Override
-    public void setEnabled(boolean enabled) {
-        super.setEnabled(enabled);
-        setAlpha(1f);
-        if (constructed) applyLook();
-    }
+    private int restInk;
 
     public GlassButton(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -47,102 +45,90 @@ public class GlassButton extends MaterialButton {
         link = a.getBoolean(R.styleable.GlassButton_glassLink, false);
         a.recycle();
         Resources res = context.getResources();
-        AppTheme.Look look = AppTheme.look(context);
-        highContrast = look == AppTheme.Look.HIGH_CONTRAST;
-        day = look == AppTheme.Look.DAY;
-        shape.setCornerRadius(res.getDimension(R.dimen.nj_radius_capsule));
-        enabledTextColor = moon
-                ? ResourcesCompat.getColor(res, highContrast ? R.color.nj_hc_color_on_moon : R.color.nj_color_on_moon, null)
-                : getCurrentTextColor();
+        shape.setCornerRadius(res.getDimension(R.dimen.nj_radius_control));
+        quietInk = moon ? MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.WHITE) : getCurrentTextColor();
+        restInk = moon ? MaterialColors.getColor(context, R.attr.nightjarFilledCtaText, Color.WHITE) : quietInk;
+        hover = MaterialColors.getColor(context, R.attr.glassHover, 0);
+        press = MaterialColors.getColor(context, R.attr.glassPress, 0);
+        rimWidth = AppTheme.isHighContrast(context) ? res.getDimensionPixelSize(R.dimen.nj_glass_chrome_solid_rim_width) : 0;
         setBackgroundTintList(null);
         setBackground(shape);
         setStateListAnimator(null);
         setElevation(0f);
-        boolean reduced = Motion.reduced(context);
-        focusScale = reduced ? 1f : ResourcesCompat.getFloat(res, R.dimen.nj_focus_scale_control);
-        pressScale = reduced ? 1f : 0.97f;
-        focusRing = new FocusRing(this, moon);
+        pressScale = Motion.pressScale(context);
+        focusRing = new FocusRing(context);
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) setDefaultFocusHighlightEnabled(false);
         constructed = true;
         applyLook();
     }
 
+    /** A button that cannot be pressed keeps its shape and fades its words, so nothing around it moves. */
+    @Override
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        setAlpha(1f);
+        if (constructed) applyLook();
+    }
+
+    private int color(int attr) {
+        return MaterialColors.getColor(getContext(), attr, 0);
+    }
+
     private void applyLook() {
-        Resources res = getResources();
-        int strokePx = Math.max(1, Math.round(res.getDisplayMetrics().density * (highContrast ? 1.5f : 0.85f)));
-        if (!isEnabled()) {
-            if (link) {
-                shape.setColor(Color.TRANSPARENT);
-                shape.setStroke(0, Color.TRANSPARENT);
-            } else {
-                int mutedFill = highContrast ? 0xFF141414 : day ? 0x160F172A : 0xB8141720;
-                int mutedRim = highContrast ? ResourcesCompat.getColor(res, R.color.nj_hc_color_rim, null)
-                        : day ? 0x260F172A : 0x22FFFFFF;
-                shape.setColor(mutedFill);
-                shape.setStroke(strokePx, mutedRim);
-            }
-            int mutedText = highContrast ? 0xB0FFFFFF
-                    : ColorUtils.setAlphaComponent(day ? 0xFF111318 : 0xFFF5F7FA, 118);
-            setTextColor(mutedText);
-            setIconTint(ColorStateList.valueOf(mutedText));
-            invalidate();
-            return;
-        }
-        if (danger) {
-            int fill = highContrast ? 0xFF2B0D10 : ResourcesCompat.getColor(res,
-                    day ? R.color.nj_day_color_danger_soft_fill : R.color.nj_color_danger_soft_fill, null);
-            int border = highContrast ? ResourcesCompat.getColor(res, R.color.nj_hc_color_error, null)
-                    : ResourcesCompat.getColor(res,
-                    day ? R.color.nj_day_color_danger_border : R.color.nj_color_danger_border, null);
-            int text = highContrast ? ResourcesCompat.getColor(res, R.color.nj_hc_color_error, null)
-                    : ResourcesCompat.getColor(res,
-                    day ? R.color.nj_day_color_danger_text : R.color.nj_color_danger_text, null);
-            shape.setColor(fill);
-            shape.setStroke(Math.max(1, Math.round(res.getDisplayMetrics().density * (highContrast ? 2f : 1.5f))), border);
-            setTextColor(text);
-            setIconTint(ColorStateList.valueOf(text));
-        } else if (moon) {
-            shape.setColor(ResourcesCompat.getColor(res, highContrast ? R.color.nj_hc_color_moon : R.color.nj_color_moon, null));
-            shape.setStroke(0, Color.TRANSPARENT);
-            setTextColor(enabledTextColor);
-            setIconTint(ColorStateList.valueOf(enabledTextColor));
-        } else if (link) {
-            shape.setColor(Color.TRANSPARENT);
-            shape.setStroke(0, Color.TRANSPARENT);
-            setTextColor(enabledTextColor);
-            setIconTint(ColorStateList.valueOf(enabledTextColor));
-        } else {
-            shape.setColor(MaterialColors.getColor(getContext(), R.attr.glassControlFill, 0));
-            shape.setStroke(strokePx, MaterialColors.getColor(getContext(), highContrast
-                    ? com.google.android.material.R.attr.colorOnSurface : R.attr.glassControlRim, 0));
-            setTextColor(enabledTextColor);
-            setIconTint(ColorStateList.valueOf(enabledTextColor));
-        }
+        boolean on = isEnabled();
+        int fill = !on && !link ? color(R.attr.glassControlFill)
+                : danger ? color(R.attr.nightjarDangerFill)
+                : moon ? color(R.attr.nightjarFilledCtaFill)
+                : link ? Color.TRANSPARENT : color(R.attr.glassControlFill);
+        int ink = !on ? ColorUtils.setAlphaComponent(color(com.google.android.material.R.attr.colorOnSurface), DISABLED_INK)
+                : danger ? color(R.attr.nightjarDangerText) : restInk;
+        int lift = !on ? 0 : isPressed() ? press : isHovered() ? hover : 0;
+        shape.setColor(lift == 0 ? fill : Color.alpha(fill) == 0 ? lift : ColorUtils.compositeColors(lift, fill));
+        boolean rim = rimWidth > 0 && !link && !(moon && on);
+        shape.setStroke(rim ? rimWidth : 0, rim ? color(danger && on ? R.attr.nightjarDangerBorder : R.attr.nightjarButtonRestStroke) : 0);
+        setTextColor(ink);
+        setIconTint(ColorStateList.valueOf(ink));
         invalidate();
     }
 
-    /** Visually isolated outlined soft-danger treatment for destructive actions such as Quit game. */
+    /** The page's one ruby is the action that helps most now, which can be another button than before. */
+    public void setMoon(boolean moon) {
+        if (this.moon == moon) return;
+        this.moon = moon;
+        restInk = moon ? color(R.attr.nightjarFilledCtaText) : quietInk;
+        applyLook();
+    }
+
+    /** Quit game, Delete, Unpair: danger ink on the soft danger fill. */
     public void setDanger() {
         danger = true;
         applyLook();
     }
 
+    public boolean isDanger() {
+        return danger;
+    }
+
     @Override
     protected void onFocusChanged(boolean gainFocus, int direction, android.graphics.Rect previously) {
         super.onFocusChanged(gainFocus, direction, previously);
-        retarget();
+        invalidate();
     }
 
     @Override
     public void setPressed(boolean pressed) {
         boolean changed = pressed != isPressed();
         super.setPressed(pressed);
-        if (changed) retarget();
+        if (!changed || !constructed) return;
+        applyLook();
+        feedback.move(this, pressed ? pressScale : 1f, 1f, false, false);
     }
 
-    private void retarget() {
-        if (constructed) feedback.move(this, isPressed() ? pressScale : isFocused() ? focusScale : 1f,
-                1f, isFocused(), false);
+    @Override
+    public void setHovered(boolean hovered) {
+        boolean changed = hovered != isHovered();
+        super.setHovered(hovered);
+        if (changed && constructed) applyLook();
     }
 
     @Override

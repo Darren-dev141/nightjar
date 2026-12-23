@@ -1,5 +1,6 @@
 {
   "revision": 3,
+  "changes_end_with_stream": true,
   "settings": [
     { "id": "audio.night_mode", "group": "sound", "kind": "toggle",
       "state": "configurable", "value": true },

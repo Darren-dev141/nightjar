@@ -9,7 +9,7 @@ use nightjar_desktop_ui::hosts_model::Art;
 use nightjar_desktop_ui::ui::{Dialog, View, WakingView};
 use nightjar_policy::http::AppRole;
 
-use super::{App, MAX_COVER_TEXTURES};
+use super::{App, MAX_COVER_TEXTURES, MAX_WIDE_TEXTURES};
 
 impl<'a> App<'a> {
     fn wait_schedule(&self) -> WaitSchedule {
@@ -83,7 +83,10 @@ impl<'a> App<'a> {
             hosts: &self.model,
             pads: &self.pads_view,
             connecting: self.connecting.as_ref().map(|c| c.view.clone()),
-            waking: self.waking.host().map(|id| WakingView::new(self.host_name(id))),
+            waking: self
+                .waking
+                .host()
+                .map(|id| WakingView::new(self.host_name(id))),
         };
         self.launcher.reconnecting = self.connecting.as_ref().is_some_and(|c| c.recovering);
         let commands = self.launcher.ui(ui, view);
@@ -123,7 +126,7 @@ impl<'a> App<'a> {
     }
 
     /// Drops distant `Art::Ready` textures back to `Art::Dropped` when the TV holds more than
-    /// [`MAX_COVER_TEXTURES`], and prunes unreferenced entries from `ambient`.
+    /// [`MAX_COVER_TEXTURES`] covers or [`MAX_WIDE_TEXTURES`] wide pictures.
     fn evict_covers(&mut self) {
         let mut covers = Vec::new();
         for (at, host) in self.model.list.iter().enumerate() {
@@ -134,8 +137,30 @@ impl<'a> App<'a> {
                 }
             }
         }
-        let live_art: std::collections::HashSet<egui::TextureId> = covers.iter().map(|c| c.3).collect();
+        let mut wide = Vec::new();
+        for (at, host) in self.model.list.iter().enumerate() {
+            for (&app, art) in host.hero_art.iter() {
+                if let Art::Ready(texture) = art {
+                    let used = self.art_used.get(&texture.id()).copied().unwrap_or(0);
+                    wide.push((used, at, app, texture.id()));
+                }
+            }
+        }
+        let live_art: std::collections::HashSet<egui::TextureId> =
+            covers.iter().chain(&wide).map(|c| c.3).collect();
         self.art_used.retain(|id, _| live_art.contains(id));
+        if wide.len() > MAX_WIDE_TEXTURES {
+            wide.sort_unstable_by_key(|&(used, at, app, _)| (used, at, app));
+            let most = wide.len() - MAX_WIDE_TEXTURES;
+            for (used, at, app, texture) in wide.into_iter().take(most) {
+                if used >= self.art_frame {
+                    break;
+                }
+                let host = &mut self.model.list[at];
+                Arc::make_mut(&mut host.hero_art).insert(app, Art::Dropped);
+                self.art_used.remove(&texture);
+            }
+        }
         if covers.len() > MAX_COVER_TEXTURES {
             covers.sort_unstable_by_key(|&(used, at, app, _)| (used, at, app));
             let mut count = covers.len();
@@ -145,18 +170,13 @@ impl<'a> App<'a> {
                 }
                 let host = &mut self.model.list[at];
                 Arc::make_mut(&mut host.art).insert(app, Art::Dropped);
-                Arc::make_mut(&mut host.ambient).remove(&app);
-                Arc::make_mut(&mut host.ambient_glow).remove(&app);
                 self.art_used.remove(&texture);
                 count -= 1;
             }
         }
         let mut live = std::collections::HashSet::new();
         for host in &self.model.list {
-            for handle in host.ambient.values() {
-                live.insert(handle.id());
-            }
-            for art in host.art.values() {
+            for art in host.art.values().chain(host.hero_art.values()) {
                 if let Art::Ready(texture) = art {
                     live.insert(texture.id());
                 }

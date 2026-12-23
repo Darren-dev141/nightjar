@@ -1005,6 +1005,15 @@ fn pooled_client_reuses_identity_server_cert_and_host_client_pool() {
     assert!(Arc::ptr_eq(&id1, &id2));
     assert!(Arc::ptr_eq(&pool1, &pool2));
 
+    // The console's reads use it too, so what a client keeps of a PC is there for the next one.
+    let (_, console) = identity_and_pool(
+        identity.unique_id(),
+        identity.certificate_der(),
+        identity.private_key_pkcs8(),
+    )
+    .unwrap();
+    assert!(Arc::ptr_eq(&pool1, &console));
+
     let der1 = cached_server_cert_der(&server_cert_pem).unwrap();
     let der2 = cached_server_cert_der(&server_cert_pem).unwrap();
     assert!(Arc::ptr_eq(&der1, &der2));

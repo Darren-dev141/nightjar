@@ -277,7 +277,7 @@ public class HostUpdateCheckerTest {
         assertEquals("v8.0.0", parsed.tag);
         assertEquals("", parsed.body);
         assertEquals(1, parsed.assets.size());
-        assertEquals("nightjar-8.0.0.apk", parsed.apkAsset(false).name);
+        assertEquals("nightjar-8.0.0.apk", parsed.assets.get(0).name);
     }
 
     private static WeakReference<Activity> startCheckWithUnpinnedActivity(Context app, HostCapabilities caps) {

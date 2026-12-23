@@ -754,7 +754,6 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     }
 
     static boolean isBackAsGuide(boolean backAsGuide, int keyCode, int flags) { return NightjarInputJni.isBackAsGuide(backAsGuide, keyCode, flags); }
-    static boolean isPadBackAsGuide(boolean backAsGuide, int keyCode, int flags, boolean backIsStart) { return NightjarInputJni.isPadBackAsGuide(backAsGuide, keyCode, flags, backIsStart); }
 
     public static boolean isHandheldSystemBack(int keyCode, int flags, int source, boolean virtualDevice,
                                                boolean external, boolean alphabeticKeyboard, boolean gamepad,
@@ -1164,11 +1163,6 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         short capabilities() { return lifecycle.usbCapabilities(this); }
-
-        boolean ensureControllerArrival() {
-            if (arrivalPending && android.os.SystemClock.uptimeMillis() >= arrivalRetryAt) sendControllerArrival();
-            return !arrivalPending;
-        }
 
         @Override
         public void destroy() {

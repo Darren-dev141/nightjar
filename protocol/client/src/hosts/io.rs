@@ -127,11 +127,7 @@ fn put_in_place(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Writes `bytes` to `path` atomically (unique temp file, `sync_all`, rename). When `private` is
 /// true, Unix permissions are restricted to `0o600`.
-// Non-Unix platforms (Windows) ignore POSIX file-mode `private` parameter.
-#[cfg_attr(not(unix), allow(unused_variables))]
 pub fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
-    use std::io::Write as _;
-
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -143,6 +139,23 @@ pub fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> 
         .to_string_lossy();
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
     cleanup_stale_tmps(parent, &name);
+    replace(path, bytes, private)?;
+    if let Some(backup) = BACKUP_ON_SAVE.get() {
+        backup(path, bytes)?;
+    }
+    Ok(())
+}
+
+/// The writing part of [`write_atomic`], in a folder that is there.
+// Non-Unix platforms (Windows) ignore POSIX file-mode `private` parameter.
+#[cfg_attr(not(unix), allow(unused_variables))]
+pub(crate) fn replace(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
+    use std::io::Write as _;
+
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::other("no file name"))?
+        .to_string_lossy();
     let temporary = path.with_file_name(format!(
         "{name}.{}.{}.tmp",
         std::process::id(),
@@ -174,8 +187,6 @@ pub fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> 
     })();
     if written.is_err() {
         let _ = fs::remove_file(&temporary);
-    } else if let Some(backup) = BACKUP_ON_SAVE.get() {
-        backup(path, bytes)?;
     }
     written
 }

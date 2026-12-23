@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adding and pairing a PC. -->
+<resources>
+    <!-- A field without Material's box: FieldLook gives it the design's fill and ring. -->
+    <style name="Widget.Nightjar.Field" parent="Widget.Material3.TextInputLayout.FilledBox">
+        <item name="boxBackgroundColor">@android:color/transparent</item>
+        <item name="boxStrokeWidth">0dp</item>
+        <item name="boxStrokeWidthFocused">0dp</item>
+        <item name="android:textColorHint">?attr/colorOnSurfaceVariant</item>
+        <item name="hintTextColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+    <!-- The widest a form reads well at. -->
+    <dimen name="pair_form_width">560dp</dimen>
+</resources>

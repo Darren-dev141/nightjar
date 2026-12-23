@@ -193,9 +193,6 @@ public final class DisplayFrameRatePolicy {
      */
     public static final class ArrHalfRateCheck implements AutoCloseable {
         public static final long HOLD_MS = 3000;
-        /** Below this the counts are too coarse to call half. */
-        public static final float MIN_RENDERED_FPS = 40;
-        public static final float LOW = 0.4f;
         public static final float HIGH = 0.6f;
 
         private final long handle;
@@ -239,7 +236,6 @@ public final class DisplayFrameRatePolicy {
      * is no change, and votes are at least 2 s apart.
      */
     public static final class ContentRateVote implements AutoCloseable {
-        public static final long MIN_INTERVAL_MS = 2000;
         public static final float HYSTERESIS = 0.03f;
 
         private final long handle;

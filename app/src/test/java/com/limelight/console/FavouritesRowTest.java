@@ -58,6 +58,19 @@ public class FavouritesRowTest {
         return rig.towerModel();
     }
 
+    /** A PC's card: it stands on Home only while no PC has a game. */
+    private RecyclerView.ViewHolder hostCard(FrameLayout parent) throws Exception {
+        rig.repository.setFavourite("tower", "Tower", 12, "Zelda", false);
+        rig.transport.reply("tower", "library", ok(library("empty")));
+        ConsoleHomeListAdapter adapter = new ConsoleHomeListAdapter(context, null, uuid -> null, recorder);
+        adapter.submit(model());
+        int last = adapter.getItemCount() - 1;
+        assertEquals(ConsoleHomeListAdapter.HOST, adapter.viewTypeAt(last));
+        RecyclerView.ViewHolder host = adapter.onCreateViewHolder(parent, ConsoleHomeListAdapter.HOST);
+        adapter.onBindViewHolder(host, last);
+        return host;
+    }
+
     @Test
     public void theFavouritesRowComesBeforeContinuePlayingAndTheLibrary() throws Exception {
         rig.recents.add(new com.limelight.nativeapi.RecentsStore.Recent("tower", "Tower", 11, "Portal", 10));
@@ -65,16 +78,16 @@ public class FavouritesRowTest {
         ConsoleHomeListAdapter adapter = new ConsoleHomeListAdapter(context, null, uuid -> null, recorder);
         adapter.submit(model());
 
-        // Header, Zelda (favourite), header, Portal (recent), header, library, header, hosts.
+        // Header, Zelda (favourite), header, Portal (recent), header, library. The PCs have a page of their own.
         assertEquals(ConsoleHomeListAdapter.HEADER, adapter.viewTypeAt(0));
         assertEquals(ConsoleHomeListAdapter.COVER_GAME, adapter.viewTypeAt(1));
         assertEquals(ConsoleHomeListAdapter.HEADER, adapter.viewTypeAt(2));
-        assertEquals(ConsoleHomeListAdapter.WIDE_GAME, adapter.viewTypeAt(3));
+        assertEquals(ConsoleHomeListAdapter.COVER_GAME, adapter.viewTypeAt(3));
         FrameLayout parent = new FrameLayout(context);
         RecyclerView.ViewHolder first = adapter.onCreateViewHolder(parent, ConsoleHomeListAdapter.HEADER);
         adapter.onBindViewHolder(first, 0);
         assertEquals(context.getString(R.string.console_section_favourites),
-                ((android.widget.TextView) first.itemView).getText().toString());
+                ((android.widget.TextView) first.itemView.findViewById(R.id.section_title)).getText().toString());
         assertEquals(1, adapter.firstCard());
     }
 
@@ -97,8 +110,7 @@ public class FavouritesRowTest {
                 .endsWith(context.getString(R.string.console_favourite_description)));
 
         // A host card has no game menu; its long press opens the PC's options instead.
-        RecyclerView.ViewHolder host = adapter.onCreateViewHolder(parent, ConsoleHomeListAdapter.HOST);
-        adapter.onBindViewHolder(host, adapter.getItemCount() - 1);
+        RecyclerView.ViewHolder host = hostCard(parent);
         assertTrue(host.itemView.performLongClick());
         assertEquals(1, recorder.menus.size());
         assertEquals(1, recorder.hostOptions.size());
@@ -168,8 +180,7 @@ public class FavouritesRowTest {
                 android.view.KeyEvent.KEYCODE_MENU));
         assertEquals(Collections.singletonList("Zelda"), recorder.toggles);
 
-        RecyclerView.ViewHolder host = adapter.onCreateViewHolder(parent, ConsoleHomeListAdapter.HOST);
-        adapter.onBindViewHolder(host, adapter.getItemCount() - 1);
+        RecyclerView.ViewHolder host = hostCard(parent);
         parent.removeAllViews();
         focus(parent, host.itemView);
         host.itemView.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP,
@@ -203,8 +214,7 @@ public class FavouritesRowTest {
         assertEquals(more.length, recorder.menus.size());
         assertTrue(recorder.toggles.isEmpty());
 
-        RecyclerView.ViewHolder host = adapter.onCreateViewHolder(parent, ConsoleHomeListAdapter.HOST);
-        adapter.onBindViewHolder(host, adapter.getItemCount() - 1);
+        RecyclerView.ViewHolder host = hostCard(parent);
         parent.removeAllViews();
         focus(parent, host.itemView);
         for (int key : new int[] {android.view.KeyEvent.KEYCODE_BUTTON_Y, android.view.KeyEvent.KEYCODE_F}) {
@@ -233,7 +243,7 @@ public class FavouritesRowTest {
         assertEquals(1, adapter.firstCard());
         assertEquals("favourite:tower:t-zelda", adapter.keyAt(1));
         int focus = adapter.initialFocus();
-        assertEquals(ConsoleHomeListAdapter.WIDE_GAME, adapter.viewTypeAt(focus));
+        assertEquals(ConsoleHomeListAdapter.COVER_GAME, adapter.viewTypeAt(focus));
         assertTrue(adapter.keyAt(focus).startsWith("continue:tower:11"));
     }
 

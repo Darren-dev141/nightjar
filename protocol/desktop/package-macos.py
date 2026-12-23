@@ -192,7 +192,7 @@ def main():
     env.pop("NIGHTJAR_PYROWAVE_METAL", None)
     if args.pyrowave_metal:
         env["NIGHTJAR_PYROWAVE_METAL"] = "1"
-    # The dependency builder writes detailed compiler progress to stdout. Keep it
+    # The dependency builder writes detailed compiler progress to stderr. Keep it
     # available on disk and surface the tail if any build step fails.
     log = target_root / "macos-deps.log"
     with log.open("w") as stream:

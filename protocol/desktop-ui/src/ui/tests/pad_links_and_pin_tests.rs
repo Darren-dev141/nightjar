@@ -2,10 +2,9 @@
 
 use super::*;
 
-/// A PC's card shows the cover of the game it runs, else of the last game this device played
-/// there, as Android's PC tile does; with neither, its own tile.
+/// A PC's card shows the cover of the game it runs; with none, or away, its own mark.
 #[test]
-fn a_pc_card_shows_the_running_or_last_games_cover() {
+fn a_pc_card_shows_the_running_games_cover() {
     let mut f = Frames::with(
         record("Den", true, true),
         Reach::Online,
@@ -22,8 +21,6 @@ fn a_pc_card_shows_the_running_or_last_games_cover() {
             .iter()
             .any(|(m, _)| m.texture_id == texture.id())
     };
-    f.settle();
-    assert!(!shows_cover(&f), "nothing played there yet");
     f.l.recents = vec![crate::config::Recent {
         host: "Den".into(),
         install_id: String::new(),
@@ -32,23 +29,19 @@ fn a_pc_card_shows_the_running_or_last_games_cover() {
         at: 1,
     }];
     f.settle();
-    assert!(shows_cover(&f), "the last game played there");
-    assert_eq!(
-        super::pcs::card_game(&f.hosts.list[0], &f.l.recents),
-        Some(7)
-    );
+    assert!(!shows_cover(&f), "nothing runs there");
+    f.hosts.list[0].info = Some(answer(true, 7));
+    f.settle();
+    assert!(shows_cover(&f), "the game it runs");
+    assert_eq!(super::pcs::card_game(&f.hosts.list[0]), Some(7));
     f.hosts.list[0].info = Some(answer(true, 9));
     assert_eq!(
-        super::pcs::card_game(&f.hosts.list[0], &f.l.recents),
+        super::pcs::card_game(&f.hosts.list[0]),
         Some(9),
-        "the game it runs comes first"
+        "one its list does not name yet"
     );
     f.hosts.list[0].reach = Reach::Offline;
-    assert_eq!(
-        super::pcs::card_game(&f.hosts.list[0], &f.l.recents),
-        None,
-        "away, its screen is off"
-    );
+    assert_eq!(super::pcs::card_game(&f.hosts.list[0]), None, "away");
 }
 
 #[test]
@@ -175,15 +168,15 @@ fn the_game_page_shows_the_facts_of_its_game() {
         game_facts(&["Shooter", "Battle royale"], &["Action"], 12),
     );
     f.settle();
-    assert!(shows(&f, "More details"), "{:?}", f.drawn);
+    assert!(shows(&f, "About"), "{:?}", f.drawn);
     assert!(
-        shows(&f, "Genres") && shows(&f, "Shooter · Battle royale"),
+        shows(&f, "Genres") && shows(&f, "Shooter, Battle royale"),
         "{:?}",
         f.drawn
     );
     assert!(shows(&f, "Themes") && shows(&f, "Action"), "{:?}", f.drawn);
     assert!(
-        shows(&f, "Time to beat") && shows(&f, "Story 9 h · Story + extras 12 h · Everything 24 h"),
+        shows(&f, "Time to beat") && shows(&f, "Story 9 h\nStory + extras 12 h\nEverything 24 h"),
         "{:?}",
         f.drawn
     );
@@ -233,10 +226,10 @@ fn facts_are_asked_for_only_with_igdb_keys_and_once() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The cover is the only artwork displayed in the launcher. No wide downloads
-/// are needed even with a cached PC or an optional art provider.
+/// The stage asks for a game's wide art when its PC or an art service has it: once from a PC that is
+/// away, not again for what is known to be missing, and never when nobody has any.
 #[test]
-fn no_redundant_hero_art_requested_offline_or_when_steamgriddb_art_is_offered() {
+fn wide_art_is_asked_for_only_where_somebody_has_it() {
     struct OfferedArt;
     impl crate::hosts::FactsSource for OfferedArt {
         fn offers_facts(&self) -> bool {
@@ -249,38 +242,36 @@ fn no_redundant_hero_art_requested_offline_or_when_steamgriddb_art_is_offered() 
             None
         }
     }
-    let mut f = home_with_games(1);
-    let host_id = f.hosts.list[0].id;
-    let app_id = 1000u32;
-    {
-        let lib = Arc::make_mut(f.hosts.list[0].native.library.as_mut().unwrap());
-        lib.games[0].artwork.hero = Some("/hero/0".into());
-    }
-    f.hosts.list[0].reach = Reach::Offline;
-    f.l.go(Screen::Game {
-        host: host_id,
-        app: app_id,
-    });
-    let cmds = f.frame(Vec::new());
-    assert!(
-        !cmds.iter().any(|c| matches!(c, Command::RequestHeroArt { host, app, .. } if *host == host_id && *app == app_id as i32)),
-        "offline host must not request unused hero art (got {} commands)",
-        cmds.len()
-    );
+    let app = 1000u32;
+    let page = || {
+        let mut f = home_with_games(1);
+        let host = f.hosts.list[0].id;
+        f.l.go(Screen::Game { host, app });
+        (f, host)
+    };
+    let asked = |f: &mut Frames, pc: u64| {
+        f.frame(Vec::new())
+            .iter()
+            .filter(|c| matches!(c, Command::RequestHeroArt { host, app: of, .. } if *host == pc && *of == app as i32))
+            .count()
+    };
 
-    let mut f2 = home_with_games(1);
-    let host_id2 = f2.hosts.list[0].id;
-    f2.hosts.set_facts_source(Some(Arc::new(OfferedArt)));
-    f2.l.go(Screen::Game {
-        host: host_id2,
-        app: app_id,
-    });
-    let cmds2 = f2.frame(Vec::new());
-    assert!(
-        !cmds2.iter().any(|c| matches!(c, Command::RequestHeroArt { host, app, .. } if *host == host_id2 && *app == app_id as i32)),
-        "SteamGridDB art source must not trigger an unused hero art lookup (got {} commands)",
-        cmds2.len()
-    );
+    let (mut f, pc) = page();
+    assert_eq!(asked(&mut f, pc), 0, "nobody has any");
+
+    // Away: one look at what this device kept.
+    let library = Arc::make_mut(f.hosts.list[0].native.library.as_mut().unwrap());
+    library.games[0].artwork.hero = Some("/hero/0".into());
+    let version = library.games[0].artwork.version.clone();
+    f.hosts.list[0].reach = Reach::Offline;
+    assert_eq!(asked(&mut f, pc), 1, "one look at the disk");
+    f.hosts.list[0].begin_hero_art(app as i32, &version);
+    Arc::make_mut(&mut f.hosts.list[0].hero_art).insert(app as i32, Art::Missing);
+    assert_eq!(asked(&mut f, pc), 0, "and no more while the PC is away");
+
+    let (mut f, pc) = page();
+    f.hosts.set_facts_source(Some(Arc::new(OfferedArt)));
+    assert_eq!(asked(&mut f, pc), 1, "the art service has some");
 }
 
 /// The pages that show SteamGridDB's and IGDB's part: All games with the Genre and Length chips,
@@ -499,18 +490,33 @@ fn a_kept_shortcut_gives_the_focus_back_and_a_deleted_one_passes_it_on() {
     f.l.go(Screen::Shortcuts);
     f.settle();
     let new = f.ctx.memory(|m| m.focused()).expect("New shortcut");
-    let key = format!("shortcut-delete:{id}");
+    let key = format!("shortcut-more:{id}");
     f.l.restore_key = Some(key.clone());
     f.settle();
-    let delete = f.ctx.memory(|m| m.focused()).expect("Delete");
+    let more = f.ctx.memory(|m| m.focused()).expect("the \"…\" button");
     assert_eq!(f.l.focused_key.as_deref(), Some(key.as_str()));
+    // Escape closes the menu alone.
     f.press(Key::Enter);
+    assert!(
+        shows(&f, "Move up") && !shows(&f, "Move down"),
+        "{:?}",
+        f.drawn
+    );
+    f.press(Key::Escape);
+    assert!(f.l.screen == Screen::Shortcuts && !shows(&f, "Move up"));
+    assert_eq!(f.ctx.memory(|m| m.focused()), Some(more));
+    let choose_delete = |f: &mut Frames| {
+        f.press(Key::Enter);
+        f.press(Key::ArrowDown);
+        f.press(Key::Enter);
+    };
+    choose_delete(&mut f);
     assert!(matches!(f.l.dialog, Dialog::DeleteShortcut { .. }));
     // Cancel has the focus.
     f.press(Key::Enter);
     assert!(f.no_dialog() && f.l.shortcuts.data.len() == 2);
-    assert_eq!(f.ctx.memory(|m| m.focused()), Some(delete));
-    f.press(Key::Enter);
+    assert_eq!(f.ctx.memory(|m| m.focused()), Some(more));
+    choose_delete(&mut f);
     click_in_dialog(&mut f, "Delete");
     f.settle();
     assert!(f.no_dialog() && f.l.shortcuts.data.len() == 1);
@@ -534,15 +540,18 @@ fn a_screen_reader_hears_which_shortcut_and_hotkey_a_button_is_for() {
     };
     f.l.go(Screen::Shortcuts);
     f.settle();
-    for button in ["Move up", "Move down", "Edit", "Delete"] {
+    for button in ["Edit", "More"] {
         assert!(said(&f, button, "Task manager"), "{button}");
     }
+    // Its keys as caps, and to a screen reader with the row.
+    assert!(shows(&f, "Ctrl") && shows(&f, "A"), "{:?}", f.drawn);
+    assert!(said(&f, "Edit", "Task manager, Ctrl+A"));
     f.l.go(Screen::StreamHotkeys);
     f.settle();
     let row = tr(crate::shortcuts::Action::from_hotkey("overlay")
         .expect("a hotkey")
         .label());
-    for button in ["Change", "Off", "Reset"] {
+    for button in ["Change", "More"] {
         assert!(said(&f, button, row), "{button}");
     }
 }
