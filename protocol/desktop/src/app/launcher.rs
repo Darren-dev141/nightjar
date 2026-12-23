@@ -56,7 +56,9 @@ impl App {
     /// A retry must keep the original PC, app and resume intent, even if discovery has
     /// changed the current selection. The PC may have disappeared while connecting.
     fn attempt_failed(&mut self, connecting: &Connecting, body: String) {
-        self.split_launch_failed();
+        if self.split_launch_failed() {
+            return;
+        }
         let plan = connecting.plan();
         let kind = LaunchKind::of_plan(plan.joined, plan.small_stream_input_only, plan.mic_only);
         // An automatic reconnect doesn't join, so the PC says that no game of this device runs. The

@@ -1208,7 +1208,7 @@ impl App {
     /// lost Windows or Linux render device.
     pub(crate) fn start_or_defer_reconnect(
         &mut self,
-        mut plan: LaunchPlan,
+        plan: LaunchPlan,
         teardown: stream::Teardown,
         renderer_lost: bool,
     ) {
@@ -1220,6 +1220,10 @@ impl App {
         }
         #[cfg(not(any(windows, target_os = "linux")))]
         let _ = renderer_lost;
+        let mut plan = match self.split_waits_to_reconnect(plan) {
+            Ok(plan) => plan,
+            Err(()) => return self.push_teardown(teardown),
+        };
         self.refresh_plan(&mut plan);
         let mut stopping = self.take_stopping();
         stopping.push(teardown);

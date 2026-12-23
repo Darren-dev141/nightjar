@@ -510,7 +510,9 @@ impl App {
         mode: Option<(u32, u32, u32, u32)>,
         body: String,
     ) {
-        self.split_launch_failed();
+        if self.split_launch_failed() {
+            return;
+        }
         self.show_failure(launch, name, mode, body, ui::Failure::Start);
     }
 

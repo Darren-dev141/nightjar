@@ -106,6 +106,23 @@ pub fn view_rect(rect: nightjar_policy::split_screen::Rect) -> SDL_FRect {
     }
 }
 
+/// A side's settings for the whole screen, once the other side is gone.
+pub fn whole_screen(settings: &mut config::Settings, width: u32, height: u32, kbps: u32) {
+    settings.width = width;
+    settings.height = height;
+    settings.native_scale = 100;
+    settings.bitrate_kbps = kbps;
+}
+
+/// The window mode for two sides that share the window: Fullscreen would take the display to the
+/// mode nearest one side's half.
+pub fn shared_window_mode(mode: config::WindowMode) -> config::WindowMode {
+    match mode {
+        config::WindowMode::Fullscreen => config::WindowMode::Borderless,
+        mode => mode,
+    }
+}
+
 impl Streaming {
     /// Split screen on display planes (KMS): this side presents in its half (`layout`, `side`)
     /// and its planes may take the other side's pictures too; None for a side that does not
@@ -304,6 +321,54 @@ impl Streaming {
         self.needs_redraw = true;
         other.needs_redraw = true;
         true
+    }
+
+    /// Split screen takes this side's input for the selector or a question, or its keyboard for the
+    /// other side's Control Center: nothing stays pressed on its PC, whose releases it would not
+    /// hear of. `pads`: the controllers too.
+    pub fn split_let_go(&mut self, pads: Option<&mut Gamepads>) {
+        match pads {
+            Some(pads) => {
+                self.raise_all_keys_with_pad_mask(pads.active_mask());
+                self.session.input(|q| pads.release(q));
+            }
+            None => self.raise_all_keys(),
+        }
+    }
+
+    /// The window's focus, for the side that does not present, as the window's own events tell
+    /// the one that does: its sound follows it, and its controllers let go without it.
+    pub fn split_follow_focus(&mut self, focused: bool, pads: &mut Gamepads) {
+        if std::mem::replace(&mut self.focused, focused) == focused {
+            return;
+        }
+        self.audio_follows_focus(focused);
+        if !focused {
+            self.controllers_lost(pads);
+        }
+    }
+
+    /// The other side's stream ended on the window both share, and this one plays on beside its
+    /// reconnect: what a stream's end lets go of ([`Streaming::finish`]) is still this stream's.
+    /// `captured`: the keyboard and mouse were in this side's game.
+    pub fn keep_window(&mut self, window: *mut SDL_Window, captured: bool) {
+        crate::sdl::alt_f4_to_host(true);
+        crate::sdl::keep_screen_awake(true);
+        // The end took an HDR stream's metadata off the window: this one's goes out again.
+        #[cfg(target_os = "linux")]
+        {
+            self.swapchain_hdr_metadata = None;
+        }
+        if captured {
+            // SAFETY: a live window.
+            let focused = unsafe { SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0 };
+            if focused {
+                self.set_capture(window, true);
+            } else {
+                self.capture_on_focus();
+            }
+        }
+        self.needs_redraw = true;
     }
 
     /// The half this stream draws in, if it shares the window.
@@ -513,6 +578,7 @@ impl Streaming {
     /// bitrate, with every other setting as it streamed.
     pub fn take_split_size(&mut self, width: u32, height: u32, kbps: u32) {
         for settings in [&mut self.plan.settings, &mut self.settings] {
+            settings.window_mode = shared_window_mode(settings.window_mode);
             settings.width = width;
             settings.height = height;
             settings.native_scale = 100;
@@ -526,10 +592,7 @@ impl Streaming {
     /// (`split_screen::survivor`), with every other setting as it streamed.
     pub fn take_whole_screen(&mut self, width: u32, height: u32, kbps: u32) {
         for settings in [&mut self.plan.settings, &mut self.settings] {
-            settings.width = width;
-            settings.height = height;
-            settings.native_scale = 100;
-            settings.bitrate_kbps = kbps;
+            whole_screen(settings, width, height, kbps);
         }
         self.plan.resume_bitrate_kbps = None;
         self.set_split_view(None);
@@ -540,6 +603,32 @@ impl Streaming {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn neither_side_takes_the_display_to_a_mode_for_half_a_screen() {
+        use config::WindowMode as M;
+        assert_eq!(shared_window_mode(M::Fullscreen), M::Borderless);
+        for kept in [M::Borderless, M::Windowed, M::Space] {
+            assert_eq!(shared_window_mode(kept), kept);
+        }
+    }
+
+    #[test]
+    fn the_side_left_gets_the_whole_screen_and_keeps_the_rest() {
+        let half = config::Settings {
+            width: 958,
+            height: 1080,
+            native_scale: 50,
+            bitrate_kbps: 10_000,
+            fps: 90,
+            ..Default::default()
+        };
+        let mut whole = half.clone();
+        whole_screen(&mut whole, 1920, 1080, 20_000);
+        assert_eq!((whole.width, whole.height), (1920, 1080));
+        assert_eq!((whole.native_scale, whole.bitrate_kbps), (100, 20_000));
+        assert_eq!(whole.fps, half.fps);
+    }
 
     #[test]
     fn a_stream_alone_fits_the_whole_window() {

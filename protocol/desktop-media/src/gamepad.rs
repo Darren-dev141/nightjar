@@ -125,6 +125,9 @@ pub struct Gamepads {
     /// When `true` (`settings.controllers == false`), SC26 HID is never opened so Lizard Mode
     /// stays untouched.
     sc26_disabled: bool,
+    /// Split screen's other side reads the Steam Controllers (2026): every set of controllers
+    /// opens all of them, and two would play them on both PCs.
+    sc26_elsewhere: bool,
     /// Synthetic SDL gamepad events emitted from physical SC26 button/stick/trigger transitions
     /// (and unplugs) for Launcher, Control Center, and Launch Curtain routing.
     sc26_events: Vec<SDL_Event>,
@@ -375,6 +378,12 @@ impl Gamepads {
         }
     }
 
+    /// Leaves the Steam Controllers (2026) to split screen's other side, or takes them back, from
+    /// the next [`Self::configure`] on.
+    pub fn leave_sc26(&mut self, elsewhere: bool) {
+        self.sc26_elsewhere = elsewhere;
+    }
+
     pub fn configure(&mut self, settings: &crate::config::Settings) {
         let direct_allowed = sc26_direct_hid_allowed();
         if !direct_allowed && settings.controllers {
@@ -385,7 +394,7 @@ impl Gamepads {
                 );
             });
         }
-        self.sc26_disabled = !settings.controllers || !direct_allowed;
+        self.sc26_disabled = !settings.controllers || !direct_allowed || self.sc26_elsewhere;
         if self.sc26_disabled {
             self.sc26.close_all();
             self.sc26_events.clear();

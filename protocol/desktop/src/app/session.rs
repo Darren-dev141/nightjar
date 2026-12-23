@@ -89,7 +89,6 @@ impl App {
         drop(self.session_lock.take());
         self.session_lock = Some(stream::session_lock::SessionLock::start());
         self.session_locked = false;
-        self.lock_mic_was_muted = false;
         self.ui_feedback.suspend_for_stream();
         self.work.set_stream_audio_suppressed(true);
         ui::feedback_hook::set_stream_active(&self.gui.ctx, true);
@@ -1087,16 +1086,12 @@ impl App {
         let locked_now = stream::session_lock::is_locked();
         if locked_now != self.session_locked {
             self.session_locked = locked_now;
-            if locked_now {
-                self.lock_mic_was_muted = streaming.microphone_muted;
-                streaming.mute_microphone(true, &mut self.pads);
-            } else {
-                let was_muted = self.lock_mic_was_muted;
-                streaming.mute_microphone(was_muted, &mut self.pads);
-            }
             // SAFETY: a live window.
             let focused = unsafe { SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0 };
-            streaming.set_session_locked(locked_now, focused);
+            streaming.follow_session_lock(locked_now, focused, &mut self.pads);
+            if let Some((other, pads)) = self.split.as_mut().and_then(|s| s.other_with_pads()) {
+                other.follow_session_lock(locked_now, focused, pads);
+            }
         }
         let sc26_events = self.pads.take_sc26_events();
         let sc26_pointer = self.pads.take_sc26_pointer_events();

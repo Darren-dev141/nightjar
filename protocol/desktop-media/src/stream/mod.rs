@@ -600,6 +600,8 @@ pub struct Streaming {
     controller_mouse_next_tick: Option<Instant>,
     /// True while the host OS session is locked: silences playback regardless of focus or settings.
     session_locked: bool,
+    /// Whether the microphone was muted already as the computer was locked, until it is unlocked.
+    muted_before_lock: Option<bool>,
     /// A Guide held for the setting's time asks for the stream menu; main opens it with the window.
     guide_menu: bool,
     /// A Guide press waits on the loop's tick, so the loop wakes often.

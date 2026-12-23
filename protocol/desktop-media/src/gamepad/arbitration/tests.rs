@@ -298,6 +298,23 @@ fn sc26_disabled_when_controllers_off_never_opens_hid_or_disables_lizard_mode() 
     assert_eq!(state.lock().unwrap().opens, 1);
     assert!(pads.has_sc26());
 
+    // Split screen's other side has them: closed, whatever this side's settings say, until this
+    // side takes them back.
+    let on = crate::config::Settings {
+        controllers: true,
+        ..Default::default()
+    };
+    pads.leave_sc26(true);
+    pads.configure(&on);
+    pads.prepare_sc26_announce();
+    assert_eq!(state.lock().unwrap().opens, 1);
+    assert!(!pads.has_sc26());
+    pads.leave_sc26(false);
+    pads.configure(&on);
+    pads.prepare_sc26_announce();
+    assert_eq!(state.lock().unwrap().opens, 2);
+    assert!(pads.has_sc26());
+
     pads.configure(&crate::config::Settings {
         controllers: false,
         ..Default::default()

@@ -321,9 +321,22 @@ impl Streaming {
         self.shared.background_muted.store(muted, Ordering::Relaxed);
     }
 
+    /// The computer was locked or unlocked: the microphone and the sound are muted meanwhile, and
+    /// then as they were before.
+    pub fn follow_session_lock(&mut self, locked: bool, focused: bool, pads: &mut Gamepads) {
+        if locked {
+            self.muted_before_lock.get_or_insert(self.microphone_muted);
+            self.mute_microphone(true, pads);
+        } else {
+            let muted = self.muted_before_lock.take().unwrap_or(false);
+            self.mute_microphone(muted, pads);
+        }
+        self.set_session_locked(locked, focused);
+    }
+
     /// Updates session-lock mute state independently of `mute_on_focus_loss`, and re-evaluates
     /// playback mute against the current window focus.
-    pub fn set_session_locked(&mut self, locked: bool, focused: bool) {
+    fn set_session_locked(&mut self, locked: bool, focused: bool) {
         self.session_locked = locked;
         self.audio_follows_focus(focused);
     }

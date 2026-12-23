@@ -1205,6 +1205,8 @@ impl Host<'_> {
                     nightjar_desktop_ui::stream_overlay_widgets::usb_show_refusal(ui, why);
                 }
             }
+            // Settings cannot open over split screen's other side, which plays on.
+            "controller_settings" if self.split_card.is_some() => {}
             // The controller editor is Settings' Controller section, which the launcher shows: the first choice
             // says that the stream ends and the game keeps running, the second leaves for it.
             "controller_settings" => {

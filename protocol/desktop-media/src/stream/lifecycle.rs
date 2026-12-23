@@ -482,6 +482,7 @@ impl Streaming {
             controller_mouse_active: false,
             controller_mouse_next_tick: None,
             session_locked: false,
+            muted_before_lock: None,
             guide_menu: false,
             guide_waiting: false,
             host_audio: Default::default(),

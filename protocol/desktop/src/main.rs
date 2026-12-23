@@ -124,8 +124,6 @@ struct App {
     session_lock: Option<stream::session_lock::SessionLock>,
     /// The locked state the pump last acted on, so lock handling is edge-triggered.
     session_locked: bool,
-    /// Whether the microphone was already muted when the current lock began.
-    lock_mic_was_muted: bool,
     overlay: StreamOverlay,
     pending_power_handed: std::collections::HashMap<u64, hosts::Handed>,
     /// The request that turns the PC's automatic bitrate off after the last stream, while it may
@@ -1351,7 +1349,6 @@ fn init_app_inner(
         loop_times: LoopTimes::default(),
         session_lock: None,
         session_locked: false,
-        lock_mic_was_muted: false,
         overlay: StreamOverlay::default(),
         pending_power_handed: std::collections::HashMap::new(),
         abr_stops: Vec::new(),
