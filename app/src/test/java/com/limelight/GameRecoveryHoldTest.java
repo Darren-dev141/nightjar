@@ -229,6 +229,31 @@ public class GameRecoveryHoldTest {
         }
     }
 
+    /** A PC that refuses the reconnect for good, as with somebody else signed in to Windows: its words, not the picture. */
+    @Test
+    @Config(shadows = RecoveryBridge.class, instrumentedPackages = "com.limelight.nvstream.jni")
+    public void aRefusalForGoodEndsThePictureAndCanBeRead() throws Exception {
+        String words = "Somebody else is signed in to Windows now.";
+        Game first = establishedGame();
+        showPicture(first, PixelCopy.SUCCESS);
+        Game second = establishedGame();
+        try {
+            nextScreen(second, dropped(first));
+            assertHolds("before the PC's answer", second);
+            second.displayMessage(words);
+            second.stageFailed("Game", 0, 503);
+            ShadowLooper.idleMainLooper();
+            assertFalse(second.streamView.holdsPicture());
+            assertEquals(View.GONE, second.notificationOverlayView.getVisibility());
+            assertNull("no further try", second.pendingRecovery);
+            assertTrue(second.streamMenu.<android.widget.TextView>findViewById(R.id.conn_error_message).getText()
+                    .toString().contains(words));
+        } finally {
+            cleanupRecovery(second);
+            cleanupRecovery(first);
+        }
+    }
+
     /** The held picture stands where the connecting screen would, so whatever puts that away ends it too. */
     @Test public void aQuestionOrAPromptOverThePictureEndsIt() throws Exception {
         LaunchConfirmation confirmation = new LaunchConfirmation(false, LaunchConfirmation.nowMs());
