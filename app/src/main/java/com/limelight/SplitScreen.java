@@ -46,6 +46,14 @@ final class SplitScreen {
     /** A plain stream that opens split screen's setup once it plays. */
     static final String EXTRA_OPEN_SETUP = "nightjar.openSplitSetup";
 
+    /** Whether {@code key} belongs to the side's split screen or its reconnects: a stream of its own begins without it. */
+    private static boolean ofTheStartBefore(String key) {
+        return key.startsWith("nightjar.split.") || key.startsWith("Recovery") || key.startsWith("rubylight.recovery")
+                // A trip away ages: a minute later the new stream would give up without ever connecting.
+                || key.startsWith("rubylight.trip") || key.equals("rubylight.outputResumeOnly") || key.equals("Reconnect")
+                || key.equals(Game.EXTRA_REPLACED_APP_NAME) || key.equals(Game.EXTRA_STREAM_NETWORK);
+    }
+
     /**
      * {@code side}'s start without what split screen gave it: a stream of its own, which joins the game where it runs and
      * then opens the setup. {@code ServerHelper} starts it.
@@ -54,7 +62,7 @@ final class SplitScreen {
         android.content.Intent own = new android.content.Intent(side)
                 .setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
         for (String key : side.getExtras().keySet()) {
-            if (key.startsWith("nightjar.split.") || key.startsWith("Recovery") || key.startsWith("rubylight.recovery")) own.removeExtra(key);
+            if (ofTheStartBefore(key)) own.removeExtra(key);
         }
         return own.putExtra(Game.EXTRA_JOIN_RUNNING, true).putExtra(EXTRA_OPEN_SETUP, true);
     }

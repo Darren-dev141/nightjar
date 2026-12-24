@@ -192,6 +192,8 @@ public class SplitSideStateTest {
         side.split = new SplitSide(side);
         // Left from a reconnect of the side: a stream of its own begins without it.
         side.getIntent().putExtra(GameRecovery.EXTRA_RECOVERY_QUALITY_STEP, new int[] {640, 720, 60});
+        // The side came back from a trip to Home long ago: its minute to reconnect is over.
+        side.getIntent().putExtra(Game.EXTRA_TRIP_RESUME_STARTED, 1L).putExtra("RecoveryAttempts", 1);
         com.limelight.computers.ComputerDatabaseManager database =
                 new com.limelight.computers.ComputerDatabaseManager(RuntimeEnvironment.getApplication());
         com.limelight.nvstream.http.ComputerDetails pc = new com.limelight.nvstream.http.ComputerDetails();
@@ -219,8 +221,46 @@ public class SplitSideStateTest {
         assertFalse(own.hasExtra(SplitScreen.EXTRA_ALONE));
         assertFalse(own.hasExtra(SplitScreen.EXTRA_BITRATE));
         assertFalse(own.hasExtra(GameRecovery.EXTRA_RECOVERY_QUALITY_STEP));
+        assertFalse("no trip resume", own.hasExtra(Game.EXTRA_TRIP_RESUME_STARTED));
+        assertFalse(own.hasExtra("RecoveryAttempts"));
         assertTrue("muted stays muted", own.getBooleanExtra(Game.EXTRA_MICROPHONE_MUTED, false));
         assertTrue(side.isFinishing());
+    }
+
+    /**
+     * Every extra the stream screen and its recovery put on a start is one that a stream of its own keeps, or one that
+     * belongs to the start before. A new one fails here until it is named in one of the two.
+     */
+    @Test public void everyExtraOfAStartIsKeptOrLeftBehind() throws Exception {
+        List<String> kept = Arrays.asList(Game.EXTRA_HOST, Game.EXTRA_PORT, Game.EXTRA_HTTPS_PORT, Game.EXTRA_APP_NAME,
+                Game.EXTRA_APP_ID, Game.EXTRA_APP_UUID, Game.EXTRA_APP_STABLE_ID, Game.EXTRA_APP_ART_KEY, Game.EXTRA_APP_HDR,
+                Game.EXTRA_MONITOR_RESUME, Game.EXTRA_SMALL_STREAM_INPUT_ONLY, Game.EXTRA_UNIQUEID, Game.EXTRA_PC_UUID,
+                Game.EXTRA_PC_NAME, Game.EXTRA_SERVER_ID, Game.EXTRA_SERVER_CERT, Game.EXTRA_JOIN_RUNNING,
+                // What the player set, and what this device was found unable to do.
+                Game.EXTRA_MICROPHONE_MUTED, Game.EXTRA_MOUSE_MODE_LOCK, Game.EXTRA_MAGNIFIER_OPEN, Game.EXTRA_PACKED_OFF,
+                "rubylight.passthroughNotice");
+        List<String> left = Arrays.asList(Game.EXTRA_REPLACED_APP_NAME, Game.EXTRA_STREAM_NETWORK,
+                Game.EXTRA_RECOVERY_MEDIA_FAILURE, Game.EXTRA_TRIP_RESUME_STARTED, "rubylight.tripBudget",
+                "rubylight.outputResumeOnly", "RecoveryAttempts", "RecoveryStarted", "RecoveryVideoShown", "Reconnect",
+                GameRecovery.EXTRA_RECOVERY_RELAUNCH, GameRecovery.EXTRA_RECOVERY_MANUAL_BITRATE,
+                GameRecovery.EXTRA_RECOVERY_AUTO_BITRATE, GameRecovery.EXTRA_RECOVERY_QUALITY_STEP,
+                GameRecovery.EXTRA_RECOVERY_PACKET_SIZE, GameRecovery.EXTRA_RECOVERY_PACKET_NETWORK);
+        java.util.Map<String, String> extras = new java.util.TreeMap<>();
+        for (Class<?> owner : new Class<?>[] {Game.class, GameRecovery.class}) {
+            for (java.lang.reflect.Field field : owner.getDeclaredFields()) {
+                if (!field.getName().startsWith("EXTRA_") || field.getType() != String.class) continue;
+                field.setAccessible(true);
+                extras.put((String) field.get(null), field.getName());
+            }
+        }
+        Intent before = new Intent();
+        for (String key : extras.keySet()) before.putExtra(key, "of the start before");
+        Intent own = SplitScreen.ownStream(before);
+        for (java.util.Map.Entry<String, String> extra : extras.entrySet()) {
+            assertTrue(extra.getValue() + ": name it as kept or as left behind",
+                    kept.contains(extra.getKey()) != left.contains(extra.getKey()));
+            assertEquals(extra.getValue(), kept.contains(extra.getKey()), own.hasExtra(extra.getKey()));
+        }
     }
 
     /** The side's own stream is the same stream coming back: it asks for no PIN, as a reconnect by itself does not. */
