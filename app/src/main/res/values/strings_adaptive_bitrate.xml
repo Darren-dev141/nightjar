@@ -11,5 +11,5 @@
     <string name="title_thermal_protection">Thermal protection</string>
     <string name="dialog_thermal_protection">Reduces bitrate and resolution when this device gets hot (requires Aggressive adaptive bitrate or Adaptive quality). Enable if your device overheats.</string>
     <string name="title_automatic_bitrate">Automatic bitrate</string>
-    <string name="dialog_automatic_bitrate">Automatically picks a bitrate matching your resolution, frame rate, and codec. Turn off to set a custom bitrate.</string>
+    <string name="dialog_automatic_bitrate">Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or a metered hotspot it uses about a quarter of that. Turn off to set a custom bitrate.</string>
 </resources>

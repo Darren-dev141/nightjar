@@ -65,7 +65,7 @@
 
     <!-- Bitrate on mobile data (Settings → Video) -->
     <string name="title_mobile_bitrate">移动数据码率上限</string>
-    <string name="summary_mobile_bitrate">在移动数据或按流量计费的热点上限制最高码率以节省流量。关闭则在所有网络下使用常规码率。</string>
+    <string name="summary_mobile_bitrate">在移动数据或按流量计费的热点上限制最高码率以节省流量。关闭则不设上限。</string>
     <string name="mobile_bitrate_off">关闭</string>
 
     <!-- Stream values of a profile or a game (the PC settings screen in another mode) -->

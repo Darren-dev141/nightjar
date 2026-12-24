@@ -71,6 +71,8 @@ public final class StreamLayers {
         /** The name of a profile that was picked but can't be read. */
         public String invalidProfileName;
         public boolean pcApplied, gameApplied, bitrateLimited;
+        /** Nobody chose a bitrate, and the network is metered: the stream starts below its default. */
+        public boolean bitrateLowered;
         /** A profile, this PC or this game set the bitrate (the mobile data limit does not count). */
         public boolean bitrateLayered;
         /** Where a bitrate the player keeps goes ({@link StreamLayers#bitrateLayer}). */
@@ -263,6 +265,7 @@ public final class StreamLayers {
         if (result.pcApplied) out.append(", PC values");
         if (result.gameApplied) out.append(", game values");
         if (result.bitrateLimited) out.append(", mobile data bitrate limit");
+        if (result.bitrateLowered) out.append(", lower automatic bitrate for a metered network");
         for (Problem problem : result.problems) out.append(", ").append(problem.name());
         return out.toString();
     }

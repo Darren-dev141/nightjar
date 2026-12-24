@@ -11,5 +11,5 @@
     <string name="title_thermal_protection">Proteção térmica</string>
     <string name="dialog_thermal_protection">Reduz a taxa de bits e a resolução quando este dispositivo esquenta (requer a Taxa de bits adaptativa em Agressivo ou a Qualidade adaptativa). Ative se o dispositivo superaquecer.</string>
     <string name="title_automatic_bitrate">Taxa de bits automática</string>
-    <string name="dialog_automatic_bitrate">Escolhe automaticamente uma taxa de bits ideal para sua resolução, taxa de quadros e codec. Desative para definir uma taxa de bits personalizada.</string>
+    <string name="dialog_automatic_bitrate">Escolhe automaticamente uma taxa de bits ideal para sua resolução, taxa de quadros e codec. Em dados móveis ou pontos de acesso limitados, usa cerca de um quarto disso. Desative para definir uma taxa de bits personalizada.</string>
 </resources>

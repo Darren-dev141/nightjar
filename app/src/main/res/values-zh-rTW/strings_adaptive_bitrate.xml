@@ -11,5 +11,5 @@
     <string name="title_thermal_protection">過熱保護</string>
     <string name="dialog_thermal_protection">裝置發熱時降低位元速率與解析度（需要將自適應位元速率設為「積極」，或開啟自適應畫質）。裝置容易過熱時請啟用。</string>
     <string name="title_automatic_bitrate">自動位元速率</string>
-    <string name="dialog_automatic_bitrate">依據解析度、影格率與編解碼器自動挑選合適的位元速率。關閉後可自行設定。</string>
+    <string name="dialog_automatic_bitrate">依據解析度、影格率與編解碼器自動挑選合適的位元速率。使用行動數據或計量付費熱點時，約為其四分之一。關閉後可自行設定。</string>
 </resources>

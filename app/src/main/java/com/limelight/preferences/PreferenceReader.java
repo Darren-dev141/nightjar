@@ -113,13 +113,6 @@ final class PreferenceReader {
                     config.height = PreferenceResolution.getHeightFromResolutionString(nativeResolution);
                 }
             }
-            if (config.automaticBitrate) {
-                int automatic = config.automaticBitrateKbps();
-                boolean limited = input.network == StreamLayers.Network.MOBILE && input.mobileLimitKbps > 0 &&
-                        automatic > input.mobileLimitKbps;
-                config.bitrate = limited ? input.mobileLimitKbps : automatic;
-                layers.bitrateLimited = limited;
-            }
             config.pcSettings = layers.pcApplied ? input.pcValues : null;
             SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
             config.baseFramePacing = profile.pacing != null
@@ -135,20 +128,35 @@ final class PreferenceReader {
                 && !caps.mayHave(HostCapabilities.Feature.PYROWAVE)) {
             config.pyroWaveUnavailable = true;
             config.videoFormat = PreferenceConfiguration.codecWithoutPyroWave(allPcsFormat);
-            if (config.automaticBitrate) {
-                int automatic = config.automaticBitrateKbps();
-                boolean limited = input.network == StreamLayers.Network.MOBILE && input.mobileLimitKbps > 0 &&
-                        automatic > input.mobileLimitKbps;
-                config.bitrate = limited ? input.mobileLimitKbps : automatic;
-                layers.bitrateLimited = limited;
-            }
         }
+        if (config.automaticBitrate) applyAutomaticBitrate(config, input);
         config.limitBitrateToCodec();
         config.contentRateFrameRate = com.limelight.binding.video.DisplayFrameRatePolicy.tracksContentRate(
                 PreferenceManager.getDefaultSharedPreferences(context)
                         .getBoolean(CONTENT_RATE_FRAME_RATE_PREF_STRING, false), config.reduceRefreshRate,
                 config.vrr, false);
         return config;
+    }
+
+    /**
+     * The bitrate nobody chose, for the size, frame rate and codec the layers ended at: lower on a metered network
+     * ({@code nightjar_policy::metered}), and never above the mobile data limit.
+     */
+    private static void applyAutomaticBitrate(PreferenceConfiguration config, StreamLayers.Input input) {
+        StreamLayers.Result layers = config.layers;
+        int usual = config.automaticBitrateKbps();
+        boolean metered = input.network == StreamLayers.Network.MOBILE;
+        int kbps = metered ? com.limelight.nvstream.jni.NightjarPolicyJni.meteredAutomaticKbps(usual,
+                config.videoFormat == PreferenceConfiguration.FormatOption.FORCE_PYROWAVE) : usual;
+        layers.bitrateLimited = metered && input.mobileLimitKbps > 0 && kbps > input.mobileLimitKbps;
+        layers.bitrateLowered = !layers.bitrateLimited && kbps < usual;
+        config.bitrate = layers.bitrateLimited ? input.mobileLimitKbps : kbps;
+        // The layers compared the limit with the main settings' bitrate.
+        if (layers.bitrateLimited) {
+            layers.sources.put(HostStreamProfile.Field.BITRATE, StreamLayers.Source.MOBILE_LIMIT);
+        } else {
+            layers.sources.remove(HostStreamProfile.Field.BITRATE);
+        }
     }
 
     static PreferenceConfiguration readGlobal(Context context) {

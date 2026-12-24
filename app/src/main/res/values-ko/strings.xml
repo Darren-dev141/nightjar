@@ -1154,4 +1154,5 @@
     <string name="summary_controller_shortcuts_help">기본값: Start+Select+LB+RB를 함께 눌렀다 떼거나 Guide(Home/PS)를 1초 동안 누르세요. 아래 항목에서 바꿀 수 있습니다. PlayStation 컨트롤러에서는 Start가 Options, Select가 Create(PS4에서는 Share)입니다.</string>
     <string name="title_controller_shortcut_combos">컨트롤러 조합에 키보드 단축키</string>
     <string name="summary_controller_shortcut_combos">저장한 키보드 단축키를 열고 컨트롤러 조합을 설정하세요. 그러면 Select와 X, B, A 또는 방향 패드 방향을 눌러 제어 센터를 열지 않고 PC로 보낼 수 있습니다.</string>
+    <string name="conn_metered_bitrate">그래서 여기서는 비트레이트가 더 낮습니다. 설정의 “%1$s”에서 바꿀 수 있습니다.</string>
 </resources>

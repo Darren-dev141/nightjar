@@ -1156,4 +1156,5 @@
     <string name="summary_controller_shortcuts_help">Per impostazione predefinita: premi e rilascia insieme Start+Select+LB+RB, oppure tieni premuto Guide (Home/PS) per un secondo. Le righe qui sotto lo cambiano. Su un controller PlayStation, Start è Options e Select è Create (Share su PS4).</string>
     <string name="title_controller_shortcut_combos">Scorciatoie da tastiera su combinazioni del controller</string>
     <string name="summary_controller_shortcut_combos">Apri una scorciatoia da tastiera salvata e imposta la sua combinazione del controller: Select con X, B, A o una direzione della croce direzionale la invia così al PC, senza aprire il Centro di controllo.</string>
+    <string name="conn_metered_bitrate">Per questo il bitrate qui è più basso. «%1$s» nelle impostazioni lo cambia.</string>
 </resources>

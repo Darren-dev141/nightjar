@@ -66,7 +66,7 @@
 
     <!-- Bitrate on mobile data (Settings → Video) -->
     <string name="title_mobile_bitrate">Mobile data bitrate cap</string>
-    <string name="summary_mobile_bitrate">Maximum bitrate used on mobile data or metered hotspots to save data. Off uses your normal bitrate on all networks.</string>
+    <string name="summary_mobile_bitrate">Maximum bitrate used on mobile data or metered hotspots to save data. Off sets no limit.</string>
     <string name="mobile_bitrate_off">Off</string>
 
     <!-- Stream values of a profile or a game (the PC settings screen in another mode) -->

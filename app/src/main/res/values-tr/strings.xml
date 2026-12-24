@@ -1156,4 +1156,5 @@
     <string name="summary_controller_shortcuts_help">Varsayılan olarak: Start+Select+LB+RB düğmelerine birlikte basıp bırakın veya Guide (Home/PS) düğmesini bir saniye basılı tutun. Aşağıdaki satırlar bunu değiştirir. PlayStation kumandasında Start, Options; Select ise Create’tir (PS4’te Share).</string>
     <string name="title_controller_shortcut_combos">Kumanda kombinasyonlarında klavye kısayolları</string>
     <string name="summary_controller_shortcut_combos">Kayıtlı bir klavye kısayolunu açıp kumanda kombinasyonunu ayarlayın: Select ile X, B, A veya yön tuşu onu Kontrol Merkezini açmadan bilgisayara gönderir.</string>
+    <string name="conn_metered_bitrate">Bu yüzden bit hızı burada daha düşük. Ayarlar’daki “%1$s” bunu değiştirir.</string>
 </resources>

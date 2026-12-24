@@ -140,6 +140,31 @@ pub(super) fn capped_bitrate(bitrate: u32, limit: u32) -> u32 {
     }
 }
 
+/// The bitrate a launch asks for: [`start_bitrate`], less on a metered network while nobody chose
+/// one (`nightjar_policy::metered`), within the PC's own limit and the one for mobile data. And
+/// whether that network, not a limit, set it.
+pub(super) fn launch_bitrate(
+    settings: &Settings,
+    (w, h, fps): (u32, u32, u32),
+    pyrowave: bool,
+    link_mbps: u32,
+    limit_kbps: u32,
+    metered: bool,
+) -> (u32, bool) {
+    let usual = start_bitrate(settings, w, h, fps, pyrowave, link_mbps);
+    let start = if settings.bitrate_kbps == 0 {
+        nightjar_policy::metered::automatic_kbps(usual, metered, pyrowave)
+    } else {
+        usual
+    };
+    let bitrate = super::mobile_runtime::cap_mobile_bitrate(
+        capped_bitrate(start, limit_kbps),
+        settings.mobile_bitrate_kbps,
+        metered,
+    );
+    (bitrate, start < usual && bitrate == start)
+}
+
 /// The formats offered for a codec preference, limited to what the host encodes.
 pub fn video_formats(preference: CodecPreference, hdr: bool, host_scm: u32) -> u32 {
     let mut formats = match preference {

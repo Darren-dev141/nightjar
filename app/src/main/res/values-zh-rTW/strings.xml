@@ -1154,4 +1154,5 @@
     <string name="summary_controller_shortcuts_help">預設方式：同時按下並放開 Start+Select+LB+RB，或按住 Guide（Home/PS）一秒。可用下方項目變更。在 PlayStation 控制器上，Start 是 Options，Select 是 Create（PS4 上為 Share）。</string>
     <string name="title_controller_shortcut_combos">用控制器組合鍵觸發鍵盤快速鍵</string>
     <string name="summary_controller_shortcut_combos">開啟已儲存的鍵盤快速鍵並設定它的控制器組合鍵：之後按 Select 加 X、B、A 或方向鍵即可傳送到電腦，不必開啟控制中心。</string>
+    <string name="conn_metered_bitrate">因此這裡的位元速率較低。可在設定的「%1$s」中變更。</string>
 </resources>

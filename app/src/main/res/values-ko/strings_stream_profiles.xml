@@ -65,7 +65,7 @@
 
     <!-- Bitrate on mobile data (Settings → Video) -->
     <string name="title_mobile_bitrate">모바일 데이터 비트레이트 상한</string>
-    <string name="summary_mobile_bitrate">모바일 데이터나 종량제 핫스팟에서 데이터를 절약하기 위한 최대 비트레이트입니다. ‘사용 안함’이면 모든 네트워크에서 평소 비트레이트를 사용합니다.</string>
+    <string name="summary_mobile_bitrate">모바일 데이터나 종량제 핫스팟에서 데이터를 절약하기 위한 최대 비트레이트입니다. ‘사용 안함’이면 제한하지 않습니다.</string>
     <string name="mobile_bitrate_off">사용 안함</string>
 
     <!-- Stream values of a profile or a game (the PC settings screen in another mode) -->

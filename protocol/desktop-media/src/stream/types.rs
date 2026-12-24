@@ -197,6 +197,8 @@ pub struct Facts {
     pub height: i32,
     pub fps: i32,
     pub bitrate_kbps: i32,
+    /// Nobody chose a bitrate, and the network is metered: the stream started below its default.
+    pub bitrate_lowered: bool,
     /// The whole video packet size this launch asked the PC for, encryption header included: what
     /// an automatic reconnect carries. Not the ANNOUNCE's size, which has the 32-byte header taken
     /// off already and would lose another 32 on every reconnect.

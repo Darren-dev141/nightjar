@@ -1156,4 +1156,5 @@
     <string name="summary_controller_shortcuts_help">Standardmäßig: Start+Select+LB+RB gleichzeitig drücken und loslassen, oder Guide (Home/PS) eine Sekunde halten. Die Zeilen darunter ändern das. Auf einem PlayStation-Controller heißt Start Options und Select Create (Share bei PS4).</string>
     <string name="title_controller_shortcut_combos">Tastenkürzel auf Controller-Kombinationen</string>
     <string name="summary_controller_shortcut_combos">Öffne ein gespeichertes Tastenkürzel und lege seine Controller-Kombination fest: Select mit X, B, A oder einer Steuerkreuzrichtung sendet es dann an den PC, ohne das Kontrollzentrum zu öffnen.</string>
+    <string name="conn_metered_bitrate">Deshalb ist die Bitrate hier niedriger. „%1$s“ in den Einstellungen ändert das.</string>
 </resources>

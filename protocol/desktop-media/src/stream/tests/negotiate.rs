@@ -1450,3 +1450,31 @@ fn the_pyrowave_fallback_is_told_once_per_pc_until_pyrowave_streams_again() {
     let old: HostRecord = serde_json::from_str(r#"{"name":"PC","address":"192.0.2.1"}"#).unwrap();
     assert!(old.notices.is_empty());
 }
+
+// A phone's hotspot seldom carries the default bitrate; what somebody chose is theirs.
+#[test]
+fn only_an_automatic_bitrate_is_lower_on_a_metered_network() {
+    let launch = |settings: &Settings, limit, metered| {
+        launch_bitrate(settings, (3840, 2160, 60), false, 0, limit, metered)
+    };
+    let automatic = Settings::default();
+    assert_eq!(launch(&automatic, 0, false), (80_000, false));
+    assert_eq!(launch(&automatic, 0, true), (20_000, true));
+    // A lower limit counts, and is not the network's doing; a higher one changes nothing.
+    assert_eq!(launch(&automatic, 12_000, true), (12_000, false));
+    assert_eq!(launch(&automatic, 60_000, true), (20_000, true));
+    let capped = |mobile_bitrate_kbps, bitrate_kbps| Settings {
+        mobile_bitrate_kbps,
+        bitrate_kbps,
+        ..Default::default()
+    };
+    assert_eq!(launch(&capped(10_000, 0), 0, true), (10_000, false));
+    assert_eq!(launch(&capped(50_000, 0), 0, true), (20_000, true));
+    assert_eq!(launch(&capped(0, 60_000), 0, true), (60_000, false));
+    assert_eq!(launch(&capped(30_000, 60_000), 0, true), (30_000, false));
+    let pyrowave = launch_bitrate(&automatic, (1920, 1080, 60), true, 0, 0, true);
+    assert_eq!(
+        pyrowave,
+        (start_bitrate(&automatic, 1920, 1080, 60, true, 0), false)
+    );
+}

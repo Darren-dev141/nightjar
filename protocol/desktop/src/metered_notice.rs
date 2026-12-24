@@ -1,6 +1,6 @@
 //! The word at a stream's start that this network may charge for data, on iPhone and iPad (cellular,
 //! a phone's hotspot, Low Data Mode) as on the other desktops. When it is said and whether it names the
-//! limit is `nightjar_policy::metered`'s, as on Android.
+//! limit or a lower bitrate is `nightjar_policy::metered`'s, as on Android.
 
 use std::path::Path;
 
@@ -12,15 +12,30 @@ use crate::strings::{tr, trf};
 const TOLD_AT: &str = "metered-told-at.txt";
 
 /// The notice for a stream that starts now, or `None`; it counts as told. `dir` keeps when that was,
-/// `cap_kbps` is the mobile data limit, 0 for none.
-pub(crate) fn take(dir: &Path, network: &Network, cap_kbps: u32) -> Option<String> {
+/// `cap_kbps` is the mobile data limit, 0 for none, and `lowered` whether the stream starts at a
+/// lower bitrate because of the network.
+pub(crate) fn take(dir: &Path, network: &Network, cap_kbps: u32, lowered: bool) -> Option<String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
-    take_at(dir, network, cap_kbps, now, crate::startup::utc_offset(now))
+    take_at(
+        dir,
+        network,
+        cap_kbps,
+        lowered,
+        now,
+        crate::startup::utc_offset(now),
+    )
 }
 
-fn take_at(dir: &Path, network: &Network, cap_kbps: u32, now: u64, offset: i64) -> Option<String> {
+fn take_at(
+    dir: &Path,
+    network: &Network,
+    cap_kbps: u32,
+    lowered: bool,
+    now: u64,
+    offset: i64,
+) -> Option<String> {
     let file = dir.join(TOLD_AT);
     let told_at_ms = std::fs::read_to_string(&file)
         .ok()
@@ -35,6 +50,7 @@ fn take_at(dir: &Path, network: &Network, cap_kbps: u32, now: u64, offset: i64) 
         on_mobile_data: metered,
         cap_kbps: i32::try_from(cap_kbps).unwrap_or(i32::MAX),
         cap_shown: !cfg!(target_os = "tvos"),
+        lowered,
         told_at_ms,
         now_ms,
         utc_offset_ms: offset.saturating_mul(1000),
@@ -51,6 +67,13 @@ fn take_at(dir: &Path, network: &Network, cap_kbps: u32, now: u64, offset: i64) 
             trf(
                 "“{}” in Settings limits how much.",
                 &[&tr("Mobile data bitrate cap")]
+            )
+        ),
+        Notice::LowerBitrate => format!(
+            "{text} {}",
+            trf(
+                "So the bitrate is lower here. “{}” in Settings changes it.",
+                &[&tr("Bitrate")]
             )
         ),
     })
@@ -82,17 +105,31 @@ mod tests {
             metered: true,
             ..wifi.clone()
         };
-        assert_eq!(take_at(&dir, &wifi, 0, NOON, 0), None);
-        let told = take_at(&dir, &cellular, 0, NOON, 0).unwrap();
+        assert_eq!(take_at(&dir, &wifi, 0, false, NOON, 0), None);
+        let told = take_at(&dir, &cellular, 0, false, NOON, 0).unwrap();
         assert!(told.contains("may charge for data"), "{told}");
         assert!(told.contains("Mobile data bitrate cap"), "{told}");
-        assert_eq!(take_at(&dir, &hotspot, 0, NOON + HOUR, 0), None);
+        assert_eq!(take_at(&dir, &hotspot, 0, true, NOON + HOUR, 0), None);
         // 02:00 of the next day where the player is, and still the same day in UTC.
-        let limited = take_at(&dir, &hotspot, 10_000, NOON + 4 * HOUR, 10 * HOUR as i64).unwrap();
+        let limited = take_at(
+            &dir,
+            &hotspot,
+            10_000,
+            false,
+            NOON + 4 * HOUR,
+            10 * HOUR as i64,
+        )
+        .unwrap();
         assert!(!limited.contains("bitrate cap"), "{limited}");
+        assert!(!limited.contains("lower here"), "{limited}");
+        let _ = std::fs::remove_file(dir.join(TOLD_AT));
+        let lowered = take_at(&dir, &hotspot, 0, true, NOON, 0).unwrap();
+        assert!(lowered.contains("may charge for data"), "{lowered}");
+        assert!(lowered.contains("lower here"), "{lowered}");
+        assert!(lowered.contains("“Bitrate” in Settings"), "{lowered}");
         // What the file holds is no time.
         std::fs::write(dir.join(TOLD_AT), "x").unwrap();
-        assert!(take_at(&dir, &cellular, 0, NOON, 0).is_some());
+        assert!(take_at(&dir, &cellular, 0, false, NOON, 0).is_some());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

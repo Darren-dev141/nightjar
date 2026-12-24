@@ -449,6 +449,7 @@ impl App {
             settings
                 .mobile_bitrate_kbps
                 .max(self.launcher.profiles.mobile_limit_kbps),
+            streaming.facts.bitrate_lowered,
         ) {
             streaming.add_toast(metered);
         }

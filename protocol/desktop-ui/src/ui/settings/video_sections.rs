@@ -460,7 +460,7 @@ pub(super) fn draw_video_sections(
         rows,
         &["bitrate_kbps"],
         "Automatic bitrate",
-        "Automatically picks a bitrate matching your resolution, frame rate, and codec. Turn off to set a custom bitrate.",
+        "Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or a metered hotspot it uses about a quarter of that. Turn off to set a custom bitrate.",
         |ui, s| {
             let r = toggle(ui, &mut automatic);
             if r.changed() {
@@ -564,7 +564,7 @@ pub(super) fn draw_video_sections(
             rows,
             &["mobile_bitrate_kbps"],
             "Mobile data bitrate cap",
-            "Maximum bitrate used on mobile data or metered hotspots to save data. Off uses your normal bitrate on all networks.",
+            "Maximum bitrate used on mobile data or metered hotspots to save data. Off sets no limit.",
             |ui, s| {
                 let cur = s.mobile_bitrate_kbps;
                 Combo::from_id_salt("ios-mobile-bitrate")
@@ -594,7 +594,7 @@ pub(super) fn draw_video_sections(
             rows,
             &[],
             "Mobile data bitrate cap",
-            "Maximum bitrate used on mobile data or metered hotspots to save data. Off uses your normal bitrate on all networks.",
+            "Maximum bitrate used on mobile data or metered hotspots to save data. Off sets no limit.",
             |ui, _| {
                 Combo::from_id_salt("mobile-bitrate")
                     .selected_text(mobile_bitrate_name(mobile_limit))

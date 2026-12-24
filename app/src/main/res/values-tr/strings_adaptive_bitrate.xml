@@ -11,5 +11,5 @@
     <string name="title_thermal_protection">Isı koruması</string>
     <string name="dialog_thermal_protection">Bu cihaz ısındığında bit hızını ve çözünürlüğü düşürür (Agresif uyarlanabilir bit hızı veya Uyarlanabilir kalite gerekir). Cihazınız aşırı ısınıyorsa açın.</string>
     <string name="title_automatic_bitrate">Otomatik bit hızı</string>
-    <string name="dialog_automatic_bitrate">Çözünürlüğünüze, kare hızınıza ve kodeğinize uygun bit hızını otomatik seçer. Özel bit hızı ayarlamak için kapatın.</string>
+    <string name="dialog_automatic_bitrate">Çözünürlüğünüze, kare hızınıza ve kodeğinize uygun bit hızını otomatik seçer. Mobil veride veya tarifeli erişim noktalarında bunun yaklaşık dörtte birini kullanır. Özel bit hızı ayarlamak için kapatın.</string>
 </resources>

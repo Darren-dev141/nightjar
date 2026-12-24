@@ -11,5 +11,5 @@
     <string name="title_thermal_protection">Chống quá nhiệt</string>
     <string name="dialog_thermal_protection">Giảm tốc độ bit và độ phân giải khi thiết bị nóng (cần “Tốc độ bit thích ứng” ở mức “Tích cực” hoặc “Chất lượng thích ứng”). Bật nếu thiết bị hay quá nóng.</string>
     <string name="title_automatic_bitrate">Tốc độ bit tự động</string>
-    <string name="dialog_automatic_bitrate">Tự động chọn tốc độ bit phù hợp với độ phân giải, tốc độ khung hình và bộ mã hóa. Tắt để tự đặt tốc độ bit.</string>
+    <string name="dialog_automatic_bitrate">Tự động chọn tốc độ bit phù hợp với độ phân giải, tốc độ khung hình và bộ mã hóa. Khi dùng dữ liệu di động hoặc điểm phát sóng tính phí, mức này còn khoảng một phần tư. Tắt để tự đặt tốc độ bit.</string>
 </resources>

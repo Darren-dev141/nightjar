@@ -1154,4 +1154,5 @@
     <string name="summary_controller_shortcuts_help">Mặc định: nhấn cùng lúc rồi thả Start+Select+LB+RB, hoặc giữ Guide (Home/PS) một giây. Các dòng bên dưới thay đổi điều này. Trên tay cầm PlayStation, Start là Options và Select là Create (Share trên PS4).</string>
     <string name="title_controller_shortcut_combos">Phím tắt bàn phím theo tổ hợp nút tay cầm</string>
     <string name="summary_controller_shortcut_combos">Mở một phím tắt đã lưu và đặt tổ hợp nút tay cầm cho nó: khi đó Select cùng X, B, A hoặc một hướng D-pad sẽ gửi phím tắt tới PC mà không mở Trung tâm điều khiển.</string>
+    <string name="conn_metered_bitrate">Vì vậy tốc độ bit ở đây thấp hơn. “%1$s” trong Cài đặt thay đổi mức này.</string>
 </resources>

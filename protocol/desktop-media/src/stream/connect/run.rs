@@ -257,12 +257,12 @@ pub(crate) fn connect(
         hint_env("NIGHTJAR_PYROWAVE_PACE_MBPS"),
     );
     let pyrowave = offers_pyrowave(offer.formats, scm);
-    let bitrate = super::super::mobile_runtime::cap_mobile_bitrate(
-        capped_bitrate(
-            start_bitrate(settings, width, height, fps, pyrowave, link_mbps),
-            plan.bitrate_limit_kbps,
-        ),
-        settings.mobile_bitrate_kbps,
+    let (bitrate, bitrate_lowered) = launch_bitrate(
+        settings,
+        (width, height, fps),
+        pyrowave,
+        link_mbps,
+        plan.bitrate_limit_kbps,
         network.cellular || network.metered,
     );
     if pyrowave && settings.bitrate_kbps == 0 {
@@ -688,6 +688,7 @@ pub(crate) fn connect(
         height: outcome.config.height,
         fps: outcome.config.fps,
         bitrate_kbps: outcome.config.bitrate_kbps,
+        bitrate_lowered,
         packet_size: super::facts_packet_size(packet_size, outcome.config.packet_size),
         format: outcome.negotiated_video_format,
         host_timing: outcome

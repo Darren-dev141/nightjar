@@ -39,9 +39,12 @@ public final class NightjarPolicyJni {
     public static native int powerMinutesLeft(long handle);
     public static native boolean powerHeatNotice(long handle, long nowMs, int thermalLevel);
 
-    // The word about a network that may charge for data (nightjar_policy::metered): 0 none, 1 plain, 2 naming the limit
+    // The word about a network that may charge for data (nightjar_policy::metered): 0 none, 1 plain, 2 naming the limit,
+    // 3 that the bitrate is lower for it
     public static native int meteredNotice(boolean metered, boolean onMobileData, int capKbps, boolean capShown,
-                                           long toldAtMs, long nowMs, long utcOffsetMs);
+                                           boolean lowered, long toldAtMs, long nowMs, long utcOffsetMs);
+    // The bitrate a stream starts at on such a network when nobody chose one, from its default for the size and frame rate
+    public static native int meteredAutomaticKbps(int kbps, boolean pyroWave);
 
     // Who places a game's surround around the player (nightjar_policy::spatial_sound), for binding.audio.SpatialSound,
     // whose bits these are.

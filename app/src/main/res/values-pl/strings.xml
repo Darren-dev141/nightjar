@@ -1160,4 +1160,5 @@
     <string name="summary_controller_shortcuts_help">Domyślnie: naciśnij razem i puść Start+Select+LB+RB lub przytrzymaj Guide (Home/PS) przez sekundę. Wiersze poniżej to zmieniają. Na kontrolerze PlayStation Start to Options, a Select to Create (Share na PS4).</string>
     <string name="title_controller_shortcut_combos">Skróty klawiszowe na kombinacjach kontrolera</string>
     <string name="summary_controller_shortcut_combos">Otwórz zapisany skrót klawiszowy i ustaw jego kombinację na kontrolerze: Select z X, B, A lub kierunkiem krzyżaka wyśle go wtedy do komputera bez otwierania Centrum sterowania.</string>
+    <string name="conn_metered_bitrate">Dlatego szybkość transmisji jest tu niższa. „%1$s” w Ustawieniach to zmienia.</string>
 </resources>

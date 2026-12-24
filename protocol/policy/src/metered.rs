@@ -1,8 +1,23 @@
 //! The word at a stream's start that this network may charge for data, the same in every app:
 //! once a day, naming the setting that limits it where that helps. It is about the player's
-//! money, so Hide connection warnings does not hide it.
+//! money, so Hide connection warnings does not hide it. And the bitrate a stream starts at there
+//! while nobody chose one.
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+/// The automatic bitrate goes no lower than this for a metered network.
+const LEAST_KBPS: u32 = 5_000;
+
+/// The bitrate a stream starts at when nobody chose one, from `kbps`, its default for the size
+/// and frame rate. On a metered network it is a quarter of that: mobile data and a phone's hotspot
+/// seldom carry the default, and a start above what they carry loses the first pictures.
+/// PyroWave keeps its own: its picture breaks up below that.
+pub fn automatic_kbps(kbps: u32, metered: bool, pyrowave: bool) -> u32 {
+    if metered && !pyrowave {
+        (kbps / 4).max(LEAST_KBPS).min(kbps)
+    } else {
+        kbps
+    }
+}
 
 /// What the stream's start says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,6 +27,8 @@ pub enum Notice {
     Metered = 1,
     /// The same, and which setting limits how much.
     NameTheCap = 2,
+    /// The same, that the bitrate is lower for it, and which setting changes that.
+    LowerBitrate = 3,
 }
 
 /// A stream's start, as the app sees it.
@@ -25,6 +42,9 @@ pub struct Start {
     pub cap_kbps: i32,
     /// Settings show the limit on this device.
     pub cap_shown: bool,
+    /// The stream starts below its default bitrate because of the network ([`automatic_kbps`]),
+    /// not because of the limit.
+    pub lowered: bool,
     /// When the notice was last given, in Unix milliseconds; 0 for never.
     pub told_at_ms: i64,
     pub now_ms: i64,
@@ -40,13 +60,13 @@ pub fn at_start(start: Start) -> Option<Notice> {
     if !start.metered || told_today {
         return None;
     }
-    Some(
-        if start.on_mobile_data && start.cap_kbps <= 0 && start.cap_shown {
-            Notice::NameTheCap
-        } else {
-            Notice::Metered
-        },
-    )
+    Some(if start.lowered {
+        Notice::LowerBitrate
+    } else if start.on_mobile_data && start.cap_kbps <= 0 && start.cap_shown {
+        Notice::NameTheCap
+    } else {
+        Notice::Metered
+    })
 }
 
 #[cfg(test)]
@@ -61,10 +81,45 @@ mod tests {
         on_mobile_data: true,
         cap_kbps: 0,
         cap_shown: true,
+        lowered: false,
         told_at_ms: 0,
         now_ms: NOON,
         utc_offset_ms: 0,
     };
+
+    #[test]
+    fn the_automatic_bitrate_is_a_quarter_on_a_metered_network_but_never_under_5_mbps() {
+        for (usual, metered) in [
+            (80_000, 20_000),
+            (20_000, 5_000),
+            (8_889, 5_000),
+            // Never more than elsewhere.
+            (2_000, 2_000),
+        ] {
+            assert_eq!(automatic_kbps(usual, true, false), metered, "{usual}");
+            assert_eq!(automatic_kbps(usual, false, false), usual);
+            assert_eq!(automatic_kbps(usual, true, true), usual, "PyroWave");
+        }
+    }
+
+    #[test]
+    fn a_lower_bitrate_is_said_rather_than_the_limit() {
+        for cap_kbps in [0, 50_000] {
+            let start = Start {
+                cap_kbps,
+                lowered: true,
+                ..START
+            };
+            assert_eq!(at_start(start), Some(Notice::LowerBitrate));
+            assert_eq!(
+                at_start(Start {
+                    told_at_ms: NOON,
+                    ..start
+                }),
+                None
+            );
+        }
+    }
 
     #[test]
     fn only_a_metered_network_is_told_of_and_once_a_day() {

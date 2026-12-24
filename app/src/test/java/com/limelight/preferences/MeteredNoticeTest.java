@@ -74,4 +74,12 @@ public class MeteredNoticeTest {
         config.layers.network = StreamLayers.Network.OTHER;
         assertEquals("a metered cable", app.getString(R.string.conn_metered), MeteredNotice.take(app, config, true));
     }
+
+    @Test
+    public void aLowerBitrateIsSaidWithTheSettingThatChangesIt() {
+        config.layers.bitrateLowered = true;
+        assertEquals(app.getString(R.string.conn_metered) + " " + app.getString(R.string.conn_metered_bitrate,
+                app.getString(R.string.title_seekbar_bitrate)), MeteredNotice.take(app, config, true));
+        assertNull("once a day", MeteredNotice.take(app, config, true));
+    }
 }

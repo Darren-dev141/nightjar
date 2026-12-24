@@ -11,5 +11,5 @@
     <string name="title_thermal_protection">Protezione termica</string>
     <string name="dialog_thermal_protection">Riduce bitrate e risoluzione quando il dispositivo si scalda (richiede Bitrate adattivo Aggressivo o Qualità adattiva). Attiva se il dispositivo si surriscalda.</string>
     <string name="title_automatic_bitrate">Bitrate automatico</string>
-    <string name="dialog_automatic_bitrate">Sceglie automaticamente un bitrate adatto a risoluzione, frequenza dei fotogrammi e codec. Disattiva per impostare un bitrate personalizzato.</string>
+    <string name="dialog_automatic_bitrate">Sceglie automaticamente un bitrate adatto a risoluzione, frequenza dei fotogrammi e codec. Su dati mobili o hotspot a consumo ne usa circa un quarto. Disattiva per impostare un bitrate personalizzato.</string>
 </resources>

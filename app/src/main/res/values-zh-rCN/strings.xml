@@ -1154,4 +1154,5 @@
     <string name="summary_controller_shortcuts_help">默认方式：同时按下并松开 Start+Select+LB+RB，或按住 Guide（Home/PS）一秒。可用下面的选项更改。在 PlayStation 手柄上，Start 是 Options，Select 是 Create（PS4 上为 Share）。</string>
     <string name="title_controller_shortcut_combos">手柄组合键触发键盘快捷键</string>
     <string name="summary_controller_shortcut_combos">打开已保存的键盘快捷键并设置它的手柄组合键：之后按 Select 加 X、B、A 或方向键即可发送到电脑，无需打开控制中心。</string>
+    <string name="conn_metered_bitrate">因此这里的码率较低。可在设置的“%1$s”中更改。</string>
 </resources>

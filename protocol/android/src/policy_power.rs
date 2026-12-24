@@ -107,7 +107,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_powerHe
 }
 
 /// What a stream's start says about a network that may charge for data: 0 nothing, 1 that it may,
-/// 2 that and which setting limits how much.
+/// 2 that and which setting limits how much, 3 that and that the bitrate is lower for it.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_meteredNotice(
@@ -117,6 +117,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_metered
     on_mobile_data: jboolean,
     cap_kbps: jint,
     cap_shown: jboolean,
+    lowered: jboolean,
     told_at_ms: jlong,
     now_ms: jlong,
     utc_offset_ms: jlong,
@@ -126,9 +127,21 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_metered
         on_mobile_data: on_mobile_data != JNI_FALSE,
         cap_kbps,
         cap_shown: cap_shown != JNI_FALSE,
+        lowered: lowered != JNI_FALSE,
         told_at_ms,
         now_ms,
         utc_offset_ms,
     })
     .map_or(0, |notice| notice as jint)
+}
+
+/// The bitrate a stream starts at on a metered network when nobody chose one, from its default.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_meteredAutomaticKbps(
+    _: JNIEnv,
+    _: JClass,
+    kbps: jint,
+    pyrowave: jboolean,
+) -> jint {
+    metered::automatic_kbps(non_neg_u32(kbps), true, pyrowave != JNI_FALSE) as jint
 }

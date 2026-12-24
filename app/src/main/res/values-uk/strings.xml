@@ -1160,4 +1160,5 @@
     <string name="summary_controller_shortcuts_help">Типово: натисніть разом і відпустіть Start+Select+LB+RB або утримуйте Guide (Home/PS) одну секунду. Рядки нижче це змінюють. На контролері PlayStation Start — це Options, а Select — Create (на PS4 — Share).</string>
     <string name="title_controller_shortcut_combos">Комбінації клавіш на комбінаціях контролера</string>
     <string name="summary_controller_shortcut_combos">Відкрийте збережену комбінацію клавіш і задайте їй комбінацію на контролері: тоді Select з X, B, A або напрямком хрестовини надішле її на ПК, не відкриваючи Центр керування.</string>
+    <string name="conn_metered_bitrate">Тому бітрейт тут нижчий. Змінити його можна в налаштуваннях: «%1$s».</string>
 </resources>
