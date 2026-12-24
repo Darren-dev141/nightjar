@@ -148,10 +148,11 @@ impl VideoShared {
 
     /// With a decode-unit queue of at most [`decode_queue_bound`]`(bound)` frames.
     pub fn with_queue_bound(receiver: VideoReceiver, bound: usize) -> Self {
-        let initial_drops = receiver.stats().frame_drops;
+        let stats = receiver.stats();
+        let initial_drops = stats.frame_drops;
         Self {
-            stats: Mutex::new(receiver.stats()),
-            packets_received: AtomicU64::new(receiver.stats().packets_received),
+            stats: Mutex::new(stats),
+            packets_received: AtomicU64::new(stats.packets_received),
             receiver: Mutex::new(receiver),
             queue: FrameQueue::with_bound(bound),
             counters: VideoCounters::default(),
@@ -713,7 +714,7 @@ fn receive_thread(
                 .as_mut()
                 .is_some_and(|d| d.send_held(&shared, &mut signals));
             if shared.reanchor_active.load(Ordering::Acquire) {
-                let drops = lock(&shared.stats).frame_drops;
+                let drops = shared.stats().frame_drops;
                 if shared.reanchor_poll(drops, false, None, None) && !decoder_requested {
                     signals.push(VideoSignal::RequestIdr);
                 }

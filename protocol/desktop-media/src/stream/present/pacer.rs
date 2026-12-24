@@ -910,40 +910,31 @@ impl Pacer {
         }
         let stale_us = self.stale_frame_us();
         let stale = |p: &Pending| now_us.saturating_sub(p.decoded.ready_us) > stale_us;
+        let due = |p: &Pending| p.present_us <= now_us;
         let mut pending = super::super::pipeline::lock(&self.pending);
-        let mut take_one = keeps_every_picture;
-        if keeps_every_picture {
-            self.kms_two_deep_streak = 0;
-            while pending.get(1).is_some_and(|next| next.present_us <= now_us)
-                && pending.front().is_some_and(stale)
-            {
-                self.discarded.push(pending.pop_front().unwrap());
-            }
-        } else if kms_late_commit
-            && pending
-                .iter()
-                .take(3)
-                .take_while(|p| p.present_us <= now_us)
-                .count()
-                == 2
-            && !pending.front().is_some_and(stale)
+        let transient_pair = !keeps_every_picture
+            && kms_late_commit
             && self.kms_two_deep_streak < KMS_SUSTAINED_QUEUE_REFRESHES - 1
-        {
+            && pending.iter().take(3).take_while(|p| due(p)).count() == 2
+            && !pending.front().is_some_and(stale);
+        if transient_pair {
             self.kms_two_deep_streak += 1;
-            take_one = true;
         } else {
             self.kms_two_deep_streak = 0;
-        }
-        let mut chosen = None;
-        while pending.front().is_some_and(|p| p.present_us <= now_us) {
-            if let Some(older) = chosen.take() {
-                self.discarded.push(older);
+            // Keep the last due picture. In-order modes also keep a fresh front picture.
+            while pending.get(1).is_some_and(due)
+                && let Some(old) = pending.pop_front_if(|p| {
+                    if keeps_every_picture {
+                        stale(p)
+                    } else {
+                        due(p)
+                    }
+                })
+            {
+                self.discarded.push(old);
             }
-            chosen = pending.pop_front();
-            if take_one {
-                break;
-            }
         }
+        let chosen = pending.pop_front_if(|p| due(p));
         drop(pending);
         let dropped = self.discarded.len() as u32;
         self.discarded.drain(..).for_each(release);
