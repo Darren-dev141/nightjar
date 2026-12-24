@@ -28,4 +28,5 @@
     <string name="stream_hotkey_action_mouse_mode_lock">Fare modunu kilitle veya kilidini aç</string>
     <string name="stream_hotkey_moved">%1$s artık %2$s</string>
     <string name="stream_hotkeys_unavailable">Yayın kısayolları kullanılamıyor: %1$s</string>
+    <string name="stream_hotkey_action_system_keys">Sistem tuşları burada veya PC\'de</string>
 </resources>

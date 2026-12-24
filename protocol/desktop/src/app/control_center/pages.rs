@@ -666,6 +666,7 @@ impl Host<'_> {
                     }
                     s.needs_redraw = true;
                 }
+                "system_keys" => s.toggle_system_keys(window),
                 "touch_mode" => {
                     s.settings.touch_mode = s.settings.touch_mode.next();
                     let label = ui::touch_mode_name(s.settings.touch_mode);

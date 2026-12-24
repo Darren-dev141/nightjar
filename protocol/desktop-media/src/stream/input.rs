@@ -431,6 +431,14 @@ impl Streaming {
                     #[cfg(target_os = "macos")]
                     self.direct_motion.set_mac_system_keys(window, false);
                     self.focused = false;
+                    if system_keys::masks_release(
+                        !self.system_keys(),
+                        self.lone_modifier,
+                        false,
+                        self.focus_gained_at,
+                    ) {
+                        self.mask_lone_modifier();
+                    }
                     self.audio_follows_focus(false);
                     self.raise_all_keys_with_pad_mask(pads.active_mask());
                     self.controllers_lost(pads);
@@ -445,6 +453,7 @@ impl Streaming {
                 }
                 SDL_EVENT_WINDOW_FOCUS_GAINED => {
                     self.focused = true;
+                    self.focus_gained_at = event.window.timestamp;
                     // The player may come from the system's touch settings.
                     self.taps_kept = finger_taps::system_keeps_taps();
                     self.audio_follows_focus(true);
@@ -1242,9 +1251,11 @@ impl Streaming {
                 code,
                 k.down,
                 self.direct_motion.is_sent_key_down(code),
-            ) && self.captured
-                && self.focused
-            {
+            ) {
+                self.lone_modifier = system_keys::lone_after_press(code, k.timestamp);
+                if !self.captured || !self.focused {
+                    return;
+                }
                 self.text_field.key_down(text_field::types(k.key, k.r#mod));
             }
             return;
@@ -1332,6 +1343,10 @@ impl Streaming {
                     } else {
                         tr("Mouse: captured for games")
                     });
+                    return;
+                }
+                Some(Action::SystemKeys) if self.system_keys_offered() => {
+                    self.toggle_system_keys(window);
                     return;
                 }
                 // While automatic mouse mode runs: its mode locked, or automatic again. Otherwise
@@ -1434,7 +1449,20 @@ impl Streaming {
         ) {
             return;
         }
+        if !k.down
+            && system_keys::lone_after_press(code, 0).is_some()
+            // SAFETY: a live window.
+            && system_keys::masks_release(
+                !self.system_keys(),
+                self.lone_modifier,
+                unsafe { SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS != 0 },
+                self.focus_gained_at,
+            )
+        {
+            self.mask_lone_modifier();
+        }
         if k.down {
+            self.lone_modifier = system_keys::lone_after_press(code, k.timestamp);
             self.keys_down.insert(code);
             self.text_field.key_down(text_field::types(k.key, k.r#mod));
         } else {

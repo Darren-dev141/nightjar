@@ -28,4 +28,5 @@
     <string name="stream_hotkey_action_mouse_mode_lock">マウスモードの固定/解除</string>
     <string name="stream_hotkey_moved">%1$sは%2$sになりました</string>
     <string name="stream_hotkeys_unavailable">ストリームのショートカットキーを使用できません: %1$s</string>
+    <string name="stream_hotkey_action_system_keys">システムキーをこの端末とPCで切り替え</string>
 </resources>

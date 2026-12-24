@@ -3327,3 +3327,7 @@
 ["By default: press Start+Select together, or hold Guide (Home/PS) for a second. The rows below change this. On a PlayStation controller Start is Options and Select is Create (Share on PS4).", "기본값: Start+Select를 함께 누르거나 Guide(Home/PS)를 1초 동안 누르세요. 아래 항목에서 바꿀 수 있습니다. PlayStation 컨트롤러에서는 Start가 Options, Select가 Create(PS4에서는 Share)입니다."]
 ["Keyboard shortcuts on controller combos", "컨트롤러 조합에 키보드 단축키"]
 ["Open a saved keyboard shortcut and set its Controller combo: Select with X, B, A or a D-pad direction then sends it to the PC, without opening the Control Center.", "저장한 키보드 단축키를 열고 컨트롤러 조합을 설정하세요. 그러면 Select와 X, B, A 또는 방향 패드 방향을 눌러 제어 센터를 열지 않고 PC로 보낼 수 있습니다."]
+["System keys here or on the PC", "시스템 키를 이 기기 또는 PC로"]
+["System keys", "시스템 키"]
+["System keys such as Alt+Tab now go to the PC.", "이제 Alt+Tab 같은 시스템 키가 PC로 갑니다."]
+["System keys such as Alt+Tab now stay on this computer.", "이제 Alt+Tab 같은 시스템 키는 이 컴퓨터에서 동작합니다."]

@@ -749,6 +749,8 @@ pub const HOTKEYS: &[Hotkey] = &[
         &["CTRL", "ALT", "SHIFT", "D"],
     ),
     hotkey("pc_keyboard", On::Both, &["CTRL", "ALT", "SHIFT", "K"]),
+    // Alt+Tab, the Windows key and the like: to the PC or kept on this device, for the stream.
+    hotkey("system_keys", On::Both, &["CTRL", "ALT", "SHIFT", "G"]),
     Hotkey {
         old: &[(Client::Android, &["CTRL", "ALT", "SHIFT", "C"])],
         ..hotkey(

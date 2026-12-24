@@ -465,6 +465,58 @@ pub fn sent(system_keys: bool, fullscreen_only: bool, fullscreen: bool) -> bool 
     system_keys && (!fullscreen_only || fullscreen)
 }
 
+/// [`sent`] unless the stream's hotkey or Control Center row has said otherwise (`toggled`): that
+/// choice then holds through clicks, focus and full screen changes until the stream ends.
+pub fn sent_now(
+    toggled: Option<bool>,
+    system_keys: bool,
+    fullscreen_only: bool,
+    fullscreen: bool,
+) -> bool {
+    toggled.unwrap_or_else(|| sent(system_keys, fullscreen_only, fullscreen))
+}
+
+/// The toggle of a stream that reconnects on its own, for the stream that takes over from it:
+/// `(host id, app id, toggled)`.
+static CARRIED: std::sync::Mutex<Option<(u64, i32, bool)>> = std::sync::Mutex::new(None);
+
+pub fn carry(host: u64, app: i32, toggled: Option<bool>) {
+    *CARRIED.lock().unwrap_or_else(|p| p.into_inner()) = toggled.map(|to_pc| (host, app, to_pc));
+}
+
+/// What a stream starts with: nothing unless it is an automatic reconnect of the same game. Every
+/// start takes the carried choice, so it never reaches another stream.
+pub fn take_carried(host: u64, app: i32, reconnect: bool) -> Option<bool> {
+    let carried = CARRIED.lock().unwrap_or_else(|p| p.into_inner()).take();
+    carried
+        .filter(|&(h, a, _)| reconnect && h == host && a == app)
+        .map(|(_, _, to_pc)| to_pc)
+}
+
+/// The key the PC ignores, sent between an Alt or Win going down and up so it is not taken as a
+/// tap (Android's `PcKeyboardEngine.NEUTRAL_VK`).
+pub const NEUTRAL_VK: u16 = 0xE8;
+
+/// The last key sent down was Alt or Win, and when (SDL's nanoseconds): what opens the PC's menu
+/// bar or Start menu if it goes up next. Any other key going down ends that.
+pub fn lone_after_press(code: u16, at: u64) -> Option<(u16, u64)> {
+    matches!(code, 0x5B | 0x5C | 0xA4 | 0xA5).then_some((code, at))
+}
+
+/// Whether a lone Alt or Win about to go up needs [`NEUTRAL_VK`] first: the system keys are kept
+/// here, and either this window no longer has the keyboard (Alt+Tab and the like, done on this
+/// computer) or the press came with the focus, still held from switching back.
+pub fn masks_release(
+    kept_here: bool,
+    lone: Option<(u16, u64)>,
+    focused: bool,
+    gained_at: u64,
+) -> bool {
+    /// Nanoseconds after the focus in which a press is the one already held.
+    const WITH_FOCUS: u64 = 100_000_000;
+    kept_here && lone.is_some_and(|(_, at)| !focused || at.saturating_sub(gained_at) < WITH_FOCUS)
+}
+
 /// macOS: the change WindowServer's global shortcuts (Command+Tab, Command+Space, Mission Control,
 /// the screenshot keys) need, if any. They are off, going to the PC, while the stream holds the
 /// keyboard (`wanted`) and its main loop beats; a frozen stream gives them back to the Mac, as the

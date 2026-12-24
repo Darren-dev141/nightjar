@@ -135,6 +135,8 @@ pub enum Action {
     Minimize,
     PcKeyboard,
     ControllerMouse,
+    /// Alt+Tab and the like: to the PC or kept here.
+    SystemKeys,
 }
 
 impl Action {
@@ -168,6 +170,7 @@ impl Action {
             Self::Minimize => en("Minimize the window"),
             Self::PcKeyboard => en("PC keyboard"),
             Self::ControllerMouse => en("Controller mouse"),
+            Self::SystemKeys => en("System keys here or on the PC"),
         }
     }
 
@@ -180,7 +183,7 @@ impl Action {
 }
 
 /// The desktop's stream hotkeys by their ID in nightjar-policy's table.
-pub const HOTKEY_ACTIONS: [(&str, Action); 12] = [
+pub const HOTKEY_ACTIONS: [(&str, Action); 13] = [
     ("stream_menu", Action::StreamControls),
     ("help", Action::StreamShortcuts),
     ("quit", Action::Disconnect),
@@ -193,6 +196,7 @@ pub const HOTKEY_ACTIONS: [(&str, Action); 12] = [
     ("fullscreen", Action::Fullscreen),
     ("minimize", Action::Minimize),
     ("pc_keyboard", Action::PcKeyboard),
+    ("system_keys", Action::SystemKeys),
 ];
 
 /// Where a key or button works.

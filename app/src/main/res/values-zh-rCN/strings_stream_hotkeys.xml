@@ -28,4 +28,5 @@
     <string name="stream_hotkey_action_mouse_mode_lock">锁定或解锁鼠标模式</string>
     <string name="stream_hotkey_moved">%1$s 现在是 %2$s</string>
     <string name="stream_hotkeys_unavailable">串流快捷键不可用：%1$s</string>
+    <string name="stream_hotkey_action_system_keys">系统按键发送到本机或电脑</string>
 </resources>

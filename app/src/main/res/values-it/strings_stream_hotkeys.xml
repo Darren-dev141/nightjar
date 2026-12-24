@@ -28,4 +28,5 @@
     <string name="stream_hotkey_action_mouse_mode_lock">Blocca o sblocca la modalità del mouse</string>
     <string name="stream_hotkey_moved">%1$s ora è %2$s</string>
     <string name="stream_hotkeys_unavailable">Scorciatoie dello stream non disponibili: %1$s</string>
+    <string name="stream_hotkey_action_system_keys">Tasti di sistema qui o sul PC</string>
 </resources>

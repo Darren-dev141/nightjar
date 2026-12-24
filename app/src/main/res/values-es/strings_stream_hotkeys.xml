@@ -28,4 +28,5 @@
     <string name="stream_hotkey_action_mouse_mode_lock">Bloquear o desbloquear el modo del ratón</string>
     <string name="stream_hotkey_moved">%1$s ahora es %2$s</string>
     <string name="stream_hotkeys_unavailable">Atajos de la transmisión no disponibles: %1$s</string>
+    <string name="stream_hotkey_action_system_keys">Teclas del sistema aquí o en el PC</string>
 </resources>

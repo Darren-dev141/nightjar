@@ -183,6 +183,14 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
         return captureSystemKeys && !(systemKeysFullscreenOnly && inWindow);
     }
 
+    /**
+     * {@link #sendsSystemKeys(boolean)} unless the stream's hotkey or Control Center row has said otherwise
+     * ({@code toggled}, null while unused): that choice holds until the stream ends.
+     */
+    public boolean sendsSystemKeys(boolean inWindow, Boolean toggled) {
+        return toggled != null ? toggled : sendsSystemKeys(inWindow);
+    }
+
     public boolean rightAltAsMeta;
     /** Workstation keyboard shortcut routing ("smart", "local", or "remote"). */
     public String workShortcutMode = "smart";

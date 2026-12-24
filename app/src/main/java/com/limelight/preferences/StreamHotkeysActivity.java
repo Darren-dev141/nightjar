@@ -141,6 +141,7 @@ public final class StreamHotkeysActivity extends NightjarActivity {
             case StreamHotkeys.SEND_CLIPBOARD: return R.string.stream_clipboard_send;
             case StreamHotkeys.FETCH_CLIPBOARD: return R.string.stream_clipboard_receive;
             case StreamHotkeys.PC_KEYBOARD: return R.string.pc_keyboard_title;
+            case StreamHotkeys.SYSTEM_KEYS: return R.string.stream_hotkey_action_system_keys;
             case StreamHotkeys.CURSOR: return R.string.stream_hotkey_action_cursor;
             case StreamHotkeys.MOUSE_MODE: return R.string.stream_hotkey_action_mouse_mode;
             case StreamHotkeys.MOUSE_MODE_LOCK: return R.string.stream_hotkey_action_mouse_mode_lock;

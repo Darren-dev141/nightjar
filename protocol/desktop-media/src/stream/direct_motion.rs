@@ -795,6 +795,11 @@ fn direct_key(
         keys.right_alt_as_meta,
         keys.swap_macos_modifiers,
     )
+    // With the system keys kept here, the main loop sends an Alt or Win up: it knows whether the
+    // window still has the keyboard (`system_keys::masks_release`).
+    .filter(|key| {
+        down || keys.system_keys || super::system_keys::lone_after_press(key.code, 0).is_none()
+    })
 }
 
 /// Whether a click or wheel turn leaves from the filter (`own`: a mouse's, not touch, pen or the

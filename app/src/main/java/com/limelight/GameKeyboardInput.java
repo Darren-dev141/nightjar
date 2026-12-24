@@ -99,6 +99,24 @@ final class GameKeyboardInput {
     // keyboard goes up on the PC only once both let go.
     private final java.util.Set<Short> stickPressedKeys = new java.util.HashSet<>();
 
+    // The last key sent down was Alt or Win: what would open the PC's menu bar or Start menu if it went up next.
+    private boolean loneModifier;
+
+    boolean hasHardwareKeyboard() {
+        return hostTextInput.hasHardwareKeyboard();
+    }
+
+    // Before a lone Alt or Win goes up while the system keys are kept here, as at Alt+Tab done on this device.
+    private void maskLoneModifier() {
+        if (loneModifier && !game.sendsSystemKeys()) breakLoneModifierTap();
+    }
+
+    /** Lets everything held go as the system keys change hands. */
+    void releaseForSystemKeys() {
+        if (loneModifier) breakLoneModifierTap();
+        releaseKeyboardInput();
+    }
+
     void setMetaKeyCaptureState(boolean enabled) {
         pcKeyboard.setMetaKeyCaptureState(enabled);
     }
@@ -234,6 +252,9 @@ final class GameKeyboardInput {
             case StreamHotkeys.OVERLAY:
                 game.overlays.togglePerformanceOverlay();
                 break;
+            case StreamHotkeys.SYSTEM_KEYS:
+                game.lifecycle.toggleSystemKeys();
+                break;
             case StreamHotkeys.SEND_CLIPBOARD:
                 game.menuActions.transferClipboard(true);
                 break;
@@ -289,7 +310,7 @@ final class GameKeyboardInput {
         if (KeyboardTranslator.altHeld(event.getMetaState(), rightAltAsMeta)) {
             modifier |= KeyboardPacket.MODIFIER_ALT;
         }
-        if (event.isMetaPressed()) {
+        if (event.isMetaPressed() && !Boolean.FALSE.equals(game.systemKeysToggled())) {
             modifier |= KeyboardPacket.MODIFIER_META;
         }
         return applyKeySpecificModifiers(event.getKeyCode(), modifier);
@@ -322,7 +343,7 @@ final class GameKeyboardInput {
         if (game.prefConfig == null) {
             return keyCode;
         }
-        boolean backAsEscape = game.prefConfig.sendsSystemKeys(game.inWindow()) && !game.prefConfig.backOpensMenu;
+        boolean backAsEscape = game.sendsSystemKeys() && !game.prefConfig.backOpensMenu;
         boolean keyboardBack = false;
         if (keyCode == KeyEvent.KEYCODE_BACK && (game.prefConfig.backAsMeta || backAsEscape)) {
             InputDevice device = event.getDevice();
@@ -736,6 +757,10 @@ final class GameKeyboardInput {
         // Try the keyboard handler if it wasn't handled as a game controller
         if (!handled) {
             int keyCode = physicalKeyCode(event, remote);
+            if (Boolean.FALSE.equals(game.systemKeysToggled()) && (event.getKeyCode() == KeyEvent.KEYCODE_META_LEFT
+                    || event.getKeyCode() == KeyEvent.KEYCODE_META_RIGHT)) {
+                return false;
+            }
 
             // Let this method take duplicate key down events
             if (handleSpecialKeys(keyCode, true)) {
@@ -872,6 +897,8 @@ final class GameKeyboardInput {
                 return (unicodeChar & KeyCharacterMap.COMBINING_ACCENT) == 0 && (unicodeChar & KeyCharacterMap.COMBINING_ACCENT_MASK) != 0;
             }
 
+            // Android cancels a held key when the window loses the keyboard.
+            if (event.isCanceled()) maskLoneModifier();
             sendKeyboardInput(translated, KeyboardPacket.KEY_UP, getModifierState(event),
                     game.keyboardTranslator.hasNormalizedMapping(keyCode, event.getDeviceId()) ? 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
         }
@@ -1092,6 +1119,8 @@ final class GameKeyboardInput {
     private void sendKeyboardInput(short key, byte direction, byte modifiers, byte flags) {
         synchronized (pressedKeys) {
             if (direction == KeyboardPacket.KEY_DOWN) {
+                int vk = key & 0xFF;
+                loneModifier = vk == 0xA4 || vk == 0xA5 || vk == 0x5B || vk == 0x5C;
                 pressedKeys.put(key, flags);
             } else {
                 pressedKeys.remove(key);
@@ -1139,6 +1168,8 @@ final class GameKeyboardInput {
     }
 
     void releaseKeyboardInput() {
+        maskLoneModifier();
+        loneModifier = false;
         game.stylusButtons.releaseAll();
         if (game.gameTouchControls != null) game.gameTouchControls.releaseInput();
         pcKeyboard.releaseAll();

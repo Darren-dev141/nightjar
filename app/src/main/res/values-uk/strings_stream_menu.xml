@@ -167,4 +167,7 @@
     <string name="frame_generation_closed">Програма закрилася на ПК.</string>
     <string name="frame_generation_not_in_front">Гра має бути на передньому плані на ПК.</string>
     <string name="frame_generation_replaces">У налаштуваннях указано, що гра сама генерує кадри. Якщо ввімкнути цей параметр, він замінить це налаштування до його вимкнення.</string>
+    <string name="stream_tile_system_keys">Системні клавіші</string>
+    <string name="stream_system_keys_to_pc">Системні клавіші, як-от Alt+Tab, тепер ідуть на ПК.</string>
+    <string name="stream_system_keys_here">Системні клавіші, як-от Alt+Tab, тепер лишаються на цьому пристрої.</string>
 </resources>

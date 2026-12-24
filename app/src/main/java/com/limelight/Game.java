@@ -449,6 +449,8 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     // The mouse mode the player locked with the mouse mode hotkeys (AutomaticMouse.locked), which lasts for the stream
     // and its automatic reconnects.
     static final String EXTRA_MOUSE_MODE_LOCK = "rubylight.mouseModeLock";
+    // Where the system keys go since the hotkey was used; an automatic reconnect starts from this intent.
+    static final String EXTRA_SYSTEM_KEYS = "rubylight.systemKeys";
     // The magnifier is open, which lasts for the stream and its automatic reconnects.
     static final String EXTRA_MAGNIFIER_OPEN = "rubylight.magnifierOpen";
     // When the user returned from that trip: marks the resume and starts its own deadline.
@@ -540,6 +542,16 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     }
 
     void reapplySystemKeys() { lifecycle.reapplySystemKeys(); }
+
+    Boolean systemKeysToggled() {
+        android.content.Intent intent = getIntent();
+        return intent != null && intent.hasExtra(EXTRA_SYSTEM_KEYS)
+                ? intent.getBooleanExtra(EXTRA_SYSTEM_KEYS, false) : null;
+    }
+
+    boolean sendsSystemKeys() {
+        return prefConfig != null && prefConfig.sendsSystemKeys(inWindow(), systemKeysToggled());
+    }
 
     @Override
     public void onUserLeaveHint() {

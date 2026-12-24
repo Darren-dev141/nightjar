@@ -167,4 +167,7 @@
     <string name="frame_generation_closed">Ele fechou no PC.</string>
     <string name="frame_generation_not_in_front">O jogo precisa estar em primeiro plano no PC.</string>
     <string name="frame_generation_replaces">O jogo está configurado para gerar os próprios quadros. Ativar esta opção substitui essa configuração até que ela seja desativada.</string>
+    <string name="stream_tile_system_keys">Teclas do sistema</string>
+    <string name="stream_system_keys_to_pc">Teclas do sistema como Alt+Tab agora vão para o PC.</string>
+    <string name="stream_system_keys_here">Teclas do sistema como Alt+Tab agora ficam neste dispositivo.</string>
 </resources>

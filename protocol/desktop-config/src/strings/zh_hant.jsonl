@@ -3327,3 +3327,7 @@
 ["By default: press Start+Select together, or hold Guide (Home/PS) for a second. The rows below change this. On a PlayStation controller Start is Options and Select is Create (Share on PS4).", "預設方式：同時按下 Start+Select，或按住 Guide（Home/PS）一秒。可用下方項目變更。在 PlayStation 控制器上，Start 是 Options，Select 是 Create（PS4 上為 Share）。"]
 ["Keyboard shortcuts on controller combos", "用控制器組合鍵觸發鍵盤快速鍵"]
 ["Open a saved keyboard shortcut and set its Controller combo: Select with X, B, A or a D-pad direction then sends it to the PC, without opening the Control Center.", "開啟已儲存的鍵盤快速鍵並設定它的控制器組合鍵：之後按 Select 加 X、B、A 或方向鍵即可傳送到電腦，不必開啟控制中心。"]
+["System keys here or on the PC", "系統按鍵送往本機或電腦"]
+["System keys", "系統按鍵"]
+["System keys such as Alt+Tab now go to the PC.", "Alt+Tab 等系統按鍵現在會送到電腦。"]
+["System keys such as Alt+Tab now stay on this computer.", "Alt+Tab 等系統按鍵現在留在本機。"]

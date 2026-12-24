@@ -167,4 +167,7 @@
     <string name="frame_generation_closed">PC で終了しました。</string>
     <string name="frame_generation_not_in_front">PC でゲームが最前面に表示されている必要があります。</string>
     <string name="frame_generation_replaces">ゲームが自分でフレームを生成する設定になっています。これをオンにすると、オフに戻すまでその設定が置き換わります。</string>
+    <string name="stream_tile_system_keys">システムキー</string>
+    <string name="stream_system_keys_to_pc">Alt+Tabなどのシステムキーは今からPCに送られます。</string>
+    <string name="stream_system_keys_here">Alt+Tabなどのシステムキーは今からこの端末で使われます。</string>
 </resources>

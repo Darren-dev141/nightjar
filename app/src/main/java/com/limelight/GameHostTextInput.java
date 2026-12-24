@@ -108,7 +108,7 @@ final class GameHostTextInput {
     }
 
     // An attached hardware keyboard types itself; the soft keyboard must not take its place.
-    private boolean hasHardwareKeyboard() {
+    boolean hasHardwareKeyboard() {
         Configuration config = game.getResources().getConfiguration();
         return config.keyboard == Configuration.KEYBOARD_QWERTY &&
                 config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO;

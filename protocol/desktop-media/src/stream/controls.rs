@@ -172,6 +172,7 @@ impl Streaming {
                     .as_ref()
                     .and_then(|auto| auto.policy.locked()),
             );
+            system_keys::carry(self.host_id, self.plan.app.id, self.system_keys_toggled);
         }
         Some(plan)
     }
@@ -461,11 +462,59 @@ impl Streaming {
     /// "Send system keys" as it holds now: with "System keys only in full screen", only while
     /// the window is full screen, which the Fullscreen and the Borderless window mode both are.
     pub(super) fn system_keys(&self) -> bool {
-        system_keys::sent(
+        system_keys::sent_now(
+            self.system_keys_toggled,
             self.settings.capture_system_keys,
             self.settings.system_keys_fullscreen_only,
             self.fullscreen,
         )
+    }
+
+    /// Whether there is anything to keep here: not where the stream takes no keys, and not in
+    /// gamescope, on a bare display or on an iPhone, iPad or Apple TV.
+    pub fn system_keys_offered(&self) -> bool {
+        self.takes_input()
+            && !crate::handheld::gamescope()
+            && !crate::kms::active()
+            && !cfg!(any(target_os = "ios", target_os = "tvos"))
+    }
+
+    /// The hotkey and the Control Center row: system keys to the PC, or kept here.
+    pub fn toggle_system_keys(&mut self, window: *mut SDL_Window) {
+        let to_pc = !self.system_keys();
+        // What is held goes up, an Alt or Win without opening anything on the PC.
+        self.mask_lone_modifier();
+        self.raise_all_keys();
+        self.system_keys_toggled = Some(to_pc);
+        if self.focused {
+            self.set_capture(window, self.captured);
+        }
+        self.show_toast(if to_pc {
+            tr("System keys such as Alt+Tab now go to the PC.")
+        } else {
+            tr("System keys such as Alt+Tab now stay on this computer.")
+        });
+    }
+
+    /// Where the system keys go now, for the Control Center's row.
+    pub fn system_keys_go_out(&self) -> bool {
+        self.system_keys()
+    }
+
+    /// Before a lone Alt or Win goes up on the PC: the key it ignores, so no menu opens.
+    pub(super) fn mask_lone_modifier(&mut self) {
+        let Some((code, _)) = self.lone_modifier.take() else {
+            return;
+        };
+        let held = if matches!(code, 0xA4 | 0xA5) {
+            modifier::ALT
+        } else {
+            modifier::META
+        };
+        self.session.input(|q| {
+            let _ = q.send_keyboard(0x8000 | system_keys::NEUTRAL_VK, true, held, 0);
+            let _ = q.send_keyboard(0x8000 | system_keys::NEUTRAL_VK, false, held, 0);
+        });
     }
 
     /// Once per pass: with "System keys only in full screen", the window going full screen or
@@ -706,6 +755,7 @@ impl Streaming {
 
     pub(super) fn raise_all_keys_with_pad_mask(&mut self, active_pads_mask: u16) {
         self.release_shortcut();
+        self.lone_modifier = None;
         let (direct_keys, direct_buttons) = self.direct_motion.take_sent_down();
         let ref_size = (
             self.facts.width.clamp(1, i32::from(i16::MAX)) as i16,
@@ -1552,9 +1602,10 @@ impl Streaming {
 
     pub fn send_shortcut(&mut self, shortcut: &crate::shortcuts::Shortcut) {
         let ready = self.focused && self.captured && self.facts.role != AppRole::RemoteMonitor;
-        if let Some(why) =
-            shortcut_refusal(ready, self.settings.capture_system_keys, &shortcut.keys)
-        {
+        let system_keys = self
+            .system_keys_toggled
+            .unwrap_or(self.settings.capture_system_keys);
+        if let Some(why) = shortcut_refusal(ready, system_keys, &shortcut.keys) {
             self.show_toast(tr(why));
             return;
         }

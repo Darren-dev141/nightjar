@@ -167,4 +167,7 @@
     <string name="frame_generation_closed">PC에서 닫혔습니다.</string>
     <string name="frame_generation_not_in_front">PC에서 게임이 맨 앞에 있어야 합니다.</string>
     <string name="frame_generation_replaces">게임이 직접 프레임을 생성하도록 설정되어 있습니다. 이 기능을 켜면 다시 끌 때까지 그 설정을 대체합니다.</string>
+    <string name="stream_tile_system_keys">시스템 키</string>
+    <string name="stream_system_keys_to_pc">이제 Alt+Tab 같은 시스템 키가 PC로 갑니다.</string>
+    <string name="stream_system_keys_here">이제 Alt+Tab 같은 시스템 키는 이 기기에서 동작합니다.</string>
 </resources>

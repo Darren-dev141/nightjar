@@ -28,4 +28,5 @@
     <string name="stream_hotkey_action_mouse_mode_lock">Закріпити або відкріпити режим миші</string>
     <string name="stream_hotkey_moved">%1$s тепер %2$s</string>
     <string name="stream_hotkeys_unavailable">Гарячі клавіші трансляції недоступні: %1$s</string>
+    <string name="stream_hotkey_action_system_keys">Системні клавіші: тут чи на ПК</string>
 </resources>

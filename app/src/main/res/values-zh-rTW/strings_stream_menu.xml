@@ -167,4 +167,7 @@
     <string name="frame_generation_closed">它已在電腦上關閉。</string>
     <string name="frame_generation_not_in_front">遊戲必須在電腦上位於最前面。</string>
     <string name="frame_generation_replaces">此遊戲已設定為自行生成影格。開啟此項會取代該設定，直到再次關閉。</string>
+    <string name="stream_tile_system_keys">系統按鍵</string>
+    <string name="stream_system_keys_to_pc">Alt+Tab 等系統按鍵現在會送到電腦。</string>
+    <string name="stream_system_keys_here">Alt+Tab 等系統按鍵現在留在本裝置。</string>
 </resources>

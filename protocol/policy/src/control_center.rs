@@ -117,7 +117,8 @@ pub fn module_of(tile: &str) -> Option<Module> {
         | "controller_settings"
         | "pc_keyboard"
         | "mouse_cursor"
-        | "keyboard_keys" => Module::Controller,
+        | "keyboard_keys"
+        | "system_keys" => Module::Controller,
         "guests" => Module::Guests,
         "split_screen" => Module::Split,
         // Quick Suspend: the host offers one of the two, as its game runs or waits paused.

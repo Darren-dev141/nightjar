@@ -33,6 +33,8 @@ public final class StreamHotkeys {
     public static final String SEND_CLIPBOARD = "send_clipboard";
     public static final String FETCH_CLIPBOARD = "fetch_clipboard";
     public static final String PC_KEYBOARD = "pc_keyboard";
+    /** System keys to the PC, or kept on this device, for the stream. */
+    public static final String SYSTEM_KEYS = "system_keys";
     public static final String CURSOR = "cursor";
     /** Automatic mouse mode: switch to the other mode and lock it. */
     public static final String MOUSE_MODE = "mouse_mode";

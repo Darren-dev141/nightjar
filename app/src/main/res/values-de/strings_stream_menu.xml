@@ -170,4 +170,7 @@
     <string name="frame_generation_closed">Es ist auf dem PC nicht mehr offen.</string>
     <string name="frame_generation_not_in_front">Das Spiel muss auf dem PC im Vordergrund sein.</string>
     <string name="frame_generation_replaces">Das Spiel soll laut Einstellung eigene Bilder erzeugen. Schaltest du dies ein, wird das ersetzt, bis du es wieder ausschaltest.</string>
+    <string name="stream_tile_system_keys">Systemtasten</string>
+    <string name="stream_system_keys_to_pc">Systemtasten wie Alt+Tab gehen jetzt an den PC.</string>
+    <string name="stream_system_keys_here">Systemtasten wie Alt+Tab bleiben jetzt auf diesem Gerät.</string>
 </resources>

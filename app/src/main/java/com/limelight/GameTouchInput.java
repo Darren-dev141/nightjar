@@ -504,7 +504,7 @@ final class GameTouchInput {
         }
 
         // Grab/ungrab system keyboard shortcuts, unless the user leaves them to Android
-        game.setMetaKeyCaptureState(grab && game.prefConfig != null && game.prefConfig.sendsSystemKeys(game.inWindow()));
+        game.setMetaKeyCaptureState(grab && game.sendsSystemKeys());
 
         game.grabbedInput = grab;
         syncCursorVisibility();

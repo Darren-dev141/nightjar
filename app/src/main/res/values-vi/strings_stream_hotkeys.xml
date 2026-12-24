@@ -28,4 +28,5 @@
     <string name="stream_hotkey_action_mouse_mode_lock">Khóa hoặc mở khóa chế độ chuột</string>
     <string name="stream_hotkey_moved">%1$s giờ là %2$s</string>
     <string name="stream_hotkeys_unavailable">Không dùng được phím tắt stream: %1$s</string>
+    <string name="stream_hotkey_action_system_keys">Phím hệ thống ở máy này hay PC</string>
 </resources>

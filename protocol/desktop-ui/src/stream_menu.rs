@@ -86,6 +86,8 @@ pub struct Available {
     pub keyboard: bool,
     /// Translucent On-Screen PC Keyboard overlay (Esc/F1–F12/Ctrl/Alt/Win/Arrows/QWERTY).
     pub pc_keyboard: bool,
+    /// Whether the system keys go to the PC now; None where there are none to keep here.
+    pub system_keys: Option<bool>,
     /// Cycle mobile touch input mode (`Trackpad` / `Touchpad` / `Direct` / `LocalCursor` / `MultiTouch` / `Off`).
     pub touch_mode: bool,
     /// Pinch zoom is currently zoomed in (> 1.0x) and can be reset to 1.0x.
@@ -153,6 +155,9 @@ pub fn offers(a: &Available) -> Vec<Offer> {
     }
     if a.pc_keyboard {
         offers.push(Offer::action("pc_keyboard"));
+    }
+    if let Some(to_pc) = a.system_keys {
+        offers.push(Offer::switch("system_keys", to_pc));
     }
     if a.touch_mode {
         offers.push(Offer::action("touch_mode"));
@@ -303,6 +308,7 @@ pub fn label(id: &str) -> &'static str {
     match id {
         "keyboard" => tr("Keyboard"),
         "pc_keyboard" => tr("PC keyboard"),
+        "system_keys" => tr("System keys"),
         "touch_mode" => tr("Touch mode"),
         "zoom_reset" => tr("Reset zoom"),
         "magnifier" => tr("Magnifier"),
@@ -331,7 +337,7 @@ pub fn label(id: &str) -> &'static str {
 
 pub fn icon(id: &str) -> Icon {
     match id {
-        "keyboard" | "pc_keyboard" => Icon::Keyboard,
+        "keyboard" | "pc_keyboard" | "system_keys" => Icon::Keyboard,
         "touch_mode" => Icon::Touch,
         "controller_mouse" => Icon::Mouse,
         "zoom_reset" | "flip_screen" | "video_output" => Icon::Screen,

@@ -1268,3 +1268,30 @@ fn the_switch_to_relative_input_leaves_sent_positions_out() {
     mark(&mut event, SENT, None);
     assert_eq!(classify_queued_event(&event, false), (Queued::Other, true));
 }
+
+#[test]
+fn an_alt_release_waits_for_the_main_loop_while_system_keys_stay_here() {
+    let rules = |system_keys| {
+        Some(Rules {
+            keys: Some(KeyRules {
+                system_keys,
+                right_alt_as_meta: false,
+                swap_macos_modifiers: false,
+            }),
+            ..PRESENTING
+        })
+    };
+    let alt = |system_keys, down| {
+        direct_key(
+            rules(system_keys),
+            (0, 0),
+            SDL_SCANCODE_LALT,
+            SDL_KMOD_LALT,
+            down,
+        )
+        .is_some()
+    };
+    assert!(alt(false, true), "the press leaves at once");
+    assert!(!alt(false, false));
+    assert!(alt(true, true) && alt(true, false));
+}

@@ -188,4 +188,7 @@
     <string name="frame_generation_closed">It closed on the PC.</string>
     <string name="frame_generation_not_in_front">The game has to be in front on the PC.</string>
     <string name="frame_generation_replaces">The game is set to generate its own frames. Turning this on replaces that until you turn it off again.</string>
+    <string name="stream_tile_system_keys">System keys</string>
+    <string name="stream_system_keys_to_pc">System keys such as Alt+Tab now go to the PC.</string>
+    <string name="stream_system_keys_here">System keys such as Alt+Tab now stay on this device.</string>
 </resources>

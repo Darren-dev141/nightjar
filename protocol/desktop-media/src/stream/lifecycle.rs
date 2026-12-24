@@ -291,6 +291,11 @@ impl Streaming {
         phase::reset_display_timing();
         let mouse_auto =
             Self::automatic_mouse_for(&settings, &facts, &connecting.plan, connecting.host_id);
+        let system_keys_toggled = system_keys::take_carried(
+            connecting.host_id,
+            connecting.plan.app.id,
+            connecting.plan.recovery.is_some(),
+        );
         // A reconnect of a stream locked to the desktop pointer starts in it.
         let absolute = settings.mouse_mode == MouseMode::Absolute
             || mouse_auto.as_ref().is_some_and(|auto| {
@@ -568,6 +573,9 @@ impl Streaming {
             touchpad: touchpad::Touchpad::default(),
             captured: false,
             fullscreen: false,
+            system_keys_toggled,
+            lone_modifier: None,
+            focus_gained_at: 0,
             offset: ClockOffset::default(),
             capture_clock: CaptureClockTracker::default(),
             capture_latency: CaptureLatencyTracker::default(),

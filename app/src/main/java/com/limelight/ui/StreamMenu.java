@@ -32,7 +32,7 @@ import java.util.function.Supplier;
  */
 public final class StreamMenu {
     public enum Item {
-        KEYBOARD, PC_KEYBOARD, OVERLAY, MICROPHONE, NIGHT_MODE, HEADPHONE_SURROUND, PARTY_MIX,
+        KEYBOARD, PC_KEYBOARD, SYSTEM_KEYS, OVERLAY, MICROPHONE, NIGHT_MODE, HEADPHONE_SURROUND, PARTY_MIX,
         AUDIO_HAPTICS, MIC_INPUT_DEVICE, WAVEFORM_HAPTICS,
         TOUCH_MODE, MOUSE_CURSOR, CONTROLLER_MOUSE, ONSCREEN_CONTROLS, CONTROLS_LAYOUT, MIC_BUTTON, MENU_BUTTON, GAME_CONTROLS, KEYBOARD_KEYS,
         VIDEO_SCALING, COLOR_LUT, PICTURE_POSITION, FLIP_SCREEN, ZOOM, ZOOM_RESET, MAGNIFIER, OVERLAY_PAGE, PICTURE_IN_PICTURE, VIDEO_OUTPUT,
@@ -109,6 +109,8 @@ public final class StreamMenu {
         /** Keeps that bitrate for the next streams. */
         public Runnable startBitrateKeep;
         public boolean canSendInput = true;
+        /** Whether the system keys go to the PC; null where the row is left out (no keyboard, a TV). */
+        public Boolean systemKeys;
         public boolean microphoneOffered, microphoneMuted;
         /** Client-side audio-to-haptics live sheet availability and active state. */
         public boolean audioHapticsAvailable, audioHapticsEnabled;
@@ -270,7 +272,7 @@ public final class StreamMenu {
 
         /** Quick toggles change in place; everything else closes the menu or opens a page. */
         public boolean keepsMenuOpen() {
-            return item == Item.OVERLAY || item == Item.MICROPHONE || item == Item.NIGHT_MODE
+            return item == Item.SYSTEM_KEYS || item == Item.OVERLAY || item == Item.MICROPHONE || item == Item.NIGHT_MODE
                     || item == Item.HEADPHONE_SURROUND || item == Item.COLOR_LUT
                     || item == Item.PRIVACY_CURTAIN || item == Item.STREAM_MUTE || item == Item.FRAME_GENERATION;
         }

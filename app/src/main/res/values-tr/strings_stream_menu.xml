@@ -167,4 +167,7 @@
     <string name="frame_generation_closed">Bilgisayarda kapandı.</string>
     <string name="frame_generation_not_in_front">Oyun bilgisayarda ön planda olmalıdır.</string>
     <string name="frame_generation_replaces">Oyun, kendi karelerini oluşturacak şekilde ayarlı. Bu seçenek açılırsa kapatılana kadar o ayarın yerini alır.</string>
+    <string name="stream_tile_system_keys">Sistem tuşları</string>
+    <string name="stream_system_keys_to_pc">Alt+Tab gibi sistem tuşları artık PC\'ye gidiyor.</string>
+    <string name="stream_system_keys_here">Alt+Tab gibi sistem tuşları artık bu cihazda kalıyor.</string>
 </resources>

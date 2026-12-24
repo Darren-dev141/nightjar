@@ -107,6 +107,8 @@ pub const CLOSE: &str = "close";
 pub const TILES: &[Tile] = &[
     grid("keyboard", Some(Hotkey::Y), l("keyboard", "Keyboard")),
     grid("pc_keyboard", None, l("pc_keyboard", "PC keyboard")),
+    // Alt+Tab, the Windows key and the like: on while they go to the PC.
+    grid("system_keys", None, l("system_keys", "System keys")),
     grid("controller_mouse", Some(Hotkey::X), l("mouse", "Mouse")),
     grid("overlay", Some(Hotkey::Rb), l("overlay", "Overlay")),
     grid("shortcuts", Some(Hotkey::Lb), l("shortcuts", "Shortcuts")),
@@ -279,7 +281,7 @@ pub fn assignable(tile: &Tile) -> bool {
         && tile.place != Place::More
         && !matches!(
             tile.id,
-            "rate_change" | "close_game" | "suspend_game" | "resume_game"
+            "rate_change" | "close_game" | "suspend_game" | "resume_game" | "system_keys"
         )
 }
 

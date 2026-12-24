@@ -28,4 +28,5 @@
     <string name="stream_hotkey_action_mouse_mode_lock">Fixar ou liberar o modo do mouse</string>
     <string name="stream_hotkey_moved">%1$s agora é %2$s</string>
     <string name="stream_hotkeys_unavailable">Atalhos da transmissão indisponíveis: %1$s</string>
+    <string name="stream_hotkey_action_system_keys">Teclas do sistema aqui ou no PC</string>
 </resources>

@@ -716,6 +716,13 @@ pub struct Streaming {
     captured: bool,
     /// Whether the window was full screen at the last pass (`follow_fullscreen`).
     fullscreen: bool,
+    /// Where the system keys go since the hotkey or Control Center row was used; None follows
+    /// "Send system keys".
+    system_keys_toggled: Option<bool>,
+    /// An Alt or Win that was the last key sent down, and when (`system_keys::lone_after_press`).
+    lone_modifier: Option<(u16, u64)>,
+    /// When the window last got the keyboard, in SDL's nanoseconds.
+    focus_gained_at: u64,
     /// Absolute input (Desktop pointer); in automatic mouse mode, its decision as applied.
     absolute: bool,
     /// Automatic mouse mode, with its setting on and a PC that reports its cursor's state

@@ -57,6 +57,9 @@ final class StreamMenuCatalog {
         // layout drawn here; Keyboard is Android's own.
         if (o.canSendInput) entries.add(action(Section.QUICK, Item.KEYBOARD, R.string.desktop_controls_system_keyboard, R.drawable.ic_keyboard));
         if (o.canSendInput) entries.add(action(Section.QUICK, Item.PC_KEYBOARD, R.string.pc_keyboard_title, R.drawable.ic_keyboard_keys));
+        if (o.canSendInput && o.systemKeys != null) {
+            entries.add(entry(Section.QUICK, Item.SYSTEM_KEYS, R.string.stream_tile_system_keys, R.drawable.ic_keyboard, o.systemKeys));
+        }
         if (o.mediaStream()) {
             entries.add(entry(Section.QUICK, Item.OVERLAY, R.string.stream_overlay_menu, R.drawable.ic_overlay, o.overlayShown));
         }
@@ -386,6 +389,7 @@ final class StreamMenuCatalog {
         switch (key) {
             case "keyboard": return R.string.stream_tile_keyboard;
             case "pc_keyboard": return R.string.stream_tile_pc_keyboard;
+            case "system_keys": return R.string.stream_tile_system_keys;
             case "mouse": return R.string.stream_tile_mouse;
             case "overlay": return R.string.stream_tile_overlay;
             case "shortcuts": return R.string.stream_tile_shortcuts;

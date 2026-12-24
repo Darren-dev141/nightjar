@@ -1507,3 +1507,80 @@ fn macos_skips_global_capture_when_prior_mode_cannot_be_read() {
     assert_eq!(state.next_action(false, true), None);
     assert!(!state.needs_watcher(true));
 }
+
+#[test]
+fn until_the_hotkey_is_used_the_setting_and_the_window_decide() {
+    for system_keys in [false, true] {
+        for fullscreen_only in [false, true] {
+            for fullscreen in [false, true] {
+                assert_eq!(
+                    sent_now(None, system_keys, fullscreen_only, fullscreen),
+                    sent(system_keys, fullscreen_only, fullscreen)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_toggled_choice_holds_whatever_the_setting_the_window_and_the_capture() {
+    for to_pc in [false, true] {
+        for system_keys in [false, true] {
+            for fullscreen_only in [false, true] {
+                // Full screen and back, as often as the window likes.
+                for fullscreen in [false, true, false] {
+                    let now = sent_now(Some(to_pc), system_keys, fullscreen_only, fullscreen);
+                    assert_eq!(now, to_pc);
+                    // A click or a returning focus captures again: the grab follows the choice.
+                    assert_eq!(keyboard_grab(true, now), to_pc);
+                    assert!(!keyboard_grab(false, now), "freed or out of focus");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_an_automatic_reconnect_of_the_same_game_keeps_the_choice() {
+    carry(7, 3, Some(false));
+    assert_eq!(take_carried(7, 3, true), Some(false));
+    assert_eq!(take_carried(7, 3, true), None, "taken once");
+    carry(7, 3, Some(true));
+    assert_eq!(
+        take_carried(7, 3, false),
+        None,
+        "a new stream starts from the setting"
+    );
+    carry(7, 3, Some(true));
+    assert_eq!(take_carried(8, 3, true), None, "another PC");
+    carry(7, 3, None);
+    assert_eq!(take_carried(7, 3, true), None);
+}
+
+#[test]
+fn a_lone_alt_or_win_is_masked_only_where_the_keys_stay_here() {
+    const LALT: u16 = 0xA4;
+    const SECOND: u64 = 1_000_000_000;
+    let alt = lone_after_press(LALT, 5 * SECOND);
+    assert_eq!(lone_after_press(0x41, SECOND), None, "another key ends it");
+    for code in [0x5B, 0x5C, LALT, 0xA5] {
+        assert!(lone_after_press(code, 0).is_some());
+    }
+    assert!(
+        masks_release(true, alt, false, SECOND),
+        "Alt+Tab took the focus"
+    );
+    assert!(
+        !masks_release(true, alt, true, SECOND),
+        "a tap meant for the PC"
+    );
+    assert!(
+        masks_release(true, alt, true, 5 * SECOND - 1),
+        "still held from switching back"
+    );
+    assert!(
+        !masks_release(false, alt, false, SECOND),
+        "keys go to the PC"
+    );
+    assert!(!masks_release(true, None, false, SECOND));
+}

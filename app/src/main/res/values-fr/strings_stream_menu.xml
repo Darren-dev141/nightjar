@@ -167,4 +167,7 @@
     <string name="frame_generation_closed">Il s’est fermé sur le PC.</string>
     <string name="frame_generation_not_in_front">Le jeu doit être au premier plan sur le PC.</string>
     <string name="frame_generation_replaces">Le jeu est réglé pour générer ses propres images. Activer cette option remplace ce réglage jusqu’à ce qu’elle soit désactivée.</string>
+    <string name="stream_tile_system_keys">Touches système</string>
+    <string name="stream_system_keys_to_pc">Les touches système comme Alt+Tab vont maintenant au PC.</string>
+    <string name="stream_system_keys_here">Les touches système comme Alt+Tab restent maintenant sur cet appareil.</string>
 </resources>

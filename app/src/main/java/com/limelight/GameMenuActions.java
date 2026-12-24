@@ -492,6 +492,7 @@ final class GameMenuActions {
         boolean isTv = (game.getResources().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_TYPE_MASK)
                 == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+        options.systemKeys = !isTv && game.keyboardInput.hasHardwareKeyboard() ? game.sendsSystemKeys() : null;
         if (!isTv && options.onscreenControls && game.onscreenControlsShown()
                 && com.limelight.binding.input.pad.PadNamedPresets.hasAny(game)) {
             options.activePadPresetName = game.modernController != null
@@ -576,6 +577,7 @@ final class GameMenuActions {
     /** The quick toggles change in place and leave the menu open; false for every other item. */
     private boolean switchInPlace(com.limelight.ui.StreamMenu.Item item) {
         switch (item) {
+            case SYSTEM_KEYS: game.lifecycle.toggleSystemKeys(); return true;
             case OVERLAY: game.overlays.togglePerformanceOverlay(); return true;
             case COLOR_LUT: if (game.decoderRenderer != null) game.decoderRenderer.toggleColorLutSession(); return true;
             case MICROPHONE: hostActions.toggleMicrophoneMute(); return true;

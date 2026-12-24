@@ -28,4 +28,5 @@
     <string name="stream_hotkey_action_mouse_mode_lock">Zablokuj lub odblokuj tryb myszy</string>
     <string name="stream_hotkey_moved">%1$s to teraz %2$s</string>
     <string name="stream_hotkeys_unavailable">Skróty strumienia są niedostępne: %1$s</string>
+    <string name="stream_hotkey_action_system_keys">Klawisze systemowe tutaj lub na PC</string>
 </resources>

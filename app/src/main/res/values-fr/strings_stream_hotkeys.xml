@@ -28,4 +28,5 @@
     <string name="stream_hotkey_action_mouse_mode_lock">Verrouiller ou déverrouiller le mode de la souris</string>
     <string name="stream_hotkey_moved">%1$s devient %2$s</string>
     <string name="stream_hotkeys_unavailable">Raccourcis du stream indisponibles : %1$s</string>
+    <string name="stream_hotkey_action_system_keys">Touches système ici ou sur le PC</string>
 </resources>

@@ -167,4 +167,7 @@
     <string name="frame_generation_closed">它已在电脑上关闭。</string>
     <string name="frame_generation_not_in_front">游戏必须在电脑上处于最前面。</string>
     <string name="frame_generation_replaces">此游戏已设置为自行生成帧。开启此项会替换该设置，直到再次关闭。</string>
+    <string name="stream_tile_system_keys">系统按键</string>
+    <string name="stream_system_keys_to_pc">Alt+Tab 等系统按键现在发送到电脑。</string>
+    <string name="stream_system_keys_here">Alt+Tab 等系统按键现在留在本设备。</string>
 </resources>

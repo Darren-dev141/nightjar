@@ -167,4 +167,7 @@
     <string name="frame_generation_closed">Program zamknął się na komputerze.</string>
     <string name="frame_generation_not_in_front">Gra musi być na pierwszym planie na komputerze.</string>
     <string name="frame_generation_replaces">Gra jest ustawiona tak, aby sama generowała klatki. Włączenie tej opcji zastępuje to ustawienie do czasu jej wyłączenia.</string>
+    <string name="stream_tile_system_keys">Klawisze systemowe</string>
+    <string name="stream_system_keys_to_pc">Klawisze systemowe, np. Alt+Tab, trafiają teraz do PC.</string>
+    <string name="stream_system_keys_here">Klawisze systemowe, np. Alt+Tab, zostają teraz na tym urządzeniu.</string>
 </resources>

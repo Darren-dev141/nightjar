@@ -28,4 +28,5 @@
     <string name="stream_hotkey_action_mouse_mode_lock">Закрепить или открепить режим мыши</string>
     <string name="stream_hotkey_moved">%1$s теперь %2$s</string>
     <string name="stream_hotkeys_unavailable">Горячие клавиши трансляции недоступны: %1$s</string>
+    <string name="stream_hotkey_action_system_keys">Системные клавиши: здесь или на ПК</string>
 </resources>

@@ -28,4 +28,5 @@
     <string name="stream_hotkey_action_mouse_mode_lock">鎖定或解除鎖定滑鼠模式</string>
     <string name="stream_hotkey_moved">%1$s 現在是 %2$s</string>
     <string name="stream_hotkeys_unavailable">串流快速鍵無法使用：%1$s</string>
+    <string name="stream_hotkey_action_system_keys">系統按鍵送往本機或電腦</string>
 </resources>

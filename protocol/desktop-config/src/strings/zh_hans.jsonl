@@ -3327,3 +3327,7 @@
 ["By default: press Start+Select together, or hold Guide (Home/PS) for a second. The rows below change this. On a PlayStation controller Start is Options and Select is Create (Share on PS4).", "默认方式：同时按下 Start+Select，或按住 Guide（Home/PS）一秒。可用下面的选项更改。在 PlayStation 手柄上，Start 是 Options，Select 是 Create（PS4 上为 Share）。"]
 ["Keyboard shortcuts on controller combos", "手柄组合键触发键盘快捷键"]
 ["Open a saved keyboard shortcut and set its Controller combo: Select with X, B, A or a D-pad direction then sends it to the PC, without opening the Control Center.", "打开已保存的键盘快捷键并设置它的手柄组合键：之后按 Select 加 X、B、A 或方向键即可发送到电脑，无需打开控制中心。"]
+["System keys here or on the PC", "系统按键发送到本机或电脑"]
+["System keys", "系统按键"]
+["System keys such as Alt+Tab now go to the PC.", "Alt+Tab 等系统按键现在发送到电脑。"]
+["System keys such as Alt+Tab now stay on this computer.", "Alt+Tab 等系统按键现在留在本机。"]
