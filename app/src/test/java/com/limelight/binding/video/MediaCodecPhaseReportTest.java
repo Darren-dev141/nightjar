@@ -531,11 +531,10 @@ public class MediaCodecPhaseReportTest {
 
     /**
      * The PC aims only nine in ten outputs safely ahead of the time it is told, and with one refresh for each
-     * picture every late one shows, so it is told an earlier one (#291). Lowest latency hands every output over as it
-     * comes and asks for half the room, on screens up to about 60 Hz only. In no mode does the output itself get another
-     * refresh for it.
+     * picture every late one shows, so Balanced and Smoothest report an earlier one, on every screen (#291). Lowest
+     * latency reports the real one, and in no mode does the output itself get another refresh for it.
      */
-    @Test public void aStreamAtTheScreensRateAsksThePcForRoomBeforeTheLatchAndTimesNothingByIt() throws Exception {
+    @Test public void balancedAndSmoothestAskThePcForRoomBeforeTheLatchAndTimeNothingByIt() throws Exception {
         try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
             for (int hz : new int[] {60, 90, 120, 144, 480}) {
                 long period = 1_000_000_000L / hz;
@@ -555,12 +554,9 @@ public class MediaCodecPhaseReportTest {
                         long latch = VSYNC_NS + period - DEADLINE_NS / 2;
                         // 0.7 ms before the latch: with a real deadline 2 ms earlier it would wait for the next refresh.
                         long stamp = releaseOutput(renderer, 0, latch - 700_000L);
-                        // Half a millisecond on top is for the way to the compositor: in Smoothest, in Balanced from 120 Hz on.
-                        long room = Math.min(period / 2, switch (pacing) {
-                            case PreferenceConfiguration.FRAME_PACING_MIN_LATENCY -> hz == 60 ? 1_000_000L : 0;
-                            case PreferenceConfiguration.FRAME_PACING_BALANCED -> hz < 120 ? 2_000_000L : 2_500_000L;
-                            default -> 2_500_000L;
-                        });
+                        // The half millisecond on top is for the way to the compositor; Balanced counts it from 120 Hz on.
+                        long room = pacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY ? 0 : Math.min(period / 2,
+                                pacing == PreferenceConfiguration.FRAME_PACING_BALANCED && hz < 120 ? 2_000_000L : 2_500_000L);
                         long slack = Math.floorMod(700_000L - room, period);
                         assertEquals(what, 1, SlackBridge.slacks.size());
                         assertEquals(what, slack, SlackBridge.slacks.get(0), 2);
@@ -568,12 +564,6 @@ public class MediaCodecPhaseReportTest {
                         if (pacing != PreferenceConfiguration.FRAME_PACING_MIN_LATENCY) {
                             assertEquals(what, VSYNC_NS + period - period / 2, stamp, 2);
                         }
-                        // Not at the screen's rate: no refresh of its own to be late for.
-                        renderer.setStreamFrameRateMilliHz(hz * 800);
-                        renderer.onFrameTimeline(VSYNC_NS + period, VSYNC_NS + 2 * period, VSYNC_NS + 2 * period - DEADLINE_NS / 2);
-                        releaseOutput(renderer, 1, latch + period - 500_000L);
-                        releaseOutput(renderer, 2, latch + 2 * period - 500_000L);
-                        assertEquals(what + ", a slower stream", 0, renderer.vsyncPacer.reportedRoomNs());
                     } finally {
                         renderer.videoDecoder.release();
                     }
@@ -1254,17 +1244,17 @@ public class MediaCodecPhaseReportTest {
             renderer.vsyncPacer.reportPhaseSlack(VSYNC_NS - 5_000_000L, 1_500_000L);
             assertEquals(java.util.Arrays.asList(3_000_000L, 1_000_000L, 2_500_000L), SlackBridge.slacks);
 
-            // On top of the room a mode asks for anyway: 1 ms with Lowest latency at 60 Hz, 2 ms where pictures have turns.
+            // On top of the room a mode asks for anyway: none with Lowest latency, 2 ms where pictures have turns.
             renderer.setStreamFrameRateMilliHz(60_000);
             renderer.vsyncIntervalNs = 1_000_000_000L / 60;
             SlackBridge.slacks.clear();
             report(renderer, VSYNC_NS - 7_000_000L);
-            assertEquals(3_000_000L, renderer.vsyncPacer.reportedRoomNs());
+            assertEquals(2_000_000L, renderer.vsyncPacer.reportedRoomNs());
             renderer.prefs.framePacing = PreferenceConfiguration.FRAME_PACING_BALANCED;
             ReflectionHelpers.setField(renderer.vsyncPacer, "refreshSlotsActive", true);
             report(renderer, VSYNC_NS - 7_000_000L);
             assertEquals(4_000_000L, renderer.vsyncPacer.reportedRoomNs());
-            assertEquals(java.util.Arrays.asList(2_000_000L, 1_000_000L), SlackBridge.slacks);
+            assertEquals(java.util.Arrays.asList(3_000_000L, 1_000_000L), SlackBridge.slacks);
 
             // Where every picture stays for two refreshes it is the writing alone.
             ReflectionHelpers.setField(renderer.vsyncPacer, "heldAnchorNs", VSYNC_NS);
