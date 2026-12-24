@@ -28,6 +28,7 @@ use crate::control::driver::ControlHandle;
 use crate::crypto::Key;
 use crate::priority::Qos;
 use crate::roaming::{self, LaunchSeq};
+use crate::sdp::StreamLocation;
 
 /// How often the route toward the host is looked up.
 const ROUTE_POLL: Duration = Duration::from_secs(1);
@@ -244,12 +245,23 @@ fn stays_on(local: SocketAddr, route: SocketAddr) -> bool {
         && std::net::UdpSocket::bind(net::with_port(local, 0)).is_ok()
 }
 
+/// How the stream reaches the host when it starts.
+pub(super) struct Start {
+    /// The host, to look up the route toward.
+    pub remote: SocketAddr,
+    pub local: SocketAddr,
+    /// Says whether media packets are marked, also after a roam.
+    pub location: StreamLocation,
+}
+
 /// The session's roaming side, shared by the session and the route poll thread.
 pub(super) struct Roamer {
     shared: Arc<Shared>,
     control: ControlHandle,
     /// The host, to look up the route toward.
     remote: SocketAddr,
+    /// [`Start::location`].
+    location: StreamLocation,
     config: RoamingConfig,
     paths: Vec<MediaPath>,
     microphone: Arc<Mutex<Option<Microphone>>>,
@@ -265,8 +277,7 @@ impl Roamer {
     pub fn new(
         shared: Arc<Shared>,
         control: ControlHandle,
-        remote: SocketAddr,
-        local: SocketAddr,
+        start: Start,
         config: RoamingConfig,
         paths: Vec<MediaPath>,
         microphone: Arc<Mutex<Option<Microphone>>>,
@@ -274,11 +285,12 @@ impl Roamer {
         Arc::new(Self {
             shared,
             control,
-            remote,
+            remote: start.remote,
+            location: start.location,
             config,
             paths,
             microphone,
-            state: Mutex::new(State::new(local)),
+            state: Mutex::new(State::new(start.local)),
             stop: StopSignal::default(),
         })
     }
@@ -520,6 +532,7 @@ impl Roamer {
                 local,
                 path.buffer,
                 path.qos,
+                self.location,
                 self.shared.network_priority,
                 warn,
             )?;
@@ -533,7 +546,16 @@ impl Roamer {
         let mut microphone = lock(&self.microphone);
         let mic_socket = microphone
             .as_ref()
-            .map(|_| net::bind_udp(local, 0, Qos::Audio, self.shared.network_priority, warn))
+            .map(|_| {
+                net::bind_udp(
+                    local,
+                    0,
+                    Qos::Audio,
+                    self.location,
+                    self.shared.network_priority,
+                    warn,
+                )
+            })
             .transpose()?;
 
         for (path, (socket, receive)) in self.paths.iter().zip(sockets) {

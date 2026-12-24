@@ -116,6 +116,50 @@ fn a_session_roams_control_and_media_to_a_new_address() {
     assert_eq!(r.terminated, None);
 }
 
+/// Some networks drop marked packets, and a dropped ping leaves the PC without an address to send
+/// to: a stream from outside marks none, before a roam and after it. At home the marks stay.
+#[cfg(target_os = "linux")]
+#[test]
+fn only_a_stream_at_home_marks_its_media_packets() {
+    use nightjar_core::session::Location;
+
+    let Some((_, new)) = loopback_addresses() else {
+        return;
+    };
+    // Loopback is not private, so Auto is remote.
+    for (location, video, audio) in [(Location::Auto, 0, 0), (Location::Local, 0x88, 0xB8)] {
+        let host = start_host_with(None, true);
+        let record = Arc::new(Mutex::new(Record::default()));
+        let config = SessionConfig {
+            location,
+            ..roaming_config()
+        };
+        let session = start_session(&host, config, &record);
+        let marked = |when: &str| {
+            until(when, || {
+                let marks = &host.media.lock().unwrap().marks;
+                [Media::Video, Media::Audio]
+                    .iter()
+                    .all(|media| marks.iter().any(|(of, _)| of == media))
+            });
+            for (media, mark) in std::mem::take(&mut host.media.lock().unwrap().marks) {
+                let expected = if media == Media::Video { video } else { audio };
+                assert_eq!(mark, expected, "{location:?}, {when}: {media:?}");
+            }
+        };
+        marked("the first pings");
+        session.roam_to(Some(new)).unwrap();
+        until("the roam", || {
+            roam_events(&record)
+                .iter()
+                .any(|e| matches!(e, RoamEvent::Roamed { .. }))
+        });
+        host.media.lock().unwrap().marks.clear();
+        marked("pings after the roam");
+        session.stop();
+    }
+}
+
 /// The host drops media pings from the new address until MIGRATED, so on Roamed video and
 /// audio ping at once rather than an interval (500 ms) later.
 #[test]

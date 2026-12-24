@@ -9,7 +9,8 @@
 //!   sockets get `SO_PRIORITY` 6 (`NET_SERVICE_TYPE_VO` via `SO_NET_SERVICE_TYPE` on macOS) and
 //!   the video socket 5 (`NET_SERVICE_TYPE_VI` on macOS), a local queue hint. They also get DSCP
 //!   marking ([`media_tos`]): Expedited Forwarding for audio and microphone, AF41 for video. A
-//!   socket the OS refuses it stays unmarked.
+//!   socket the OS refuses it stays unmarked, and so does every one of a remote stream
+//!   ([`marks_media`]).
 //! - The control socket is always marked the way ENet's `ENET_SOCKOPT_QOS` does: `SO_PRIORITY`
 //!   6 (`NET_SERVICE_TYPE_VO` on macOS) and DSCP Expedited Forwarding with ECT(1) (`IP_TOS` or
 //!   `IPV6_TCLASS`); on Windows a qWAVE control flow, DSCP 56 ([`ControlFlow`]). Routes that drop
@@ -41,6 +42,8 @@ use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
+
+use crate::sdp::StreamLocation;
 
 /// `SO_PRIORITY` of the sockets that carry audio and video, and of the others with
 /// "prioritize stream traffic" on.
@@ -117,6 +120,13 @@ pub fn media_tos(qos: Qos) -> Option<i32> {
         Qos::Video => Some(VIDEO_TOS),
         Qos::BestEffort => None,
     }
+}
+
+/// Whether media sockets are marked at all. The marks help on the own Wi-Fi. Outside it some
+/// networks drop marked packets: the PC then never hears the pings that tell it where to send, and
+/// nothing ever answers a ping, so unlike the control socket this one could not find out.
+pub fn marks_media(location: StreamLocation) -> bool {
+    location == StreamLocation::Local
 }
 
 /// Applies [`media_tos`] to `socket`; an `Err` leaves it unmarked.

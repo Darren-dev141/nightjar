@@ -85,10 +85,13 @@ pub(super) fn ping_audio_after_play(audio_pinger: Option<&net::Pinger>) {
 /// The microphone's socket; a failure costs only the microphone, and the listener hears why.
 pub(super) fn open_microphone_socket(
     local: SocketAddr,
+    location: StreamLocation,
     network_priority: bool,
     listener: &dyn Listener,
 ) -> Option<UdpSocket> {
-    match net::bind_udp(local, 0, Qos::Audio, network_priority, |m| listener.warn(m)) {
+    match net::bind_udp(local, 0, Qos::Audio, location, network_priority, |m| {
+        listener.warn(m)
+    }) {
         Ok(socket) => Some(socket),
         Err(e) => {
             listener.warn(&format!("Microphone: could not open the socket: {e}"));
@@ -233,6 +236,7 @@ pub(super) fn start(
                 local,
                 AUDIO_RECV_BUFFER,
                 Qos::Audio,
+                config.stream.location,
                 config.network_priority,
                 |m| listener.warn(m),
             )
@@ -468,9 +472,14 @@ pub(super) fn start(
     let video_target = net::media_target(remote, outcome.video_port);
     if config.input_only {
         // Pings are best effort: a refused or failed send is ignored, nothing reads replies.
-        match net::bind_udp(local, 0, Qos::Video, config.network_priority, |m| {
-            listener.warn(m)
-        })
+        match net::bind_udp(
+            local,
+            0,
+            Qos::Video,
+            stream.location,
+            config.network_priority,
+            |m| listener.warn(m),
+        )
         .and_then(|socket| {
             socket.connect(video_target)?;
             net::Pinger::start(
@@ -511,9 +520,14 @@ pub(super) fn start(
         if let Err(code) = timeline.step("decoder", || decoder.setup(&setup)) {
             return Err(video_fail(code, "the video decoder setup failed".into()));
         }
-        let socket = match net::bind_udp_sized(local, video_buffer, Qos::Video, config.network_priority, |m| {
-            listener.warn(m)
-        })
+        let socket = match net::bind_udp_sized(
+            local,
+            video_buffer,
+            Qos::Video,
+            stream.location,
+            config.network_priority,
+            |m| listener.warn(m),
+        )
         .and_then(|(socket, buffer)| {
             socket.connect(video_target)?;
             Ok((socket, buffer))
@@ -683,7 +697,9 @@ pub(super) fn start(
         Ok(false) => {}
         Err(why) => listener.log(why),
         Ok(true) => {
-            if let Some(socket) = open_microphone_socket(local, config.network_priority, listener) {
+            if let Some(socket) =
+                open_microphone_socket(local, stream.location, config.network_priority, listener)
+            {
                 let mic_suite = if outcome.cipher_choice
                     == rubylight_protocol::session_cipher::MASK_CHACHA20_POLY1305
                 {
@@ -737,8 +753,11 @@ pub(super) fn start(
         let roamer = roam::Roamer::new(
             parts.shared.clone(),
             control.clone(),
-            net::with_port(remote, rtsp_port),
-            local,
+            roam::Start {
+                remote: net::with_port(remote, rtsp_port),
+                local,
+                location: stream.location,
+            },
             config.roaming,
             paths,
             parts.microphone.clone(),

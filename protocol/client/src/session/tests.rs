@@ -192,7 +192,7 @@ fn a_microphone_socket_that_does_not_open_is_warned_about() {
     let (heard, _terminated) = heard();
     // TEST-NET-1 is never this machine's address, so the bind fails.
     let local: SocketAddr = "192.0.2.1:0".parse().unwrap();
-    assert!(open_microphone_socket(local, false, heard.as_ref()).is_none());
+    assert!(open_microphone_socket(local, StreamLocation::Local, false, heard.as_ref()).is_none());
     let warnings = heard.warnings.lock().unwrap();
     assert!(
         warnings
@@ -202,7 +202,16 @@ fn a_microphone_socket_that_does_not_open_is_warned_about() {
     );
     drop(warnings);
     let loopback: SocketAddr = "127.0.0.1:0".parse().unwrap();
-    assert!(open_microphone_socket(loopback, false, heard.as_ref()).is_some());
+    let open = |location| {
+        open_microphone_socket(loopback, location, false, heard.as_ref()).expect("a socket")
+    };
+    let _sockets = [open(StreamLocation::Local), open(StreamLocation::Remote)];
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    assert_eq!(
+        _sockets.map(|s| priority::tests::read_option(&s, libc::IPPROTO_IP, libc::IP_TOS)),
+        [priority::AUDIO_TOS, 0],
+        "marked at home only"
+    );
 }
 
 #[test]

@@ -26,6 +26,7 @@ use socket2::{Domain, Protocol, Socket, Type};
 pub use batch::{BatchReceiver, RECEIVE_BATCH};
 
 use crate::priority::{self, Qos};
+use crate::sdp::StreamLocation;
 
 /// How long a media receive waits before checking for shutdown and timeouts.
 pub const UDP_RECV_POLL_TIMEOUT: Duration = Duration::from_millis(100);
@@ -373,17 +374,20 @@ fn granted_receive_buffer(socket: &Socket) -> io::Result<usize> {
 /// A UDP socket bound to `local` (with its IPv6 scope) on an ephemeral port, with the
 /// receive buffer stepped down from `buffer_size` until the OS accepts it (0 keeps the
 /// default). `qos` sets the queue priority as moonlight-common-c's `setSocketQos` does
-/// (`network_priority` is "prioritize stream traffic"). A kernel that refuses it is not an
+/// (`network_priority` is "prioritize stream traffic"), and `location` whether its packets are
+/// marked on the wire ([`priority::marks_media`]). A kernel that refuses it is not an
 /// error, the same as there, but `warn` hears about it, and about a receive buffer smaller than
 /// asked ([`ReceiveBuffer::short`]).
 pub fn bind_udp(
     local: SocketAddr,
     buffer_size: usize,
     qos: Qos,
+    location: StreamLocation,
     network_priority: bool,
     warn: impl Fn(&str),
 ) -> io::Result<UdpSocket> {
-    let (socket, buffer) = bind_udp_sized(local, buffer_size, qos, network_priority, &warn)?;
+    let (socket, buffer) =
+        bind_udp_sized(local, buffer_size, qos, location, network_priority, &warn)?;
     if let Some(buffer) = buffer.filter(ReceiveBuffer::short) {
         warn(&buffer.describe(&format!("{qos:?}")));
     }
@@ -461,6 +465,7 @@ pub fn bind_udp_sized(
     local: SocketAddr,
     buffer_size: usize,
     qos: Qos,
+    location: StreamLocation,
     network_priority: bool,
     warn: impl Fn(&str),
 ) -> io::Result<(UdpSocket, Option<ReceiveBuffer>)> {
@@ -472,7 +477,9 @@ pub fn bind_udp_sized(
     )?;
     socket.bind(&address.into())?;
     // Before the priority: on Linux, IP_TOS resets SO_PRIORITY.
-    if let Err(e) = priority::mark_media_socket(&socket, qos, address.is_ipv6()) {
+    if priority::marks_media(location)
+        && let Err(e) = priority::mark_media_socket(&socket, qos, address.is_ipv6())
+    {
         // Once per process: a network or OS that refuses it refuses it for every socket.
         if !TOS_REFUSED.swap(true, Ordering::Relaxed) {
             warn(&format!(

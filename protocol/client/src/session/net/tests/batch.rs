@@ -459,7 +459,15 @@ fn a_lost_size_says_what_the_adapter_did_and_whether_coalescing_went_off() {
 #[ignore = "reports whether loopback coalesces on this Windows"]
 fn coalescing_on_loopback_splits_back_into_the_sent_datagrams() {
     let local = (Ipv4Addr::LOCALHOST, 0).into();
-    let socket = bind_udp(local, 8 << 20, Qos::Video, false, |_| {}).unwrap();
+    let socket = bind_udp(
+        local,
+        8 << 20,
+        Qos::Video,
+        StreamLocation::Local,
+        false,
+        |_| {},
+    )
+    .unwrap();
     let mut batch = BatchReceiver::new(&socket, 1408, true);
     if let Some(e) = batch.take_fallback() {
         println!("coalescing refused: {e}");

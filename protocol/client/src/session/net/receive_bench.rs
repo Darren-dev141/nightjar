@@ -149,6 +149,7 @@ fn arm_socket(arm: Arm) -> (UdpSocket, usize, Box<dyn Take>) {
         (Ipv4Addr::LOCALHOST, 0).into(),
         SOCKET_BUFFER,
         Qos::Video,
+        StreamLocation::Local,
         false,
         |_| {},
     )
