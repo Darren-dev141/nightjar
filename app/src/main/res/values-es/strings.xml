@@ -285,7 +285,7 @@
     <string name="title_phone_performance_hints">Indicaciones de rendimiento del teléfono</string>
     <string name="summary_phone_performance_hints">Informa a Android de los tiempos de decodificación para que suba la frecuencia de la CPU si la decodificación se atrasa. Viene desactivado; actívalo para probar si la decodificación se atrasa.</string>
     <string name="title_fractional_vsync">V-Sync fraccional</string>
-    <string name="summary_fractional_vsync">Mantiene cada fotograma de forma uniforme en pantallas de frecuencia fija a 2x-4x los FPS de la transmisión (como 60 FPS en 120 Hz) para reducir tirones con un pequeño retraso extra. No tiene efecto ni añade retraso en pantallas 1:1, no múltiplos o con VRR.</string>
+    <string name="summary_fractional_vsync">Mantiene los fotogramas de forma uniforme para reducir tirones con un pequeño retraso extra: en pantallas de frecuencia fija a 2x-4x los FPS de la transmisión (como 60 FPS en 120 Hz) y, desde Android 13, también en juegos más lentos (como 30 FPS) en pantallas de hasta 60 Hz. No tiene efecto ni añade retraso en pantallas con VRR.</string>
     <string name="stream_menu">Transmisión</string>
     <string name="stream_disconnect">Desconectar</string>
     <string name="stream_clipboard_send">Enviar portapapeles al PC</string>

@@ -285,7 +285,7 @@
     <string name="title_phone_performance_hints">Suggerimenti prestazioni del telefono</string>
     <string name="summary_phone_performance_hints">Invia i tempi di decodifica ad Android per aumentare il clock della CPU se resta indietro. Disattivo per impostazione predefinita; attiva per testare se la decodifica resta indietro.</string>
     <string name="title_fractional_vsync">V-Sync frazionario</string>
-    <string name="summary_fractional_vsync">Mantiene ogni fotogramma in modo uniforme sui display a frequenza fissa da 2 a 4 volte gli FPS dello stream (es. 60 FPS su 120 Hz) per ridurre gli scatti con un lieve ritardo extra. Non ha effetto né ritardo su display 1:1, non multipli o VRR.</string>
+    <string name="summary_fractional_vsync">Mantiene i fotogrammi in modo uniforme per ridurre gli scatti con un lieve ritardo extra: sui display a frequenza fissa da 2 a 4 volte gli FPS dello stream (es. 60 FPS su 120 Hz) e, da Android 13, anche nei giochi più lenti (es. 30 FPS) sui display fino a 60 Hz. Non ha effetto né ritardo su display VRR.</string>
     <string name="stream_menu">Stream</string>
     <string name="stream_disconnect">Disconnetti</string>
     <string name="stream_clipboard_send">Invia appunti al PC</string>
