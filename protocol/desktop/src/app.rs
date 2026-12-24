@@ -659,7 +659,9 @@ impl App {
         let id = self.hosts.canonical_id(id);
         let step = added_step(
             self.hosts.get(id).map(|pc| (pc.reach, pc.paired())),
-            self.hosts.identity().is_none() || self.hosts.polling_seq(id).is_some(),
+            self.hosts.identity().is_none()
+                || self.hosts.polling_seq(id).is_some()
+                || self.hosts.beside_waiting(id),
             self.launcher.screen == page
                 && !self.start_waits()
                 && self.launcher.can_open_link()

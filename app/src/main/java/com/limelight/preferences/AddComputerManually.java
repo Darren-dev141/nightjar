@@ -529,6 +529,7 @@ public class AddComputerManually extends NightjarActivity {
                 }
 
                 details.manualAddress = new ComputerDetails.AddressTuple(host, port);
+                details.typedWithoutPort = parsed.port == -1;
                 ComputerManagerService.LinkAdd added = binder.addTypedComputer(details);
                 anotherAnswers = added == ComputerManagerService.LinkAdd.CERTIFICATE_MISMATCH;
                 success = added == ComputerManagerService.LinkAdd.ADDED;

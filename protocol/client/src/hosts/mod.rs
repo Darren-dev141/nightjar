@@ -2,6 +2,7 @@
 //! pairing identity (`identity.json`) persistence shared across Desktop and Android.
 
 pub mod applist;
+pub mod beside;
 pub mod client_pool;
 pub mod identity;
 pub mod io;
@@ -19,6 +20,8 @@ pub mod store;
 mod tests;
 #[cfg(test)]
 mod tests_away;
+#[cfg(test)]
+mod tests_beside;
 #[cfg(test)]
 mod tests_moonlight;
 #[cfg(test)]

@@ -84,6 +84,9 @@ struct JniHostInputDto {
     https_port: u16,
     pinned: Option<EndpointSlot>,
     internet_play: Option<String>,
+    /// Typed without a port: the ports beside another host are asked too.
+    #[serde(default)]
+    no_port: bool,
 }
 
 fn input_to_entry(dto: JniHostInputDto) -> HostEntry {
@@ -405,7 +408,14 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarHostsJni_hostMana
         return new_jstring(&env, UNREACHABLE);
     };
     let (outcome, snap) = if sha_vec.is_empty() {
-        match bridge.manager.add_typed_computer(input_to_entry(dto)) {
+        let no_port = dto.no_port;
+        let entry = input_to_entry(dto);
+        let added = if no_port {
+            bridge.manager.add_typed_computer_beside(entry)
+        } else {
+            bridge.manager.add_typed_computer(entry)
+        };
+        match added {
             Ok(snap) => (LinkAddOutcome::Added, Some(snap)),
             Err(outcome) => (outcome, None),
         }

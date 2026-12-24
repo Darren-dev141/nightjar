@@ -584,6 +584,28 @@ public class AddComputerInputTest {
         }
     }
 
+    /** Only an address without a port is also asked beside its usual one. */
+    @Test public void aTypedAddressSaysWhetherItNamedAPort() throws Exception {
+        for (String typed : new String[] {"192.0.2.10", "192.0.2.10:47989"}) {
+            com.limelight.computers.ComputerManagerService manager = new com.limelight.computers.ComputerManagerService();
+            try (var controller = Robolectric.buildActivity(Screen.class).setup()) {
+                Screen activity = controller.get();
+                java.util.concurrent.LinkedBlockingQueue<Boolean> asked = new java.util.concurrent.LinkedBlockingQueue<>();
+                ReflectionHelpers.setField(activity, "managerBinder", manager.new ComputerManagerBinder() {
+                    @Override public com.limelight.computers.ComputerManagerService.LinkAdd addTypedComputer(
+                            com.limelight.nvstream.http.ComputerDetails details) {
+                        asked.add(details.typedWithoutPort);
+                        return com.limelight.computers.ComputerManagerService.LinkAdd.CERTIFICATE_MISMATCH;
+                    }
+                });
+                ReflectionHelpers.callInstanceMethod(activity, "startAddThread");
+                activity.<TextView>findViewById(R.id.hostTextView).setText(typed);
+                activity.findViewById(R.id.addPcButton).performClick();
+                assertEquals(typed, typed.indexOf(':') < 0, asked.poll(5, java.util.concurrent.TimeUnit.SECONDS));
+            }
+        }
+    }
+
     /**
      * Back on "Connecting to the PC" stops the attempt and keeps the screen with its address. A late answer from the
      * attempt, even one that swallowed the interrupt, neither closes the screen nor reports the PC added.

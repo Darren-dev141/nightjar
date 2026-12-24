@@ -96,6 +96,8 @@ public class ComputerDetails {
     public AddressTuple localAddress;
     public AddressTuple remoteAddress;
     public AddressTuple manualAddress;
+    /** Only while a typed address is added: it named no port, so the ports beside another host are asked too. */
+    public boolean typedWithoutPort;
     public AddressTuple ipv6Address;
     /**
      * The known address the user chose to always connect through, or null for the automatic pick

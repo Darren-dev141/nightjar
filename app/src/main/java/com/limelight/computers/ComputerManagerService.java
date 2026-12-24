@@ -1087,6 +1087,7 @@ public class ComputerManagerService extends Service {
                 .put("ipv6", fromTuple(d.ipv6Address))
                 .put("remote", fromTuple(d.remoteAddress))
                 .put("pinned", fromTuple(d.pinnedAddress));
+        if (d.typedWithoutPort) dto.put("no_port", true);
         if (internetPlay != null) dto.put("internet_play", internetPlay);
         if (d.serverCert != null) {
             try {

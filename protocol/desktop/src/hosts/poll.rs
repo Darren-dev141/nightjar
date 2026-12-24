@@ -400,6 +400,12 @@ pub enum Event {
         addresses: Vec<IpAddr>,
         port: u16,
     },
+    /// A Rubylight answered on a port beside the typed address's usual one; None once all of
+    /// those were asked.
+    Beside {
+        id: u64,
+        port: Option<u16>,
+    },
     /// Whether the PC `unique_id` has Foundation Sunshine's bandwidth test; None when the
     /// question did not get through.
     FoundationProbe {

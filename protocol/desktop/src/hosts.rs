@@ -37,6 +37,7 @@ use crate::config::{HostRecord, Store};
 use crate::strings::{en, tr, trf};
 
 mod away;
+mod beside;
 mod chosen;
 mod covers;
 mod events;
@@ -176,6 +177,10 @@ pub struct Hosts {
     wan_waiting: Option<Vec<u64>>,
     /// The log says that there are more found PCs than are listed.
     found_full: bool,
+    /// The address typed last, while the ports beside it are asked.
+    beside: Option<beside::Typed>,
+    /// Those ports; a test puts its own.
+    beside_ports: Vec<u16>,
     _mdns: Option<mdns_sd::ServiceDaemon>,
     /// Generation of the active mDNS browse (`MDNS_PROBE_GEN`), recorded even before `identity` lands.
     #[cfg_attr(any(target_os = "ios", target_os = "tvos"), allow(dead_code))]
@@ -375,6 +380,8 @@ impl Hosts {
             wan: None,
             wan_waiting: None,
             found_full: false,
+            beside: None,
+            beside_ports: nightjar_core::hosts::beside::PORTS.to_vec(),
             _mdns: None,
             mdns_discovery_gen: None,
             mdns_probe_spawned_gen: None,
@@ -747,8 +754,14 @@ impl Hosts {
     }
 
     /// [`Self::add_manual`] for an address typed just now: only a PC that answers there claims it.
+    /// Without a port, the ports a Rubylight takes beside another host are asked too.
     pub fn add_typed(&mut self, address: &str, port: Option<u16>) -> u64 {
-        self.add_at(address, port, |_, answers| answers)
+        let first_new = self.next_id;
+        let id = self.add_at(address, port, |_, answers| answers);
+        if port.is_none() {
+            self.ask_beside(id, address, id >= first_new);
+        }
+        id
     }
 
     /// [`Self::add_manual`] at the address of a pairing link, which names its PC's certificate and

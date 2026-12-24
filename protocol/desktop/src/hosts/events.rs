@@ -159,6 +159,7 @@ impl Hosts {
                         }
                         if answered || !again {
                             changed |= self.settle_added(id, answered);
+                            changed |= self.beside_usual(id, answered);
                         }
                         // Taken in for its address only: the pinned check that follows ends Checking….
                         check = self
@@ -224,6 +225,7 @@ impl Hosts {
                     addresses,
                     port,
                 } => changed |= self.apply_discovery(name, addresses, port),
+                Event::Beside { id, port } => changed |= self.beside_answered(id, port),
                 Event::Remote { id, result } => {
                     let waiting = self.wan_waiting.take().unwrap_or_default();
                     let answer = result.as_ref().ok().copied().flatten();

@@ -377,7 +377,15 @@ impl Hosts {
                     let Some(address) = addresses.first().map(ToString::to_string) else {
                         continue;
                     };
-                    add_in_background(&manager, &adding, &events, address, service.port, false);
+                    add_in_background(
+                        &manager,
+                        &adding,
+                        &events,
+                        address,
+                        service.port,
+                        false,
+                        false,
+                    );
                 }
             })
             .map(drop)
@@ -386,6 +394,7 @@ impl Hosts {
 
     /// Adds a PC by the address the person typed.
     pub fn add_manual(&self, address: String) {
+        let no_port = names_no_port(&address);
         let (address, port) = split_port(&address);
         add_in_background(
             &self.manager,
@@ -394,6 +403,7 @@ impl Hosts {
             address,
             port,
             true,
+            no_port,
         );
     }
 
@@ -746,6 +756,7 @@ fn add_in_background(
     address: String,
     port: u16,
     manual: bool,
+    no_port: bool,
 ) {
     let known = if manual {
         Vec::new()
@@ -765,7 +776,9 @@ fn add_in_background(
         entry.shared.address = address.clone();
         entry.shared.http_port = endpoint.port;
         entry.shared.manual = manual;
-        let added = if manual {
+        let added = if manual && no_port {
+            manager.add_typed_computer_beside(entry)
+        } else if manual {
             manager.add_typed_computer(entry)
         } else {
             manager
@@ -1088,6 +1101,12 @@ fn safe_name(text: &str) -> String {
 }
 
 /// "192.168.1.5:48989" → (address, port); IPv6 literals keep their colons.
+/// Whether a typed address leaves the port open.
+fn names_no_port(text: &str) -> bool {
+    let typed = text.trim();
+    split_port(typed).0 == typed && !typed.contains("]:")
+}
+
 fn split_port(text: &str) -> (String, u16) {
     let text = text.trim();
     if text.matches(':').count() == 1
@@ -1504,6 +1523,16 @@ mod tests {
         for typed in ["192.168.1.5", "192.168.1.5:48989", "gaming-pc", "fe80::1"] {
             let (address, port) = split_port(typed);
             assert_eq!(typed_address(&EndpointSlot { address, port }), typed);
+        }
+    }
+
+    #[test]
+    fn only_an_address_without_a_port_is_asked_beside() {
+        for typed in ["192.0.2.10", "gaming-pc", "fe80::1", " 192.0.2.10 "] {
+            assert!(names_no_port(typed), "{typed}");
+        }
+        for typed in ["192.0.2.10:47989", "gaming-pc:48989", "[fe80::1]:47989"] {
+            assert!(!names_no_port(typed), "{typed}");
         }
     }
 

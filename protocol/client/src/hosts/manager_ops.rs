@@ -4,6 +4,7 @@
 use std::io;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use nightjar_policy::hosts::{
     CandidateSlot, EndpointSlot, HostReachState, filter_probe_plan_for_vpn, has_non_wan_candidate,
@@ -13,6 +14,7 @@ use nightjar_policy::hosts::{
 use crate::http::{ServerInfo, certificate_sha256_der};
 use crate::internet;
 
+use super::beside;
 use super::manager::{HostManager, HostSnapshot, LinkAddOutcome, ManagedTuple};
 use super::poll::{
     PollIpSuccess, compute_internet_path, is_site_local_host, parallel_poll_direct_cancellable,
@@ -58,6 +60,63 @@ impl HostManager {
     /// nothing answered or a saved PC cannot be matched with the answer.
     pub fn add_typed_computer(&self, candidate: HostEntry) -> Result<HostSnapshot, LinkAddOutcome> {
         self.add_computer(candidate, None, false)
+    }
+
+    /// [`Self::add_typed_computer`] for an address typed without a port: a Rubylight that shares
+    /// the PC with another host is added too, or in its place when nothing else answers.
+    pub fn add_typed_computer_beside(
+        &self,
+        candidate: HostEntry,
+    ) -> Result<HostSnapshot, LinkAddOutcome> {
+        self.add_beside(candidate, &beside::PORTS)
+    }
+
+    pub(super) fn add_beside(
+        &self,
+        candidate: HostEntry,
+        ports: &[u16],
+    ) -> Result<HostSnapshot, LinkAddOutcome> {
+        let address = candidate
+            .manual_endpoint
+            .as_ref()
+            .map_or(&candidate.shared.address, |slot| &slot.address)
+            .clone();
+        let answers = beside::ask(
+            &self.inner.pool,
+            &address,
+            ports,
+            Some(&self.inner.shutdown_cancel),
+        );
+        let usual = self.add_typed_computer(candidate.clone());
+        let until = Instant::now() + beside::PATIENCE;
+        let at = move |port| {
+            let mut side = candidate.clone();
+            side.shared.http_port = port;
+            if let Some(slot) = side.manual_endpoint.as_mut() {
+                slot.port = port;
+            }
+            side
+        };
+        let left = move || until.saturating_duration_since(Instant::now());
+        let result = match usual {
+            Err(LinkAddOutcome::Unreachable) => answers
+                .recv_timeout(left())
+                .ok()
+                .and_then(|port| self.add_typed_computer(at(port)).ok())
+                .ok_or(LinkAddOutcome::Unreachable),
+            other => other,
+        };
+        // The answer goes back now; a second PC follows as if discovery had found it.
+        let manager = Arc::downgrade(&self.inner);
+        std::thread::spawn(move || {
+            while let Ok(port) = answers.recv_timeout(left()) {
+                let Some(inner) = manager.upgrade() else {
+                    break;
+                };
+                HostManager { inner }.discover_computer(at(port));
+            }
+        });
+        result
     }
 
     /// Like [`Self::add_computer_blocking`] for an announcement on the network. A PC with two
