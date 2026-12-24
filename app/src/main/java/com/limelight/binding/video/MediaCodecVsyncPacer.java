@@ -86,8 +86,8 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
      */
     static final long BEAT_HANDOFF_NS = 1_700_000;
     /**
-     * The rule is for screens up to about 60 Hz. At 120 Hz that hand-over is not enough: of the pictures handed over 12
-     * to 13 ms before their refresh, where Android names 10.3 ms, 119 of 287 came one later, and the rule showed no gain.
+     * The rule is for screens up to about 60 Hz. At 120 Hz the handheld's Android evens a slower game out itself for the
+     * most part, and the rule showed no gain.
      */
     static final long BEAT_MIN_REFRESH_NS = 16_000_000;
     /** Whether the game's own rhythm ({@link SourceBeat}) was asked for the last picture. Decoder thread. */
