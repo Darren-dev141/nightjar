@@ -141,16 +141,15 @@ pub(super) fn start(
     } else {
         &[47984, 47989, 48010]
     };
-    // The addresses are probed at once (`net::probe`). Only an alternate RTSP port is tried a
-    // second time, a second later, as the C core does: the host may not listen on it yet,
-    // while the standard ports always listen.
+    // The addresses are probed at once (`net::probe`), and a second time a second later when none
+    // answers: the network may have dropped the first round, or the host may not listen on an
+    // alternate RTSP port yet.
     let timeline = config.timeline.clone();
     let began = Instant::now();
-    let remote = net::resolve(&host.address, test_ports)
-        .or_else(|e| {
-            if rtsp_port == rtsp::DEFAULT_RTSP_PORT {
-                return Err(e);
-            }
+    let remote = net::resolve_in_two_rounds(
+        rtsp_port != rtsp::DEFAULT_RTSP_PORT,
+        || net::resolve(&host.address, test_ports),
+        || {
             let until = Instant::now() + Duration::from_secs(1);
             loop {
                 if interrupt.is_interrupted() {
@@ -161,13 +160,13 @@ pub(super) fn start(
                 }
                 let left = until.saturating_duration_since(Instant::now());
                 if left.is_zero() {
-                    break;
+                    return Ok(());
                 }
                 std::thread::sleep(left.min(Duration::from_millis(50)));
             }
-            net::resolve(&host.address, test_ports)
-        })
-        .map_err(|e| fail(Stage::NameResolution, io_code(&e), e.to_string()))?;
+        },
+    )
+    .map_err(|e| fail(Stage::NameResolution, io_code(&e), e.to_string()))?;
     check_interrupt(Stage::NameResolution)?;
     let local = net::local_address_toward(net::with_port(remote, rtsp_port))
         .map_err(|e| fail(Stage::NameResolution, io_code(&e), e.to_string()))?;

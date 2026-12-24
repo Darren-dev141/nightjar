@@ -63,12 +63,38 @@ pub fn resolve(host: &str, test_ports: &[u16]) -> io::Result<SocketAddr> {
         PREFERENCE_WAIT,
         |candidate, timeout| TcpStream::connect_timeout(&candidate, timeout).is_ok(),
     )
-    .ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::ConnectionRefused,
-            "no working address for host",
-        )
-    })
+    .ok_or_else(|| io::Error::new(io::ErrorKind::ConnectionRefused, NoAnswer))
+}
+
+/// None of a name's addresses took a connection on a test port, as [`resolve`] says it: the name
+/// itself was found.
+#[derive(Debug)]
+struct NoAnswer;
+
+impl std::fmt::Display for NoAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("no working address for host")
+    }
+}
+
+impl std::error::Error for NoAnswer {}
+
+/// Runs `resolve` ([`resolve`]) and, when none of the addresses answered, once more after `pause`:
+/// a network that drops packets, such as mobile data, can lose every attempt of one round. A name
+/// that cannot be looked up fails at once, except where the host `may_open_later` the only port
+/// tested.
+pub(super) fn resolve_in_two_rounds(
+    may_open_later: bool,
+    mut resolve: impl FnMut() -> io::Result<SocketAddr>,
+    pause: impl FnOnce() -> io::Result<()>,
+) -> io::Result<SocketAddr> {
+    match resolve() {
+        Err(e) if may_open_later || e.get_ref().is_some_and(|e| e.is::<NoAnswer>()) => {
+            pause()?;
+            resolve()
+        }
+        first => first,
+    }
 }
 
 /// Tests every port of the first [`PROBED_ADDRESSES`] addresses at once, each pair with

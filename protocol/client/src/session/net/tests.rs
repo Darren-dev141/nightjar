@@ -654,6 +654,49 @@ fn no_answer_is_none_and_only_the_first_addresses_are_tried() {
 }
 
 /// Over real sockets: the address with a listener is found though another never answers.
+/// Mobile data can lose every attempt of one round. A name that was not found stays so, and an
+/// alternate port may open late whatever the first error was.
+#[test]
+fn a_round_without_an_answer_is_followed_by_one_more() {
+    let address: SocketAddr = "192.0.2.7:0".parse().unwrap();
+    let no_answer = || io::Error::new(io::ErrorKind::ConnectionRefused, NoAnswer);
+    let unknown = || io::Error::new(io::ErrorKind::NotFound, "no address for host");
+    // As the system could say it of a name server.
+    let refused = || io::Error::from(io::ErrorKind::ConnectionRefused);
+    let run = |may_open_later, first: io::Error, second: io::Result<SocketAddr>| {
+        let mut rounds = vec![second, Err(first)];
+        let mut paused = 0;
+        let found = resolve_in_two_rounds(
+            may_open_later,
+            || rounds.pop().expect("a third round"),
+            || {
+                paused += 1;
+                Ok(())
+            },
+        );
+        (found.map_err(|e| e.kind()), 2 - rounds.len(), paused)
+    };
+    assert_eq!(run(false, no_answer(), Ok(address)), (Ok(address), 2, 1));
+    let kind = io::ErrorKind::ConnectionRefused;
+    assert_eq!(run(false, no_answer(), Err(no_answer())), (Err(kind), 2, 1));
+    assert_eq!(run(false, refused(), Ok(address)), (Err(kind), 1, 0));
+    let kind = io::ErrorKind::NotFound;
+    assert_eq!(run(false, unknown(), Ok(address)), (Err(kind), 1, 0));
+    assert_eq!(run(true, unknown(), Ok(address)), (Ok(address), 2, 1));
+
+    let mut rounds = 0;
+    let stopped = resolve_in_two_rounds(
+        false,
+        || {
+            rounds += 1;
+            Err(no_answer())
+        },
+        || Err(io::ErrorKind::Interrupted.into()),
+    );
+    assert_eq!(stopped.unwrap_err().kind(), io::ErrorKind::Interrupted);
+    assert_eq!(rounds, 1);
+}
+
 #[test]
 fn resolution_finds_the_address_with_a_listener() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
