@@ -79,6 +79,12 @@ public class AndroidAudioRendererTest {
         assertFalse(AudioOutputSupport.hasTwoSpeakers(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, true));
         assertFalse(AudioOutputSupport.hasTwoSpeakers(AudioDeviceInfo.TYPE_HDMI, false));
         assertFalse(AudioOutputSupport.hasTwoSpeakers(AudioDeviceInfo.TYPE_HDMI_ARC, true));
+
+        int[] phone = {AudioDeviceInfo.TYPE_BUILTIN_EARPIECE, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+                AudioDeviceInfo.TYPE_TELEPHONY};
+        assertFalse("everything a phone lists before Android 13", AudioOutputSupport.canBeSurround(false, phone));
+        assertTrue(AudioOutputSupport.canBeSurround(false, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_HDMI));
+        assertTrue("a TV's own speakers", AudioOutputSupport.canBeSurround(true, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER));
     }
 
     @Test public void headsetMixKeepsBothRearChannelsOfAFourChannelStream() {

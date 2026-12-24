@@ -538,7 +538,9 @@ final class AudioOutputSupport {
             PackageManager pm = context.getPackageManager();
             boolean tv = pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
                     || pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK);
-            if (directPcm && !outputs.stream().allMatch(output -> hasTwoSpeakers(output.getType(), tv))) return false;
+            // Android was asked about its own route, which a chosen output isn't.
+            if (directPcm && chosen == null
+                    && canBeSurround(tv, outputs.stream().mapToInt(AudioDeviceInfo::getType).toArray())) return false;
             return stereoOnly(outputs.stream().filter(output -> output.getType() != AudioDeviceInfo.TYPE_TELEPHONY)
                     .mapToInt(AudioOutputSupport::pcmChannels).toArray())
                     && (SpatialSound.read(context, preference, sound) & SpatialSound.RENDERS) == 0;
@@ -548,12 +550,19 @@ final class AudioOutputSupport {
         }
     }
 
+    /** One of these outputs can have more than two speakers. Before Android 13 a phone lists its call line too. */
+    static boolean canBeSurround(boolean tv, int... types) {
+        for (int type : types) if (type != AudioDeviceInfo.TYPE_TELEPHONY && !hasTwoSpeakers(type, tv)) return true;
+        return false;
+    }
+
     /**
      * An output that can't have more than two speakers. Phones take 5.1 PCM directly for these too (Qualcomm's
      * direct_pcm) and mix it down in the sound chip; anywhere else a direct 5.1 path means surround.
      */
     static boolean hasTwoSpeakers(int type, boolean tv) {
         return SpatialSound.kind(type) == SpatialSound.HEADPHONES
+                || type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
                 || !tv && (type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || type == 24); // 24: the speaker at a safe volume
     }
 
