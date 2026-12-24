@@ -295,6 +295,17 @@ final class VendorLowLatencyKeys {
         MEDIATEK_TV_GAME = Collections.unmodifiableMap(keys);
     }
 
+    /**
+     * MediaTek's TV chips (MT5xxx, MT9xxx), told by the TV decoder's own keys. Its MT8xxx chips are in
+     * boxes and sticks such as the Google TV Streamer, whose display works differently (nightjar#219).
+     */
+    static boolean isMediaTekTvChip(String decoderName, Collection<String> integerParams, String... chipNames) {
+        for (String chip : chipNames) {
+            if (chip != null && chip.toLowerCase(Locale.ROOT).contains("mt8")) return false;
+        }
+        return isMediaTekCodec2(decoderName) && isMediaTekTvCodec2(integerParams);
+    }
+
     /** A MediaTek Codec2 decoder. */
     static boolean isMediaTekCodec2(String decoderName) {
         return decoderName != null && decoderName.toLowerCase(Locale.ROOT).startsWith("c2.mtk.");

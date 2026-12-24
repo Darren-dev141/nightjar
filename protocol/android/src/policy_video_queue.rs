@@ -518,6 +518,10 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_composi
                 w.on_untimed_callback(a.max(0) as u64);
                 0
             }
+            8 => {
+                w.watch_for_silence();
+                0
+            }
             _ => 0,
         })
         .unwrap_or(0)

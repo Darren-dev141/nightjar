@@ -294,3 +294,15 @@ Key takeaways applied to defaults (exploratory debug-APK evidence; release-build
 - **Boost configure fallback ladder**: `c2.mtk.hevc.decoder` rejects `operating-rate=32767` combined with `priority=0` in `configure()`. Boost try 1 now drops `operating-rate=32767` while keeping `KEY_LOW_LATENCY=1` and `KEY_PRIORITY=0` instead of falling through to try 3 without either flag.
 - **Never set `vendor.mtk-codec2.game-mode=1` on MediaTek TVs**: the driver drops `vendor.mtk-codec2.low-latency-mode` back to `0` ~1 s into playback.
 
+## Picture stall when the keepalive starts late on a MediaTek TV
+
+Read on 2026-12-24 from the logs of 14 streams (HEVC and Dolby Vision, 1080p60 and 4K, one at 30 fps) on a TCL Smart TV Pro (`merak`, Android 14, debug builds, isolated host). Once the connecting screen is gone the video is the only layer, `OnFrameRendered` stops, and in some streams the display driver's own queue (`HWComposerDisplayHalMiRender::osdDisplayWorkThread: OSD display queue size is N`) grows by about 30 entries a second. The first new layer waits until that queue is worked off, one entry per refresh, and the video with it.
+
+| Queue when the keepalive started | Until the driver showed the layer | Gap on screen at that moment |
+| ---: | ---: | ---: |
+| 96 | 1.63 s | 1665 ms |
+| 60 | 1.04 s | 1060 ms |
+| 31 | 0.56 s | 576 ms |
+| 0 to 2 (the other 11) | 0.01 to 0.05 s | below 100 ms |
+
+The callbacks stopped 0.6 to 0.8 s into the SDR streams (about 6 s in Dolby Vision), the keepalive came at 6.6 to 6.9 s (9.7 s). In all 14 the queue was still empty half a second after the last frame that got a callback; working callbacks paused for at most 0.21 s apart from one 0.67 s pause at a stream start. `CompositorWatch` therefore starts the keepalive 250 ms after callbacks that worked stop, on these TVs only.

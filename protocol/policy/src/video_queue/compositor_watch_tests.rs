@@ -872,3 +872,108 @@ fn post_lock_judder_streak_resets_across_overlay_or_missing_samples() {
     }
     assert!(w.take_event().is_none());
 }
+
+/// Feeds 60 fps from `from_ms` to `to_ms` with a poll every 100 ms; `alive` says which frames get a
+/// callback, 130 ms late as on the TCL C6K. Returns the first action and when it came.
+fn feed_polling(
+    w: &mut CompositorWatch,
+    from_ms: u64,
+    to_ms: u64,
+    alive: impl Fn(u64) -> bool,
+) -> Option<(u64, CompositorAction)> {
+    const MS: u64 = 1_000_000;
+    let frames = (from_ms..to_ms).step_by(17);
+    for ms in from_ms..to_ms + 200 {
+        if frames.clone().any(|f| f == ms) {
+            w.on_released(ms * MS, true);
+        }
+        if ms >= from_ms + 130 && frames.clone().any(|f| f + 130 == ms) && alive(ms - 130) {
+            w.on_rendered((ms - 130) * MS, (ms - 100) * MS, ms * MS);
+        }
+        if ms < to_ms && ms % 100 == 0 {
+            let action = w.poll(ms * MS, false, false);
+            if action != CompositorAction::None {
+                return Some((ms, action));
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn silence_after_working_callbacks_starts_the_probe_within_half_a_second() {
+    let mut w = CompositorWatch::new();
+    w.watch_for_silence();
+    // As measured: callbacks from 0.2 s on, none for frames after 0.7 s, long before the warmup ends.
+    let (at, action) = feed_polling(&mut w, 10_200, 14_000, |ms| ms < 10_700).unwrap();
+    assert_eq!(action, CompositorAction::KeepOn);
+    assert!((11_000..=11_200).contains(&at), "{at}");
+    assert!(w.take_event().unwrap().contains("callbacks stopped"));
+    // The layer brings them back: locked on after one bucket, still within the warmup.
+    assert_eq!(feed_polling(&mut w, at + 1, at + 1_200, |_| true), None);
+    assert!(w.is_callback_recovery_locked());
+}
+
+#[test]
+fn without_silence_watching_the_probe_waits_for_three_dead_seconds() {
+    let mut w = CompositorWatch::new();
+    let (at, action) = feed_polling(&mut w, 10_200, 20_000, |ms| ms < 10_700).unwrap();
+    assert_eq!(action, CompositorAction::KeepOn);
+    assert!(at >= 15_000, "{at}");
+}
+
+#[test]
+fn silence_needs_working_callbacks_first_and_short_pauses_are_none() {
+    // A decoder that never reports: the ordinary way only.
+    let mut w = CompositorWatch::new();
+    w.watch_for_silence();
+    assert_eq!(feed_polling(&mut w, 10_200, 14_000, |_| false), None);
+    // The longest pause seen while callbacks worked was 0.21 s.
+    let mut w = CompositorWatch::new();
+    w.watch_for_silence();
+    assert_eq!(
+        feed_polling(&mut w, 10_200, 18_000, |ms| !(ms % 1_000 < 200)),
+        None
+    );
+    assert!(!w.is_locked_on());
+}
+
+#[test]
+fn a_picture_that_stands_still_is_not_silence() {
+    let mut w = CompositorWatch::new();
+    w.watch_for_silence();
+    assert_eq!(feed_polling(&mut w, 10_200, 11_000, |_| true), None);
+    for ms in (11_300..20_000).step_by(100) {
+        assert_eq!(w.poll(ms * 1_000_000, false, false), CompositorAction::None);
+    }
+}
+
+#[test]
+fn silence_probes_that_fail_stop_and_use_the_ordinary_budget() {
+    let mut w = CompositorWatch::new();
+    w.watch_for_silence();
+    let (at, _) = feed_polling(&mut w, 10_200, 14_000, |ms| ms < 10_700).unwrap();
+    let (stop, action) = feed_polling(&mut w, at + 1, at + 8_000, |_| false).unwrap();
+    assert_eq!(action, CompositorAction::Stop);
+    assert!((at + 5_000..=at + 6_000).contains(&stop), "{stop}");
+    assert_eq!(w.trigger1_failures, 1);
+    // No callback since, so no second quick probe: the next one comes after three dead seconds.
+    let (again, action) = feed_polling(&mut w, stop + 1, stop + 8_000, |_| false).unwrap();
+    assert_eq!(action, CompositorAction::KeepOn);
+    assert!(again >= stop + 2_500, "{again}");
+}
+
+#[test]
+fn an_overlay_or_a_reset_ends_the_silence_count() {
+    let mut w = CompositorWatch::new();
+    w.watch_for_silence();
+    assert_eq!(feed_polling(&mut w, 10_200, 10_900, |ms| ms < 10_700), None);
+    assert_eq!(
+        w.poll(11_300_000_000, true, false),
+        CompositorAction::None,
+        "the overlay is a layer itself"
+    );
+    assert_eq!(w.releases_since_callback, 0);
+    w.reset_window();
+    assert_eq!(w.callbacks_seen, 0);
+}

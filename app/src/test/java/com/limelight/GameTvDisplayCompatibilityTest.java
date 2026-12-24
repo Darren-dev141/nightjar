@@ -337,6 +337,33 @@ public class GameTvDisplayCompatibilityTest {
     }
 
     @Test
+    public void onlyAMediaTekTvStartsTheKeepaliveAsSoonAsCallbacksGoSilent() {
+        for (String decoder : new String[] {"c2.mtk.hevc.decoder", "c2.amlogic.hevc.decoder"}) {
+            for (boolean tv : new boolean[] {true, false}) {
+                shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
+                        .setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, tv);
+                java.util.Map<String, java.util.List<String>> keys = ReflectionHelpers.getStaticField(MediaCodecHelper.class, "vendorParameterCache");
+                keys.put(decoder, java.util.Collections.singletonList("vendor.mtk-codec2.low-latency-mode"));
+                Game game = connecting();
+                ReflectionHelpers.setField(game.decoderRenderer, "activeDecoderName", decoder);
+                start(game);
+                com.limelight.binding.video.CompositorWatch watch = ReflectionHelpers.getField(game.decoderRenderer, "compositorWatch");
+                long now = System.nanoTime(), frame = 16_666_667L;
+                for (int i = 60; i > 30; i--) {
+                    watch.onReleased(now - i * frame, true);
+                    watch.onRendered(now - i * frame, now - i * frame);
+                }
+                for (int i = 30; i > 0; i--) watch.onReleased(now - i * frame, true);
+                idle(200);
+                assertEquals(decoder + " tv " + tv, tv && decoder.startsWith("c2.mtk."), game.videoOutput.compositorHeartbeat != null);
+                ReflectionHelpers.callInstanceMethod(game.streamConnection, "stopConnection");
+                assertNull(game.videoOutput.compositorHeartbeat);
+                keys.remove(decoder);
+            }
+        }
+    }
+
+    @Test
     public void rememberedTargetRequiresADirectCallbackListenerAndMatchesTheStream() {
         Game game = connecting();
         MediaCodecDecoderRenderer renderer = game.decoderRenderer;

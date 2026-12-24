@@ -348,6 +348,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public boolean isCallbackRecoveryLocked() { return compositorWatch.isCallbackRecoveryLocked(); }
     /** Concise actionable decoder/color/callback anomalies for Stream Doctor technical output, or empty. */
     public String diagnosticSummary() { return MediaCodecOverlayReport.diagnosticSummary(this); }
+    /** On a MediaTek TV the keepalive has to start as soon as the display's callbacks stop. True when it is watched for. */
+    public boolean watchForSilentDisplay() {
+        String decoder = activeDecoderName;
+        if (decoder == null || !VendorLowLatencyKeys.isMediaTekTvChip(decoder, MediaCodecHelper.knownVendorParameters(decoder),
+                Build.HARDWARE, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? Build.SOC_MODEL : null)) return false;
+        compositorWatch.watchForSilence();
+        return true;
+    }
     public boolean startRememberedCompositorProbe() {
         return compositorWatch.startRememberedProbe(System.nanoTime());
     }
