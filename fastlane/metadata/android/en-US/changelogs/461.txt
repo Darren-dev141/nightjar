@@ -1,0 +1,3 @@
+• Sound starts sooner when Nightjar catches up with the host.
+• PyroWave does less work to finish pictures that reached the decoder in parts.
+• Nightjar does less work on the receiving thread when new packets arrive for the same picture.

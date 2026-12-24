@@ -8,6 +8,22 @@ When `release.yml` publishes a tag `vX.Y.Z`, `scripts/extract_release_notes.py` 
 - Structure each `## New in X.Y.Z` section into three tiers: a 1–2 sentence upgrade summary, `## What's new` / `## Fixes` (with contributor credits `Thanks to **Name** (@login, #N).` above the fold), and `<details><summary>Under the hood</summary>`.
 - Use full GitHub URLs (`https://github.com/RamazanKara/Rubylight/issues/N`) whenever referencing an issue or PR in the Rubylight host repository.
 
+## New in 8.1.3
+
+**Sound starts sooner on a live stream. Nightjar also does less work to finish a PyroWave picture when parts of it have already reached the decoder.**
+
+### Fixes
+
+- **Sound at startup.** Nightjar could discard the first half-second of sound even when it had caught up with the host. It now checks whether audio is arriving at playback speed while it clears the backlog.
+- **Desktop playback.** When several pictures arrive together, the decoder can now queue a new picture while Nightjar releases discarded ones.
+
+<details><summary>Under the hood</summary>
+
+- PyroWave early decoding now uses the parser’s record count to avoid looking up every block a second time. Missing blocks can still be recovered from the previous picture.
+- Nightjar updates the packet count separately when the other video statistics stay the same. The performance overlay still receives the full set of counters.
+
+</details>
+
 ## New in 8.1.2
 
 **The performance overlay is much smaller, and you choose its size. On Android, Smoothest video repeats fewer pictures on a busy Wi-Fi, and split screen keeps every controller, bitrate and place.** For games in the background, update your PC to [Rubylight 8.1.2](https://github.com/RamazanKara/Rubylight/releases/tag/v8.1.2) too.
