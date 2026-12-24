@@ -35,6 +35,7 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
     private int pacingFrameRateMilliHz;
     private long pacingIntervalNs;
     private boolean missedDueVsync;
+    private volatile boolean turnRestart;
     // Fractional V-Sync: native hold stamp state and the refresh grid the phase report aims at
     // (0 and 1 without a hold), set where a frame is released as it comes out (holdStampNs).
     // Guarded by r.vsyncMonitor alongside displayTimingGen so a mode switch invalidates both
@@ -306,6 +307,15 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
                 if (display != null && display.getDisplayId() == displayId) updateDisplayTiming();
             }
         };
+    }
+
+    /**
+     * The next picture is due at the next vsync, and the ones after it by that. With several refreshes to a picture a late
+     * one moves every later turn, and only a turn without a picture starts anew: with a second one waiting there is none,
+     * and the turns would stay a refresh later than they have to. Any thread.
+     */
+    void restartTurns() {
+        turnRestart = true;
     }
 
     void resetPacingOnRecovery() {
@@ -688,6 +698,11 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
             missedDueVsync = false;
         }
 
+        if (turnRestart) {
+            turnRestart = false;
+            nextFrameTimeNanos = 0;
+        }
+
         // Don't render unless a new frame is due. This prevents microstutter when streaming
         // at a frame rate that doesn't match the display (such as 60 FPS on 120 Hz): on a whole
         // multiple each frame gets the same number of refreshes, as fractional V-Sync holds them,
@@ -695,8 +710,10 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
         // reports decoder-ready arrival slack against this held render grid (reportBalancedPhaseSlack).
         if (FramePacingPolicy.isFrameDue(nextFrameTimeNanos, callbackVsyncNs, intervalNs)) {
             int nextOutputBuffer;
+            boolean waitedBehind;
             synchronized (r.outputBufferQueue) {
                 nextOutputBuffer = r.outputBufferQueue.poll();
+                waitedBehind = r.bunches.shown(r.nowNs(), !r.outputBufferQueue.isEmpty());
             }
             if (nextOutputBuffer == IntRing.EMPTY) {
                 missedDueVsync = true;
@@ -718,7 +735,8 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
                     nextFrameTimeNanos = FramePacingPolicy.nextFrameTimeNsMilliHz(
                             missedDueVsync ? 0L : nextFrameTimeNanos, callbackVsyncNs, intervalNs, fpsMilliHz);
                     missedDueVsync = false;
-                    reportBalancedPhaseSlack(outputNs, frameTimeNanos, callbackGen);
+                    // One that waited behind another was early on purpose: the host must not send later for it.
+                    if (!waitedBehind) reportBalancedPhaseSlack(outputNs, frameTimeNanos, callbackGen);
                 } catch (IllegalStateException ignored) {
                     // The frame was counted as submitted before the release threw.
                     r.frameLatencyStats.onReleaseFailed(releaseNs);

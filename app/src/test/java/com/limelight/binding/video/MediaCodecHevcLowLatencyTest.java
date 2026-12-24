@@ -476,7 +476,8 @@ public class MediaCodecHevcLowLatencyTest {
                 RecordingCodec.runtimeParameterCalls = 0;
                 try {
                     assertEquals(0, renderer.initializeDecoder(true));
-                    assertEquals(1, (int) ReflectionHelpers.getField(renderer, "outputBufferQueueLimit"));
+                    // Balanced may keep a second output only from a decoder that runs in its low-latency mode.
+                    assertEquals(disable ? 1 : 2, (int) ReflectionHelpers.getField(renderer, "outputBufferQueueLimit"));
                     assertEquals(!disable, (boolean) ReflectionHelpers.getField(renderer, "refFrameInvalidationActive"));
                     assertEquals(expectedToast ? 1 : 0, ShadowToast.shownToastCount());
                     if (expectedToast) {

@@ -1,6 +1,7 @@
 //! JNI bridge for `NightjarPolicyJni`: video pacing (`FramePacingPolicy`), vsync & fractional hold
 //! (`vsync`), Balanced slot planning (`RefreshSlots`), Balanced on an external screen
-//! (`ExternalHold`), a slower game's own rhythm (`SourceBeat`), and display frame-rate policy (`DisplayFrameRatePolicy`).
+//! (`ExternalHold`), a slower game's own rhythm (`SourceBeat`), Balanced's queue on a line that delivers in bunches
+//! (`Bunches`), and display frame-rate policy (`DisplayFrameRatePolicy`).
 
 use jni::JNIEnv;
 use jni::objects::{JClass, JFloatArray, JIntArray, JLongArray};
@@ -11,6 +12,7 @@ use nightjar_policy::source_beat::{BeatPicture, BeatScreen, Hold, SourceBeat};
 use nightjar_policy::video_pacing::{
     self, ArrHalfRateCheck, ContentRateVote, PanelMode, RefreshSlots, Reserve,
 };
+use nightjar_policy::video_queue::Bunches;
 use nightjar_policy::vsync::{self, HoldStampState};
 
 use crate::policy::{jbool, non_neg_u32};
@@ -22,6 +24,7 @@ static ARR_HALF_RATE_SLAB: MutexSlab<ArrHalfRateCheck> = MutexSlab::new();
 static CONTENT_RATE_VOTE_SLAB: MutexSlab<ContentRateVote> = MutexSlab::new();
 static EXTERNAL_HOLD_SLAB: MutexSlab<ExternalHold> = MutexSlab::new();
 static SOURCE_BEAT_SLAB: MutexSlab<(SourceBeat, OwnRhythm)> = MutexSlab::new();
+static BUNCHES_SLAB: MutexSlab<Bunches> = MutexSlab::new();
 
 macro_rules! read_arr {
     ($env:expr, $arr:expr, $ty:ty, $zero:expr, $method:ident) => {{
@@ -49,7 +52,7 @@ fn write_longs(env: &mut JNIEnv, out: &JLongArray, values: &[i64]) -> jboolean {
     jbool(crate::bridge::write_longs(env, out, values))
 }
 
-// --- Slab Lifecycle (0=HoldStamp, 1=RefreshSlots, 2=ArrHalfRate, 3=ContentRateVote, 4=ExternalHold, 5=SourceBeat) ---
+// --- Slab Lifecycle (0=HoldStamp, 1=RefreshSlots, 2=ArrHalfRate, 3=ContentRateVote, 4=ExternalHold, 5=SourceBeat, 6=Bunches) ---
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_pacingSlabCreate(
@@ -63,7 +66,8 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_pacingS
         2 => ARR_HALF_RATE_SLAB.insert(ArrHalfRateCheck::new()),
         3 => CONTENT_RATE_VOTE_SLAB.insert(ContentRateVote::new()),
         4 => EXTERNAL_HOLD_SLAB.insert(ExternalHold::new()),
-        _ => SOURCE_BEAT_SLAB.insert((SourceBeat::new(), OwnRhythm::new())),
+        5 => SOURCE_BEAT_SLAB.insert((SourceBeat::new(), OwnRhythm::new())),
+        _ => BUNCHES_SLAB.insert(Bunches::new()),
     }
 }
 
@@ -80,7 +84,8 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_pacingS
         2 => _ = ARR_HALF_RATE_SLAB.remove(handle),
         3 => _ = CONTENT_RATE_VOTE_SLAB.remove(handle),
         4 => _ = EXTERNAL_HOLD_SLAB.remove(handle),
-        _ => _ = SOURCE_BEAT_SLAB.remove(handle),
+        5 => _ = SOURCE_BEAT_SLAB.remove(handle),
+        _ => _ = BUNCHES_SLAB.remove(handle),
     }
 }
 
@@ -473,6 +478,42 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_sourceB
             1 => beat.planned(),
             3 => i64::from(own.keeps()),
             _ => beat.held(),
+        })
+        .unwrap_or(0)
+}
+
+// --- Bunches ---
+
+/// 0: a picture joins Balanced's queue at `a` ns in a stream with one every `b` ns; bit 0: two may wait, bit 1:
+/// the line comes in bunches. 1: the display was due at `a` ns, `b`: one more waits; 1 if the picture it took had
+/// waited behind another. 2: what waited was thrown away. 3: forget the line. 4: the pictures that waited behind
+/// another so far. Else: how often the line began to come in bunches.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_bunchesOp(
+    _: JNIEnv,
+    _: JClass,
+    op: jint,
+    handle: jlong,
+    a: jlong,
+    b: jlong,
+) -> jlong {
+    BUNCHES_SLAB
+        .with(handle, |line| match op {
+            0 => {
+                let room = line.queued(a, b);
+                i64::from(room.two) | i64::from(room.bunches) << 1
+            }
+            1 => i64::from(line.shown(a, b != 0)),
+            2 => {
+                line.emptied();
+                0
+            }
+            3 => {
+                line.reset();
+                0
+            }
+            4 => line.waited(),
+            _ => line.opened(),
         })
         .unwrap_or(0)
 }

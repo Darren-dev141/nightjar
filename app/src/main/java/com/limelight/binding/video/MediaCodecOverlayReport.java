@@ -150,6 +150,7 @@ final class MediaCodecOverlayReport {
                 pacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ? "smoothest" : "mode " + pacing) +
                 (pacing == PreferenceConfiguration.FRAME_PACING_BALANCED ? " (release passes as outputs came out " +
                         r.balancedOnOutput + ", outputs queued for vsync " + r.balancedOnVsync + ")" : "") +
+                describeBunches(r) +
                 (r.sourceBeat.planned() > 0 ? ", in the game's own rhythm " + r.sourceBeat.planned() + ", " +
                         r.sourceBeat.held() + " held a refresh" : "") +
                 (r.vsyncPacer.externalHold != null ? ", Balanced on an external display: " +
@@ -186,6 +187,12 @@ final class MediaCodecOverlayReport {
         return "planned for the screen " + pictures + ": " + slots.shared() + " nobody saw (the next one took their refresh), " +
                 slots.givenBack() + " of them to give a spare refresh back; " + slots.late() + " times no new one was ready, so " +
                 slots.repeated() + " refreshes showed the one before again";
+    }
+
+    private static String describeBunches(MediaCodecDecoderRenderer r) {
+        long times = r.bunches.opened();
+        return times > 0 ? ", pictures came in bunches " + times + (times == 1 ? " time, " : " times, ") +
+                r.bunches.waited() + " waited behind another" : "";
     }
 
     private static String describeLowLatencyReleaseMode(MediaCodecDecoderRenderer r) {

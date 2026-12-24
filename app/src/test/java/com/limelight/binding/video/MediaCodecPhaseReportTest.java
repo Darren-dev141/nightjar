@@ -1026,6 +1026,43 @@ public class MediaCodecPhaseReportTest {
         }
     }
 
+    /** A picture that waited behind another was ready a frame early: reported, it would make the host send later. */
+    @Test public void balancedReportsNoSlackForAPictureThatWaitedBehindAnother() throws Exception {
+        long iv120 = 8_333_333L;
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
+            MediaCodecDecoderRenderer renderer = renderer(controller.get(), false);
+            renderer.prefs.framePacing = PreferenceConfiguration.FRAME_PACING_BALANCED;
+            renderer.setStreamFrameRateMilliHz(60_000);
+            ReflectionHelpers.setField(renderer, "outputVsyncAvailable", true);
+            ReflectionHelpers.setField(renderer, "outputHasArrSupport", false);
+            ReflectionHelpers.setField(renderer, "vsyncIntervalNs", iv120);
+            ReflectionHelpers.setField(renderer, "appVsyncOffsetNs", 1_000_000L);
+            MediaCodec codec = MediaCodec.createDecoderByType("video/avc");
+            try {
+                ReflectionHelpers.setField(renderer, "videoDecoder", codec);
+                long cbNs = 1_000_000_000L;
+                for (int index = 10; index < 13; index++) {
+                    long readyNs = cbNs + (index == 12 ? 4 * iv120 : 0) - 2_500_000L;
+                    renderer.frameLatencyStats.onDecoderInput(index, index, readyNs, readyNs, readyNs, (char) 0);
+                    renderer.frameLatencyStats.onDecoderOutput(index, index, readyNs);
+                }
+                renderer.outputBufferQueue.add(10);
+                renderer.outputBufferQueue.add(11);
+                renderer.onFrameTimeline(cbNs, cbNs + 11_333_333L, cbNs + 1_000_000L);
+                assertEquals("the first of two", 1, SlackBridge.slacks.size());
+                renderer.onFrameTimeline(cbNs + 2 * iv120, cbNs + 2 * iv120 + 11_333_333L, cbNs + 2 * iv120 + 1_000_000L);
+                assertTrue(renderer.outputBufferQueue.isEmpty());
+                assertEquals("the one behind it", 1, SlackBridge.slacks.size());
+                renderer.outputBufferQueue.add(12);
+                renderer.onFrameTimeline(cbNs + 4 * iv120, cbNs + 4 * iv120 + 11_333_333L, cbNs + 4 * iv120 + 1_000_000L);
+                assertEquals("one that waited for the vsync alone", 2, SlackBridge.slacks.size());
+            } finally {
+                ReflectionHelpers.setField(renderer, "stopping", true);
+                codec.release();
+            }
+        }
+    }
+
     @Test public void invalidFrameTimelineKeepsLastGoodDeadlineWhileModeChangeRestoresFixed() {
         try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
             MediaCodecDecoderRenderer renderer = renderer(controller.get(), false);

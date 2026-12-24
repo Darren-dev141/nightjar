@@ -70,7 +70,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     /** PyroWave follows the PC's frame times above the refresh rate Android reports (FramePacingPolicy.pyroWaveMode). */
     private volatile boolean pyroWaveOffRefresh;
     Thread rendererThread;
-    boolean adaptivePlayback, refFrameInvalidationHevc, refFrameInvalidationHevc10, refFrameInvalidationAv110, refFrameInvalidationActive, coveringRefused, wantVulkan, vulkanHdr10Plus, vulkanHandedBack, restartRecreates, refreshSlotsEnabled, sourceBeatEnabled, directHdr10Plus, directHdr10PlusProfileSupported, directHdr10PlusParamRefused, hdr10PlusProfileRefused;
+    boolean adaptivePlayback, refFrameInvalidationHevc, refFrameInvalidationHevc10, refFrameInvalidationAv110, refFrameInvalidationActive, coveringRefused, wantVulkan, vulkanHdr10Plus, vulkanHandedBack, restartRecreates, refreshSlotsEnabled, sourceBeatEnabled, bunchesEnabled, directHdr10Plus, directHdr10PlusProfileSupported, directHdr10PlusParamRefused, hdr10PlusProfileRefused;
     volatile boolean outputHasArrSupport, directHdr10PlusParamApplied, directHdr10PlusOutputConfirmed;
     int videoFormat, consecutiveCrashCount, codecRecoveryThreadQuiescedFlags, pyroWaveUnavailableReason, requiredInputBufferSize, heldIndex, lastFrameNumber, hdrStaticInfoOutputs, numSpsIn, numPpsIn, numVpsIn;
     volatile int initialWidth, initialHeight, renderWidth, renderHeight, codecRecoveryAttempts, hangResetGeneration;
@@ -140,6 +140,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     volatile int configuredOutputBufferQueueLimit = 1;
     final RefreshSlots refreshSlots = new RefreshSlots();
     final SourceBeat sourceBeat = new SourceBeat();
+    /** Under outputBufferQueue's lock. */
+    final Bunches bunches = new Bunches();
     final NanoPacer nanoPacer = new NanoPacer();
     final NanoPacer.LatestOutput nanoLatest = new NanoPacer.LatestOutput();
     final PyroWaveDisplayClock pyroWaveDisplayClock = new PyroWaveDisplayClock();
@@ -705,6 +707,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 && MoonBridge.hostSupportsControlMessage(MoonBridge.CONTROL_MESSAGE_PHASE_LOCK);
         refreshSlotsEnabled = MediaCodecHelper.debugSwitch("refresh_slots", true);
         sourceBeatEnabled = MediaCodecHelper.debugSwitch("source_beat", true);
+        bunchesEnabled = MediaCodecHelper.debugSwitch("balanced_bunches", true);
         startHostFrameClock(trackContentRate, clockSync);
         writtenTimes.start(benchmarkedLagNs(), vsyncPacer);
         if (asyncMode.isActive()) {

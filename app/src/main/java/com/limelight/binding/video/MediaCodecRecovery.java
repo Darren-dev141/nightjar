@@ -143,6 +143,7 @@ final class MediaCodecRecovery {
                 r.asyncMode.clearBuffersForRecovery();
                 synchronized (r.outputBufferQueue) {
                     r.outputBufferQueue.clear();
+                    r.bunches.reset();
                 }
                 r.vsyncPacer.resetPacingOnRecovery();
                 // Only clamp queue depth to 1 on failure recovery; planned restarts (HDR, resize,

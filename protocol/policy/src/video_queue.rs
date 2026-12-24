@@ -1,10 +1,11 @@
-//! Decoder output queue, residency governor, display queue watch, present scheduler lateness,
-//! recovery backoff, and pure hang/recovery helpers.
+//! Decoder output queue, its second place on a line that delivers in bunches, residency governor,
+//! display queue watch, present scheduler lateness, recovery backoff, and pure hang/recovery helpers.
 //!
 //! Shared between Android (`DecoderQueuePolicy`, `DisplayQueueWatch`, `PresentScheduler`,
 //! `DecoderRecoveryBackoff`, `MediaCodecDecoderRenderer` via `policy_video_queue.rs`) and policy
 //! tests.
 
+pub mod bunches;
 pub mod compositor_watch;
 pub mod debt;
 pub mod display_watch;
@@ -12,6 +13,7 @@ pub mod gate;
 #[cfg(test)]
 mod tests;
 
+pub use bunches::{Bunches, Room};
 pub use compositor_watch::{CompositorAction, CompositorWatch};
 pub use debt::{Debt, Residency};
 pub use display_watch::{DisplayQueueWatch, PresentSchedulerState};

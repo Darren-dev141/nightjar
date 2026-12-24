@@ -646,9 +646,10 @@ final class MediaCodecSession {
     void onConfigureTrySucceeded(MediaCodecInfo selectedDecoderInfo, String mimeType, MediaFormat mediaFormat,
                                  int tryNumber, boolean retryWithoutUpscaling, boolean dolbyVision) {
         boolean androidLowLatency = MediaCodecHelper.asksForAndroidLowLatency(mediaFormat);
+        // How many outputs this decoder can spare. Whether a second one waits is up to Bunches.
         r.outputBufferQueueLimit = DecoderQueuePolicy.outputLimit(selectedDecoderInfo.getName(),
                 androidLowLatency && MediaCodecHelper.decoderSupportsAndroidRLowLatency(selectedDecoderInfo, mimeType),
-                true, tryNumber != 0 || r.codecRecoveryAttempts != 0);
+                false, tryNumber != 0 || r.codecRecoveryAttempts != 0);
         r.configuredOutputBufferQueueLimit = r.outputBufferQueueLimit;
         if (retryWithoutUpscaling) {
             r.upscalingPolicy.fail(UpscalingPolicy.Reason.GPU_ERROR);
@@ -974,7 +975,7 @@ final class MediaCodecSession {
             r.vulkanHelper.closeUpscaler();
         }
         r.framePresenter.cadenceGuard.resetDisplayCallbacks();
-        r.refreshSlots.close(); r.sourceBeat.close(); r.vsyncPacer.holdStamp.close(); r.residency.close(); r.debt.close();
+        r.refreshSlots.close(); r.sourceBeat.close(); r.bunches.close(); r.vsyncPacer.holdStamp.close(); r.residency.close(); r.debt.close();
         r.inFlight.close(); r.framePresenter.displayQueue.close(); r.presentScheduler.close(); r.compositorWatch.close();
         r.telemetry.lossWindow.close(); r.telemetry.pyroWaveLossWindow.close(); r.lateFrames.close();
         if (r.recoveryBackoff != null) r.recoveryBackoff.close();

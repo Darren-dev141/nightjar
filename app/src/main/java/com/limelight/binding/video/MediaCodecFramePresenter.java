@@ -950,6 +950,7 @@ final class MediaCodecFramePresenter {
             int stale;
             synchronized (r.outputBufferQueue) {
                 stale = r.outputBufferQueue.poll();
+                if (stale != IntRing.EMPTY) r.bunches.emptied();
             }
             if (stale == IntRing.EMPTY) return;
             r.frameLatencyStats.onOutputDropped(stale, "pace_switch", r.nowNs(), reportsRenderTimes());
@@ -958,22 +959,41 @@ final class MediaCodecFramePresenter {
     }
 
     void queueOutputForDisplay(int lastIndex, long lastPtsUs) {
-        // Discard the oldest buffer if we've exceeded our limit (producer side, since consumer may lag).
-        int queueLimit = 1;
-        int droppedIndex;
+        // Discard the oldest buffers if we've exceeded our limit (producer side, since consumer may lag).
+        int droppedIndex = IntRing.EMPTY, secondDroppedIndex = IntRing.EMPTY;
+        boolean inBunches, wasInBunches;
         synchronized (r.outputBufferQueue) {
-            droppedIndex = r.outputBufferQueue.size() >= queueLimit ?
-                    r.outputBufferQueue.poll() : IntRing.EMPTY;
+            wasInBunches = r.bunches.inBunches();
+            int room = r.bunches.queued(r.nowNs(),
+                    r.vsyncPacer.cachedFrameIntervalNs(r.streamFrameRateMilliHz));
+            inBunches = r.bunches.inBunches();
+            // A decoder with few outputs keeps one place, whatever the line does.
+            int queueLimit = r.bunchesEnabled ? Math.min(room, r.outputBufferQueueLimit) : 1;
+            int waiting = r.outputBufferQueue.size();
+            if (waiting >= queueLimit) droppedIndex = r.outputBufferQueue.poll();
+            // The second place closed while two waited: the newest output goes on alone.
+            if (waiting > queueLimit) secondDroppedIndex = r.outputBufferQueue.poll();
             r.outputBufferQueue.add(lastIndex);
+        }
+        if (inBunches != wasInBunches) {
+            LimeLog.info(inBunches ? "Pictures come in bunches: Balanced " + (r.bunchesEnabled &&
+                    r.outputBufferQueueLimit > 1 ? "lets a second one wait" : "still keeps only the newest") :
+                    "Pictures come evenly again");
+            if (!inBunches) r.vsyncPacer.restartTurns();
         }
         // Publish replacement before releasing old output so the display callback finds it immediately.
         if (droppedIndex != IntRing.EMPTY) {
-            r.frameLatencyStats.onOutputDropped(droppedIndex, "replaced", r.nowNs(), reportsRenderTimes());
-            r.videoDecoder.releaseOutputBuffer(droppedIndex, false);
+            dropReplaced(droppedIndex);
+            if (secondDroppedIndex != IntRing.EMPTY) dropReplaced(secondDroppedIndex);
         } else {
             // Artemis counts a queued frame unless queuing it dropped an older one.
             r.frameLatencyStats.onArtemisDecodeCounted(lastPtsUs);
         }
+    }
+
+    private void dropReplaced(int index) {
+        r.frameLatencyStats.onOutputDropped(index, "replaced", r.nowNs(), reportsRenderTimes());
+        r.videoDecoder.releaseOutputBuffer(index, false);
     }
 
     boolean reportsRenderTimes() {
