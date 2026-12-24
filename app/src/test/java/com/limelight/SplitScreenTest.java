@@ -266,6 +266,8 @@ public class SplitScreenTest {
             // Online when the stream began: that is what is still known of both.
             ComputerDetails here = saved("this-pc", paired), other = saved("asleep", paired);
             other.state = ComputerDetails.State.ONLINE;
+            // As the PCs page last saw it: looked for over the internet.
+            other.awayAdvice = org.robolectric.util.ReflectionHelpers.getStaticField(com.limelight.computers.Away.class, "LOOKING");
             SplitScreenSetup.beside(screen, java.util.Arrays.asList(here, other), "client", manager,
                     SplitScreenSetup.streaming(here, "192.0.2.7", 47989, 47984), new NvApp("Racing"), () -> {});
             String pc = screen.getString(R.string.host_details_host), offline = screen.getString(R.string.pc_offline);
@@ -275,7 +277,7 @@ public class SplitScreenTest {
             row(pc, 1).performClick();
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             assertNull("the PC that streams is there", row("this-pc", 0).value());
-            assertEquals(screen.getString(R.string.pc_checking), String.valueOf(row("asleep", 0).value()));
+            assertEquals(screen.getString(R.string.pc_looking), String.valueOf(row("asleep", 0).value()));
 
             // The manager calls a PC offline only after a few checks without an answer.
             java.util.Collections.addAll(answers, ComputerDetails.State.UNKNOWN, ComputerDetails.State.UNKNOWN, ComputerDetails.State.OFFLINE);

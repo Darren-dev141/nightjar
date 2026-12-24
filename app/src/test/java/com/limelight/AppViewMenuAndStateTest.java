@@ -43,6 +43,28 @@ public class AppViewMenuAndStateTest {
         }
     }
 
+    /** The head of a PC's page says where it is looked for, as the PCs page does. */
+    @Test
+    public void aPcLookedForOverTheInternetSaysSoOnItsPage() {
+        Intent intent = new Intent(RuntimeEnvironment.getApplication(), AppViewLifecycleTest.Library.class)
+                .putExtra(AppView.UUID_EXTRA, "away-host")
+                .putExtra(AppView.NAME_EXTRA, "AwayHost");
+        try (ActivityController<AppViewLifecycleTest.Library> controller =
+                     Robolectric.buildActivity(AppViewLifecycleTest.Library.class, intent).setup()) {
+            AppViewLifecycleTest.Library activity = controller.get();
+            ComputerDetails computer = new ComputerDetails();
+            computer.uuid = "away-host";
+            computer.name = "AwayHost";
+            computer.state = ComputerDetails.State.UNKNOWN;
+            computer.awayAdvice = ReflectionHelpers.getStaticField(com.limelight.computers.Away.class, "LOOKING");
+            ReflectionHelpers.setField(activity, "computer", computer);
+            AppViewChrome chrome = ReflectionHelpers.getField(activity, "viewChrome");
+            chrome.showPcState(false);
+            assertEquals(activity.getString(R.string.pc_looking), String.valueOf(
+                    androidx.core.view.ViewCompat.getStateDescription(activity.findViewById(R.id.page_title))));
+        }
+    }
+
     @Test
     public void appViewMenuPreservesSuspendGridUpdatesAcrossProfilePickerTransitionAndDismissesOnDestroy() {
         Intent intent = new Intent(RuntimeEnvironment.getApplication(), AppViewLifecycleTest.Library.class)

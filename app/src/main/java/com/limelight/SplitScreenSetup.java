@@ -142,7 +142,7 @@ public final class SplitScreenSetup {
     /** What stands beside a PC that split screen cannot start with now. */
     private String state(ComputerDetails pc) {
         return pc.state == ComputerDetails.State.ONLINE ? null
-                : activity.getString(pc.state == ComputerDetails.State.OFFLINE ? R.string.pc_offline : R.string.pc_checking);
+                : activity.getString(pc.state == ComputerDetails.State.OFFLINE ? R.string.pc_offline : com.limelight.computers.Away.checkingText(pc));
     }
 
     private String pcText(Side side) {

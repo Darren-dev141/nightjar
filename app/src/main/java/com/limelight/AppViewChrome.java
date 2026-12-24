@@ -197,7 +197,7 @@ final class AppViewChrome {
         if (name != null) head.setTitle(name);
         int state = online ? R.string.pc_status_online
                 : view.computer != null && view.computer.state == ComputerDetails.State.OFFLINE
-                ? R.string.pc_offline : R.string.pc_checking;
+                ? R.string.pc_offline : com.limelight.computers.Away.checkingText(view.computer);
         androidx.core.view.ViewCompat.setStateDescription(view.findViewById(R.id.page_title), view.getString(state));
         PcPicker.show(view, view.computer == null ? view.getIntent().getStringExtra(AppView.UUID_EXTRA) : view.computer.uuid, name, online);
     }
