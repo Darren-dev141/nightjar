@@ -233,6 +233,7 @@ public class ComputerDetails {
         this.pinnedAddress = details.pinnedAddress;
         update(details);
         this.alias = details.alias;
+        this.typedWithoutPort = details.typedWithoutPort;
     }
 
     /** The PC's known addresses without repeats, in the automatic pick's order: local, manual, remote, IPv6. */
@@ -349,7 +350,7 @@ public class ComputerDetails {
                 virtualDisplayFrameLimiterEnabled, frameLimiterFpsLimitMilliHz, pyroWaveHostLinkMbps,
                 pyroWaveBandwidthProbeBytes, pyroWaveBurstProbe, pyroWaveCriticalFecPercentage,
                 pyroWaveMinParityShards, packed444Modes, hostPlatform, hostLastFailure, internetPath, unreachable,
-                anotherCertificate, internetKey, ownWay, fromAway, awayAdvice,
+                anotherCertificate, internetKey, ownWay, fromAway, awayAdvice, typedWithoutPort,
         };
     }
 
