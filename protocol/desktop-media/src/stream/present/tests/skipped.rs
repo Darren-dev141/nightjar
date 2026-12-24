@@ -844,6 +844,34 @@ fn the_hold_stops_at_a_refresh_and_never_grows_on_a_stream_faster_than_the_displ
     }
 }
 
+/// Refusals that go on past a whole refresh make each picture wait its turn, about a refresh behind.
+/// Ultra low latency never does: its hold stops there and it goes on without waiting.
+#[test]
+fn refusals_never_make_ultra_low_latency_wait_for_each_pictures_turn() {
+    for (pacing, waits) in [
+        (FramePacing::Latency, true),
+        (FramePacing::Balanced, true),
+        (FramePacing::Ultra, false),
+    ] {
+        let mut skipped = SkippedPicture::new(REFUSED_HOLD).with_frame_pacing(pacing);
+        let (frame, refresh) = (8_333, 6_060);
+        let mut waited = false;
+        for _ in 0..10_000 {
+            // Two refused, one shown: never enough in a row for a single present to wait.
+            skipped.skipped(0, frame, refresh);
+            skipped.skipped(0, frame, refresh);
+            waited |= skipped.must_wait();
+            skipped.shown();
+        }
+        assert_eq!(waited, waits, "{pacing:?}");
+        assert!(
+            skipped.hold_us <= refresh + HOLD_STEP_US,
+            "{pacing:?}: {} us",
+            skipped.hold_us
+        );
+    }
+}
+
 /// The real swap chain: presents back to back never wait for a refresh, the ones the display
 /// has no room for say so, and SDL's next draw still reaches the back buffer. Needs a display
 /// that shows the window, which a hidden one is not.

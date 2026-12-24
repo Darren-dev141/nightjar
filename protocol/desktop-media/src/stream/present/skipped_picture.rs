@@ -79,7 +79,7 @@ pub struct SkippedPicture {
     pub(in crate::stream::present) missed: u32,
     /// Whether the last window reached `MISSED_WAIT`.
     missed_often: bool,
-    /// Ultra low latency: many misses don't make each picture wait its turn.
+    /// Ultra low latency: neither misses nor refusals make each picture wait its turn.
     never_holds: bool,
     /// Pictures until misses count, on a new stream or display.
     pub(in crate::stream::present) settling: u32,
@@ -221,8 +221,8 @@ impl SkippedPicture {
     /// A picture was refused. Refused often on a stream with a picture a refresh, the hold grows
     /// until they stop; if refusals still keep coming past a whole refresh (alternating refused
     /// and shown frames never hit `REFUSED_IN_A_ROW`), wait for each picture's turn until a clean
-    /// window lets no-wait presents try again. A stream faster than the display is refused by
-    /// design. Returns the new hold when it grew.
+    /// window lets no-wait presents try again, except in Ultra low latency. A stream faster than the
+    /// display is refused by design. Returns the new hold when it grew.
     pub fn skipped(
         &mut self,
         now_us: u64,
@@ -248,6 +248,13 @@ impl SkippedPicture {
         self.refused = 0;
         self.widen_cooldown = WIDEN_COOLDOWN;
         if self.hold_us > refresh_us {
+            // Ultra low latency goes on refusing: on a display faster than the stream, waiting for
+            // each picture's turn puts them all about a refresh behind and saves hardly any. A hold
+            // that grew delays nothing by itself, a refused present only tries again for longer and
+            // is out as soon as the display takes it.
+            if self.never_holds {
+                return None;
+            }
             self.waiting = true;
             if std::mem::take(&mut self.resumed_pending) {
                 self.resume_failures = self.resume_failures.saturating_add(1);
