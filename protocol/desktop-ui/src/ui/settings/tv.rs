@@ -48,6 +48,7 @@ const HIDDEN: &[&str] = &[
     "native_touchpad",
     "stream_hotkeys",
     "keyboard_shortcuts",
+    "controller_combos",
     "right_alt_as_meta",
     "swap_macos_modifiers",
     // The TV's app has no PC keyboard.
@@ -159,6 +160,7 @@ const APPLE_TV_HIDDEN: &[&str] = &[
     "pc_keyboard_navigation_keys",
     "work_shortcut_mode",
     "keyboard_shortcuts",
+    "controller_combos",
     "microphone",
     "mic_echo_cancel",
     "mic_noise_suppression",

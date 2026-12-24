@@ -1134,4 +1134,9 @@
     <string name="ws_msg_ending">Chiusura della postazione…</string>
     <string name="ws_err_no_window_at_start">La postazione non si è avviata, perché il suo programma non ha aperto nessuna finestra che si possa mostrare. Riprova.</string>
     <string name="ws_err_no_window_right_now">La postazione è ancora in esecuzione sul PC, ma al momento non si può mostrare nessuna delle sue finestre. Riprova tra un momento.</string>
+    <string name="category_controller_shortcuts">Scorciatoie del controller</string>
+    <string name="title_controller_shortcuts_help">Centro di controllo dal controller</string>
+    <string name="summary_controller_shortcuts_help">Per impostazione predefinita: premi e rilascia insieme Start+Select+LB+RB, oppure tieni premuto Guide (Home/PS) per un secondo. Le righe qui sotto lo cambiano. Su un controller PlayStation, Start è Options e Select è Create (Share su PS4).</string>
+    <string name="title_controller_shortcut_combos">Scorciatoie da tastiera su combinazioni del controller</string>
+    <string name="summary_controller_shortcut_combos">Apri una scorciatoia da tastiera salvata e imposta la sua combinazione del controller: Select con X, B, A o una direzione della croce direzionale la invia così al PC, senza aprire il Centro di controllo.</string>
 </resources>

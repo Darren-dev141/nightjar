@@ -2786,8 +2786,8 @@ advice = "Enable to swap A/B and X/Y on physical gamepads."
 
 [[android_setting]]
 key = "list_gamepad_quit_combo"
-search = ["quit stream", "leave game", "disconnect", "close stream"]
-category = "category_gamepad_settings"
+search = ["quit stream", "leave game", "disconnect", "close stream", "button combo"]
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "list"
 xml_default = "off"
@@ -2911,7 +2911,7 @@ advice = "Adjust device rumble strength; 100% is normal strength."
 [[android_setting]]
 key = "checkbox_mouse_emulation"
 search = ["controller as mouse", "mouse with stick", "virtual mouse"]
-category = "category_gamepad_settings"
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "bool"
 xml_default = "true"
@@ -2921,7 +2921,7 @@ advice = "Leave on to toggle controller mouse mode by holding Start."
 
 [[android_setting]]
 key = "gamepad_radial_wheel"
-category = "category_gamepad_settings"
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "bool"
 xml_default = "false"
@@ -2931,7 +2931,7 @@ advice = "Hold Start for about 0.4 seconds to open the wheel. You can open Contr
 
 [[android_setting]]
 key = "radial_wheel_places"
-category = "category_gamepad_settings"
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "action"
 scope = "global"
@@ -2941,7 +2941,7 @@ advice = "Open to choose what sits in each of the wheel's eight places: one of i
 
 [[android_setting]]
 key = "analog_scrolling"
-category = "category_gamepad_settings"
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "list"
 xml_default = "right"
@@ -2952,7 +2952,7 @@ advice = "Choose which stick scrolls in controller mouse mode. The other moves t
 
 [[android_setting]]
 key = "checkbox_mouse_emulation_fixed_step"
-category = "category_gamepad_settings"
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "bool"
 xml_default = "false"
@@ -2963,7 +2963,7 @@ advice = "Enable for precise pointing in controller mouse mode: hold X while mov
 
 [[android_setting]]
 key = "seekbar_mouse_emulation_sensitivity"
-category = "category_gamepad_settings"
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "int"
 xml_default = "100"
@@ -3014,13 +3014,31 @@ advice = "Overrides the virtual controller type the PC emulates for this stream 
 
 [[android_setting]]
 key = "list_gamepad_menu_combo"
-category = "category_stream_menu"
+search = ["button combo"]
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "list"
 xml_default = "start_select_lb_rb"
 scope = "global"
 desktop_key = "gamepad_menu_combo"
 advice = "Start+Select+LB+RB by default (on desktop Start+Select, or all four). Choose another combination, such as Start+Select, to open the Control Center from the controller in its place, and hold it again to close it, or Unset for none; the combination that leaves the stream can't be picked. While another is chosen, its buttons act in the Control Center when let go instead of when pressed."
+
+[[android_setting]]
+key = "controller_shortcuts_help"
+category = "category_controller_shortcuts"
+tier = "more"
+kind = "action"
+scope = "global"
+advice = "Says how a controller opens the Control Center as shipped: Start+Select+LB+RB pressed together and let go (Start+Select on desktop), or Guide (Home/PS) held for a second. The rows below it change both. A PlayStation controller calls Start Options and Select Create (Share on PS4)."
+
+[[android_setting]]
+key = "controller_shortcut_combos"
+search = ["button combo", "key combo", "windows key"]
+category = "category_controller_shortcuts"
+tier = "more"
+kind = "action"
+scope = "global"
+advice = "Opens your keyboard shortcuts. Give one a **Controller combo** there, Select with X, B, A or a D-pad direction, and the PC gets the shortcut without the Control Center opening. The same editor is under Keyboard. See [custom keyboard shortcuts](controls.md#custom-keyboard-shortcuts)."
 
 [[android_setting]]
 key = "list_control_center_scale"
@@ -3034,7 +3052,8 @@ advice = "Auto follows Interface scale (with TV viewport scaling on TVs). Pick 7
 
 [[android_setting]]
 key = "list_guide_menu_hold"
-category = "category_stream_menu"
+search = ["button combo", "ps button"]
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "list"
 xml_default = "1000"
@@ -3044,7 +3063,7 @@ advice = "1 s by default: holding a controller's Guide (Home/PS) that long opens
 
 [[android_setting]]
 key = "back_button"
-category = "category_stream_menu"
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "action"
 scope = "global"
@@ -3063,7 +3082,7 @@ advice = "Off by default. Shows a round button over the stream that opens the Co
 
 [[android_setting]]
 key = "list_stream_menu_button_y"
-category = "category_stream_menu"
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "list"
 xml_default = "default"
@@ -3072,7 +3091,7 @@ advice = "Default runs Keyboard, as the tile's corner shows. Choose what the but
 
 [[android_setting]]
 key = "list_stream_menu_button_x"
-category = "category_stream_menu"
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "list"
 xml_default = "default"
@@ -3081,7 +3100,7 @@ advice = "Default runs Mouse. See Y in the Control Center."
 
 [[android_setting]]
 key = "list_stream_menu_button_lb"
-category = "category_stream_menu"
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "list"
 xml_default = "default"
@@ -3090,7 +3109,7 @@ advice = "Default runs Shortcuts. See Y in the Control Center."
 
 [[android_setting]]
 key = "list_stream_menu_button_rb"
-category = "category_stream_menu"
+category = "category_controller_shortcuts"
 tier = "more"
 kind = "list"
 xml_default = "default"

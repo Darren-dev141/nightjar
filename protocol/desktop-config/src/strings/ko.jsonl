@@ -3322,3 +3322,8 @@
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "프로그램이 표시할 수 있는 창을 열지 않아 워크스테이션을 시작하지 못했습니다. 다시 시도하세요."]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "워크스테이션이 PC에서 계속 실행 중이지만 지금은 표시할 수 있는 창이 없습니다. 잠시 후 다시 시도하세요."]
 ["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "데스크톱 포인터에서는 손가락 하나는 이 기기의 포인터를 움직이고, 두 개 이상은 PC로 전송되어 스크롤과 3/4손가락 스와이프에 쓰입니다. 마우스를 캡처한 상태에서는 모든 손가락이 PC로 전송됩니다. 터치패드 손가락을 받지 못하는 PC에는 이전처럼 마우스로 전송됩니다."]
+["Controller shortcuts", "컨트롤러 단축키"]
+["Control Center from a controller", "컨트롤러로 제어 센터 열기"]
+["By default: press Start+Select together, or hold Guide (Home/PS) for a second. The rows below change this. On a PlayStation controller Start is Options and Select is Create (Share on PS4).", "기본값: Start+Select를 함께 누르거나 Guide(Home/PS)를 1초 동안 누르세요. 아래 항목에서 바꿀 수 있습니다. PlayStation 컨트롤러에서는 Start가 Options, Select가 Create(PS4에서는 Share)입니다."]
+["Keyboard shortcuts on controller combos", "컨트롤러 조합에 키보드 단축키"]
+["Open a saved keyboard shortcut and set its Controller combo: Select with X, B, A or a D-pad direction then sends it to the PC, without opening the Control Center.", "저장한 키보드 단축키를 열고 컨트롤러 조합을 설정하세요. 그러면 Select와 X, B, A 또는 방향 패드 방향을 눌러 제어 센터를 열지 않고 PC로 보낼 수 있습니다."]

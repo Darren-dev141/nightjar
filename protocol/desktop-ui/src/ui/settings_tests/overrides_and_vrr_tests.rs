@@ -808,6 +808,64 @@ fn the_controller_rows_open_their_page_and_controllers_is_one_choice() {
     );
 }
 
+/// Every controller shortcut sits in one group, drawn in the order Android's group has its rows,
+/// and no key that says what buttons do is left outside it (nightjar#452).
+#[test]
+fn every_controller_shortcut_is_in_one_group_as_on_android() {
+    let xml = include_str!("../../../../../app/src/main/res/xml/preferences.xml");
+    let group = xml
+        .split("android:key=\"category_controller_shortcuts\"")
+        .nth(1)
+        .and_then(|rest| rest.split("</PreferenceCategory>").next())
+        .expect("Android's group");
+    let mut expected: Vec<&str> = group
+        .split("android:key=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .map(|android| {
+            // One setting holds the four buttons, a row for each.
+            if android.starts_with("list_stream_menu_button_") {
+                return "stream_menu_buttons";
+            }
+            ANDROID_KEYS
+                .iter()
+                .find(|(_, key)| *key == android)
+                .map_or_else(|| panic!("no desktop row for {android}"), |(row, _)| row)
+        })
+        .collect();
+    let mut f = Frames::new(record("PC", true, false), Reach::Online);
+    f.size = vec2(1280.0, 12000.0);
+    f.l.settings.gamepad_radial_wheel = true;
+    f.l.go(Screen::Settings);
+    f.l.settings_view.section = "Controller";
+    open_folds(&mut f);
+    let drawn: Vec<&str> = f.l.settings_view.drawn.iter().map(|(id, _)| *id).collect();
+    let start = drawn
+        .iter()
+        .position(|id| *id == expected[0])
+        .expect("the group is drawn");
+    assert_eq!(
+        drawn[start..(start + expected.len()).min(drawn.len())],
+        expected[..],
+        "{drawn:?}"
+    );
+    expected.push("back_as_guide");
+    for key in crate::config::DESKTOP_SETTING_KEYS.iter().filter(|key| {
+        [
+            "combo",
+            "guide_hold",
+            "back_",
+            "radial_wheel",
+            "stream_menu",
+            "controller_mouse",
+        ]
+        .iter()
+        .any(|word| key.contains(word))
+    }) {
+        assert!(expected.contains(key), "{key} is outside the group");
+    }
+}
+
 /// The controller editor shows today's controller settings under their own keys with their own
 /// defaults: gathering them in one section changes nothing the PC receives.
 #[test]
@@ -830,11 +888,10 @@ fn the_controller_editor_keeps_every_key_and_default() {
             "trigger_deadzone",
             "disable_rumble",
             "rumble_feel",
-            "emulated_controller",
-            "stick_outer_deadzone",
-            "controller_motion",
-            "gyro_button",
-            "swap_face_buttons",
+            "gamepad_menu_combo",
+            "guide_hold_ms",
+            "back_opens_menu",
+            "back_as_guide",
             "gamepad_quit_combo",
             "controller_mouse",
             "analog_scrolling",
@@ -842,15 +899,16 @@ fn the_controller_editor_keeps_every_key_and_default() {
             "mouse_emulation_sensitivity",
             "gamepad_radial_wheel",
             "radial_wheel_slots",
+            "stream_menu_buttons",
+            "emulated_controller",
+            "stick_outer_deadzone",
+            "controller_motion",
+            "gyro_button",
+            "swap_face_buttons",
             "gamepad_touchpad_as_mouse",
             "background_controllers",
             "disable_ui_gamepad",
-            "gamepad_menu_combo",
             "control_center_scale",
-            "guide_hold_ms",
-            "back_opens_menu",
-            "back_as_guide",
-            "stream_menu_buttons",
             "controller_audio",
             "usb_forwarding"
         ]

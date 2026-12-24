@@ -482,6 +482,8 @@ pub(in crate::ui) const ANDROID_KEYS: &[(&str, &str)] = &[
         "checkbox_gamepad_touchpad_as_mouse",
     ),
     ("control_center_scale", "list_control_center_scale"),
+    ("controller_shortcuts_help", "controller_shortcuts_help"),
+    ("controller_combos", "controller_shortcut_combos"),
     ("guide_hold_ms", "list_guide_menu_hold"),
     ("back_opens_menu", "back_button"),
     ("stream_menu_buttons", "list_stream_menu_button_y"),
@@ -579,13 +581,15 @@ pub(in crate::ui) const DESKTOP_MAIN: [&str; 4] = [
 
 /// The action rows: they open a page or run a test and store nothing, so no setting key names them.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(in crate::ui) const ACTION_ROWS: [&str; 28] = [
+pub(in crate::ui) const ACTION_ROWS: [&str; 30] = [
     "mobile_bitrate",
     "hdr_calibration",
     "color_lut",
     "restart_nightjar",
     "controller_buttons",
     "controller_test",
+    "controller_shortcuts_help",
+    "controller_combos",
     "keyboard_shortcuts",
     "stream_hotkeys",
     "connection_test",

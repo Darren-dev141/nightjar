@@ -1132,4 +1132,9 @@
     <string name="ws_msg_ending">워크스테이션을 종료하는 중…</string>
     <string name="ws_err_no_window_at_start">프로그램이 표시할 수 있는 창을 열지 않아 워크스테이션을 시작하지 못했습니다. 다시 시도하세요.</string>
     <string name="ws_err_no_window_right_now">워크스테이션이 PC에서 계속 실행 중이지만 지금은 표시할 수 있는 창이 없습니다. 잠시 후 다시 시도하세요.</string>
+    <string name="category_controller_shortcuts">컨트롤러 단축키</string>
+    <string name="title_controller_shortcuts_help">컨트롤러로 제어 센터 열기</string>
+    <string name="summary_controller_shortcuts_help">기본값: Start+Select+LB+RB를 함께 눌렀다 떼거나 Guide(Home/PS)를 1초 동안 누르세요. 아래 항목에서 바꿀 수 있습니다. PlayStation 컨트롤러에서는 Start가 Options, Select가 Create(PS4에서는 Share)입니다.</string>
+    <string name="title_controller_shortcut_combos">컨트롤러 조합에 키보드 단축키</string>
+    <string name="summary_controller_shortcut_combos">저장한 키보드 단축키를 열고 컨트롤러 조합을 설정하세요. 그러면 Select와 X, B, A 또는 방향 패드 방향을 눌러 제어 센터를 열지 않고 PC로 보낼 수 있습니다.</string>
 </resources>

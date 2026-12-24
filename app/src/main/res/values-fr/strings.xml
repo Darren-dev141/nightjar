@@ -1134,4 +1134,9 @@
     <string name="ws_msg_ending">Fermeture du poste de travail…</string>
     <string name="ws_err_no_window_at_start">Le poste de travail n’a pas démarré, car son programme n’a ouvert aucune fenêtre pouvant être affichée. Réessayez.</string>
     <string name="ws_err_no_window_right_now">Le poste de travail tourne toujours sur le PC, mais aucune de ses fenêtres ne peut être affichée pour le moment. Réessayez dans un instant.</string>
+    <string name="category_controller_shortcuts">Raccourcis de la manette</string>
+    <string name="title_controller_shortcuts_help">Centre de contrôle depuis la manette</string>
+    <string name="summary_controller_shortcuts_help">Par défaut : appuyez et relâchez ensemble Start+Select+LB+RB, ou maintenez Guide (Home/PS) une seconde. Les lignes ci-dessous le modifient. Sur une manette PlayStation, Start correspond à Options et Select à Create (Share sur PS4).</string>
+    <string name="title_controller_shortcut_combos">Raccourcis clavier sur des combinaisons de la manette</string>
+    <string name="summary_controller_shortcut_combos">Ouvrez un raccourci clavier enregistré et définissez sa combinaison de la manette : Select avec X, B, A ou une direction de la croix l’envoie alors au PC, sans ouvrir le Centre de contrôle.</string>
 </resources>

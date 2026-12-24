@@ -670,6 +670,109 @@
     <PreferenceCategory android:key="category_more_controller">
         <com.limelight.preferences.FoldPreference android:key="more_controller" android:title="@string/settings_more" android:persistent="false" />
     </PreferenceCategory>
+    <!-- Every controller shortcut in one place (nightjar#452), in the order the desktop's group has them. -->
+    <PreferenceCategory android:key="category_controller_shortcuts" android:title="@string/category_controller_shortcuts">
+        <!-- Says how a controller opens the Control Center; nothing to tap. -->
+        <Preference android:key="controller_shortcuts_help"
+            android:title="@string/title_controller_shortcuts_help"
+            android:summary="@string/summary_controller_shortcuts_help"
+            android:selectable="false"
+            android:persistent="false" />
+        <!-- Leaves out the stream exit shortcut's combination, and offers Reset (GamepadComboPreference). -->
+        <com.limelight.preferences.GamepadComboPreference
+            android:key="list_gamepad_menu_combo"
+            android:title="@string/title_list_gamepad_menu_combo"
+            android:dialogMessage="@string/summary_list_gamepad_menu_combo"
+            android:entries="@array/gamepad_menu_combo_names"
+            android:entryValues="@array/gamepad_menu_combo_values"
+            android:defaultValue="start_select_lb_rb" />
+        <com.limelight.preferences.MaterialListPreference
+            android:key="list_guide_menu_hold"
+            android:title="@string/title_list_guide_menu_hold"
+            android:dialogMessage="@string/summary_list_guide_menu_hold"
+            android:entries="@array/guide_menu_hold_names"
+            android:entryValues="@array/guide_menu_hold_values"
+            android:defaultValue="1000" />
+        <!-- Back, Stream menu or Guide: writes checkbox_back_opens_menu and checkbox_back_as_guide (SwitchPairChoice). -->
+        <Preference android:key="back_button" android:title="@string/title_back_button"
+            android:dialogMessage="@string/summary_back_button" android:persistent="false" />
+        <com.limelight.preferences.GamepadComboPreference
+            android:key="list_gamepad_quit_combo"
+            android:title="@string/title_list_gamepad_quit_combo"
+            android:dialogMessage="@string/summary_list_gamepad_quit_combo"
+            android:entries="@array/gamepad_quit_combo_names"
+            android:entryValues="@array/gamepad_quit_combo_values"
+            android:defaultValue="off" />
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_mouse_emulation"
+            android:title="@string/title_checkbox_mouse_emulation"
+            android:dialogMessage="@string/summary_checkbox_mouse_emulation"
+            android:defaultValue="true" />
+        <com.limelight.preferences.MaterialListPreference
+            android:key="analog_scrolling"
+            android:title="@string/title_analog_scrolling"
+            android:dialogMessage="@string/summary_analog_scrolling"
+            android:entries="@array/analog_scrolling_names"
+            android:entryValues="@array/analog_scrolling_values"
+            android:defaultValue="right" />
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="checkbox_mouse_emulation_fixed_step"
+            android:title="@string/title_checkbox_mouse_emulation_fixed_step"
+            android:dialogMessage="@string/summary_checkbox_mouse_emulation_fixed_step"
+            android:defaultValue="false" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_mouse_emulation_sensitivity"
+            android:title="@string/title_seekbar_mouse_emulation_sensitivity"
+            android:dialogMessage="@string/summary_seekbar_mouse_emulation_sensitivity"
+            seekbar:min="25"
+            seekbar:step="5"
+            seekbar:keyStep="5"
+            android:max="200"
+            android:defaultValue="100"
+            android:text="%" />
+        <com.limelight.preferences.MaterialSwitchPreference
+            android:key="gamepad_radial_wheel"
+            android:title="@string/title_gamepad_radial_wheel"
+            android:dialogMessage="@string/summary_gamepad_radial_wheel"
+            android:defaultValue="false" />
+        <Preference
+            android:key="radial_wheel_places"
+            android:title="@string/wheel_places_title"
+            android:summary="@string/wheel_places_summary" />
+        <!-- Opens the keyboard shortcuts, where each takes a Controller combo (ControllerPadShortcuts). -->
+        <Preference android:key="controller_shortcut_combos"
+            android:title="@string/title_controller_shortcut_combos"
+            android:summary="@string/summary_controller_shortcut_combos"
+            android:persistent="false" />
+        <com.limelight.preferences.MaterialListPreference
+            android:key="list_stream_menu_button_y"
+            android:title="@string/title_stream_menu_button_y"
+            android:dialogMessage="@string/summary_stream_menu_button"
+            android:entries="@array/stream_menu_button_names"
+            android:entryValues="@array/stream_menu_button_values"
+            android:defaultValue="default" />
+        <com.limelight.preferences.MaterialListPreference
+            android:key="list_stream_menu_button_x"
+            android:title="@string/title_stream_menu_button_x"
+            android:dialogMessage="@string/summary_stream_menu_button"
+            android:entries="@array/stream_menu_button_names"
+            android:entryValues="@array/stream_menu_button_values"
+            android:defaultValue="default" />
+        <com.limelight.preferences.MaterialListPreference
+            android:key="list_stream_menu_button_lb"
+            android:title="@string/title_stream_menu_button_lb"
+            android:dialogMessage="@string/summary_stream_menu_button"
+            android:entries="@array/stream_menu_button_names"
+            android:entryValues="@array/stream_menu_button_values"
+            android:defaultValue="default" />
+        <com.limelight.preferences.MaterialListPreference
+            android:key="list_stream_menu_button_rb"
+            android:title="@string/title_stream_menu_button_rb"
+            android:dialogMessage="@string/summary_stream_menu_button"
+            android:entries="@array/stream_menu_button_names"
+            android:entryValues="@array/stream_menu_button_values"
+            android:defaultValue="default" />
+    </PreferenceCategory>
     <PreferenceCategory android:key="category_gamepad_settings" android:title="@string/category_gamepad_settings">
         <com.limelight.preferences.SeekBarPreference
             android:key="seekbar_stick_outer_deadzone"
@@ -694,13 +797,6 @@
             android:title="@string/title_checkbox_flip_face_buttons"
             android:dialogMessage="@string/summary_checkbox_flip_face_buttons"
             android:defaultValue="false" />
-        <com.limelight.preferences.GamepadComboPreference
-            android:key="list_gamepad_quit_combo"
-            android:title="@string/title_list_gamepad_quit_combo"
-            android:dialogMessage="@string/summary_list_gamepad_quit_combo"
-            android:entries="@array/gamepad_quit_combo_names"
-            android:entryValues="@array/gamepad_quit_combo_values"
-            android:defaultValue="off" />
         <com.limelight.preferences.MaterialSwitchPreference
             android:key="checkbox_gamepad_motion_fallback"
             android:title="@string/title_checkbox_gamepad_motion_fallback"
@@ -746,42 +842,6 @@
             android:entryValues="@array/emulated_controller_values"
             android:defaultValue="auto" />
         <com.limelight.preferences.MaterialSwitchPreference
-            android:key="checkbox_mouse_emulation"
-            android:title="@string/title_checkbox_mouse_emulation"
-            android:dialogMessage="@string/summary_checkbox_mouse_emulation"
-            android:defaultValue="true" />
-        <com.limelight.preferences.MaterialSwitchPreference
-            android:key="gamepad_radial_wheel"
-            android:title="@string/title_gamepad_radial_wheel"
-            android:dialogMessage="@string/summary_gamepad_radial_wheel"
-            android:defaultValue="false" />
-        <Preference
-            android:key="radial_wheel_places"
-            android:title="@string/wheel_places_title"
-            android:summary="@string/wheel_places_summary" />
-        <com.limelight.preferences.MaterialListPreference
-            android:key="analog_scrolling"
-            android:title="@string/title_analog_scrolling"
-            android:dialogMessage="@string/summary_analog_scrolling"
-            android:entries="@array/analog_scrolling_names"
-            android:entryValues="@array/analog_scrolling_values"
-            android:defaultValue="right" />
-        <com.limelight.preferences.MaterialSwitchPreference
-            android:key="checkbox_mouse_emulation_fixed_step"
-            android:title="@string/title_checkbox_mouse_emulation_fixed_step"
-            android:dialogMessage="@string/summary_checkbox_mouse_emulation_fixed_step"
-            android:defaultValue="false" />
-        <com.limelight.preferences.SeekBarPreference
-            android:key="seekbar_mouse_emulation_sensitivity"
-            android:title="@string/title_seekbar_mouse_emulation_sensitivity"
-            android:dialogMessage="@string/summary_seekbar_mouse_emulation_sensitivity"
-            seekbar:min="25"
-            seekbar:step="5"
-            seekbar:keyStep="5"
-            android:max="200"
-            android:defaultValue="100"
-            android:text="%" />
-        <com.limelight.preferences.MaterialSwitchPreference
             android:key="checkbox_gamepad_touchpad_as_mouse"
             android:title="@string/title_checkbox_gamepad_touchpad_as_mouse"
             android:dialogMessage="@string/summary_checkbox_gamepad_touchpad_as_mouse"
@@ -793,14 +853,6 @@
             android:defaultValue="false" />
     </PreferenceCategory>
     <PreferenceCategory android:key="category_stream_menu" android:title="@string/stream_menu_settings">
-        <!-- Leaves out the stream exit shortcut's combination, and offers Reset (GamepadComboPreference). -->
-        <com.limelight.preferences.GamepadComboPreference
-            android:key="list_gamepad_menu_combo"
-            android:title="@string/title_list_gamepad_menu_combo"
-            android:dialogMessage="@string/summary_list_gamepad_menu_combo"
-            android:entries="@array/gamepad_menu_combo_names"
-            android:entryValues="@array/gamepad_menu_combo_values"
-            android:defaultValue="start_select_lb_rb" />
         <com.limelight.preferences.MaterialListPreference
             android:key="list_control_center_scale"
             android:title="@string/title_control_center_scale"
@@ -808,49 +860,11 @@
             android:entries="@array/control_center_scale_names"
             android:entryValues="@array/control_center_scale_values"
             android:defaultValue="auto" />
-        <com.limelight.preferences.MaterialListPreference
-            android:key="list_guide_menu_hold"
-            android:title="@string/title_list_guide_menu_hold"
-            android:dialogMessage="@string/summary_list_guide_menu_hold"
-            android:entries="@array/guide_menu_hold_names"
-            android:entryValues="@array/guide_menu_hold_values"
-            android:defaultValue="1000" />
-        <!-- Back, Stream menu or Guide: writes checkbox_back_opens_menu and checkbox_back_as_guide (SwitchPairChoice). -->
-        <Preference android:key="back_button" android:title="@string/title_back_button"
-            android:dialogMessage="@string/summary_back_button" android:persistent="false" />
         <com.limelight.preferences.MaterialSwitchPreference
             android:key="checkbox_floating_menu_button"
             android:title="@string/title_floating_menu_button"
             android:dialogMessage="@string/summary_floating_menu_button"
             android:defaultValue="false" />
-        <com.limelight.preferences.MaterialListPreference
-            android:key="list_stream_menu_button_y"
-            android:title="@string/title_stream_menu_button_y"
-            android:dialogMessage="@string/summary_stream_menu_button"
-            android:entries="@array/stream_menu_button_names"
-            android:entryValues="@array/stream_menu_button_values"
-            android:defaultValue="default" />
-        <com.limelight.preferences.MaterialListPreference
-            android:key="list_stream_menu_button_x"
-            android:title="@string/title_stream_menu_button_x"
-            android:dialogMessage="@string/summary_stream_menu_button"
-            android:entries="@array/stream_menu_button_names"
-            android:entryValues="@array/stream_menu_button_values"
-            android:defaultValue="default" />
-        <com.limelight.preferences.MaterialListPreference
-            android:key="list_stream_menu_button_lb"
-            android:title="@string/title_stream_menu_button_lb"
-            android:dialogMessage="@string/summary_stream_menu_button"
-            android:entries="@array/stream_menu_button_names"
-            android:entryValues="@array/stream_menu_button_values"
-            android:defaultValue="default" />
-        <com.limelight.preferences.MaterialListPreference
-            android:key="list_stream_menu_button_rb"
-            android:title="@string/title_stream_menu_button_rb"
-            android:dialogMessage="@string/summary_stream_menu_button"
-            android:entries="@array/stream_menu_button_names"
-            android:entryValues="@array/stream_menu_button_values"
-            android:defaultValue="default" />
     </PreferenceCategory>
     <PreferenceCategory android:key="category_usb_controllers" android:title="@string/settings_category_usb">
         <com.limelight.preferences.MaterialSwitchPreference

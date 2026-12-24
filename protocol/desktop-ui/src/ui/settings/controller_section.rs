@@ -1,6 +1,6 @@
 //! The Controller section, the controller editor: every controller setting in one place. Its main rows
 //! (Controllers, the buttons page and its test, the dead zones and vibration), then the
-//! Controllers, Control Center and USB groups. Android's Controller section shows the same rows
+//! Controller shortcuts, Controllers, Control Center and USB groups. Android's Controller section shows the same rows
 //! (`StreamSettings.SECTIONS`, "controller") directly in the top-level settings rail.
 
 use super::*;
@@ -177,6 +177,264 @@ pub(super) fn draw_controller_section(
             response
         },
     );
+    // Every controller shortcut in one place (nightjar#452), in the order Android's group has them.
+    rows.group(en("Controller shortcuts"));
+    rows.when(s.controllers);
+    rows.action("controller_shortcuts_help");
+    setting_row(
+        ui,
+        s,
+        rows,
+        &[],
+        "Control Center from a controller",
+        "By default: press Start+Select together, or hold Guide (Home/PS) for a second. The rows below change this. On a PlayStation controller Start is Options and Select is Create (Share on PS4).",
+        |ui, _| ui.allocate_response(Vec2::ZERO, Sense::hover()),
+    );
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["gamepad_menu_combo"],
+        "Buttons to show/hide the Control Center",
+        "Hold this button combo to open the Control Center, and again to close it. Pick a combo your games do not use; the stream exit shortcut can’t be picked.",
+        |ui, s| {
+            // The quit combo is not offered here: one combination does one thing.
+            let quit = s.gamepad_quit_combo;
+            Combo::from_id_salt("gamepad-menu-combo")
+                .selected_text(menu_combo_name(s.gamepad_menu_combo, style))
+                .show_ui(ui, |ui| {
+                    for combo in crate::config::GamepadMenuCombo::ALL
+                        .into_iter()
+                        .filter(|combo| combo.quit() != Some(quit))
+                    {
+                        ui.selectable_value(
+                            &mut s.gamepad_menu_combo,
+                            combo,
+                            menu_combo_name(combo, style),
+                        );
+                    }
+                })
+                .response
+        },
+    );
+    resolve_combo_conflict(s, rows);
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["guide_hold_ms"],
+        "Guide hold for Control Center",
+        "How long to hold the Guide button to open the Control Center (short presses go to the PC). Set to Off if games use long Guide presses.",
+        |ui, s| {
+            Combo::from_id_salt("guide-hold")
+                .selected_text(guide_hold_name(s.guide_hold_ms))
+                .show_ui(ui, |ui| {
+                    for ms in crate::config::GUIDE_HOLD_MS {
+                        ui.selectable_value(&mut s.guide_hold_ms, ms, guide_hold_name(ms));
+                    }
+                })
+                .response
+        },
+    );
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["back_opens_menu", "back_as_guide"],
+        "Back button",
+        "Choose what the Back/Select button does: send Back to the PC, open Control Center, or send Guide (Home/PS).",
+        |ui, s| {
+            let current = BackButton::from_saved(s.back_opens_menu, s.back_as_guide);
+            let mut choice = current;
+            let response = Combo::from_id_salt("back-button")
+                .selected_text(tr(back_button_name(current)))
+                .show_ui(ui, |ui| {
+                    for each in BackButton::ALL {
+                        ui.selectable_value(&mut choice, each, tr(back_button_name(each)));
+                    }
+                })
+                .response;
+            if choice != current {
+                (s.back_opens_menu, s.back_as_guide) = choice.to_saved();
+            }
+            response
+        },
+    );
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["gamepad_quit_combo"],
+        "Stream exit shortcut",
+        "Hold this button combo to exit the stream without opening the Control Center. Pick a combo your games do not use.",
+        |ui, s| {
+            // The Control Center's combo is not offered here: one combination does one thing.
+            let menu = s.gamepad_menu_combo;
+            Combo::from_id_salt("gamepad-quit-combo")
+                .selected_text(style.quit_combo(s.gamepad_quit_combo))
+                .show_ui(ui, |ui| {
+                    for combo in std::iter::once(crate::config::GamepadQuitCombo::Off)
+                        .chain(crate::config::GamepadQuitCombo::ALL)
+                        .filter(|&combo| Some(combo) != menu.quit())
+                    {
+                        ui.selectable_value(
+                            &mut s.gamepad_quit_combo,
+                            combo,
+                            style.quit_combo(combo),
+                        );
+                    }
+                })
+                .response
+        },
+    );
+    // A file can give the exit shortcut the Control Center's combo; that one goes back to its
+    // default, Start+Select, which no exit shortcut is.
+    resolve_combo_conflict(s, rows);
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["controller_mouse"],
+        "Controller mouse mode",
+        "Hold Start to toggle between gamepad and mouse mode. Turn off if triggered accidentally; the Control Center Mouse tile still works.",
+        |ui, s| toggle(ui, &mut s.controller_mouse),
+    );
+    rows.when(s.controller_mouse);
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["analog_scrolling"],
+        "Mouse-mode scroll stick",
+        "Choose which stick scrolls in controller mouse mode while the other moves the cursor.",
+        |ui, s| {
+            use crate::config::AnalogScrolling;
+            Combo::from_id_salt("analog-scrolling")
+                .selected_text(scrolling_name(s.analog_scrolling))
+                .show_ui(ui, |ui| {
+                    for stick in [
+                        AnalogScrolling::Off,
+                        AnalogScrolling::Left,
+                        AnalogScrolling::Right,
+                    ] {
+                        ui.selectable_value(&mut s.analog_scrolling, stick, scrolling_name(stick));
+                    }
+                })
+                .response
+        },
+    );
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["mouse_fixed_step"],
+        "Step-based controller mouse",
+        "In controller mouse mode, hold X to nudge the cursor in fixed pixel steps for tiny UI targets. Press Y to cycle step size (1-128 px).",
+        |ui, s| toggle(ui, &mut s.mouse_fixed_step),
+    );
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["mouse_emulation_sensitivity"],
+        "Controller mouse sensitivity",
+        "Cursor speed in controller mouse mode. Lower values make fine aiming easier.",
+        |ui, s| {
+            slider(
+                ui,
+                &mut s.mouse_emulation_sensitivity,
+                (nightjar_policy::controller::state_machine::MIN_MOUSE_SENSITIVITY_PERCENT as u32)
+                    ..=(nightjar_policy::controller::state_machine::MAX_MOUSE_SENSITIVITY_PERCENT
+                        as u32),
+                5.0,
+                percent,
+                |rail| rail,
+                |field| field.suffix("%"),
+            )
+        },
+    );
+    rows.always();
+    rows.when(s.controllers);
+    setting_row(
+        ui,
+        s,
+        rows,
+        &["gamepad_radial_wheel"],
+        "Hold Start radial wheel",
+        "Hold Start to open an 8-sector quick wheel for Control Center, mouse mode, keyboard, stats, screenshot, clip, mic mute, and disconnect. Short-tapping Start still goes to the game, and leaving this off keeps Hold Start for controller mouse mode.",
+        |ui, s| toggle(ui, &mut s.gamepad_radial_wheel),
+    );
+    if !layered {
+        rows.when(s.gamepad_radial_wheel);
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["radial_wheel_slots"],
+            "Places on the wheel",
+            "Choose what sits in each of the eight places: a wheel action, a built-in shortcut such as Alt+Tab, a Control Center tile, a saved shortcut, or nothing.",
+            |ui, _| {
+                let places = quiet_button(ui, "Change");
+                if places.clicked() {
+                    *open_page = Some(Screen::WheelPlaces);
+                }
+                links.push(("wheel-places-link", places.clone()));
+                places
+            },
+        );
+        rows.always();
+        rows.when(s.controllers);
+    }
+    if !layered {
+        rows.action("controller_combos");
+        setting_row(
+            ui,
+            s,
+            rows,
+            &[],
+            "Keyboard shortcuts on controller combos",
+            "Open a saved keyboard shortcut and set its Controller combo: Select with X, B, A or a D-pad direction then sends it to the PC, without opening the Control Center.",
+            |ui, _| {
+                let shortcuts = quiet_button(ui, "Change");
+                if shortcuts.clicked() {
+                    commands.push(Command::Shortcuts);
+                }
+                links.push(("controller-combos-link", shortcuts.clone()));
+                shortcuts
+            },
+        );
+    }
+    for (hotkey, label) in [
+        (Hotkey::Y, en("Y in the Control Center")),
+        (Hotkey::X, en("X in the Control Center")),
+        (Hotkey::Lb, en("LB in the Control Center")),
+        (Hotkey::Rb, en("RB in the Control Center")),
+    ] {
+        let differs =
+            s.stream_menu_buttons.get(&hotkey) != rows.defaults.stream_menu_buttons.get(&hotkey);
+        rows.defer_reset();
+        rows.custom_reset(en("Default"), differs);
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["stream_menu_buttons"],
+            label,
+            "Shortcut action for this button while the Control Center is open. Actions that leave the stream ask for confirmation first.",
+            |ui, s| stream_menu_button(ui, s, hotkey),
+        );
+        if rows.take_reset() {
+            match rows.defaults.stream_menu_buttons.get(&hotkey) {
+                Some(v) => {
+                    s.stream_menu_buttons.insert(hotkey, v.clone());
+                }
+                None => {
+                    s.stream_menu_buttons.remove(&hotkey);
+                }
+            }
+        }
+    }
+    rows.always();
     if rows.ios {
         rows.group(en("On-screen controls"));
         setting_row(
@@ -394,131 +652,6 @@ pub(super) fn draw_controller_section(
         ui,
         s,
         rows,
-        &["gamepad_quit_combo"],
-        "Stream exit shortcut",
-        "Hold this button combo to exit the stream without opening the Control Center. Pick a combo your games do not use.",
-        |ui, s| {
-            // The Control Center's combo is not offered here: one combination does one thing.
-            let menu = s.gamepad_menu_combo;
-            Combo::from_id_salt("gamepad-quit-combo")
-                .selected_text(style.quit_combo(s.gamepad_quit_combo))
-                .show_ui(ui, |ui| {
-                    for combo in std::iter::once(crate::config::GamepadQuitCombo::Off)
-                        .chain(crate::config::GamepadQuitCombo::ALL)
-                        .filter(|&combo| Some(combo) != menu.quit())
-                    {
-                        ui.selectable_value(
-                            &mut s.gamepad_quit_combo,
-                            combo,
-                            style.quit_combo(combo),
-                        );
-                    }
-                })
-                .response
-        },
-    );
-    // A file can give the exit shortcut the Control Center's combo; that one goes back to its
-    // default, Start+Select, which no exit shortcut is.
-    resolve_combo_conflict(s, rows);
-    setting_row(
-        ui,
-        s,
-        rows,
-        &["controller_mouse"],
-        "Controller mouse mode",
-        "Hold Start to toggle between gamepad and mouse mode. Turn off if triggered accidentally; the Control Center Mouse tile still works.",
-        |ui, s| toggle(ui, &mut s.controller_mouse),
-    );
-    rows.when(s.controller_mouse);
-    setting_row(
-        ui,
-        s,
-        rows,
-        &["analog_scrolling"],
-        "Mouse-mode scroll stick",
-        "Choose which stick scrolls in controller mouse mode while the other moves the cursor.",
-        |ui, s| {
-            use crate::config::AnalogScrolling;
-            Combo::from_id_salt("analog-scrolling")
-                .selected_text(scrolling_name(s.analog_scrolling))
-                .show_ui(ui, |ui| {
-                    for stick in [
-                        AnalogScrolling::Off,
-                        AnalogScrolling::Left,
-                        AnalogScrolling::Right,
-                    ] {
-                        ui.selectable_value(&mut s.analog_scrolling, stick, scrolling_name(stick));
-                    }
-                })
-                .response
-        },
-    );
-    setting_row(
-        ui,
-        s,
-        rows,
-        &["mouse_fixed_step"],
-        "Step-based controller mouse",
-        "In controller mouse mode, hold X to nudge the cursor in fixed pixel steps for tiny UI targets. Press Y to cycle step size (1-128 px).",
-        |ui, s| toggle(ui, &mut s.mouse_fixed_step),
-    );
-    setting_row(
-        ui,
-        s,
-        rows,
-        &["mouse_emulation_sensitivity"],
-        "Controller mouse sensitivity",
-        "Cursor speed in controller mouse mode. Lower values make fine aiming easier.",
-        |ui, s| {
-            slider(
-                ui,
-                &mut s.mouse_emulation_sensitivity,
-                (nightjar_policy::controller::state_machine::MIN_MOUSE_SENSITIVITY_PERCENT as u32)
-                    ..=(nightjar_policy::controller::state_machine::MAX_MOUSE_SENSITIVITY_PERCENT
-                        as u32),
-                5.0,
-                percent,
-                |rail| rail,
-                |field| field.suffix("%"),
-            )
-        },
-    );
-    rows.always();
-    rows.when(s.controllers);
-    setting_row(
-        ui,
-        s,
-        rows,
-        &["gamepad_radial_wheel"],
-        "Hold Start radial wheel",
-        "Hold Start to open an 8-sector quick wheel for Control Center, mouse mode, keyboard, stats, screenshot, clip, mic mute, and disconnect. Short-tapping Start still goes to the game, and leaving this off keeps Hold Start for controller mouse mode.",
-        |ui, s| toggle(ui, &mut s.gamepad_radial_wheel),
-    );
-    if !layered {
-        rows.when(s.gamepad_radial_wheel);
-        setting_row(
-            ui,
-            s,
-            rows,
-            &["radial_wheel_slots"],
-            "Places on the wheel",
-            "Choose what sits in each of the eight places: a wheel action, a built-in shortcut such as Alt+Tab, a Control Center tile, a saved shortcut, or nothing.",
-            |ui, _| {
-                let places = quiet_button(ui, "Change");
-                if places.clicked() {
-                    *open_page = Some(Screen::WheelPlaces);
-                }
-                links.push(("wheel-places-link", places.clone()));
-                places
-            },
-        );
-        rows.always();
-        rows.when(s.controllers);
-    }
-    setting_row(
-        ui,
-        s,
-        rows,
         &["gamepad_touchpad_as_mouse"],
         "Controller touchpad as mouse",
         "Use a DualSense or DualShock touchpad as a mouse. Turn off for games that use native touchpad input.",
@@ -548,36 +681,6 @@ pub(super) fn draw_controller_section(
     // How the stream menu opens and what it holds, as Android's Stream menu group. Android's
     // floating menu button has no desktop row: a window has a pointer and keys to open the menu.
     rows.group(en("Control Center"));
-    rows.when(s.controllers);
-    setting_row(
-        ui,
-        s,
-        rows,
-        &["gamepad_menu_combo"],
-        "Buttons to show/hide the Control Center",
-        "Hold this button combo to open the Control Center, and again to close it. Pick a combo your games do not use; the stream exit shortcut can’t be picked.",
-        |ui, s| {
-            // The quit combo is not offered here: one combination does one thing.
-            let quit = s.gamepad_quit_combo;
-            Combo::from_id_salt("gamepad-menu-combo")
-                .selected_text(menu_combo_name(s.gamepad_menu_combo, style))
-                .show_ui(ui, |ui| {
-                    for combo in crate::config::GamepadMenuCombo::ALL
-                        .into_iter()
-                        .filter(|combo| combo.quit() != Some(quit))
-                    {
-                        ui.selectable_value(
-                            &mut s.gamepad_menu_combo,
-                            combo,
-                            menu_combo_name(combo, style),
-                        );
-                    }
-                })
-                .response
-        },
-    );
-    resolve_combo_conflict(s, rows);
-    rows.always();
     setting_row(
         ui,
         s,
@@ -609,79 +712,6 @@ pub(super) fn draw_controller_section(
                 .response
         },
     );
-    rows.when(s.controllers);
-    setting_row(
-        ui,
-        s,
-        rows,
-        &["guide_hold_ms"],
-        "Guide hold for Control Center",
-        "How long to hold the Guide button to open the Control Center (short presses go to the PC). Set to Off if games use long Guide presses.",
-        |ui, s| {
-            Combo::from_id_salt("guide-hold")
-                .selected_text(guide_hold_name(s.guide_hold_ms))
-                .show_ui(ui, |ui| {
-                    for ms in crate::config::GUIDE_HOLD_MS {
-                        ui.selectable_value(&mut s.guide_hold_ms, ms, guide_hold_name(ms));
-                    }
-                })
-                .response
-        },
-    );
-    setting_row(
-        ui,
-        s,
-        rows,
-        &["back_opens_menu", "back_as_guide"],
-        "Back button",
-        "Choose what the Back/Select button does: send Back to the PC, open Control Center, or send Guide (Home/PS).",
-        |ui, s| {
-            let current = BackButton::from_saved(s.back_opens_menu, s.back_as_guide);
-            let mut choice = current;
-            let response = Combo::from_id_salt("back-button")
-                .selected_text(tr(back_button_name(current)))
-                .show_ui(ui, |ui| {
-                    for each in BackButton::ALL {
-                        ui.selectable_value(&mut choice, each, tr(back_button_name(each)));
-                    }
-                })
-                .response;
-            if choice != current {
-                (s.back_opens_menu, s.back_as_guide) = choice.to_saved();
-            }
-            response
-        },
-    );
-    for (hotkey, label) in [
-        (Hotkey::Y, en("Y in the Control Center")),
-        (Hotkey::X, en("X in the Control Center")),
-        (Hotkey::Lb, en("LB in the Control Center")),
-        (Hotkey::Rb, en("RB in the Control Center")),
-    ] {
-        let differs =
-            s.stream_menu_buttons.get(&hotkey) != rows.defaults.stream_menu_buttons.get(&hotkey);
-        rows.defer_reset();
-        rows.custom_reset(en("Default"), differs);
-        setting_row(
-            ui,
-            s,
-            rows,
-            &["stream_menu_buttons"],
-            label,
-            "Shortcut action for this button while the Control Center is open. Actions that leave the stream ask for confirmation first.",
-            |ui, s| stream_menu_button(ui, s, hotkey),
-        );
-        if rows.take_reset() {
-            match rows.defaults.stream_menu_buttons.get(&hotkey) {
-                Some(v) => {
-                    s.stream_menu_buttons.insert(hotkey, v.clone());
-                }
-                None => {
-                    s.stream_menu_buttons.remove(&hotkey);
-                }
-            }
-        }
-    }
     rows.always();
     rows.group(en("USB"));
     rows.when(s.controllers);

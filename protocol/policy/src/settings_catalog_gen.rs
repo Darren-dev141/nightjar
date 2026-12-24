@@ -4,7 +4,7 @@
 use std::ops::RangeInclusive;
 
 /// Total Android settings rows documented in `settings.toml`.
-pub const ANDROID_SETTING_COUNT: usize = 230;
+pub const ANDROID_SETTING_COUNT: usize = 232;
 /// Total Desktop `Settings` fields declared in `settings.toml`.
 pub const DESKTOP_SETTING_COUNT: usize = 190;
 
@@ -1054,7 +1054,10 @@ pub const ANDROID_SEARCH_WORDS: &[(&str, &[&str])] = &[
         "checkbox_flip_face_buttons",
         &["swap a and b", "wrong buttons", "xy swapped", "switch controller"],
     ),
-    ("list_gamepad_quit_combo", &["quit stream", "leave game", "disconnect", "close stream"]),
+    (
+        "list_gamepad_quit_combo",
+        &["quit stream", "leave game", "disconnect", "close stream", "button combo"],
+    ),
     ("seekbar_deadzone", &["stick drift", "deadzone", "joystick"]),
     ("controller_stick_calibration", &["stick drift", "joystick"]),
     ("checkbox_gamepad_motion_sensors", &["gyro", "motion aim", "gyroscope", "tilt"]),
@@ -1067,6 +1070,9 @@ pub const ANDROID_SEARCH_WORDS: &[(&str, &[&str])] = &[
         "list_emulated_controller",
         &["ps5 controller", "ps4 controller", "xinput", "controller type", "vigem"],
     ),
+    ("list_gamepad_menu_combo", &["button combo"]),
+    ("controller_shortcut_combos", &["button combo", "key combo", "windows key"]),
+    ("list_guide_menu_hold", &["button combo", "ps button"]),
     ("seekbar_mouse_speed", &["mouse sensitivity", "cursor speed", "pointer speed", "dpi"]),
     ("checkbox_local_mouse_cursor", &["mouse lag", "invisible cursor", "two cursors"]),
     ("checkbox_pinch_to_zoom", &["magnify", "small text", "zoom in"]),
@@ -1174,7 +1180,12 @@ pub const DESKTOP_SEARCH_WORDS: &[(&str, &[&str])] = &[
     ("swap_face_buttons", &["swap a and b", "wrong buttons", "xy swapped", "switch controller"]),
     ("controller_motion", &["gyro", "motion aim", "gyroscope", "tilt"]),
     ("controller_audio", &["ps5 controller", "adaptive triggers", "controller speaker"]),
-    ("gamepad_quit_combo", &["quit stream", "leave game", "disconnect", "close stream"]),
+    ("guide_hold_ms", &["button combo", "ps button"]),
+    (
+        "gamepad_quit_combo",
+        &["quit stream", "leave game", "disconnect", "close stream", "button combo"],
+    ),
+    ("gamepad_menu_combo", &["button combo"]),
     ("controller_mouse", &["controller as mouse", "mouse with stick", "virtual mouse"]),
     ("gamepad_touchpad_as_mouse", &["controller as mouse", "ps5 touchpad"]),
     ("deadzone", &["stick drift", "deadzone", "joystick"]),

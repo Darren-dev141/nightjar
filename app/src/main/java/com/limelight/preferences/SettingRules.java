@@ -425,7 +425,7 @@ final class SettingRules {
     /** Rows hidden while Controllers is Off (Controls › Controllers and the stream menu's controller rows). */
     static final String[] CONTROLLER_ROWS = {"checkbox_flip_face_buttons", "list_gamepad_quit_combo", "seekbar_deadzone",
             "seekbar_stick_outer_deadzone", "controller_stick_calibration", "seekbar_trigger_deadzone", "checkbox_gamepad_motion_sensors", "gyro_mapping_profiles", "list_rumble_feel", PreferenceConfiguration.EMULATED_CONTROLLER_PREF_STRING, "checkbox_mouse_emulation",
-            "gamepad_radial_wheel", "checkbox_gamepad_touchpad_as_mouse", "list_gamepad_menu_combo", "list_guide_menu_hold", "back_button",
+            "gamepad_radial_wheel", "checkbox_gamepad_touchpad_as_mouse", "controller_shortcuts_help", "controller_shortcut_combos", "list_gamepad_menu_combo", "list_guide_menu_hold", "back_button",
             "list_stream_menu_button_y", "list_stream_menu_button_x", "list_stream_menu_button_lb", "list_stream_menu_button_rb"};
     /** Rows hidden while the on-screen controls are not shown. */
     static final String[] ON_SCREEN_ROWS = {PreferenceConfiguration.OSC_STICK_MODE_PREF_STRING,

@@ -1132,4 +1132,9 @@
     <string name="ws_msg_ending">ワークステーションを終了しています…</string>
     <string name="ws_err_no_window_at_start">プログラムが表示できるウィンドウを開かなかったため、ワークステーションを起動できませんでした。もう一度お試しください。</string>
     <string name="ws_err_no_window_right_now">ワークステーションは PC で引き続き動作していますが、現在表示できるウィンドウがありません。少ししてからもう一度お試しください。</string>
+    <string name="category_controller_shortcuts">コントローラーのショートカット</string>
+    <string name="title_controller_shortcuts_help">コントローラーでコントロールセンターを開く</string>
+    <string name="summary_controller_shortcuts_help">初期設定では Start+Select+LB+RB を同時に押して離すか、Guide（Home/PS）を1秒長押しします。下の項目で変更できます。PlayStation コントローラーでは Start は Options、Select は Create（PS4 では Share）です。</string>
+    <string name="title_controller_shortcut_combos">コントローラーの組み合わせにキーボード ショートカット</string>
+    <string name="summary_controller_shortcut_combos">保存したキーボード ショートカットを開き、「コントローラーの組み合わせ」を設定します。Select と X、B、A、または十字キーの方向で、コントロールセンターを開かずに PC へ送れます。</string>
 </resources>

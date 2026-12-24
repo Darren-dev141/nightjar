@@ -1134,4 +1134,9 @@
     <string name="ws_msg_ending">Arbeitsstation wird beendet…</string>
     <string name="ws_err_no_window_at_start">Die Arbeitsstation ist nicht gestartet, weil ihr Programm kein Fenster geöffnet hat, das sich zeigen lässt. Versuche es noch einmal.</string>
     <string name="ws_err_no_window_right_now">Die Arbeitsstation läuft auf dem PC weiter, aber gerade lässt sich keines ihrer Fenster zeigen. Versuche es gleich noch einmal.</string>
+    <string name="category_controller_shortcuts">Controller-Kurzbefehle</string>
+    <string name="title_controller_shortcuts_help">Kontrollzentrum vom Controller aus</string>
+    <string name="summary_controller_shortcuts_help">Standardmäßig: Start+Select+LB+RB gleichzeitig drücken und loslassen, oder Guide (Home/PS) eine Sekunde halten. Die Zeilen darunter ändern das. Auf einem PlayStation-Controller heißt Start Options und Select Create (Share bei PS4).</string>
+    <string name="title_controller_shortcut_combos">Tastenkürzel auf Controller-Kombinationen</string>
+    <string name="summary_controller_shortcut_combos">Öffne ein gespeichertes Tastenkürzel und lege seine Controller-Kombination fest: Select mit X, B, A oder einer Steuerkreuzrichtung sendet es dann an den PC, ohne das Kontrollzentrum zu öffnen.</string>
 </resources>

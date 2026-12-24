@@ -1134,4 +1134,9 @@
     <string name="ws_msg_ending">Finalizando la estación de trabajo…</string>
     <string name="ws_err_no_window_at_start">La estación de trabajo no se inició porque su programa no abrió ninguna ventana que se pueda mostrar. Vuelve a intentarlo.</string>
     <string name="ws_err_no_window_right_now">La estación de trabajo sigue funcionando en el PC, pero ahora mismo no se puede mostrar ninguna de sus ventanas. Vuelve a intentarlo en un momento.</string>
+    <string name="category_controller_shortcuts">Atajos del mando</string>
+    <string name="title_controller_shortcuts_help">Centro de control desde el mando</string>
+    <string name="summary_controller_shortcuts_help">De forma predeterminada: pulsa y suelta a la vez Start+Select+LB+RB, o mantén Guide (Home/PS) un segundo. Las filas de abajo lo cambian. En un mando PlayStation, Start es Options y Select es Create (Share en PS4).</string>
+    <string name="title_controller_shortcut_combos">Atajos de teclado en combinaciones del mando</string>
+    <string name="summary_controller_shortcut_combos">Abre un atajo de teclado guardado y define su combinación del mando: así Select con X, B, A o una dirección de la cruceta lo envía al PC sin abrir el Centro de control.</string>
 </resources>

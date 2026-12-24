@@ -1138,4 +1138,9 @@
     <string name="ws_msg_ending">Рабочая станция завершается…</string>
     <string name="ws_err_no_window_at_start">Рабочая станция не запустилась: её программа не открыла окно, которое можно показать. Повторите попытку.</string>
     <string name="ws_err_no_window_right_now">Рабочая станция всё ещё запущена на ПК, но сейчас нельзя показать ни одно из её окон. Повторите попытку чуть позже.</string>
+    <string name="category_controller_shortcuts">Сочетания на контроллере</string>
+    <string name="title_controller_shortcuts_help">Центр управления с контроллера</string>
+    <string name="summary_controller_shortcuts_help">По умолчанию: нажмите вместе и отпустите Start+Select+LB+RB или удерживайте Guide (Home/PS) одну секунду. Строки ниже это меняют. На контроллере PlayStation Start — это Options, а Select — Create (на PS4 — Share).</string>
+    <string name="title_controller_shortcut_combos">Сочетания клавиш на комбинациях контроллера</string>
+    <string name="summary_controller_shortcut_combos">Откройте сохранённое сочетание клавиш и задайте ему комбинацию на контроллере: тогда Select с X, B, A или направлением крестовины отправит его на ПК, не открывая Центр управления.</string>
 </resources>

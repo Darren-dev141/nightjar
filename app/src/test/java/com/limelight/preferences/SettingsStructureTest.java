@@ -288,14 +288,12 @@ public class SettingsStructureTest {
             assertEquals(Arrays.asList(StreamSettings.CONTROLLERS_KEY, "controller_button_mapping", "controller_test",
                     "seekbar_deadzone", "seekbar_trigger_deadzone", "list_rumble_feel"),
                     keys((PreferenceGroup) controller.getPreference(0)));
-            assertEquals(Arrays.asList("category_controller_main", "category_more_controller", "category_gamepad_settings",
-                    "category_stream_menu", "category_usb_controllers"),
+            assertEquals(Arrays.asList("category_controller_main", "category_more_controller", "category_controller_shortcuts",
+                    "category_gamepad_settings", "category_stream_menu", "category_usb_controllers"),
                     Arrays.asList(StreamSettings.SECTIONS.get(StreamSettings.CONTROLLER_SECTION)));
             // How the menu opens and what it holds, in one place; the keyboard's shortcuts sit with the keyboard.
             PreferenceGroup menu = (PreferenceGroup) open(screen, "controller").findPreference("category_stream_menu");
-            assertEquals(Arrays.asList("list_gamepad_menu_combo", "list_control_center_scale", "list_guide_menu_hold", "back_button",
-                    "checkbox_floating_menu_button", "list_stream_menu_button_y", "list_stream_menu_button_x",
-                    "list_stream_menu_button_lb", "list_stream_menu_button_rb"), keys(menu));
+            assertEquals(Arrays.asList("list_control_center_scale", "checkbox_floating_menu_button"), keys(menu));
             PreferenceGroup keyboard = (PreferenceGroup) open(screen, "input").findPreference("category_keyboard_shortcuts");
             assertEquals("keyboard_shortcuts_editor", keys(keyboard).get(keys(keyboard).size() - 1));
             PreferenceGroup usb = (PreferenceGroup) open(screen, "controller").findPreference("category_usb_controllers");
@@ -317,6 +315,29 @@ public class SettingsStructureTest {
             PreferenceScreen advanced = open(screen, "advanced").getPreferenceScreen();
             assertEquals(Arrays.asList("checkbox_phone_performance_hints"),
                     keys((PreferenceGroup) advanced.getPreference(0)));
+        }
+    }
+
+    /** Every controller shortcut sits in one group, in the order desktop Nightjar draws it (nightjar#452). */
+    @Test
+    public void everyControllerShortcutIsInOneGroup() {
+        prefs().edit().putBoolean("gamepad_radial_wheel", true).commit();
+        try (ActivityController<StreamSettings> activity = Robolectric.buildActivity(StreamSettings.class).setup()) {
+            PreferenceScreen controller = open(activity.get(), StreamSettings.CONTROLLER_SECTION).getPreferenceScreen();
+            PreferenceGroup shortcuts = (PreferenceGroup) controller.findPreference("category_controller_shortcuts");
+            assertEquals(Arrays.asList("controller_shortcuts_help", "list_gamepad_menu_combo", "list_guide_menu_hold",
+                    "back_button", "list_gamepad_quit_combo", "checkbox_mouse_emulation", "analog_scrolling",
+                    "checkbox_mouse_emulation_fixed_step", "seekbar_mouse_emulation_sensitivity", "gamepad_radial_wheel",
+                    "radial_wheel_places", "controller_shortcut_combos", "list_stream_menu_button_y",
+                    "list_stream_menu_button_x", "list_stream_menu_button_lb", "list_stream_menu_button_rb"),
+                    keys(shortcuts));
+            java.util.regex.Pattern shortcut = java.util.regex.Pattern.compile(
+                    "combo|guide_menu|back_button|radial_wheel|mouse_emulation|stream_menu_button");
+            for (int i = 0; i < controller.getPreferenceCount(); i++) {
+                PreferenceGroup group = (PreferenceGroup) controller.getPreference(i);
+                if (group == shortcuts) continue;
+                for (String key : keys(group)) assertFalse(key, shortcut.matcher(key).find());
+            }
         }
     }
 

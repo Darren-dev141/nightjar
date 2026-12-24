@@ -3322,3 +3322,8 @@
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "工作站未能啟動，因為它的程式沒有開啟可以顯示的視窗。請再試一次。"]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "工作站仍在電腦上執行，但目前無法顯示它的任何視窗。請稍後再試一次。"]
 ["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "使用桌面指標時，單指移動本裝置的指標，兩指以上會傳送到電腦，用於捲動和三指／四指滑動。滑鼠被擷取時，所有手指都傳送到電腦。不接受觸控板手指的電腦仍像以前一樣收到滑鼠輸入。"]
+["Controller shortcuts", "控制器快速操作"]
+["Control Center from a controller", "用控制器開啟控制中心"]
+["By default: press Start+Select together, or hold Guide (Home/PS) for a second. The rows below change this. On a PlayStation controller Start is Options and Select is Create (Share on PS4).", "預設方式：同時按下 Start+Select，或按住 Guide（Home/PS）一秒。可用下方項目變更。在 PlayStation 控制器上，Start 是 Options，Select 是 Create（PS4 上為 Share）。"]
+["Keyboard shortcuts on controller combos", "用控制器組合鍵觸發鍵盤快速鍵"]
+["Open a saved keyboard shortcut and set its Controller combo: Select with X, B, A or a D-pad direction then sends it to the PC, without opening the Control Center.", "開啟已儲存的鍵盤快速鍵並設定它的控制器組合鍵：之後按 Select 加 X、B、A 或方向鍵即可傳送到電腦，不必開啟控制中心。"]

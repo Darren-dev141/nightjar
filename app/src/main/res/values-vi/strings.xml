@@ -1132,4 +1132,9 @@
     <string name="ws_msg_ending">Đang kết thúc máy trạm…</string>
     <string name="ws_err_no_window_at_start">Máy trạm không khởi động được vì chương trình của nó không mở cửa sổ nào có thể hiển thị. Hãy thử lại.</string>
     <string name="ws_err_no_window_right_now">Máy trạm vẫn đang chạy trên PC, nhưng hiện không hiển thị được cửa sổ nào của nó. Hãy thử lại sau giây lát.</string>
+    <string name="category_controller_shortcuts">Phím tắt trên tay cầm</string>
+    <string name="title_controller_shortcuts_help">Trung tâm điều khiển từ tay cầm</string>
+    <string name="summary_controller_shortcuts_help">Mặc định: nhấn cùng lúc rồi thả Start+Select+LB+RB, hoặc giữ Guide (Home/PS) một giây. Các dòng bên dưới thay đổi điều này. Trên tay cầm PlayStation, Start là Options và Select là Create (Share trên PS4).</string>
+    <string name="title_controller_shortcut_combos">Phím tắt bàn phím theo tổ hợp nút tay cầm</string>
+    <string name="summary_controller_shortcut_combos">Mở một phím tắt đã lưu và đặt tổ hợp nút tay cầm cho nó: khi đó Select cùng X, B, A hoặc một hướng D-pad sẽ gửi phím tắt tới PC mà không mở Trung tâm điều khiển.</string>
 </resources>

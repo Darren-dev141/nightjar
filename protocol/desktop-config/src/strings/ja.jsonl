@@ -3322,3 +3322,8 @@
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "プログラムが表示できるウィンドウを開かなかったため、ワークステーションを起動できませんでした。もう一度お試しください。"]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "ワークステーションは PC で引き続き動作していますが、現在表示できるウィンドウがありません。少ししてからもう一度お試しください。"]
 ["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "デスクトップポインターでは、1本指はこのデバイスのポインターを動かし、2本以上はPCに送られて、スクロールや3本指・4本指のスワイプに使えます。マウスをキャプチャしているときは、すべての指がPCに送られます。タッチパッドの指を受け取れないPCには、これまで通りマウスとして送られます。"]
+["Controller shortcuts", "コントローラーのショートカット"]
+["Control Center from a controller", "コントローラーでコントロールセンターを開く"]
+["By default: press Start+Select together, or hold Guide (Home/PS) for a second. The rows below change this. On a PlayStation controller Start is Options and Select is Create (Share on PS4).", "初期設定では Start+Select を同時に押すか、Guide（Home/PS）を1秒長押しします。下の項目で変更できます。PlayStation コントローラーでは Start は Options、Select は Create（PS4 では Share）です。"]
+["Keyboard shortcuts on controller combos", "コントローラーの組み合わせにキーボード ショートカット"]
+["Open a saved keyboard shortcut and set its Controller combo: Select with X, B, A or a D-pad direction then sends it to the PC, without opening the Control Center.", "保存したキーボード ショートカットを開き、「コントローラーの組み合わせ」を設定します。Select と X、B、A、または十字キーの方向で、コントロールセンターを開かずに PC へ送れます。"]

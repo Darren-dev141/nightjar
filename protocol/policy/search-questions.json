@@ -52,6 +52,7 @@
   {"ask": "virtual gamepad", "android": ["checkbox_show_onscreen_controls"], "console": ["gamepad"]},
   {"ask": "alt tab", "android": ["checkbox_capture_system_keys", "list_work_shortcut_mode"], "desktop": ["capture_system_keys", "work_shortcut_mode"]},
   {"ask": "mouse sensitivity", "android": ["seekbar_mouse_speed"], "desktop": ["mouse_speed"]},
+  {"ask": "button combo", "android": ["list_gamepad_menu_combo", "list_gamepad_quit_combo", "list_guide_menu_hold", "controller_shortcut_combos"], "desktop": ["gamepad_menu_combo", "gamepad_quit_combo", "guide_hold_ms", "controller_combos"]},
   {"ask": "quit stream", "android": ["list_gamepad_quit_combo", "stream_hotkeys"], "desktop": ["gamepad_quit_combo", "stream_hotkeys"], "console": ["terminate_on_pause"]},
   {"ask": "borderless", "desktop": ["window_mode"]},
   {"ask": "dark mode", "android": ["theme"], "desktop": ["theme"]},

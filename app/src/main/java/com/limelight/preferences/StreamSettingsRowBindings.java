@@ -757,10 +757,12 @@ final class StreamSettingsRowBindings {
             GyroProfileEditor.open(fragment.getActivity());
             return true;
         });
-        fragment.findPreference("keyboard_shortcuts_editor").setOnPreferenceClickListener(preference -> {
-            fragment.startActivity(new Intent(fragment.getActivity(), KeyboardShortcutsActivity.class));
-            return true;
-        });
+        for (String shortcuts : new String[] {"keyboard_shortcuts_editor", "controller_shortcut_combos"}) {
+            fragment.findPreference(shortcuts).setOnPreferenceClickListener(preference -> {
+                fragment.startActivity(new Intent(fragment.getActivity(), KeyboardShortcutsActivity.class));
+                return true;
+            });
+        }
         fragment.findPreference("radial_wheel_places").setOnPreferenceClickListener(preference -> {
             fragment.startActivity(new Intent(fragment.getActivity(), RadialWheelActivity.class));
             return true;

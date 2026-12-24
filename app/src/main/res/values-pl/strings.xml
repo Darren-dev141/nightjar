@@ -1138,4 +1138,9 @@
     <string name="ws_msg_ending">Kończenie stacji roboczej…</string>
     <string name="ws_err_no_window_at_start">Stacja robocza się nie uruchomiła, bo jej program nie otworzył okna, które można pokazać. Spróbuj ponownie.</string>
     <string name="ws_err_no_window_right_now">Stacja robocza nadal działa na komputerze, ale żadnego z jej okien nie można teraz pokazać. Spróbuj ponownie za chwilę.</string>
+    <string name="category_controller_shortcuts">Skróty na kontrolerze</string>
+    <string name="title_controller_shortcuts_help">Centrum sterowania z kontrolera</string>
+    <string name="summary_controller_shortcuts_help">Domyślnie: naciśnij razem i puść Start+Select+LB+RB lub przytrzymaj Guide (Home/PS) przez sekundę. Wiersze poniżej to zmieniają. Na kontrolerze PlayStation Start to Options, a Select to Create (Share na PS4).</string>
+    <string name="title_controller_shortcut_combos">Skróty klawiszowe na kombinacjach kontrolera</string>
+    <string name="summary_controller_shortcut_combos">Otwórz zapisany skrót klawiszowy i ustaw jego kombinację na kontrolerze: Select z X, B, A lub kierunkiem krzyżaka wyśle go wtedy do komputera bez otwierania Centrum sterowania.</string>
 </resources>

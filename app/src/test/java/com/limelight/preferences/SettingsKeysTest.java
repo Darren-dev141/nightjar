@@ -75,6 +75,7 @@ public class SettingsKeysTest {
             "simple_screen", "simple_back_to_recommended",
             StreamSettings.AUTOMATIC_BITRATE_KEY,
             "back_button",
+            "controller_shortcuts_help", "controller_shortcut_combos",
             "more_video", "more_display", "more_input", "more_audio", "more_streaming", "more_app", "more_advanced",
             "more_debug", "more_controller"));
     // Stored settings that a picker or a dialog writes without a row of their own.
