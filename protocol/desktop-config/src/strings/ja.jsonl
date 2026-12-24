@@ -1470,7 +1470,7 @@
 ["Not used: this desktop doesn’t report when pictures are shown", "使用されません: このデスクトップは画像が表示された時刻を報告しません"]
 ["Not used at this display’s {} Hz: that isn’t 2 to 4 times the frame rate", "使用されません: このディスプレイの {} Hz はフレームレートの 2～4 倍ではありません"]
 ["Not used at the {} Hz Fullscreen switches to: that isn’t 2 to 4 times the frame rate", "使用されません: 全画面表示で切り替わる {} Hz はフレームレートの 2～4 倍ではありません"]
-["Automatically opens the on-screen keyboard when a text box is focused on the PC and closes it afterward. Requires PC support.", "PC 上のテキスト入力欄にフォーカスすると自動で画面キーボードを開き、終了後に閉じます。PC の対応が必要です。"]
+["Opens the on-screen keyboard when you reach a text box on the PC by touch or with a controller, not after a mouse click or typing, and closes it afterward. Requires PC support.", "タッチやコントローラーで PC のテキスト入力欄に移ると画面キーボードを開き、その後閉じます。マウスのクリックや入力のあとには開きません。PC 側の対応が必要です。"]
 ["Choose whether the PC uses its physical monitor or a virtual display and how monitors behave during the stream. Requires PC support.", "PC が物理モニターと仮想ディスプレイのどちらを使うか、ストリーミング中にモニターをどう扱うかを選びます。PC の対応が必要です。"]
 ["This PC doesn’t take display arrangements: it streams as shown here, not as {}", "この PC はディスプレイの配置に対応していません。{} ではなく、ここに表示されているとおりにストリーミングします"]
 ["Files are still transferring with another PC. Wait for them, or cancel them on that PC’s Files page, then try again.", "別の PC とのファイル転送がまだ続いています。完了を待つか、その PC の「ファイル」ページでキャンセルしてから、もう一度お試しください。"]

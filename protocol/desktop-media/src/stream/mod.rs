@@ -1099,6 +1099,11 @@ impl Streaming {
         self.sync_ime(window);
     }
 
+    /// What the player used last, see [`text_field::TextField::used`].
+    pub fn note_hand(&mut self, by_hand: bool, key: bool) {
+        self.text_field.used(by_hand, key);
+    }
+
     /// Whether the host currently reports a focused text field that the user has not dismissed.
     pub fn text_field_focused(&self) -> bool {
         self.text_field.is_focused()

@@ -1470,7 +1470,7 @@
 ["Not used: this desktop doesn’t report when pictures are shown", "未使用：此桌面不回報畫面何時顯示"]
 ["Not used at this display’s {} Hz: that isn’t 2 to 4 times the frame rate", "未使用：此顯示器的 {} Hz 不是影格率的 2 到 4 倍"]
 ["Not used at the {} Hz Fullscreen switches to: that isn’t 2 to 4 times the frame rate", "未使用：全螢幕切換到的 {} Hz 不是影格率的 2 到 4 倍"]
-["Automatically opens the on-screen keyboard when a text box is focused on the PC and closes it afterward. Requires PC support.", "當電腦上的文字輸入框取得焦點時自動開啟螢幕鍵盤，結束後自動關閉。需要電腦支援。"]
+["Opens the on-screen keyboard when you reach a text box on the PC by touch or with a controller, not after a mouse click or typing, and closes it afterward. Requires PC support.", "透過觸控或控制器進入電腦上的文字輸入框時開啟螢幕鍵盤，之後自動關閉；按下滑鼠或打字之後不會開啟。需要電腦支援。"]
 ["Choose whether the PC uses its physical monitor or a virtual display and how monitors behave during the stream. Requires PC support.", "選擇串流期間電腦使用實體顯示器或虛擬顯示器，以及各顯示器的運作方式。需要電腦支援。"]
 ["This PC doesn’t take display arrangements: it streams as shown here, not as {}", "這台電腦不支援顯示器排列：它會依此處顯示的方式串流，而不是「{}」"]
 ["Files are still transferring with another PC. Wait for them, or cancel them on that PC’s Files page, then try again.", "仍在與另一台電腦傳輸檔案。請等待傳輸完成，或在那台電腦的「檔案」頁面中取消，然後重試。"]

@@ -193,7 +193,7 @@ pub(super) fn draw_controls_sections(
         rows,
         &["keyboard_follows_text_fields"],
         "Auto-open keyboard for text fields",
-        "Automatically opens the on-screen keyboard when a text box is focused on the PC and closes it afterward. Requires PC support.",
+        "Opens the on-screen keyboard when you reach a text box on the PC by touch or with a controller, not after a mouse click or typing, and closes it afterward. Requires PC support.",
         |ui, s| toggle(ui, &mut s.keyboard_follows_text_fields),
     );
     setting_row(

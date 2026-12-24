@@ -522,6 +522,12 @@ impl App {
             }
         }
         self.loop_times = LoopTimes::default();
+        let by_hand = input_source::starts_by_hand(
+            self.overlay.input,
+            self.overlay.finger,
+            handheld::gamescope(),
+        );
+        streaming.note_hand(by_hand, false);
         self.streaming = Some((streaming, TimerResolution::begin()));
         self.start_second_screen(&settings);
         self.split_began();
@@ -1116,6 +1122,9 @@ impl App {
             } else {
                 streaming.show_toast(trf("{} wants to join your game", &[&name]));
             }
+        }
+        for event in &sc26_events {
+            note_hand(streaming, &self.pads, event);
         }
         if !sc26_events.is_empty() {
             if self.overlay.pc_keyboard.visible && !streaming.menu_visible {
@@ -2320,6 +2329,11 @@ impl App {
             if self.overlay.floating_orb.reset_interaction() {
                 self.gui.pointer_gone();
             }
+        }
+        if (kind != SDL_EVENT_GAMEPAD_BUTTON_DOWN || self.stream_controllers_allowed())
+            && let Some((streaming, _)) = self.streaming.as_mut()
+        {
+            note_hand(streaming, &self.pads, event);
         }
         if let Some(finger) = input_source::finger(event, input_source::is_touch_screen)
             && finger != self.overlay.finger
@@ -4468,6 +4482,22 @@ pub(crate) enum PcKeyboardKeyDownDecision {
     CloseManuallyAndConsume,
     /// Keep the manually opened virtual keyboard open and consume the key locally.
     ConsumeInKeyboard,
+}
+
+/// Tells the stream what the player uses: a keyboard opens by itself only for a finger or a
+/// controller.
+fn note_hand(streaming: &mut Streaming, pads: &Gamepads, event: &SDL_Event) {
+    let Some(by_hand) = input_source::by_hand(
+        event,
+        |id| pads.real_pad_type(id),
+        input_source::is_touch_screen,
+        handheld::gamescope(),
+    ) else {
+        return;
+    };
+    // SAFETY: reading the event type.
+    let key = SDL_EventType(unsafe { event.r#type }) == SDL_EVENT_KEY_DOWN;
+    streaming.note_hand(by_hand, key);
 }
 
 pub(crate) fn pc_keyboard_keydown_decision(

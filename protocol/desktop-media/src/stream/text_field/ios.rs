@@ -67,7 +67,7 @@ impl Target {
 }
 
 impl TextField {
-    /// `playing`: see [`TextField::over_a_game`]; a tap opens the keyboard all the same.
+    /// `playing`: see [`TextField::keeps_closed`]; a tap opens the keyboard all the same.
     pub fn notice_ios(&mut self, notice: &TextInputNotice, duo: bool, rects: bool, playing: bool) {
         if self
             .ios
@@ -116,7 +116,7 @@ impl TextField {
         } else if !duo
             && !rects
             && !(self.away && notice.kind == NoticeKind::Update)
-            && !self.over_a_game(notice, playing)
+            && !self.keeps_closed(notice, playing)
         {
             // Older iPhones and hosts without rectangles retain their original notice policy.
             self.focused = self.ios.host;

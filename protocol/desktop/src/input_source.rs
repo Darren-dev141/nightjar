@@ -75,6 +75,37 @@ pub fn finger(event: &SDL_Event, direct: impl Fn(SDL_TouchID) -> bool) -> Option
     (!matches!(mouse, SDL_TOUCH_MOUSEID | SDL_PEN_MOUSEID)).then_some(false)
 }
 
+/// Whether this event puts a finger, a pen, a controller or a remote in the player's hand (`true`)
+/// or a mouse or a real keyboard (`false`); `None` when it says neither. `gamescope` makes a mouse
+/// of its touch screen and trackpads, so a click says nothing there.
+pub fn by_hand(
+    event: &SDL_Event,
+    real_pad: impl Fn(SDL_JoystickID) -> Option<SDL_GamepadType>,
+    direct: impl Fn(SDL_TouchID) -> bool,
+    gamescope: bool,
+) -> Option<bool> {
+    // SAFETY: reading the event type.
+    match SDL_EventType(unsafe { event.r#type }) {
+        SDL_EVENT_PEN_DOWN => Some(true),
+        SDL_EVENT_KEY_DOWN | SDL_EVENT_GAMEPAD_BUTTON_DOWN => {
+            of(event, real_pad).map(|source| source != InputSource::Keyboard)
+        }
+        SDL_EVENT_FINGER_DOWN => finger(event, direct),
+        // A wheel turn is no click.
+        SDL_EVENT_MOUSE_BUTTON_DOWN if !gamescope => finger(event, direct),
+        _ => None,
+    }
+}
+
+/// The same for what started a stream, before any event of its own.
+pub fn starts_by_hand(source: InputSource, finger: bool, gamescope: bool) -> bool {
+    match source {
+        InputSource::Pad(_) | InputSource::Remote => true,
+        InputSource::Keyboard => false,
+        InputSource::None => finger || gamescope,
+    }
+}
+
 /// Whether `touch` is a touch screen, not a touchpad.
 pub fn is_touch_screen(touch: SDL_TouchID) -> bool {
     // SAFETY: a query on the main thread; an unknown device has no type.
@@ -114,6 +145,39 @@ mod tests {
         assert_eq!(finger(&event(SDL_EVENT_KEY_DOWN), screen), Some(false));
         assert_eq!(finger(&event(SDL_EVENT_MOUSE_MOTION), screen), None);
         assert_eq!(finger(&event(SDL_EVENT_FINGER_UP), screen), None);
+    }
+
+    #[test]
+    fn a_hand_is_told_from_a_mouse_and_a_keyboard() {
+        let screen = |_| true;
+        let says = |event: &SDL_Event, gamescope| by_hand(event, sony, screen, gamescope);
+        assert_eq!(says(&event(SDL_EVENT_FINGER_DOWN), false), Some(true));
+        assert_eq!(says(&event(SDL_EVENT_PEN_DOWN), false), Some(true));
+        assert_eq!(
+            says(&event(SDL_EVENT_GAMEPAD_BUTTON_DOWN), false),
+            Some(true)
+        );
+        let mut key = event(SDL_EVENT_KEY_DOWN);
+        key.key.which = SDL_KeyboardID(1);
+        assert_eq!(says(&key, false), Some(false));
+        assert_eq!(says(&key, true), Some(false));
+        let mut click = event(SDL_EVENT_MOUSE_BUTTON_DOWN);
+        assert_eq!(says(&click, false), Some(false));
+        assert_eq!(says(&click, true), None, "a tap, under gamescope");
+        click.button.which = SDL_TOUCH_MOUSEID;
+        assert_eq!(says(&click, false), None, "the finger said it");
+        assert_eq!(says(&event(SDL_EVENT_MOUSE_MOTION), false), None);
+        assert_eq!(says(&event(SDL_EVENT_MOUSE_WHEEL), false), None);
+
+        assert!(starts_by_hand(
+            InputSource::Pad(Style::PlayStation),
+            false,
+            false
+        ));
+        assert!(starts_by_hand(InputSource::None, true, false), "a tap");
+        assert!(!starts_by_hand(InputSource::None, false, false), "a click");
+        assert!(!starts_by_hand(InputSource::Keyboard, false, true));
+        assert!(starts_by_hand(InputSource::None, false, true), "gamescope");
     }
 
     #[test]

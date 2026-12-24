@@ -1470,7 +1470,7 @@
 ["Not used: this desktop doesn’t report when pictures are shown", "사용되지 않음: 이 데스크톱은 화면이 표시된 시점을 알려 주지 않습니다"]
 ["Not used at this display’s {} Hz: that isn’t 2 to 4 times the frame rate", "사용되지 않음: 이 디스플레이의 {} Hz는 프레임 속도의 2~4배가 아닙니다"]
 ["Not used at the {} Hz Fullscreen switches to: that isn’t 2 to 4 times the frame rate", "사용되지 않음: 전체 화면이 전환하는 {} Hz는 프레임 속도의 2~4배가 아닙니다"]
-["Automatically opens the on-screen keyboard when a text box is focused on the PC and closes it afterward. Requires PC support.", "PC에서 텍스트 입력란에 포커스가 맞춰지면 화면 키보드를 자동으로 열고, 끝나면 닫습니다. PC 지원이 필요합니다."]
+["Opens the on-screen keyboard when you reach a text box on the PC by touch or with a controller, not after a mouse click or typing, and closes it afterward. Requires PC support.", "터치나 컨트롤러로 PC의 텍스트 입력란에 들어가면 화면 키보드를 열고 이후에 닫습니다. 마우스를 클릭하거나 타이핑한 뒤에는 열지 않습니다. PC에서 지원해야 합니다."]
 ["Choose whether the PC uses its physical monitor or a virtual display and how monitors behave during the stream. Requires PC support.", "스트리밍 중 PC가 물리 모니터와 가상 디스플레이 중 무엇을 사용할지와 모니터 동작을 선택합니다. PC 지원이 필요합니다."]
 ["This PC doesn’t take display arrangements: it streams as shown here, not as {}", "이 PC는 디스플레이 배치를 지원하지 않습니다. {}이(가) 아니라 여기 표시된 대로 스트리밍합니다"]
 ["Files are still transferring with another PC. Wait for them, or cancel them on that PC’s Files page, then try again.", "다른 PC와 아직 파일을 전송하고 있습니다. 전송이 끝날 때까지 기다리거나 그 PC의 ‘파일’ 페이지에서 취소한 다음 다시 시도하세요."]

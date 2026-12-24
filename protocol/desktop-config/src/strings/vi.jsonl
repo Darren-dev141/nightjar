@@ -1470,7 +1470,7 @@
 ["Not used: this desktop doesn’t report when pictures are shown", "Không dùng: màn hình nền này không báo khi nào hình được hiển thị"]
 ["Not used at this display’s {} Hz: that isn’t 2 to 4 times the frame rate", "Không dùng ở {} Hz của màn hình này: không gấp 2 đến 4 lần tốc độ khung hình"]
 ["Not used at the {} Hz Fullscreen switches to: that isn’t 2 to 4 times the frame rate", "Không dùng ở {} Hz mà chế độ toàn màn hình chuyển sang: không gấp 2 đến 4 lần tốc độ khung hình"]
-["Automatically opens the on-screen keyboard when a text box is focused on the PC and closes it afterward. Requires PC support.", "Tự động mở bàn phím ảo khi chọn ô nhập chữ trên PC và đóng lại sau đó. Cần PC hỗ trợ."]
+["Opens the on-screen keyboard when you reach a text box on the PC by touch or with a controller, not after a mouse click or typing, and closes it afterward. Requires PC support.", "Mở bàn phím ảo khi bạn đến một ô văn bản trên PC bằng cách chạm hoặc bằng tay cầm, không mở sau khi nhấp chuột hay gõ phím, rồi đóng lại sau đó. PC cần hỗ trợ."]
 ["Choose whether the PC uses its physical monitor or a virtual display and how monitors behave during the stream. Requires PC support.", "Chọn PC dùng màn hình vật lý hay màn hình ảo và cách các màn hình hoạt động khi stream. Cần PC hỗ trợ."]
 ["This PC doesn’t take display arrangements: it streams as shown here, not as {}", "PC này không hỗ trợ cách sắp xếp màn hình: nó phát như hiển thị ở đây, không theo {}"]
 ["Files are still transferring with another PC. Wait for them, or cancel them on that PC’s Files page, then try again.", "Tệp vẫn đang được truyền với một PC khác. Hãy chờ xong, hoặc hủy chúng trong trang Tệp của PC đó, rồi thử lại."]
