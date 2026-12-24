@@ -145,7 +145,7 @@ impl OwnRhythm {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source_beat::{BeatPicture, BeatScreen, Hold, SourceBeat};
+    use crate::source_beat::{BeatPicture, BeatScreen, SourceBeat};
 
     #[test]
     fn every_path_and_mode_has_its_answer() {
@@ -217,9 +217,10 @@ mod tests {
                 vsync_ns: 1_000_000_000_000,
                 interval_ns: STREAM_NS,
                 lead_ns: 0,
+                handoff_ns: 0,
                 taken_ns: 0,
             };
-            let follows = self.beat.plan(picture, screen, Hold::Firm).is_some();
+            let follows = self.beat.plan(picture, screen, false).is_some();
             self.own.picture(at_ns, STREAM_NS, follows);
             if follows {
                 self.kept_ns += at_ns - self.at_ns;

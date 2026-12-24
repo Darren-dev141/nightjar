@@ -413,7 +413,7 @@ final class MediaCodecVsyncPacer {
             grid = beatFits() && r.vsyncTimeNs > 0;
             vsyncNs = r.vsyncTimeNs;
             intervalNs = r.vsyncIntervalNs;
-            leadNs = r.vsyncPresentationDeadlineNs + BEAT_HANDOFF_NS;
+            leadNs = r.vsyncPresentationDeadlineNs;
         }
         int fpsMilliHz = r.streamFrameRateMilliHz;
         long hostUs = grid ? r.hostFrameClock.hostUsFor(ptsUs) : -1;
@@ -425,7 +425,7 @@ final class MediaCodecVsyncPacer {
         beatAsked = true;
         long previousTargetNs = refreshSlot.vsyncNs != 0 ? refreshSlot.targetNs : 0;
         if (!r.sourceBeat.plan(r.refreshSlots, hostUs * 1000, releaseNs, cachedFrameIntervalNs(fpsMilliHz), vsyncNs,
-                intervalNs, leadNs, false, refreshSlot)) {
+                intervalNs, leadNs, BEAT_HANDOFF_NS, false, refreshSlot)) {
             return 0;
         }
         if (holdStampActive) holdStampNs(releaseNs, 1, false);

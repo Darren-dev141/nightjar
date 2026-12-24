@@ -27,12 +27,14 @@ final class SourceBeat implements AutoCloseable {
     /**
      * Plans the picture the PC gave the time sourceNs, ready at readyNs, and claims its refresh in slots: fills slot and
      * returns true. False, leaving slot alone, where the pacing mode's own rule applies. Called once for every picture,
-     * in order. gentle: for Lowest latency, which waits less readily.
+     * in order. handoffNs: what the hand-over takes on top of leadNs. lowestLatency: of pictures that arrive together
+     * after a stall only the newest is seen, rather than each in turn, the rhythm outlasts a game's step to the next
+     * refresh of a 120 Hz PC screen, and over time it costs 4 ms a picture at most.
      */
     boolean plan(RefreshSlots slots, long sourceNs, long readyNs, long frameNs, long vsyncNs, long intervalNs,
-                 long leadNs, boolean gentle, RefreshSlots.Slot slot) {
+                 long leadNs, long handoffNs, boolean lowestLatency, RefreshSlots.Slot slot) {
         if (!NightjarPolicyJni.sourceBeatPlan(handle, slots.handle(), sourceNs, readyNs, frameNs, vsyncNs, intervalNs,
-                leadNs, gentle, out)) return false;
+                leadNs, handoffNs, lowestLatency, out)) return false;
         slot.vsyncNs = out[0];
         slot.targetNs = out[0] - intervalNs / 2;
         slot.shared = false;
