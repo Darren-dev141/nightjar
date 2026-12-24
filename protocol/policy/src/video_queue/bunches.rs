@@ -10,8 +10,10 @@
 //! picture away. That is counted for the single place also while there are two, so both states are
 //! judged alike. [`BUNCHES`] of them within [`WITHIN_NS`] open the second place, and it closes
 //! [`STAYS_NS`] after that last held, as Smoothest's spare refresh does. An even line and ordinary
-//! Wi-Fi, which stalls now and then, never get there. A picture that is late by a few milliseconds
-//! makes no such hole, however often it misses its refresh.
+//! Wi-Fi, which stalls now and then, don't get there. A picture that is late by a few milliseconds
+//! makes no such hole, however often it misses its refresh. A decoder with long pauses or a game
+//! that sends its pictures in pairs can get there, and then gains the same way. The price is up to
+//! the time of one picture.
 //!
 //! While it is open and nothing has come late for [`STANDS_NS`], the picture in the second place only
 //! adds delay: then the newest one goes on alone. Sooner than that made the motion less even than

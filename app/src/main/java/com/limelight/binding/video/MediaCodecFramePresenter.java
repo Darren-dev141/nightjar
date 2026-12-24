@@ -961,14 +961,14 @@ final class MediaCodecFramePresenter {
     void queueOutputForDisplay(int lastIndex, long lastPtsUs) {
         // Discard the oldest buffers if we've exceeded our limit (producer side, since consumer may lag).
         int droppedIndex = IntRing.EMPTY, secondDroppedIndex = IntRing.EMPTY;
-        boolean inBunches, wasInBunches;
+        boolean inBunches, wasInBunches, mayWait = r.bunchesEnabled && r.outputBufferQueueLimit > 1;
         synchronized (r.outputBufferQueue) {
             wasInBunches = r.bunches.inBunches();
             int room = r.bunches.queued(r.nowNs(),
                     r.vsyncPacer.cachedFrameIntervalNs(r.streamFrameRateMilliHz));
             inBunches = r.bunches.inBunches();
             // A decoder with few outputs keeps one place, whatever the line does.
-            int queueLimit = r.bunchesEnabled ? Math.min(room, r.outputBufferQueueLimit) : 1;
+            int queueLimit = mayWait ? room : 1;
             int waiting = r.outputBufferQueue.size();
             if (waiting >= queueLimit) droppedIndex = r.outputBufferQueue.poll();
             // The second place closed while two waited: the newest output goes on alone.
@@ -976,15 +976,19 @@ final class MediaCodecFramePresenter {
             r.outputBufferQueue.add(lastIndex);
         }
         if (inBunches != wasInBunches) {
-            LimeLog.info(inBunches ? "Pictures come in bunches: Balanced " + (r.bunchesEnabled &&
-                    r.outputBufferQueueLimit > 1 ? "lets a second one wait" : "still keeps only the newest") :
+            LimeLog.info(inBunches ? "Pictures come in bunches: Balanced " +
+                    (mayWait ? "lets a second one wait" : "still keeps only the newest") :
                     "Pictures come evenly again");
-            if (!inBunches) r.vsyncPacer.restartTurns();
+            if (mayWait && !inBunches) r.vsyncPacer.restartTurns();
         }
         // Publish replacement before releasing old output so the display callback finds it immediately.
         if (droppedIndex != IntRing.EMPTY) {
-            dropReplaced(droppedIndex);
-            if (secondDroppedIndex != IntRing.EMPTY) dropReplaced(secondDroppedIndex);
+            try {
+                dropReplaced(droppedIndex);
+            } finally {
+                // Neither is in a list any more: one the decoder doesn't get back now is lost to it.
+                if (secondDroppedIndex != IntRing.EMPTY) dropReplaced(secondDroppedIndex);
+            }
         } else {
             // Artemis counts a queued frame unless queuing it dropped an older one.
             r.frameLatencyStats.onArtemisDecodeCounted(lastPtsUs);

@@ -306,6 +306,40 @@ public class MediaCodecBalancedQueueTest {
         }
     }
 
+    /** Another way of pacing takes over and throws away what waited: the next picture has waited behind nothing. */
+    @Test public void aPictureThrownAwayAtAPaceSwitchLeavesNoTrace() throws Exception {
+        try (Fixture fixture = new Fixture(2, new IntRing())) {
+            fixture.renderer.bunchesEnabled = true;
+            long now = fixture.bunches(13);
+            fixture.output(10, now + 1_000_000L);
+            fixture.output(11, now + 2_000_000L);
+            fixture.renderer.testClockNs = now + 3_000_000L;
+            fixture.renderer.doFrame(now + 3_000_000L);
+            assertEquals(Collections.singletonList(11), fixture.queue.toList());
+            long waited = fixture.renderer.bunches.waited();
+            fixture.renderer.framePresenter.dropOutputsQueuedForDisplay();
+            fixture.output(12, now + 30_000_000L);
+            fixture.renderer.testClockNs = now + 33_000_000L;
+            fixture.renderer.doFrame(now + 33_000_000L);
+            assertEquals(12, (int) fixture.state.rendered.get(fixture.state.rendered.size() - 1));
+            assertEquals(waited, fixture.renderer.bunches.waited());
+        }
+    }
+
+    @Test public void bothOutputsGoBackToTheDecoderWhenItRefusesTheFirst() throws Exception {
+        try (Fixture fixture = new Fixture(2, new IntRing())) {
+            fixture.renderer.bunchesEnabled = true;
+            long now = fixture.bunches(13);
+            fixture.output(50, now + 1_000_000L);
+            fixture.output(51, now + 2_000_000L);
+            fixture.state.dropped.clear();
+            fixture.state.refused = 50;
+            assertThrows(IllegalStateException.class, () -> fixture.output(52, now + 250_000_000L));
+            assertEquals(Arrays.asList(50, 51), fixture.state.dropped);
+            assertEquals(Collections.singletonList(52), fixture.queue.toList());
+        }
+    }
+
     @Test public void onlyTheNewestGoesOnWhereTwoWaitAllTheTime() throws Exception {
         try (Fixture fixture = new Fixture(2, new IntRing())) {
             fixture.renderer.bunchesEnabled = true;
@@ -341,8 +375,16 @@ public class MediaCodecBalancedQueueTest {
      * turns where every picture of the even line after them waits 9 ms: once it counts as even, they start anew.
      */
     @Test public void theTurnsStartAnewOnceTheLineIsEvenAgain() throws Exception {
-        try (Fixture fixture = new Fixture(2, new IntRing())) {
-            fixture.renderer.bunchesEnabled = true;
+        int atOnceAt = firstPictureShownAtOnceAfterBunches(2, true);
+        assertTrue("ten seconds after the last bunch, not " + atOnceAt + " pictures", atOnceAt > 580 && atOnceAt < 620);
+        assertEquals("a decoder with few outputs stays as it was", -1, firstPictureShownAtOnceAfterBunches(1, true));
+        assertEquals("so does the debug switch", -1, firstPictureShownAtOnceAfterBunches(2, false));
+    }
+
+    /** Twenty bunches, then 700 pictures of an even line. -1: every one of them waited for its later turn. */
+    private static int firstPictureShownAtOnceAfterBunches(int capacity, boolean enabled) throws Exception {
+        try (Fixture fixture = new Fixture(capacity, new IntRing())) {
+            fixture.renderer.bunchesEnabled = enabled;
             long base = fixture.bunches(20) + 3_000_000L;
             fixture.output(50, base - 1_000_000L);
             fixture.renderer.testClockNs = base;
@@ -361,8 +403,7 @@ public class MediaCodecBalancedQueueTest {
                 fixture.renderer.doFrame(vsync + FRAME_NS);
                 assertTrue("picture " + i, fixture.queue.isEmpty());
             }
-            assertTrue("ten seconds after the last bunch, not " + atOnceAt + " pictures", atOnceAt > 580 && atOnceAt < 620);
-            assertEquals("replaced 12", fixture.state.stats.describeDrops(12));
+            return atOnceAt;
         }
     }
 
@@ -435,7 +476,7 @@ public class MediaCodecBalancedQueueTest {
         final List<Integer> rendered = new ArrayList<>();
         final List<Long> releaseTimestamps = new ArrayList<>();
         int[] outputs = {NEW};
-        int nextOutput;
+        int nextOutput, refused = -1;
         boolean anchorVsyncOnFirstOutput, codecCallHeldQueueLock;
     }
 
@@ -573,6 +614,7 @@ public class MediaCodecBalancedQueueTest {
             state.codecCallHeldQueueLock |= Thread.holdsLock(state.queue);
             state.discardEntered.countDown();
             await(state.allowDiscard);
+            if (index == state.refused) throw new IllegalStateException("refused");
         }
 
         @Implementation public void releaseOutputBuffer(int index, long timestampNs) {

@@ -5,7 +5,8 @@ import com.limelight.nvstream.jni.NightjarPolicyJni;
 
 /**
  * Whether Balanced lets a second picture wait for the vsync callback: only while the line delivers pictures in bunches
- * ({@code nightjar_policy::video_queue::bunches::Bunches}). Every call holds the lock of the queue it describes.
+ * ({@code nightjar_policy::video_queue::bunches::Bunches}). Every call holds the lock of the queue it describes, except for
+ * the two counts at the end, which the report reads whenever it is written.
  */
 final class Bunches implements AutoCloseable {
     private final long handle;

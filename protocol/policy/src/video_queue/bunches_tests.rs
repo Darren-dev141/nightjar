@@ -163,11 +163,12 @@ fn both(line: Line, fps: f64, hz: f64, decode: f64, seed: u64) -> (Shown, Shown)
 }
 
 const SCREENS: [(f64, f64); 3] = [(60.0, 60.0), (60.0, 120.0), (120.0, 120.0)];
+const SLOW: [(f64, f64); 3] = [(30.0, 60.0), (30.0, 120.0), (40.0, 120.0)];
 
 #[test]
 fn an_even_line_and_ordinary_wifi_keep_the_single_place() {
     for line in [Line::Even(0.5), Line::Even(2.0), Line::WiFi] {
-        for (fps, hz) in SCREENS {
+        for (fps, hz) in SCREENS.into_iter().chain(SLOW) {
             for decode in [0.3, 2.0, 5.0] {
                 for seed in 1..=6 {
                     let (one, rule) = both(line, fps, hz, decode, seed);
@@ -205,6 +206,45 @@ fn a_line_that_delivers_in_bunches_loses_half_as_many_pictures() {
             );
             assert!(rule.stays_95() <= one.stays_95(), "{what}");
         }
+    }
+}
+
+/// At 120 fps a bunch holds more pictures than two places do: a quarter to a half is saved.
+#[test]
+fn at_120_fps_fewer_are_saved_and_the_price_is_smaller() {
+    for (line, left) in [
+        (Line::Every(33.3), 0.65),
+        (Line::Every(50.0), 0.8),
+        (Line::Hotspot, 0.8),
+    ] {
+        let (one, rule) = both(line, 120.0, 120.0, 2.0, 1);
+        let lost = format!("{line:?}: {:.3} -> {:.3}", one.lost(), rule.lost());
+        assert!(
+            one.lost() > 0.35 && rule.lost() < left * one.lost(),
+            "{lost}"
+        );
+        assert!(rule.delay() - one.delay() < 8.4, "{line:?}");
+    }
+}
+
+/// The second place costs up to one picture's time, which is long in a slow stream. Nearly every
+/// picture is saved there, so it is worth it, but no more than that one picture.
+#[test]
+fn a_slow_stream_saves_nearly_all_and_waits_one_picture_at_most() {
+    for (fps, hz) in SLOW {
+        let (one, rule) = both(Line::Hotspot, fps, hz, 2.0, 1);
+        let what = format!(
+            "{fps} fps on {hz} Hz: {:.3} -> {:.3}",
+            one.lost(),
+            rule.lost()
+        );
+        assert!(
+            one.lost() > 0.15 && rule.lost() < 0.25 * one.lost(),
+            "{what}"
+        );
+        let later = rule.delay() - one.delay();
+        assert!(later < 1000.0 / fps, "{what}, {later:.1} ms later");
+        assert!(rule.stays_95() <= one.stays_95(), "{what}");
     }
 }
 

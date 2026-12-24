@@ -296,6 +296,14 @@ public class MediaCodecAsyncAndFixesTest {
         codec.start();
         int startsBefore = AsyncShadowCodec.startCalls.get();
 
+        long now = 1_000_000_000L, frameNs = 16_666_667L;
+        for (int bunch = 0; bunch < 13; bunch++, now += 33_000_000L) {
+            renderer.bunches.queued(now, frameNs);
+            renderer.bunches.queued(now + 1_000_000L, frameNs);
+            renderer.bunches.shown(now + 2_000_000L, false);
+        }
+        assertEquals("the line comes in bunches", 2, renderer.bunches.queued(now, frameNs));
+
         // Flush recovery must call start() afterward in async mode so callbacks resume.
         renderer.configuredOutputBufferQueueLimit = 2;
         renderer.outputBufferQueueLimit = 2;
@@ -307,6 +315,7 @@ public class MediaCodecAsyncAndFixesTest {
                 startsBefore + 1, AsyncShadowCodec.startCalls.get());
         assertEquals("clean flush must preserve configuredOutputBufferQueueLimit",
                 2, renderer.outputBufferQueueLimit);
+        assertEquals("the line starts anew with the decoder", 1, renderer.bunches.queued(now + 1_000_000L, frameNs));
     }
 
     @Test
