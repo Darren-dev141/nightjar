@@ -1970,6 +1970,8 @@
 ["Map Right Option to the Windows key. Leave off if you need Right Option for typing special characters.", "Belegt die rechte Option-Taste mit der Windows-Taste. Aus lassen, wenn du die rechte Option-Taste für Sonderzeichen brauchst."]
 ["Swap Command and Option keys", "Command- und Option-Tasten tauschen"]
 ["Send Command as Alt and Option as the Windows key so Mac keys match a Windows keyboard. Option as Windows key requires Send system keys.", "Sendet Command als Alt und Option als Windows-Taste, damit Mac-Tasten einer Windows-Tastatur entsprechen. Option als Windows-Taste erfordert „Systemtasten senden“."]
+["Keep the mouse wheel vertical with Shift", "Mausrad mit Shift senkrecht lassen"]
+["macOS scrolls sideways while Shift is held. Turn on for games that use Shift with the mouse wheel; programs on the PC then decide what Shift and the wheel do.", "macOS scrollt seitwärts, solange Shift gehalten wird. Für Spiele einschalten, die Shift zusammen mit dem Mausrad nutzen; was Shift und das Mausrad tun, entscheiden dann die Programme auf dem PC."]
 ["Steam Controller", "Steam Controller"]
 ["Xbox One", "Xbox One"]
 ["Xbox 360 (ViGEmBus)", "Xbox 360 (ViGEmBus)"]

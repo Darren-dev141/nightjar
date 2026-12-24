@@ -1198,6 +1198,20 @@ fn swap_macos_modifiers_defaults_off_and_overrides() {
     assert!(ov.apply(&Settings::default()).swap_macos_modifiers);
 }
 
+#[test]
+fn shift_wheel_vertical_defaults_off_and_overrides() {
+    assert!(!Settings::default().shift_wheel_vertical);
+    let old: Settings = serde_json::from_str(r#"{"fps": 60}"#).unwrap();
+    assert!(!old.shift_wheel_vertical, "an older file gets it off");
+    let on: Settings = serde_json::from_str(r#"{"shift_wheel_vertical": true}"#).unwrap();
+    assert!(on.shift_wheel_vertical);
+    let saved = serde_json::to_value(&on).unwrap();
+    assert_eq!(saved["shift_wheel_vertical"], serde_json::json!(true));
+    let mut ov = Overrides::default();
+    ov.capture(&on, &["shift_wheel_vertical"]);
+    assert!(ov.apply(&Settings::default()).shift_wheel_vertical);
+}
+
 /// Android and desktop defaults for a shared boolean setting agree, except
 /// the documented divergences below (desktop on, Android off: a variable
 /// refresh rate and the touch/mouse extras stay opt-in on a phone). A new

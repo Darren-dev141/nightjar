@@ -1970,6 +1970,8 @@
 ["Map Right Option to the Windows key. Leave off if you need Right Option for typing special characters.", "Sağ Option tuşunu Windows tuşuna eşler. Özel karakter yazmak için Sağ Option’a ihtiyacınız varsa kapalı bırakın."]
 ["Swap Command and Option keys", "Command ve Option tuşlarının yerini değiştir"]
 ["Send Command as Alt and Option as the Windows key so Mac keys match a Windows keyboard. Option as Windows key requires Send system keys.", "Mac tuşlarının Windows klavyesiyle eşleşmesi için Command’ı Alt, Option’ı Windows tuşu olarak gönderir. Option’ın Windows tuşu olması için “Sistem tuşlarını gönder” açık olmalıdır."]
+["Keep the mouse wheel vertical with Shift", "Shift ile fare tekerleğini dikey tut"]
+["macOS scrolls sideways while Shift is held. Turn on for games that use Shift with the mouse wheel; programs on the PC then decide what Shift and the wheel do.", "macOS, Shift basılıyken yana kaydırır. Shift'i fare tekerleğiyle birlikte kullanan oyunlar için açın; Shift ve tekerleğin ne yapacağına o zaman PC'deki programlar karar verir."]
 ["Steam Controller", "Steam Controller"]
 ["Xbox One", "Xbox One"]
 ["Xbox 360 (ViGEmBus)", "Xbox 360 (ViGEmBus)"]

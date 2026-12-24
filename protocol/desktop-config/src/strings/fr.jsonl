@@ -1970,6 +1970,8 @@
 ["Map Right Option to the Windows key. Leave off if you need Right Option for typing special characters.", "Associe Option droite à la touche Windows. Laissez désactivé si vous avez besoin d’Option droite pour saisir des caractères spéciaux."]
 ["Swap Command and Option keys", "Inverser les touches Command et Option"]
 ["Send Command as Alt and Option as the Windows key so Mac keys match a Windows keyboard. Option as Windows key requires Send system keys.", "Envoie Command comme Alt et Option comme touche Windows afin que les touches Mac correspondent à un clavier Windows. Option comme touche Windows nécessite Envoyer les touches système."]
+["Keep the mouse wheel vertical with Shift", "Garder la molette verticale avec Maj"]
+["macOS scrolls sideways while Shift is held. Turn on for games that use Shift with the mouse wheel; programs on the PC then decide what Shift and the wheel do.", "macOS fait défiler latéralement tant que Maj est enfoncée. À activer pour les jeux qui utilisent Maj avec la molette ; les programmes du PC décident alors de ce que font Maj et la molette."]
 ["Steam Controller", "Steam Controller"]
 ["Xbox One", "Xbox One"]
 ["Xbox 360 (ViGEmBus)", "Xbox 360 (ViGEmBus)"]

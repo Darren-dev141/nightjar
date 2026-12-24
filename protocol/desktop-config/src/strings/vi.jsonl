@@ -1970,6 +1970,8 @@
 ["Map Right Option to the Windows key. Leave off if you need Right Option for typing special characters.", "Dùng phím Option phải làm phím Windows. Hãy để tắt nếu bạn cần phím này để gõ ký tự đặc biệt."]
 ["Swap Command and Option keys", "Hoán đổi phím Command và Option"]
 ["Send Command as Alt and Option as the Windows key so Mac keys match a Windows keyboard. Option as Windows key requires Send system keys.", "Gửi Command làm Alt và Option làm phím Windows để phím Mac khớp với bàn phím Windows. Dùng Option làm phím Windows cần bật Gửi phím hệ thống."]
+["Keep the mouse wheel vertical with Shift", "Giữ con lăn chuột theo chiều dọc khi nhấn Shift"]
+["macOS scrolls sideways while Shift is held. Turn on for games that use Shift with the mouse wheel; programs on the PC then decide what Shift and the wheel do.", "macOS cuộn ngang khi giữ Shift. Bật cho các trò chơi dùng Shift cùng con lăn chuột; khi đó các chương trình trên PC quyết định Shift và con lăn làm gì."]
 ["Steam Controller", "Steam Controller"]
 ["Xbox One", "Xbox One"]
 ["Xbox 360 (ViGEmBus)", "Xbox 360 (ViGEmBus)"]

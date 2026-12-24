@@ -1970,6 +1970,8 @@
 ["Map Right Option to the Windows key. Leave off if you need Right Option for typing special characters.", "將右 Option 對應為 Windows 鍵。若需要使用右 Option 輸入特殊字元，請保持關閉。"]
 ["Swap Command and Option keys", "互換 Command 與 Option 鍵"]
 ["Send Command as Alt and Option as the Windows key so Mac keys match a Windows keyboard. Option as Windows key requires Send system keys.", "將 Command 以 Alt、Option 以 Windows 鍵傳送，讓 Mac 按鍵與 Windows 鍵盤一致。Option 作為 Windows 鍵需要啟用「傳送系統按鍵」。"]
+["Keep the mouse wheel vertical with Shift", "按住 Shift 時保持滾輪縱向捲動"]
+["macOS scrolls sideways while Shift is held. Turn on for games that use Shift with the mouse wheel; programs on the PC then decide what Shift and the wheel do.", "按住 Shift 時，macOS 會橫向捲動。對同時使用 Shift 和滑鼠滾輪的遊戲請開啟；之後由電腦上的程式決定 Shift 加滾輪的作用。"]
 ["Steam Controller", "Steam Controller"]
 ["Xbox One", "Xbox One"]
 ["Xbox 360 (ViGEmBus)", "Xbox 360 (ViGEmBus)"]
