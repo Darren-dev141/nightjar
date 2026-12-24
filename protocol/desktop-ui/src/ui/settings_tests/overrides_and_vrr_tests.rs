@@ -849,6 +849,9 @@ fn every_controller_shortcut_is_in_one_group_as_on_android() {
         expected[..],
         "{drawn:?}"
     );
+    // How to open the Control Center stands there without pointing at anything, once.
+    let how = f.drawn.iter().filter(|t| t.starts_with("By default: "));
+    assert_eq!(how.count(), 1, "{:?}", f.drawn);
     expected.push("back_as_guide");
     for key in crate::config::DESKTOP_SETTING_KEYS.iter().filter(|key| {
         [

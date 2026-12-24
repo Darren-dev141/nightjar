@@ -180,6 +180,11 @@ pub(super) fn draw_controller_section(
     // Every controller shortcut in one place (nightjar#452), in the order Android's group has them.
     rows.group(en("Controller shortcuts"));
     rows.when(s.controllers);
+    // Always in view: a hint shows only on hover or focus, and this row has nothing to focus.
+    let how = en(
+        "By default: press Start+Select together, or hold Guide (Home/PS) for a second. The rows below change this. On a PlayStation controller Start is Options and Select is Create (Share on PS4).",
+    );
+    rows.note(tr(how).to_owned(), *ON_SURFACE_VARIANT);
     rows.action("controller_shortcuts_help");
     setting_row(
         ui,
@@ -187,7 +192,7 @@ pub(super) fn draw_controller_section(
         rows,
         &[],
         "Control Center from a controller",
-        "By default: press Start+Select together, or hold Guide (Home/PS) for a second. The rows below change this. On a PlayStation controller Start is Options and Select is Create (Share on PS4).",
+        how,
         |ui, _| ui.allocate_response(Vec2::ZERO, Sense::hover()),
     );
     setting_row(

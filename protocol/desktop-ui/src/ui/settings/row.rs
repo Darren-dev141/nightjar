@@ -152,7 +152,8 @@ pub(super) fn settings_row(
             if let Some(state) = &text.state {
                 lines.extend(state_words(ui, state, width));
             }
-            if shows {
+            // A note that already says the hint stands for it.
+            if shows && text.note.is_none_or(|(note, _)| note != tr(text.hint)) {
                 let hint = WordLine::muted(ui, tr(text.hint), width);
                 lines.push(WordLine {
                     strength: t,
