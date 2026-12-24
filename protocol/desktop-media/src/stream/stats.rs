@@ -540,11 +540,7 @@ impl Streaming {
         if let Some(line) = overlay::display_wait_line(w.display_wait_us, w.display_wait_n) {
             lines.push(("Display wait".into(), line));
         }
-        let mut pacing = if self.pacer.at_once() {
-            "VRR, each picture at once".to_owned()
-        } else {
-            pacing_label(self.pacer.mode, self.vrr.fell_back).to_owned()
-        };
+        let mut pacing = pacing_label(self.pacer.mode, self.vrr.fell_back).to_owned();
         if self.pacer.host_grid() {
             pacing.push_str(", PC frame times");
         }

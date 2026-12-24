@@ -203,23 +203,17 @@ impl Streaming {
             vrr_fallback,
             env_flag("NIGHTJAR_VRR_CHECK"),
         );
-        // On a Wayland desktop Variable refresh rate On keeps MAILBOX and Fastest shows each picture
-        // at once.
         #[cfg(target_os = "linux")]
-        let (keeps_mailbox, at_once) = {
-            let desktop = !present::prefers_immediate(
-                true,
-                crate::sdl::video_driver() == "wayland",
-                crate::handheld::gamescope(),
-            );
-            let fastest = super::wl_scanout::vrr_tearing(
-                settings.vrr_tear_free,
-                super::wl_scanout::env_on(super::wl_scanout::VRR_TEARING_ENV),
-            );
-            (desktop && !fastest, desktop && fastest)
-        };
+        let keeps_mailbox = !present::prefers_immediate(
+            true,
+            crate::sdl::video_driver() == "wayland",
+            crate::handheld::gamescope(),
+        ) && !super::wl_scanout::vrr_tearing(
+            settings.vrr_tear_free,
+            super::wl_scanout::env_on(super::wl_scanout::VRR_TEARING_ENV),
+        );
         #[cfg(not(target_os = "linux"))]
-        let (keeps_mailbox, at_once) = (false, false);
+        let keeps_mailbox = false;
         let present_check = checks_display_for_present_mode(
             connecting.plan.vrr,
             connecting.pacing,
@@ -365,8 +359,7 @@ impl Streaming {
             facts,
             pacer: Pacer::with_backlog(connecting.pacing, min_interval, backlog)
                 .with_frame_pacing(settings.frame_pacing, stream_fps)
-                .with_kms(crate::kms::active())
-                .with_at_once(at_once),
+                .with_kms(crate::kms::active()),
             texture: VideoTexture::new(connecting.settings.upscaling == config::Upscaling::Bilinear, hdr_stream),
             upscaler: None,
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]

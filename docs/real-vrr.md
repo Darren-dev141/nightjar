@@ -63,7 +63,7 @@ graphics driver repeats the last frame by itself.
 
 With Variable refresh rate **On**, a frame that arrives while the screen is drawing waits for it
 to finish, at most one refresh, and is then shown whole. With **Fastest** it is shown at once,
-with tearing. How the wait is done depends on the system:
+with tearing. The steady delay is the same with both. How the wait is done depends on the system:
 
 - **Windows:** before each frame Nightjar reads where the screen is in its drawing, and holds a
   frame until the drawing has finished. A frame that follows another closely is also held until
@@ -90,14 +90,13 @@ with tearing. How the wait is done depends on the system:
   how long the hand-overs took. It has not been measured on a screen: if you try it, tell us what
   you see.
 - **Linux on a Wayland desktop:** the compositor shows whole frames. Fastest presents with tearing
-  where the compositor allows it, and each frame goes out as soon as it is ready. Up to Nightjar
-  5.3.0, V-Sync off decided that; its switch is hidden while Variable refresh rate is on. Where the
-  desktop draws the window into its own picture, KDE's compositor can throw frames away that ask for
-  tearing: on one 120 Hz HDR screen a third of them never reached it. Nightjar reads what the
-  compositor reports for each frame. Once it has thrown frames away ten times within 200, with nothing
-  newer to take their place, the stream goes on without tearing until it ends: still each frame as
-  soon as it is ready, but whole. In split screen that holds for both streams, as they share the
-  window. At 60 fps it takes about half a second when a third is lost, about three seconds when one in
+  where the compositor allows it. Up to Nightjar 5.3.0, V-Sync off decided that; its switch is
+  hidden while Variable refresh rate is on. Where the desktop draws the window into its own picture,
+  KDE's compositor can throw frames away that ask for tearing: on one 120 Hz HDR screen a third of
+  them never reached it. Nightjar reads what the compositor reports for each frame. Once it has thrown
+  frames away ten times within 200, with nothing newer to take their place, the stream goes on without
+  tearing, in whole frames, until it ends. In split screen that holds for both streams, as they share
+  the window. At 60 fps it takes about half a second when a third is lost, about three seconds when one in
   twenty is, and minutes when it is two or three in a hundred. The log then says `the compositor never
   showed … pictures presented with tearing`. Where the window goes straight to the screen, tearing
   stays.
@@ -144,8 +143,7 @@ or waits. Nightjar leaves those repeats to the driver and the compositor. Timing
 Windows was built and measured, and is not on: see [Limits](#limits).
 
 On the desktop, the overlay's **Pacing** line reads **VRR, PC frame times**, with the average hold,
-and how many frames came later than the delay. With **Fastest** on a Wayland desktop it reads **VRR,
-each picture at once**. On Android the decoder line of a PyroWave stream ends in **PC frame times**.
+and how many frames came later than the delay. On Android the decoder line of a PyroWave stream ends in **PC frame times**.
 
 ## Was it the game or the way to the screen?
 
@@ -193,8 +191,7 @@ method, the tables and the replays are in [Measurements: Real VRR](measurements.
 ## Limits
 
 - **It adds delay:** a millisecond or two on a clean link and a few milliseconds over Wi-Fi
-  ([measured](measurements.md#real-vrr)). That is the price of the steady rhythm; choose **Fastest** if you would rather have each
-  frame the moment it is decoded.
+  ([measured](measurements.md#real-vrr)). That is the price of the steady rhythm.
 - **Over Wi-Fi some frames stay off the rhythm.** A frame later than the delay is shown when it is
   ready, and one more than 6 ms later than the typical frame raises the delay no further: some
   frame gaps stay more than 1 ms off their timestamps.
