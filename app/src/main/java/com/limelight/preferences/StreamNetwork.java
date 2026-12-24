@@ -46,7 +46,7 @@ public final class StreamNetwork {
                     cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
                     wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
                 }
-                metered = connectivity.isActiveNetworkMetered();
+                metered = metered(connectivity, caps);
             } catch (SecurityException | IllegalStateException e) {
                 // Leave the network unknown; the profile in use applies.
             }
@@ -66,6 +66,27 @@ public final class StreamNetwork {
             missing = wifiName == null;
         }
         return new StreamNetwork(cellular, wifi, metered, wifiName, missing);
+    }
+
+    /**
+     * Whether the network charges by use. Android counts a VPN as metered whatever it runs over, unless its app says
+     * otherwise, so over Wi-Fi the Wi-Fi underneath is asked; one that cannot be found is not metered.
+     */
+    @SuppressWarnings("deprecation")
+    private static boolean metered(ConnectivityManager connectivity, NetworkCapabilities active) {
+        if (active == null || !active.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                || !active.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            return connectivity.isActiveNetworkMetered();
+        }
+        for (Network network : connectivity.getAllNetworks()) {
+            NetworkCapabilities caps = connectivity.getNetworkCapabilities(network);
+            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                return !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+            }
+        }
+        return false;
     }
 
     /** Reads the network and fills the network part of {@code input}, and the screen the stream starts on. */

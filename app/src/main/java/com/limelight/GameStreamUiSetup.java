@@ -266,7 +266,7 @@ final class GameStreamUiSetup {
 
         ConnectivityManager connMgr = (ConnectivityManager) game.getSystemService(Context.CONNECTIVITY_SERVICE);
         String metered = com.limelight.preferences.MeteredNotice.take(
-                game, game.prefConfig, connMgr.isActiveNetworkMetered());
+                game, game.prefConfig, com.limelight.preferences.StreamNetwork.read(game, false).metered);
         if (metered != null) game.messages.alert(metered, Toast.LENGTH_LONG);
 
         game.pcName = game.getIntent().getStringExtra(Game.EXTRA_PC_NAME);
