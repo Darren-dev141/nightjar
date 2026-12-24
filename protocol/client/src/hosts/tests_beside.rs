@@ -1,7 +1,7 @@
 //! An address typed without a port, with fake PCs on the usual port and beside it.
 
 use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -67,6 +67,15 @@ fn typed(port: u16) -> HostEntry {
         manual_endpoint: EndpointSlot::new("127.0.0.1", port),
         ..Default::default()
     }
+}
+
+/// How long this system takes to say that nobody listens on a port: no time on Linux, about two
+/// seconds on Windows, which asks again before it believes it.
+fn refusal() -> Duration {
+    let nobody = fake(None, "", Duration::ZERO);
+    let began = Instant::now();
+    assert!(TcpStream::connect(("127.0.0.1", nobody.port)).is_err());
+    began.elapsed()
 }
 
 /// The ports of the listed PCs, once the side ports had their time.
@@ -172,7 +181,10 @@ fn another_program_on_the_side_port_is_left_alone() {
 fn a_slow_side_port_holds_nothing_up() {
     let (manager, dir) = manager("slow");
     let usual = fake(Some(false), "apollo", Duration::ZERO);
-    let slow = fake(Some(true), "rubylight", Duration::from_millis(2500));
+    // Later than the usual port's refusal and the wait after it.
+    let refusal = refusal();
+    let late = Duration::from_millis(2500) + refusal;
+    let slow = fake(Some(true), "rubylight", late);
     let began = Instant::now();
     assert!(manager.add_beside(typed(usual.port), &[slow.port]).is_ok());
     assert!(
@@ -180,7 +192,7 @@ fn a_slow_side_port_holds_nothing_up() {
         "{:?}",
         began.elapsed()
     );
-    std::thread::sleep(Duration::from_secs(2));
+    std::thread::sleep(Duration::from_secs(2) + refusal);
     assert_eq!(listed(&manager), [usual.port]);
 
     let silent = fake(None, "", Duration::ZERO);
@@ -188,7 +200,7 @@ fn a_slow_side_port_holds_nothing_up() {
     let result = manager.add_beside(typed(silent.port), &[slow.port]);
     assert_eq!(result.unwrap_err(), LinkAddOutcome::Unreachable);
     assert!(
-        began.elapsed() < Duration::from_millis(1900),
+        began.elapsed() < Duration::from_millis(1900) + refusal,
         "{:?}",
         began.elapsed()
     );
