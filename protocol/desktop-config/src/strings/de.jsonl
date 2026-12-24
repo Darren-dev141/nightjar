@@ -1293,7 +1293,6 @@
 ["Mouse sensitivity when using Captured mouse mode.", "Mausempfindlichkeit im Mausmodus „Erfasst“."]
 ["Mouse back/forward buttons", "Maustasten Zurück/Vorwärts"]
 ["Forward side Back and Forward mouse buttons to the PC.", "Leitet die seitlichen Maustasten Zurück und Vorwärts an den PC weiter."]
-["Send multi-finger touchpad gestures directly to Windows (scrolling and 3/4-finger swipes). Falls back to mouse movement if unsupported.", "Sendet Mehrfinger-Touchpad-Gesten direkt an Windows (Scrollen und 3-/4-Finger-Wischen). Fällt bei fehlender Unterstützung auf Mausbewegung zurück."]
 ["Local Nightjar shortcuts during a stream (such as opening Control Center). Change any shortcut that conflicts with a game.", "Lokale Nightjar-Tastenkürzel im Stream (z. B. Kontrollzentrum öffnen). Ändere Kürzel, die mit einem Spiel kollidieren."]
 ["Map Right Alt to the Windows/Command key. Leave off if you need AltGr for typing special characters.", "Belegt die rechte Alt-Taste mit der Windows-/Command-Taste. Aus lassen, wenn du AltGr für Sonderzeichen brauchst."]
 ["USB DualSense audio and haptics", "DualSense-Audio und -Haptik per USB"]
@@ -3322,3 +3321,4 @@
 ["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "Passt die Größe des Kontrollzentrums im Stream an, ohne das Spielvideo zu skalieren. „Auto“ folgt der Oberflächengröße und ist auf Computern kleiner."]
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "Die Arbeitsstation ist nicht gestartet, weil ihr Programm kein Fenster geöffnet hat, das sich zeigen lässt. Versuche es noch einmal."]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "Die Arbeitsstation läuft auf dem PC weiter, aber gerade lässt sich keines ihrer Fenster zeigen. Versuche es gleich noch einmal."]
+["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "Mit Desktop-Zeiger bewegt ein Finger den Zeiger dieses Geräts, zwei oder mehr gehen an den PC, zum Scrollen und für Wischgesten mit 3 oder 4 Fingern. Ist die Maus erfasst, geht jeder Finger an den PC. Ein PC, der keine Touchpad-Finger annimmt, bekommt wie bisher eine Maus."]

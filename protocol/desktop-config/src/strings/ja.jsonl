@@ -1293,7 +1293,6 @@
 ["Mouse sensitivity when using Captured mouse mode.", "キャプチャマウスモード使用時のマウス感度です。"]
 ["Mouse back/forward buttons", "マウスの戻る・進むボタン"]
 ["Forward side Back and Forward mouse buttons to the PC.", "マウスのサイドボタン（戻る・進む）を PC へ転送します。"]
-["Send multi-finger touchpad gestures directly to Windows (scrolling and 3/4-finger swipes). Falls back to mouse movement if unsupported.", "タッチパッドのマルチフィンガージェスチャー（スクロールや 3 本・4 本指スワイプ）を Windows へ直接送信します。非対応の場合はマウス移動に切り替わります。"]
 ["Local Nightjar shortcuts during a stream (such as opening Control Center). Change any shortcut that conflicts with a game.", "ストリーミング中に Nightjar を操作するショートカットです（コントロールセンターを開くなど）。ゲームと競合するものは変更してください。"]
 ["Map Right Alt to the Windows/Command key. Leave off if you need AltGr for typing special characters.", "右 Alt を Windows/Command キーに割り当てます。特殊文字入力に AltGr が必要な場合はオフのままにしてください。"]
 ["USB DualSense audio and haptics", "USB DualSense の音声とハプティクス"]
@@ -3322,3 +3321,4 @@
 ["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "ゲーム映像の大きさは変えずに、ストリーミング中のコントロールセンターの大きさを調整します。「自動」はインターフェース倍率に従い、パソコンでは小さめになります。"]
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "プログラムが表示できるウィンドウを開かなかったため、ワークステーションを起動できませんでした。もう一度お試しください。"]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "ワークステーションは PC で引き続き動作していますが、現在表示できるウィンドウがありません。少ししてからもう一度お試しください。"]
+["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "デスクトップポインターでは、1本指はこのデバイスのポインターを動かし、2本以上はPCに送られて、スクロールや3本指・4本指のスワイプに使えます。マウスをキャプチャしているときは、すべての指がPCに送られます。タッチパッドの指を受け取れないPCには、これまで通りマウスとして送られます。"]

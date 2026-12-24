@@ -183,7 +183,7 @@ pub(super) fn draw_controls_sections(
         rows,
         &["native_touchpad"],
         "Native touchpad gestures",
-        "Send multi-finger touchpad gestures directly to Windows (scrolling and 3/4-finger swipes). Falls back to mouse movement if unsupported.",
+        "With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.",
         |ui, s| toggle(ui, &mut s.native_touchpad),
     );
     rows.group(en("Keyboard"));

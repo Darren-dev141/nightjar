@@ -1293,7 +1293,6 @@
 ["Mouse sensitivity when using Captured mouse mode.", "Yakalanmış fare modunu kullanırken fare hassasiyeti."]
 ["Mouse back/forward buttons", "Fare geri/ileri düğmeleri"]
 ["Forward side Back and Forward mouse buttons to the PC.", "Farenin yan Geri ve İleri düğmelerini bilgisayara yönlendirir."]
-["Send multi-finger touchpad gestures directly to Windows (scrolling and 3/4-finger swipes). Falls back to mouse movement if unsupported.", "Çok parmaklı dokunmatik yüzey hareketlerini (kaydırma ve 3/4 parmakla kaydırma) doğrudan Windows'a gönderir. Desteklenmiyorsa fare hareketine döner."]
 ["Local Nightjar shortcuts during a stream (such as opening Control Center). Change any shortcut that conflicts with a game.", "Yayın sırasında yerel Nightjar kısayolları (Kontrol Merkezini açma gibi). Bir oyunla çakışan kısayolları değiştirin."]
 ["Map Right Alt to the Windows/Command key. Leave off if you need AltGr for typing special characters.", "Sağ Alt tuşunu Windows/Command tuşuna eşler. Özel karakter yazmak için AltGr gerekiyorsa kapalı bırakın."]
 ["USB DualSense audio and haptics", "USB DualSense ses ve dokunsal geri bildirim"]
@@ -3322,3 +3321,4 @@
 ["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "Oyun videosunu ölçeklendirmeden yayın içi Kontrol Merkezinin boyutunu ayarlar. Otomatik, Arayüz ölçeğini izler ve bilgisayarlarda daha küçüktür."]
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "İş istasyonu başlamadı, çünkü programı gösterilebilecek bir pencere açmadı. Tekrar deneyin."]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "İş istasyonu bilgisayarda çalışmaya devam ediyor ama şu anda hiçbir penceresi gösterilemiyor. Birazdan tekrar deneyin."]
+["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "Masaüstü imlecinde tek parmak bu cihazın imlecini hareket ettirir; iki veya daha fazlası, kaydırma ve 3/4 parmaklı kaydırma hareketleri için bilgisayara gider. Fare yakalanmışken her parmak bilgisayara gider. Dokunmatik yüzey parmaklarını kabul etmeyen bir bilgisayar eskisi gibi fare alır."]

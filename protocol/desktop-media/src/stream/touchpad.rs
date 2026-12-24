@@ -3,7 +3,8 @@
 //! pointer moves and scrolls the system makes of them, so the PC sees the fingers. Only a host
 //! that offers the packets gets them; elsewhere the touchpad stays a mouse. The contacts come
 //! from Raw Input on Windows, evdev on Linux and the trackpad's touches on macOS; the shared
-//! [`Tracker`] turns their frames into what the host gets.
+//! [`Tracker`] turns their frames into what the host gets. In the captured mouse mode every finger
+//! goes to the PC; in the desktop pointer one only a [`Gesture`] of two or more.
 //!
 //! Ported from Moonlight V+ PC: streaming/input/wintouchpad.cpp (Raw Input HID reports to
 //! hardware frames, [`Assembler`] and `raw`).
@@ -12,7 +13,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use nightjar_core::input::packets::touchpad;
-pub use nightjar_core::input::touchpad::{Frame, RawContact, Tracker, Transport};
+pub use nightjar_core::input::touchpad::{Frame, Gesture, RawContact, Tracker, Transport};
 use sdl3_sys::everything::*;
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -148,6 +149,9 @@ type Source = trackpad::Trackpad;
 #[derive(Default)]
 pub struct Touchpad {
     pub tracker: Tracker,
+    gesture: Gesture,
+    /// The mouse mode of the last pump, so a change lifts everything.
+    absolute: bool,
     transport: Option<Transport>,
     #[cfg(target_os = "linux")]
     pending_transport: Option<Transport>,
@@ -162,17 +166,38 @@ pub struct Touchpad {
     source: Option<Source>,
 }
 
-/// Whether touchpad contacts are forwarded to the PC right now.
-fn touchpad_live(captured: bool, focused: bool, absolute: bool) -> bool {
-    captured && focused && !absolute
+/// What of the touchpad's contacts goes to the PC right now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Route {
+    Nothing,
+    /// Every finger (captured mouse).
+    All,
+    /// Two or more fingers (desktop pointer: one finger is this computer's pointer).
+    Gestures,
 }
+
+fn route(captured: bool, focused: bool, absolute: bool) -> Route {
+    match (captured && focused, absolute) {
+        (false, _) => Route::Nothing,
+        (true, false) => Route::All,
+        (true, true) => Route::Gestures,
+    }
+}
+
+/// Whether this system's touchpad scrolls finer than a mouse wheel's notches. The Mac's gives
+/// whole numbers often enough that they cannot tell the two apart.
+const NOTCHED_WHEELS: bool = !cfg!(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "tvos"
+));
 
 impl super::Streaming {
     /// Sends what the touchpad did since the last call; called after each round of events.
     pub fn pump_touchpad(&mut self, window: *mut SDL_Window) {
         if !self.settings.native_touchpad {
             if let Some(transport) = self.touchpad.transport.take() {
-                let outs = self.touchpad.tracker.cancel();
+                let outs = self.touchpad.gesture.cancel(&mut self.touchpad.tracker);
                 if !outs.is_empty() {
                     let _ = self.session.input(|q| transport.send(outs, q));
                 }
@@ -266,20 +291,27 @@ impl super::Streaming {
             let Some(transport) = self.touchpad.transport else {
                 return;
             };
-            let live = touchpad_live(self.captured, self.focused, self.absolute);
+            let route = route(self.captured, self.focused, self.absolute);
             let now = Instant::now();
             let tracker = &mut self.touchpad.tracker;
+            let gesture = &mut self.touchpad.gesture;
             let mut outs = Vec::new();
-            if !live {
+            if std::mem::replace(&mut self.touchpad.absolute, self.absolute) != self.absolute {
+                outs = gesture.cancel(tracker);
+            }
+            if route == Route::Nothing {
                 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
                 source.clear();
-                outs = tracker.cancel();
+                outs.extend(gesture.cancel(tracker));
             } else {
                 for event in events {
                     match event {
-                        Event::Frame(frame) => outs.extend(tracker.frame(frame, now)),
+                        Event::Frame(frame) if route == Route::All => {
+                            outs.extend(tracker.frame(frame, now))
+                        }
+                        Event::Frame(frame) => outs.extend(gesture.frame(tracker, frame, now)),
                         Event::Removed(device) if device == tracker.device() => {
-                            outs.extend(tracker.cancel())
+                            outs.extend(gesture.cancel(tracker))
                         }
                         Event::Removed(_) => {}
                     }
@@ -312,12 +344,13 @@ impl super::Streaming {
             return false;
         }
         let now = Instant::now();
+        let route = route(self.captured, self.focused, self.absolute);
         // SAFETY: union members read by event type.
         unsafe {
             let kind = SDL_EventType(event.r#type);
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
             if let Some(source) = self.touchpad.source.as_mut() {
-                if !touchpad_live(self.captured, self.focused, self.absolute) {
+                if route == Route::Nothing {
                     source.clear();
                 } else {
                     if source.finger(event) {
@@ -333,6 +366,38 @@ impl super::Streaming {
                         source.button(event.button.down);
                     }
                 }
+            }
+            if route == Route::Gestures {
+                // Pointer moves are never dropped here: the PC's pointer follows this one.
+                let (gesture, tracker) = (&mut self.touchpad.gesture, &mut self.touchpad.tracker);
+                // The Mac's fingers are known before the pump: a scroll in the same round as
+                // the second finger is already the gesture's.
+                #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+                let landing = self
+                    .touchpad
+                    .source
+                    .as_ref()
+                    .is_some_and(|s| s.fingers() >= 2);
+                #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "tvos")))]
+                let landing = false;
+                return match kind {
+                    SDL_EVENT_MOUSE_WHEEL if pointer_from_touchpad(event.wheel.which) => {
+                        landing
+                            || gesture.swallows_wheel(
+                                event.wheel.x,
+                                event.wheel.y,
+                                NOTCHED_WHEELS,
+                                now,
+                            )
+                    }
+                    SDL_EVENT_MOUSE_BUTTON_DOWN | SDL_EVENT_MOUSE_BUTTON_UP
+                        if pointer_from_touchpad(event.button.which) =>
+                    {
+                        let b = event.button;
+                        gesture.swallows_button(tracker, b.button, b.down, now)
+                    }
+                    _ => false,
+                };
             }
             match kind {
                 SDL_EVENT_MOUSE_MOTION => self
@@ -964,15 +1029,12 @@ mod tests {
     }
 
     #[test]
-    fn touchpad_live_gates_on_captured_focused_and_relative_mode() {
-        assert!(touchpad_live(true, true, false));
-        assert!(
-            !touchpad_live(false, true, false),
-            "ungrabbed / Control Center"
-        );
-        assert!(!touchpad_live(true, false, false), "unfocused");
-        assert!(!touchpad_live(true, true, true), "absolute mouse mode");
-        assert!(!touchpad_live(false, false, true));
+    fn the_route_follows_capture_focus_and_mouse_mode() {
+        assert_eq!(route(true, true, false), Route::All);
+        assert_eq!(route(true, true, true), Route::Gestures, "desktop pointer");
+        assert_eq!(route(false, true, true), Route::Nothing, "released");
+        assert_eq!(route(false, true, false), Route::Nothing, "Control Center");
+        assert_eq!(route(true, false, false), Route::Nothing, "unfocused");
     }
 
     #[test]
@@ -994,8 +1056,8 @@ mod tests {
         assert!(source.touching());
         assert!(tracker.touching());
 
-        // Focus lost / Control Center opened (`!touchpad_live`): clear source and cancel tracker.
-        assert!(!touchpad_live(true, false, false));
+        // Focus lost / Control Center opened: clear source and cancel tracker.
+        assert_eq!(route(true, false, false), Route::Nothing);
         source.clear();
         let cancelled = tracker.cancel();
         assert!(

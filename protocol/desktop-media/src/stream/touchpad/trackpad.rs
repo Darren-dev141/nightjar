@@ -101,12 +101,17 @@ impl Trackpad {
         }
     }
 
+    /// Fingers on the trackpad now.
+    pub fn fingers(&self) -> usize {
+        self.fingers.len()
+    }
+
     pub fn touching(&self) -> bool {
         !self.fingers.is_empty() || self.button
     }
 
     /// Drops any tracked fingers and click state when touchpad capture is paused (focus loss,
-    /// ungrab, Control Center, or absolute mode), so missed lift/release events cannot leave
+    /// ungrab or Control Center), so missed lift/release events cannot leave
     /// ghost contacts or a stuck click when capture resumes.
     pub fn clear(&mut self) {
         self.fingers.clear();

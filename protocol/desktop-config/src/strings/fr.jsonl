@@ -1293,7 +1293,6 @@
 ["Mouse sensitivity when using Captured mouse mode.", "Sensibilité de la souris en mode Capturé."]
 ["Mouse back/forward buttons", "Boutons Précédent/Suivant de la souris"]
 ["Forward side Back and Forward mouse buttons to the PC.", "Transmet les boutons latéraux Précédent et Suivant de la souris au PC."]
-["Send multi-finger touchpad gestures directly to Windows (scrolling and 3/4-finger swipes). Falls back to mouse movement if unsupported.", "Envoie les gestes multi-doigts du pavé tactile directement à Windows (défilement et balayages à 3/4 doigts). Si ce n’est pas pris en charge, le pavé tactile déplace la souris."]
 ["Local Nightjar shortcuts during a stream (such as opening Control Center). Change any shortcut that conflicts with a game.", "Raccourcis locaux de Nightjar pendant le stream (comme ouvrir le Centre de contrôle). Modifiez ceux qui entrent en conflit avec un jeu."]
 ["Map Right Alt to the Windows/Command key. Leave off if you need AltGr for typing special characters.", "Associe Alt droit à la touche Windows/Command. Laissez désactivé si vous utilisez AltGr pour les caractères spéciaux."]
 ["USB DualSense audio and haptics", "Audio et retour haptique DualSense en USB"]
@@ -3322,3 +3321,4 @@
 ["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "Ajuste la taille du Centre de contrôle en jeu sans redimensionner la vidéo. Auto suit l’échelle de l’interface, en plus petit sur ordinateur."]
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "Le poste de travail n’a pas démarré, car son programme n’a ouvert aucune fenêtre pouvant être affichée. Réessayez."]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "Le poste de travail tourne toujours sur le PC, mais aucune de ses fenêtres ne peut être affichée pour le moment. Réessayez dans un instant."]
+["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "Avec le pointeur de bureau, un doigt déplace le pointeur de cet appareil et deux ou plus vont au PC, pour défiler et balayer à 3 ou 4 doigts. Avec la souris capturée, chaque doigt va au PC. Un PC qui n’accepte pas les doigts du pavé tactile reçoit une souris, comme avant."]

@@ -1293,7 +1293,6 @@
 ["Mouse sensitivity when using Captured mouse mode.", "Sensibilità del mouse in modalità Catturato."]
 ["Mouse back/forward buttons", "Pulsanti indietro/avanti del mouse"]
 ["Forward side Back and Forward mouse buttons to the PC.", "Inoltra al PC i pulsanti laterali Indietro e Avanti del mouse."]
-["Send multi-finger touchpad gestures directly to Windows (scrolling and 3/4-finger swipes). Falls back to mouse movement if unsupported.", "Invia i gesti multi-dito del touchpad direttamente a Windows (scorrimento e gesti a 3/4 dita). Usa il movimento del mouse se non supportato."]
 ["Local Nightjar shortcuts during a stream (such as opening Control Center). Change any shortcut that conflicts with a game.", "Scorciatoie locali di Nightjar durante lo stream (come aprire il Centro di controllo). Cambia quelle in conflitto con un gioco."]
 ["Map Right Alt to the Windows/Command key. Leave off if you need AltGr for typing special characters.", "Mappa Alt destro sul tasto Windows/Command. Lascia disattivato se usi AltGr per scrivere caratteri speciali."]
 ["USB DualSense audio and haptics", "Audio e feedback aptico del DualSense via USB"]
@@ -3322,3 +3321,4 @@
 ["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "Regola la dimensione del Centro di controllo durante lo stream senza scalare il video del gioco. Auto segue la Scala interfaccia ed è più piccolo sui computer."]
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "La postazione non si è avviata, perché il suo programma non ha aperto nessuna finestra che si possa mostrare. Riprova."]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "La postazione è ancora in esecuzione sul PC, ma al momento non si può mostrare nessuna delle sue finestre. Riprova tra un momento."]
+["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "Con il puntatore desktop, un dito muove il puntatore di questo dispositivo e due o più vanno al PC, per scorrere e per gli swipe a 3 o 4 dita. Con il mouse catturato, ogni dito va al PC. Un PC che non accetta le dita del touchpad riceve un mouse, come prima."]

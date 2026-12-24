@@ -1293,7 +1293,6 @@
 ["Mouse sensitivity when using Captured mouse mode.", "Sensibilidad del ratón en el modo Capturado."]
 ["Mouse back/forward buttons", "Botones Atrás/Adelante del ratón"]
 ["Forward side Back and Forward mouse buttons to the PC.", "Reenvía los botones laterales Atrás y Adelante del ratón al PC."]
-["Send multi-finger touchpad gestures directly to Windows (scrolling and 3/4-finger swipes). Falls back to mouse movement if unsupported.", "Envía gestos multitáctiles del panel táctil directamente a Windows (desplazamiento y deslizamientos de 3/4 dedos). Usa movimiento de ratón si no hay soporte."]
 ["Local Nightjar shortcuts during a stream (such as opening Control Center). Change any shortcut that conflicts with a game.", "Atajos locales de Nightjar durante la transmisión (como abrir el Centro de control). Cambia cualquiera que choque con un juego."]
 ["Map Right Alt to the Windows/Command key. Leave off if you need AltGr for typing special characters.", "Asigna Alt derecho a la tecla Windows/Command. Déjalo desactivado si necesitas AltGr para escribir caracteres especiales."]
 ["USB DualSense audio and haptics", "Audio y háptica de DualSense por USB"]
@@ -3322,3 +3321,4 @@
 ["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "Ajusta el tamaño del Centro de control durante la transmisión sin escalar el vídeo del juego. Auto sigue la Escala de interfaz y es más pequeño en ordenadores."]
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "La estación de trabajo no se inició porque su programa no abrió ninguna ventana que se pueda mostrar. Vuelve a intentarlo."]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "La estación de trabajo sigue funcionando en el PC, pero ahora mismo no se puede mostrar ninguna de sus ventanas. Vuelve a intentarlo en un momento."]
+["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "Con el puntero de escritorio, un dedo mueve el puntero de este dispositivo y dos o más van al PC, para desplazarse y deslizar con 3 o 4 dedos. Con el ratón capturado, todos los dedos van al PC. Un PC que no admite dedos del touchpad recibe un ratón, como antes."]

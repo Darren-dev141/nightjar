@@ -1293,7 +1293,6 @@
 ["Mouse sensitivity when using Captured mouse mode.", "캡처 마우스 모드에서의 마우스 감도입니다."]
 ["Mouse back/forward buttons", "마우스 뒤로/앞으로 버튼"]
 ["Forward side Back and Forward mouse buttons to the PC.", "마우스 측면 뒤로/앞으로 버튼을 PC로 전달합니다."]
-["Send multi-finger touchpad gestures directly to Windows (scrolling and 3/4-finger swipes). Falls back to mouse movement if unsupported.", "멀티핑거 터치패드 제스처(스크롤 및 3/4손가락 스와이프)를 Windows로 직접 전달합니다. 지원되지 않으면 일반 마우스 이동으로 대체됩니다."]
 ["Local Nightjar shortcuts during a stream (such as opening Control Center). Change any shortcut that conflicts with a game.", "스트리밍 중 사용하는 로컬 Nightjar 단축키(예: 제어 센터 열기)입니다. 게임과 겹치는 단축키가 있으면 변경하세요."]
 ["Map Right Alt to the Windows/Command key. Leave off if you need AltGr for typing special characters.", "오른쪽 Alt를 Windows/Command 키로 매핑합니다. 특수 문자 입력에 AltGr이 필요하면 꺼 두세요."]
 ["USB DualSense audio and haptics", "USB DualSense 오디오 및 햅틱"]
@@ -3322,3 +3321,4 @@
 ["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "게임 영상을 확대·축소하지 않고 스트림 내 제어 센터 크기만 조절합니다. 자동은 인터페이스 배율을 따르며 컴퓨터에서는 더 작습니다."]
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "프로그램이 표시할 수 있는 창을 열지 않아 워크스테이션을 시작하지 못했습니다. 다시 시도하세요."]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "워크스테이션이 PC에서 계속 실행 중이지만 지금은 표시할 수 있는 창이 없습니다. 잠시 후 다시 시도하세요."]
+["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "데스크톱 포인터에서는 손가락 하나는 이 기기의 포인터를 움직이고, 두 개 이상은 PC로 전송되어 스크롤과 3/4손가락 스와이프에 쓰입니다. 마우스를 캡처한 상태에서는 모든 손가락이 PC로 전송됩니다. 터치패드 손가락을 받지 못하는 PC에는 이전처럼 마우스로 전송됩니다."]

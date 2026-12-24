@@ -1293,7 +1293,6 @@
 ["Mouse sensitivity when using Captured mouse mode.", "Czułość myszy w trybie myszy Przechwycony."]
 ["Mouse back/forward buttons", "Przyciski myszy wstecz/dalej"]
 ["Forward side Back and Forward mouse buttons to the PC.", "Przekazuj boczne przyciski myszy Wstecz i Dalej do komputera."]
-["Send multi-finger touchpad gestures directly to Windows (scrolling and 3/4-finger swipes). Falls back to mouse movement if unsupported.", "Wysyłaj wielopalcowe gesty touchpada bezpośrednio do Windows (przewijanie i przesunięcia 3 lub 4 palcami). Jeśli nie są obsługiwane, touchpad porusza myszą."]
 ["Local Nightjar shortcuts during a stream (such as opening Control Center). Change any shortcut that conflicts with a game.", "Lokalne skróty Nightjar podczas strumienia (np. otwieranie Centrum sterowania). Zmień skrót, jeśli koliduje z grą."]
 ["Map Right Alt to the Windows/Command key. Leave off if you need AltGr for typing special characters.", "Przypisz prawy Alt do klawisza Windows/Command. Zostaw wyłączone, jeśli potrzebujesz AltGr do wpisywania znaków specjalnych."]
 ["USB DualSense audio and haptics", "Dźwięk i haptyka DualSense przez USB"]
@@ -3322,3 +3321,4 @@
 ["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "Zmienia rozmiar Centrum sterowania w strumieniu bez skalowania obrazu gry. „Auto” używa ustawienia „Skala interfejsu”, a na komputerach jest mniejsze."]
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "Stacja robocza się nie uruchomiła, bo jej program nie otworzył okna, które można pokazać. Spróbuj ponownie."]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "Stacja robocza nadal działa na komputerze, ale żadnego z jej okien nie można teraz pokazać. Spróbuj ponownie za chwilę."]
+["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "Przy wskaźniku pulpitu jeden palec porusza wskaźnikiem tego urządzenia, a dwa lub więcej trafiają do komputera: do przewijania i gestów 3 lub 4 palcami. Gdy mysz jest przechwycona, do komputera trafia każdy palec. Komputer, który nie przyjmuje palców z touchpada, dostaje mysz jak dotąd."]

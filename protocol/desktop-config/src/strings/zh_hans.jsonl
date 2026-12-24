@@ -1293,7 +1293,6 @@
 ["Mouse sensitivity when using Captured mouse mode.", "在已捕获鼠标模式下的鼠标灵敏度。"]
 ["Mouse back/forward buttons", "鼠标后退/前进键"]
 ["Forward side Back and Forward mouse buttons to the PC.", "将鼠标侧面的后退和前进按键转发至电脑。"]
-["Send multi-finger touchpad gestures directly to Windows (scrolling and 3/4-finger swipes). Falls back to mouse movement if unsupported.", "将多指触摸板手势（滚动及三指/四指滑动）直接发送给 Windows。不支持时自动回退为鼠标移动。"]
 ["Local Nightjar shortcuts during a stream (such as opening Control Center). Change any shortcut that conflicts with a game.", "串流期间使用的本地 Nightjar 快捷键（例如打开控制中心）。如与游戏冲突可自行修改。"]
 ["Map Right Alt to the Windows/Command key. Leave off if you need AltGr for typing special characters.", "将右 Alt 映射为 Windows/Command 键。若需要 AltGr 输入特殊字符，请保持关闭。"]
 ["USB DualSense audio and haptics", "USB DualSense 音频和触觉反馈"]
@@ -3322,3 +3321,4 @@
 ["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "在不缩放游戏画面的情况下调整串流内控制中心的大小。自动跟随界面缩放，在电脑上更小。"]
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "工作站未能启动，因为它的程序没有打开可以显示的窗口。请重试。"]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "工作站仍在电脑上运行，但目前无法显示它的任何窗口。请稍后重试。"]
+["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "使用桌面指针时，单指移动本设备的指针，两指及以上发送到电脑，用于滚动和三指/四指滑动。鼠标被捕获时，所有手指都发送到电脑。不接受触控板手指的电脑仍像以前一样收到鼠标输入。"]

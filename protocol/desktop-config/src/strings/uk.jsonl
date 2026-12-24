@@ -1293,7 +1293,6 @@
 ["Mouse sensitivity when using Captured mouse mode.", "Чутливість миші в режимі миші Захоплено."]
 ["Mouse back/forward buttons", "Кнопки миші «Назад» і «Вперед»"]
 ["Forward side Back and Forward mouse buttons to the PC.", "Передавати бічні кнопки миші «Назад» і «Вперед» на ПК."]
-["Send multi-finger touchpad gestures directly to Windows (scrolling and 3/4-finger swipes). Falls back to mouse movement if unsupported.", "Надсилає жести кількома пальцями на тачпаді прямо у Windows (прокручування та проведення 3–4 пальцями). Якщо це не підтримується, тачпад рухає мишу."]
 ["Local Nightjar shortcuts during a stream (such as opening Control Center). Change any shortcut that conflicts with a game.", "Локальні комбінації клавіш Nightjar під час трансляції (наприклад, щоб відкрити Центр керування). Змініть ту, що конфліктує з грою."]
 ["Map Right Alt to the Windows/Command key. Leave off if you need AltGr for typing special characters.", "Призначити правий Alt як клавішу Windows/Command. Залиште вимкненим, якщо потрібен AltGr для введення спецсимволів."]
 ["USB DualSense audio and haptics", "Звук і тактильна віддача DualSense через USB"]
@@ -3322,3 +3321,4 @@
 ["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "Змінює розмір Центру керування в потоці без масштабування відео гри. Авто слідує за масштабом інтерфейсу, а на комп’ютерах він менший."]
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "Робоча станція не запустилася: її програма не відкрила вікна, яке можна показати. Спробуйте ще раз."]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "Робоча станція досі запущена на ПК, але зараз не можна показати жодне з її вікон. Спробуйте ще раз трохи згодом."]
+["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "З вказівником робочого стола один палець рухає вказівник цього пристрою, а два й більше надсилаються на ПК: для прокручування та проведення 3 чи 4 пальцями. Коли мишу захоплено, на ПК надсилається кожен палець. ПК, який не приймає пальці з тачпада, отримує мишу, як і раніше."]

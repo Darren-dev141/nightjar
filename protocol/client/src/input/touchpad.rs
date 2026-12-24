@@ -18,6 +18,10 @@ const MAX_CONTACTS: usize = touchpad::MAX_FRAME_CONTACTS;
 /// The system's promoted pointer moves, clicks and scrolls are dropped this long after a frame,
 /// so a lost last report cannot leave the mouse off.
 const MOUSE_SUPPRESSION: Duration = Duration::from_millis(500);
+/// Desktop pointer: how long after a gesture its trailing right click or wheel turn may come.
+const GESTURE_TAIL: Duration = Duration::from_millis(250);
+/// Desktop pointer: a touchpad's inertial scroll goes on while its turns come this close.
+const INERTIA_GAP: Duration = Duration::from_millis(150);
 
 /// One finger as the touchpad gives it, on its surface (0-1).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -190,6 +194,106 @@ impl Tracker {
     }
 }
 
+/// The desktop pointer (absolute) mouse mode, where one finger stays this computer's pointer:
+/// the fingers reach the PC only while two or more are on the touchpad, as a gesture. Pointer
+/// moves are never dropped, so the PC's pointer stays where this computer's is.
+#[derive(Default)]
+pub struct Gesture {
+    on: bool,
+    /// The click is held by a press that began here, before a second finger came.
+    held: bool,
+    /// Until when the wheel turns and right or middle clicks of an ended gesture may come.
+    buttons_until: Option<Instant>,
+    wheel_until: Option<Instant>,
+}
+
+impl Gesture {
+    /// Whether the fingers go to the PC now.
+    pub fn on(&self) -> bool {
+        self.on
+    }
+
+    /// What `frame` sends: everything while two or more fingers are down, all of them lifted
+    /// as soon as fewer are.
+    pub fn frame(&mut self, tracker: &mut Tracker, mut frame: Frame, now: Instant) -> Vec<Out> {
+        let fingers = frame
+            .contacts
+            .as_ref()
+            .map(|c| c.iter().filter(|c| c.touching).count());
+        if !self.on {
+            if fingers.is_some_and(|n| n >= 2) && !self.held {
+                self.on = true;
+            } else {
+                self.held = frame.button;
+                return Vec::new();
+            }
+        } else if tracker.device() != frame.device && tracker.device() != 0 {
+            // Another touchpad's frames do not touch the gesture.
+            return Vec::new();
+        }
+        if fingers.is_some_and(|n| n < 2) {
+            // Lifted, not cancelled: a two-finger tap stays a tap on the PC.
+            frame.contacts = Some(Vec::new());
+            frame.button = false;
+            self.on = false;
+            self.held = false;
+            self.buttons_until = Some(now + GESTURE_TAIL);
+            self.wheel_until = Some(now + GESTURE_TAIL);
+        }
+        tracker.frame(frame, now)
+    }
+
+    /// Lifts everything on the PC: focus or capture lost, the mouse mode changed.
+    pub fn cancel(&mut self, tracker: &mut Tracker) -> Vec<Out> {
+        *self = Gesture::default();
+        tracker.cancel()
+    }
+
+    /// A wheel turn from where the touchpad's pointer comes from. A turn of whole notches is a
+    /// real mouse's where the system's touchpad scrolls finer than that (`notched`).
+    pub fn swallows_wheel(&mut self, x: f32, y: f32, notched: bool, now: Instant) -> bool {
+        if notched && (x != 0.0 || y != 0.0) && x.fract() == 0.0 && y.fract() == 0.0 {
+            return false;
+        }
+        if self.on {
+            return true;
+        }
+        let trailing = self.wheel_until.is_some_and(|until| now <= until);
+        if trailing {
+            self.wheel_until = self.wheel_until.max(Some(now + INERTIA_GAP));
+        }
+        trailing
+    }
+
+    /// A click from where the touchpad's pointer comes from: the frames carry a gesture's, and
+    /// its release goes with it. A release whose press went out is not dropped.
+    pub fn swallows_button(
+        &mut self,
+        tracker: &mut Tracker,
+        button: u8,
+        down: bool,
+        now: Instant,
+    ) -> bool {
+        if !(mouse_button::LEFT..=mouse_button::X2).contains(&button) {
+            return false;
+        }
+        let mask = 1u32 << button;
+        if !down {
+            let swallowed = tracker.suppressed_buttons & mask != 0;
+            tracker.suppressed_buttons &= !mask;
+            return swallowed;
+        }
+        tracker.suppressed_buttons &= !mask;
+        let tail =
+            button != mouse_button::LEFT && self.buttons_until.is_some_and(|until| now <= until);
+        if self.on || tail {
+            tracker.suppressed_buttons |= mask;
+            return true;
+        }
+        false
+    }
+}
+
 /// How the host takes touchpad contacts: a frame per packet, or one contact per packet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transport {
@@ -287,6 +391,109 @@ mod tests {
         assert_eq!(events(&tr.cancel()), [(vec![(touch_event::CANCEL, 2), (touch_event::CANCEL, 3)], 0)]);
         assert!(tr.cancel().is_empty());
         assert!(!tr.touching());
+    }
+
+    /// (event, id) of every packet's contacts, and the click bit.
+    fn step(
+        g: &mut Gesture,
+        tr: &mut Tracker,
+        fingers: &[(u32, f32)],
+        t: Instant,
+    ) -> Vec<(Vec<(u8, u32)>, u8)> {
+        events(&g.frame(tr, frame(fingers, false), t))
+    }
+
+    #[test]
+    fn desktop_pointer_sends_fingers_only_while_two_or_more_are_down() {
+        use touch_event::{DOWN, MOVE, UP};
+        let t = Instant::now();
+        let (mut g, mut tr) = (Gesture::default(), Tracker::default());
+        let none: [(Vec<(u8, u32)>, u8); 0] = [];
+        assert_eq!(step(&mut g, &mut tr, &[(1, 0.2)], t), none);
+        assert_eq!(step(&mut g, &mut tr, &[(1, 0.3)], t), none);
+        assert_eq!(
+            step(&mut g, &mut tr, &[(1, 0.3), (2, 0.6)], t),
+            [(vec![(DOWN, 1), (DOWN, 2)], 0)]
+        );
+        assert_eq!(
+            step(&mut g, &mut tr, &[(1, 0.3), (2, 0.6), (3, 0.8)], t),
+            [(vec![(MOVE, 1), (MOVE, 2), (DOWN, 3)], 0)]
+        );
+        assert_eq!(
+            step(&mut g, &mut tr, &[(1, 0.3), (2, 0.6)], t),
+            [(vec![(UP, 3)], 0), (vec![(MOVE, 1), (MOVE, 2)], 0)]
+        );
+        // One left: all are lifted in one packet, so the PC never has a lone finger to move with.
+        assert_eq!(
+            step(&mut g, &mut tr, &[(1, 0.3)], t),
+            [(vec![(UP, 1), (UP, 2)], 0)]
+        );
+        assert!(!g.on() && !tr.touching());
+        assert_eq!(step(&mut g, &mut tr, &[(1, 0.5)], t), none);
+        assert_eq!(step(&mut g, &mut tr, &[], t), none);
+    }
+
+    #[test]
+    fn desktop_pointer_keeps_a_drag_here_and_takes_a_two_finger_click() {
+        let t = Instant::now();
+        let (mut g, mut tr) = (Gesture::default(), Tracker::default());
+        // Pressed with one finger, then a second one drags: all of it stays the local mouse's.
+        assert!(g.frame(&mut tr, frame(&[(1, 0.2)], true), t).is_empty());
+        assert!(
+            g.frame(&mut tr, frame(&[(1, 0.2), (2, 0.6)], true), t)
+                .is_empty()
+        );
+        assert!(!g.on());
+        assert!(!g.swallows_button(&mut tr, mouse_button::LEFT, false, t));
+        g.frame(&mut tr, frame(&[], false), t);
+        // Both fingers and the click in one frame: the click rides on them, also to its end.
+        assert_eq!(
+            events(&g.frame(&mut tr, frame(&[(3, 0.2), (4, 0.6)], true), t)),
+            [(
+                vec![(touch_event::DOWN, 3), (touch_event::DOWN, 4)],
+                touchpad::BUTTON_PRIMARY
+            )]
+        );
+        assert!(g.swallows_button(&mut tr, mouse_button::RIGHT, true, t));
+        assert!(g.swallows_button(&mut tr, mouse_button::RIGHT, false, t));
+    }
+
+    #[test]
+    fn desktop_pointer_drops_the_gestures_wheel_and_clicks_but_not_a_mouses() {
+        let t = Instant::now();
+        let (mut g, mut tr) = (Gesture::default(), Tracker::default());
+        assert!(!g.swallows_wheel(0.0, -0.3, true, t));
+        g.frame(&mut tr, frame(&[(1, 0.2), (2, 0.6)], false), t);
+        assert!(g.swallows_wheel(0.0, -0.3, true, t));
+        assert!(
+            g.swallows_wheel(0.0, 1.0, false, t),
+            "no finer scrolling to tell it by"
+        );
+        assert!(!g.swallows_wheel(0.0, -1.0, true, t), "a mouse's notch");
+        g.frame(&mut tr, frame(&[], false), t);
+        // Inertia: kept while the turns keep coming, over once they pause.
+        let at = |ms| t + Duration::from_millis(ms);
+        assert!(g.swallows_wheel(0.0, -0.3, true, at(200)));
+        assert!(g.swallows_wheel(0.0, -0.1, true, at(340)));
+        assert!(!g.swallows_wheel(0.0, -0.1, true, at(500)));
+        // The two-finger tap's right click comes after the lift; a left click passes.
+        assert!(!g.swallows_button(&mut tr, mouse_button::LEFT, true, at(100)));
+        assert!(g.swallows_button(&mut tr, mouse_button::RIGHT, true, at(100)));
+        assert!(g.swallows_button(&mut tr, mouse_button::RIGHT, false, at(600)));
+        assert!(!g.swallows_button(&mut tr, mouse_button::RIGHT, true, at(600)));
+    }
+
+    #[test]
+    fn cancel_in_mid_gesture_lifts_everything_once() {
+        let t = Instant::now();
+        let (mut g, mut tr) = (Gesture::default(), Tracker::default());
+        step(&mut g, &mut tr, &[(1, 0.2), (2, 0.6)], t);
+        assert_eq!(
+            events(&g.cancel(&mut tr)),
+            [(vec![(touch_event::CANCEL, 1), (touch_event::CANCEL, 2)], 0)]
+        );
+        assert!(!g.on() && g.cancel(&mut tr).is_empty());
+        assert!(!g.swallows_wheel(0.0, -0.3, true, t));
     }
 
     #[test]

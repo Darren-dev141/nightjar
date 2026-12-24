@@ -1293,7 +1293,6 @@
 ["Mouse sensitivity when using Captured mouse mode.", "Độ nhạy chuột khi dùng chế độ chuột Đã chiếm."]
 ["Mouse back/forward buttons", "Nút lùi/tiến của chuột"]
 ["Forward side Back and Forward mouse buttons to the PC.", "Chuyển tiếp các nút cạnh Quay lại và Tiến tới của chuột về PC."]
-["Send multi-finger touchpad gestures directly to Windows (scrolling and 3/4-finger swipes). Falls back to mouse movement if unsupported.", "Gửi trực tiếp cử chỉ bàn di chuột đa ngón tới Windows (cuộn và vuốt 3/4 ngón). Sẽ chuyển về di chuột thường nếu không hỗ trợ."]
 ["Local Nightjar shortcuts during a stream (such as opening Control Center). Change any shortcut that conflicts with a game.", "Phím tắt cục bộ của Nightjar khi đang truyền phát (như mở Trung tâm điều khiển). Đổi phím tắt nào trùng với trò chơi."]
 ["Map Right Alt to the Windows/Command key. Leave off if you need AltGr for typing special characters.", "Alt phải hoạt động như phím Windows/Command. Hãy để tắt nếu bạn cần AltGr để gõ ký tự đặc biệt."]
 ["USB DualSense audio and haptics", "Âm thanh và rung dạng sóng DualSense qua USB"]
@@ -3322,3 +3321,4 @@
 ["Adjusts the size of the in-stream Control Center without scaling the game video. Auto follows Interface scale and is smaller on computers.", "Điều chỉnh kích cỡ Trung tâm điều khiển trong luồng mà không làm thay đổi video trò chơi. Tự động theo Tỷ lệ giao diện và nhỏ hơn trên máy tính."]
 ["Work didn't start, because its program opened no window that can be shown. Try again.", "Máy trạm không khởi động được vì chương trình của nó không mở cửa sổ nào có thể hiển thị. Hãy thử lại."]
 ["Work is still running on the PC, but none of its windows can be shown right now. Try again in a moment.", "Máy trạm vẫn đang chạy trên PC, nhưng hiện không hiển thị được cửa sổ nào của nó. Hãy thử lại sau giây lát."]
+["With a desktop pointer, one finger moves this device's pointer and two or more go to the PC, for scrolling and 3/4-finger swipes. With a captured mouse, every finger goes to the PC. A PC that takes no touchpad fingers gets a mouse as before.", "Với con trỏ màn hình nền, một ngón tay di chuyển con trỏ của thiết bị này, còn hai ngón trở lên được gửi đến PC để cuộn và vuốt 3/4 ngón. Khi chuột bị bắt giữ, mọi ngón tay đều được gửi đến PC. PC không nhận ngón tay trên bàn di chuột sẽ nhận chuột như trước."]
