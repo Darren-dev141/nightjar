@@ -3302,7 +3302,7 @@
 ["Pictures", "图片"]
 ["Generate frames", "生成帧"]
 ["Game frame rate", "游戏帧率"]
-["Half ({} fps)", "一半（{} fps）"]
+["Half of the stream ({} fps)", "串流的一半（{} fps）"]
 ["The PC holds the game at this frame rate. Lossless Scaling fills in the rest.", "电脑将游戏保持在此帧率，其余由 Lossless Scaling 补足。"]
 ["To change this, allow Host control for this device in the Rubylight console.", "若要更改，请在 Rubylight 控制台中为此设备允许“主机控制”。"]
 ["Lossless Scaling starts on the PC…", "电脑正在启动 Lossless Scaling…"]

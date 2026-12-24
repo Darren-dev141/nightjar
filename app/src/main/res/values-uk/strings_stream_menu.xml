@@ -155,7 +155,7 @@
     <string name="stream_controller_lost">Контролер від’єднався. Перевірте заряд і ввімкніть його знову або під’єднайте інший.</string>
     <string name="frame_generation_title">Генерувати кадри</string>
     <string name="frame_generation_base">Частота кадрів гри</string>
-    <string name="frame_generation_half">Половина (%1$s fps)</string>
+    <string name="frame_generation_half">Половина потоку (%1$s fps)</string>
     <string name="frame_generation_base_hint">ПК утримує гру на цій частоті кадрів. Решту додає Lossless Scaling.</string>
     <string name="frame_generation_not_allowed">Щоб змінити це, дозвольте цьому пристрою керування хостом у консолі Rubylight.</string>
     <string name="frame_generation_starting">Lossless Scaling запускається на ПК…</string>

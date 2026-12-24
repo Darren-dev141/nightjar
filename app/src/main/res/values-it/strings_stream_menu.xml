@@ -155,7 +155,7 @@
     <string name="stream_controller_lost">Il controller si è scollegato. Controlla la batteria e riaccendilo, oppure collegane un altro.</string>
     <string name="frame_generation_title">Genera fotogrammi</string>
     <string name="frame_generation_base">Frequenza dei fotogrammi del gioco</string>
-    <string name="frame_generation_half">Metà (%1$s fps)</string>
+    <string name="frame_generation_half">Metà dello streaming (%1$s fps)</string>
     <string name="frame_generation_base_hint">Il PC mantiene il gioco a questa frequenza dei fotogrammi. Lossless Scaling aggiunge il resto.</string>
     <string name="frame_generation_not_allowed">Per cambiarlo, consenti «Controllo dell’host» per questo dispositivo nella console di Rubylight.</string>
     <string name="frame_generation_starting">Lossless Scaling si sta avviando sul PC…</string>

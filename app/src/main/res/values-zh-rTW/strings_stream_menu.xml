@@ -155,7 +155,7 @@
     <string name="stream_controller_lost">控制器已中斷連線。請檢查電量並重新開啟，或連接其他控制器。</string>
     <string name="frame_generation_title">生成影格</string>
     <string name="frame_generation_base">遊戲影格率</string>
-    <string name="frame_generation_half">一半（%1$s fps）</string>
+    <string name="frame_generation_half">串流的一半（%1$s fps）</string>
     <string name="frame_generation_base_hint">電腦會將遊戲維持在此影格率，其餘由 Lossless Scaling 補足。</string>
     <string name="frame_generation_not_allowed">若要變更，請在 Rubylight 主控台中為此裝置允許「主機控制」。</string>
     <string name="frame_generation_starting">電腦正在啟動 Lossless Scaling…</string>

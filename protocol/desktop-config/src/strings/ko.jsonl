@@ -3302,7 +3302,7 @@
 ["Pictures", "사진"]
 ["Generate frames", "프레임 생성"]
 ["Game frame rate", "게임 프레임 속도"]
-["Half ({} fps)", "절반({} fps)"]
+["Half of the stream ({} fps)", "스트림의 절반({} fps)"]
 ["The PC holds the game at this frame rate. Lossless Scaling fills in the rest.", "PC가 게임을 이 프레임 속도로 유지합니다. 나머지는 Lossless Scaling이 채웁니다."]
 ["To change this, allow Host control for this device in the Rubylight console.", "변경하려면 Rubylight 콘솔에서 이 기기에 호스트 제어를 허용하세요."]
 ["Lossless Scaling starts on the PC…", "PC에서 Lossless Scaling을 시작하는 중…"]

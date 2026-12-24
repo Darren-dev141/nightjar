@@ -155,7 +155,7 @@
     <string name="stream_controller_lost">Kumandanın bağlantısı kesildi. Pilini kontrol edip yeniden açın veya başka bir kumanda bağlayın.</string>
     <string name="frame_generation_title">Kare oluştur</string>
     <string name="frame_generation_base">Oyunun kare hızı</string>
-    <string name="frame_generation_half">Yarısı (%1$s fps)</string>
+    <string name="frame_generation_half">Yayının yarısı (%1$s fps)</string>
     <string name="frame_generation_base_hint">Bilgisayar oyunu bu kare hızında tutar. Gerisini Lossless Scaling tamamlar.</string>
     <string name="frame_generation_not_allowed">Bunu değiştirmek için Rubylight konsolunda bu cihaza “Ana bilgisayar denetimi” iznini verin.</string>
     <string name="frame_generation_starting">Lossless Scaling bilgisayarda başlatılıyor…</string>

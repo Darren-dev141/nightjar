@@ -13,6 +13,7 @@ import static org.junit.Assert.assertTrue;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
+import android.view.View;
 
 import com.limelight.R;
 import com.limelight.nativeapi.HostEndpoint;
@@ -31,6 +32,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -150,7 +152,7 @@ public class StreamMenuFrameGenerationTest {
         assertEquals(true, switchState(NvApp.Role.STREAM));
 
         section.chooseBase();
-        assertArrayEquals(new String[] {"Half (60 fps)", "30 fps", "60 fps", "90 fps"},
+        assertArrayEquals(new String[] {"Half of the stream (60 fps)", "30 fps", "60 fps", "90 fps"},
                 Arrays.stream(host.names).map(CharSequence::toString).toArray());
         assertEquals(2, host.current);
         int asked = transport.arguments.size();
@@ -274,6 +276,29 @@ public class StreamMenuFrameGenerationTest {
             menu.refresh();
             assertNotNull(menu.reveal(FRAME_GENERATION));
             assertNull("no rate to choose while it is off", menu.reveal(GAME_FRAME_RATE));
+            menu.sheet().dismiss();
+        }
+    }
+
+    /** Half names the stream it is half of, under the row's name, whole on a narrow panel. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void halfOfTheStreamFitsAPhonesRow() {
+        try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
+            Activity activity = controller.get();
+            StreamMenu.Options state = StreamMenuTestSupport.options(StreamMenuTestSupport.nativeApiHost(), NvApp.Role.STREAM);
+            state.frameGeneration = section;
+            read(status(true, true, "on", 0, BASES, ""));
+            StreamMenu menu = open(activity, state, new ArrayList<>(), null);
+            assertNotNull(menu.reveal(FRAME_GENERATION));
+            MenuRow row = (MenuRow) menu.reveal(GAME_FRAME_RATE);
+            int width = Math.round(300 * activity.getResources().getDisplayMetrics().density);
+            row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+            row.layout(0, 0, width, row.getMeasuredHeight());
+            assertEquals(context.getString(R.string.frame_generation_base) + "\n" + context.getString(R.string.frame_generation_half, "60"),
+                    row.getText().toString());
+            for (int line = 0; line < row.getLayout().getLineCount(); line++) assertEquals(0, row.getLayout().getEllipsisCount(line));
+            assertEquals(2, row.getLayout().getLineCount());
             menu.sheet().dismiss();
         }
     }

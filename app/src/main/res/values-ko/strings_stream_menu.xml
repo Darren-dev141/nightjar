@@ -155,7 +155,7 @@
     <string name="stream_controller_lost">컨트롤러 연결이 끊어졌습니다. 배터리를 확인하고 다시 켜거나 다른 컨트롤러를 연결하세요.</string>
     <string name="frame_generation_title">프레임 생성</string>
     <string name="frame_generation_base">게임 프레임 속도</string>
-    <string name="frame_generation_half">절반(%1$s fps)</string>
+    <string name="frame_generation_half">스트림의 절반(%1$s fps)</string>
     <string name="frame_generation_base_hint">PC가 게임을 이 프레임 속도로 유지합니다. 나머지는 Lossless Scaling이 채웁니다.</string>
     <string name="frame_generation_not_allowed">변경하려면 Rubylight 콘솔에서 이 기기에 호스트 제어를 허용하세요.</string>
     <string name="frame_generation_starting">PC에서 Lossless Scaling을 시작하는 중…</string>

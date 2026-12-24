@@ -155,7 +155,7 @@
     <string name="stream_controller_lost">Kontroler się rozłączył. Sprawdź baterię i włącz go ponownie albo podłącz inny.</string>
     <string name="frame_generation_title">Generuj klatki</string>
     <string name="frame_generation_base">Liczba klatek gry</string>
-    <string name="frame_generation_half">Połowa (%1$s fps)</string>
+    <string name="frame_generation_half">Połowa strumienia (%1$s fps)</string>
     <string name="frame_generation_base_hint">Komputer utrzymuje grę przy tej liczbie klatek. Resztę uzupełnia Lossless Scaling.</string>
     <string name="frame_generation_not_allowed">Aby to zmienić, zezwól temu urządzeniu na „Zarządzanie komputerem” w konsoli Rubylight.</string>
     <string name="frame_generation_starting">Lossless Scaling uruchamia się na komputerze…</string>

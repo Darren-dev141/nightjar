@@ -155,7 +155,7 @@
     <string name="stream_controller_lost">El mando se ha desconectado. Comprueba la batería y vuelve a encenderlo, o conecta otro.</string>
     <string name="frame_generation_title">Generar fotogramas</string>
     <string name="frame_generation_base">Tasa de fotogramas del juego</string>
-    <string name="frame_generation_half">La mitad (%1$s fps)</string>
+    <string name="frame_generation_half">Mitad de la transmisión (%1$s fps)</string>
     <string name="frame_generation_base_hint">El PC mantiene el juego a esta tasa de fotogramas. Lossless Scaling completa el resto.</string>
     <string name="frame_generation_not_allowed">Para cambiarlo, permite «Control del PC» para este dispositivo en la consola de Rubylight.</string>
     <string name="frame_generation_starting">Lossless Scaling se está iniciando en el PC…</string>

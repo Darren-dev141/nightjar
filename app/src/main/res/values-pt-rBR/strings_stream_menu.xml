@@ -155,7 +155,7 @@
     <string name="stream_controller_lost">O controle se desconectou. Verifique a bateria e ligue-o de novo ou conecte outro.</string>
     <string name="frame_generation_title">Gerar quadros</string>
     <string name="frame_generation_base">Taxa de quadros do jogo</string>
-    <string name="frame_generation_half">Metade (%1$s fps)</string>
+    <string name="frame_generation_half">Metade da transmissão (%1$s fps)</string>
     <string name="frame_generation_base_hint">O PC mantém o jogo nesta taxa de quadros. O Lossless Scaling completa o resto.</string>
     <string name="frame_generation_not_allowed">Para mudar isso, permita “Controle do host” para este dispositivo no console do Rubylight.</string>
     <string name="frame_generation_starting">O Lossless Scaling está iniciando no PC…</string>

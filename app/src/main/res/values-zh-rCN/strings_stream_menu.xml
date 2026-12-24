@@ -155,7 +155,7 @@
     <string name="stream_controller_lost">手柄已断开连接。请检查电量并重新开启，或连接其他手柄。</string>
     <string name="frame_generation_title">生成帧</string>
     <string name="frame_generation_base">游戏帧率</string>
-    <string name="frame_generation_half">一半（%1$s fps）</string>
+    <string name="frame_generation_half">串流的一半（%1$s fps）</string>
     <string name="frame_generation_base_hint">电脑将游戏保持在此帧率，其余由 Lossless Scaling 补足。</string>
     <string name="frame_generation_not_allowed">若要更改，请在 Rubylight 控制台中为此设备允许“主机控制”。</string>
     <string name="frame_generation_starting">电脑正在启动 Lossless Scaling…</string>

@@ -18,7 +18,7 @@ pub const TITLE: Words = w("title", "Generate frames");
 /// The base rates' heading.
 pub const BASE: Words = w("base", "Game frame rate");
 /// The base rate that follows the target, with [`half`].
-pub const HALF: Words = w("half", "Half ({} fps)");
+pub const HALF: Words = w("half", "Half of the stream ({} fps)");
 /// What the base rate is for.
 pub const BASE_HINT: Words = w(
     "base_hint",

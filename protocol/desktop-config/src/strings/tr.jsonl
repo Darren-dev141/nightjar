@@ -3302,7 +3302,7 @@
 ["Pictures", "Resimler"]
 ["Generate frames", "Kare oluştur"]
 ["Game frame rate", "Oyunun kare hızı"]
-["Half ({} fps)", "Yarısı ({} fps)"]
+["Half of the stream ({} fps)", "Yayının yarısı ({} fps)"]
 ["The PC holds the game at this frame rate. Lossless Scaling fills in the rest.", "Bilgisayar oyunu bu kare hızında tutar. Gerisini Lossless Scaling tamamlar."]
 ["To change this, allow Host control for this device in the Rubylight console.", "Bunu değiştirmek için Rubylight konsolunda bu cihaza “Ana bilgisayar denetimi” iznini verin."]
 ["Lossless Scaling starts on the PC…", "Lossless Scaling bilgisayarda başlatılıyor…"]

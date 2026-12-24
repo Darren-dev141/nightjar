@@ -3302,7 +3302,7 @@
 ["Pictures", "画像"]
 ["Generate frames", "フレームを生成"]
 ["Game frame rate", "ゲームのフレームレート"]
-["Half ({} fps)", "半分 ({} fps)"]
+["Half of the stream ({} fps)", "ストリームの半分 ({} fps)"]
 ["The PC holds the game at this frame rate. Lossless Scaling fills in the rest.", "PC はゲームをこのフレームレートに保ちます。残りは Lossless Scaling が補います。"]
 ["To change this, allow Host control for this device in the Rubylight console.", "変更するには、Rubylight のコンソールでこのデバイスに「ホストの管理」を許可してください。"]
 ["Lossless Scaling starts on the PC…", "PC で Lossless Scaling を起動しています…"]

@@ -151,6 +151,8 @@ public final class StreamMenuFrameGeneration {
         LinearLayout group = view.addRowGroup();
         if (entry != null) {
             MenuRow row = view.addStatusRow(group, context.getString(R.string.frame_generation_base), base(), null);
+            // Half says what it is half of: too long to stand beside the name on a phone.
+            if (state.baseFps == NativeFrameGeneration.HALF) row.setDetail(context.getString(R.string.frame_generation_base), base());
             page.put(entry, row);
             row.setOnClickListener(pressed -> page.choose(entry));
             view.addNote(group, context.getString(R.string.frame_generation_base_hint), false);

@@ -244,7 +244,7 @@ fn say(words: Words, status: &Status) -> String {
     match words.key {
         "title" => tr("Generate frames").to_owned(),
         "base" => tr("Game frame rate").to_owned(),
-        "half" => trf("Half ({} fps)", &[&rules::half(status)]),
+        "half" => trf("Half of the stream ({} fps)", &[&rules::half(status)]),
         "base_hint" => {
             tr("The PC holds the game at this frame rate. Lossless Scaling fills in the rest.")
                 .to_owned()

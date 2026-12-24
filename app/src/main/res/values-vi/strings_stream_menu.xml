@@ -155,7 +155,7 @@
     <string name="stream_controller_lost">Tay cầm đã ngắt kết nối. Hãy kiểm tra pin rồi bật lại, hoặc kết nối tay cầm khác.</string>
     <string name="frame_generation_title">Tạo thêm khung hình</string>
     <string name="frame_generation_base">Tốc độ khung hình của trò chơi</string>
-    <string name="frame_generation_half">Một nửa (%1$s fps)</string>
+    <string name="frame_generation_half">Một nửa luồng (%1$s fps)</string>
     <string name="frame_generation_base_hint">PC giữ trò chơi ở tốc độ khung hình này. Lossless Scaling bổ sung phần còn lại.</string>
     <string name="frame_generation_not_allowed">Để thay đổi, hãy cho phép “Điều khiển PC” cho thiết bị này trong bảng điều khiển Rubylight.</string>
     <string name="frame_generation_starting">Lossless Scaling đang khởi động trên PC…</string>

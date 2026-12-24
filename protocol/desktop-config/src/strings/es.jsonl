@@ -3302,7 +3302,7 @@
 ["Pictures", "Imágenes"]
 ["Generate frames", "Generar fotogramas"]
 ["Game frame rate", "Tasa de fotogramas del juego"]
-["Half ({} fps)", "La mitad ({} fps)"]
+["Half of the stream ({} fps)", "Mitad de la transmisión ({} fps)"]
 ["The PC holds the game at this frame rate. Lossless Scaling fills in the rest.", "El PC mantiene el juego a esta tasa de fotogramas. Lossless Scaling completa el resto."]
 ["To change this, allow Host control for this device in the Rubylight console.", "Para cambiarlo, permite «Control del PC» para este dispositivo en la consola de Rubylight."]
 ["Lossless Scaling starts on the PC…", "Lossless Scaling se está iniciando en el PC…"]

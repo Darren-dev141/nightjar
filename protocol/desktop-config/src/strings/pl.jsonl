@@ -3302,7 +3302,7 @@
 ["Pictures", "Obrazy"]
 ["Generate frames", "Generuj klatki"]
 ["Game frame rate", "Liczba klatek gry"]
-["Half ({} fps)", "Połowa ({} fps)"]
+["Half of the stream ({} fps)", "Połowa strumienia ({} fps)"]
 ["The PC holds the game at this frame rate. Lossless Scaling fills in the rest.", "Komputer utrzymuje grę przy tej liczbie klatek. Resztę uzupełnia Lossless Scaling."]
 ["To change this, allow Host control for this device in the Rubylight console.", "Aby to zmienić, zezwól temu urządzeniu na „Zarządzanie komputerem” w konsoli Rubylight."]
 ["Lossless Scaling starts on the PC…", "Lossless Scaling uruchamia się na komputerze…"]
