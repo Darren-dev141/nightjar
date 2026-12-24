@@ -73,7 +73,8 @@ fn take_at(
             "{text} {}",
             trf(
                 "So the bitrate is lower here. “{}” in Settings changes it.",
-                &[&tr("Bitrate")]
+                // The Bitrate row shows only once this is off.
+                &[&tr("Automatic bitrate")]
             )
         ),
     })
@@ -126,7 +127,10 @@ mod tests {
         let lowered = take_at(&dir, &hotspot, 0, true, NOON, 0).unwrap();
         assert!(lowered.contains("may charge for data"), "{lowered}");
         assert!(lowered.contains("lower here"), "{lowered}");
-        assert!(lowered.contains("“Bitrate” in Settings"), "{lowered}");
+        assert!(
+            lowered.contains("“Automatic bitrate” in Settings"),
+            "{lowered}"
+        );
         // What the file holds is no time.
         std::fs::write(dir.join(TOLD_AT), "x").unwrap();
         assert!(take_at(&dir, &cellular, 0, false, NOON, 0).is_some());

@@ -1245,7 +1245,7 @@
 ["Open help", "도움말 열기"]
 ["Video resolution sent by the PC. Higher looks sharper but needs more bandwidth and decoding power.", "PC에서 전송하는 영상 해상도입니다. 높을수록 선명하지만 더 많은 대역폭과 디코딩 성능이 필요합니다."]
 ["Stream frame rate (FPS). Higher looks smoother but needs more bandwidth and decoding power.", "스트림 프레임 속도(FPS)입니다. 높을수록 부드럽지만 더 많은 대역폭과 디코딩 성능이 필요합니다."]
-["Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or a metered hotspot it uses about a quarter of that. Turn off to set a custom bitrate.", "해상도, 프레임 속도, 코덱에 맞춰 비트레이트를 자동으로 선택합니다. 모바일 데이터나 종량제 핫스팟에서는 그 값의 약 4분의 1을 사용합니다. 끄면 직접 지정할 수 있습니다."]
+["Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or another metered network it uses a quarter of that, but at least 5 Mbps. Turn off to set a custom bitrate.", "해상도, 프레임 속도, 코덱에 맞춰 비트레이트를 자동으로 선택합니다. 모바일 데이터나 다른 종량제 네트워크에서는 그 값의 4분의 1을 사용하되, 최소 5 Mbps를 유지합니다. 끄면 직접 지정할 수 있습니다."]
 ["Video bandwidth per second. Higher looks sharper; lower it if the stream stutters or drops frames.", "초당 영상 대역폭입니다. 높을수록 선명하며, 스트림이 끊기거나 프레임이 누락되면 낮추세요."]
 ["Mobile data bitrate cap", "모바일 데이터 비트레이트 상한"]
 ["Maximum bitrate used on mobile data or metered hotspots to save data. Off sets no limit.", "모바일 데이터나 종량제 핫스팟에서 데이터를 절약하기 위한 최대 비트레이트입니다. ‘사용 안함’이면 제한하지 않습니다."]

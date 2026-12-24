@@ -460,7 +460,7 @@ pub(super) fn draw_video_sections(
         rows,
         &["bitrate_kbps"],
         "Automatic bitrate",
-        "Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or a metered hotspot it uses about a quarter of that. Turn off to set a custom bitrate.",
+        "Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or another metered network it uses a quarter of that, but at least 5 Mbps. Turn off to set a custom bitrate.",
         |ui, s| {
             let r = toggle(ui, &mut automatic);
             if r.changed() {

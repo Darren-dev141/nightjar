@@ -1245,7 +1245,7 @@
 ["Open help", "打开帮助"]
 ["Video resolution sent by the PC. Higher looks sharper but needs more bandwidth and decoding power.", "电脑发送的视频分辨率。越高越清晰，但需要更多带宽和解码性能。"]
 ["Stream frame rate (FPS). Higher looks smoother but needs more bandwidth and decoding power.", "串流帧率（FPS）。越高越流畅，但需要更多带宽和解码性能。"]
-["Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or a metered hotspot it uses about a quarter of that. Turn off to set a custom bitrate.", "根据分辨率、帧率和编解码器自动选择合适的码率。在移动数据或按流量计费的热点上，约为其四分之一。关闭后可手动设置码率。"]
+["Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or another metered network it uses a quarter of that, but at least 5 Mbps. Turn off to set a custom bitrate.", "根据分辨率、帧率和编解码器自动选择合适的码率。在移动数据或其他按流量计费的网络上，使用其四分之一，但至少 5 Mbps。关闭后可手动设置码率。"]
 ["Video bandwidth per second. Higher looks sharper; lower it if the stream stutters or drops frames.", "每秒视频带宽。越高越清晰；如果串流卡顿或丢帧，请调低。"]
 ["Mobile data bitrate cap", "移动数据码率上限"]
 ["Maximum bitrate used on mobile data or metered hotspots to save data. Off sets no limit.", "在移动数据或按流量计费的热点上限制最高码率以节省流量。关闭则不设上限。"]

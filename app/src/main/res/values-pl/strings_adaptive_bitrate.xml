@@ -11,5 +11,5 @@
     <string name="title_thermal_protection">Ochrona termiczna</string>
     <string name="dialog_thermal_protection">Obniża szybkość transmisji i rozdzielczość, gdy urządzenie się nagrzewa (wymaga Agresywnej adaptacyjnej szybkości transmisji lub Adaptacyjnej jakości). Włącz, jeśli urządzenie się przegrzewa.</string>
     <string name="title_automatic_bitrate">Automatyczna szybkość transmisji</string>
-    <string name="dialog_automatic_bitrate">Automatycznie dobiera szybkość transmisji do rozdzielczości, liczby klatek i kodeka. Przy danych komórkowych lub hotspocie z limitem danych używa około jednej czwartej tej wartości. Wyłącz, aby ustawić ją ręcznie.</string>
+    <string name="dialog_automatic_bitrate">Automatycznie dobiera szybkość transmisji do rozdzielczości, liczby klatek i kodeka. Przy danych komórkowych lub w innej sieci z pomiarem użycia danych używa jednej czwartej tej wartości, ale co najmniej 5 Mbps. Wyłącz, aby ustawić ją ręcznie.</string>
 </resources>

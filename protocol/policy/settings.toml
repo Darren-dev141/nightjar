@@ -2302,7 +2302,7 @@ category = "category_video_main"
 tier = "main"
 kind = "bool"
 scope = "layer"
-advice = "On until you move the bitrate slider: the bitrate is the default for the resolution, frame rate and codec, and follows them when they change. On mobile data and metered Wi-Fi a stream starts at a quarter of that default, never under 5 Mbps and never above the default; PyroWave keeps its own. Turn it on again to go back to the default; turn it off to keep the bitrate shown when those change. Stored as `bitrate_user_set` (inverted) with `seekbar_bitrate_kbps`."
+advice = "On until you move the bitrate slider: the bitrate is the default for the resolution, frame rate and codec, and follows them when they change. On mobile data and other metered Wi-Fi a stream uses a quarter of that default, but at least 5 Mbps and never more than the default; PyroWave keeps its own. Turn it on again to go back to the default; turn it off to keep the bitrate shown when those change. Stored as `bitrate_user_set` (inverted) with `seekbar_bitrate_kbps`."
 
 [[android_setting]]
 key = "seekbar_bitrate_kbps"

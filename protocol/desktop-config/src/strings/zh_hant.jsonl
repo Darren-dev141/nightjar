@@ -1245,7 +1245,7 @@
 ["Open help", "開啟說明"]
 ["Video resolution sent by the PC. Higher looks sharper but needs more bandwidth and decoding power.", "電腦傳送的視訊解析度。越高越銳利，但需要更多頻寬與解碼效能。"]
 ["Stream frame rate (FPS). Higher looks smoother but needs more bandwidth and decoding power.", "串流影格率（FPS）。越高越流暢，但需要更多頻寬與解碼效能。"]
-["Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or a metered hotspot it uses about a quarter of that. Turn off to set a custom bitrate.", "依據解析度、影格率與編解碼器自動挑選合適的位元速率。使用行動數據或計量付費熱點時，約為其四分之一。關閉後可自行設定。"]
+["Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or another metered network it uses a quarter of that, but at least 5 Mbps. Turn off to set a custom bitrate.", "依據解析度、影格率與編解碼器自動挑選合適的位元速率。使用行動數據或其他計量付費網路時，採用其四分之一，但至少 5 Mbps。關閉後可自行設定。"]
 ["Video bandwidth per second. Higher looks sharper; lower it if the stream stutters or drops frames.", "每秒視訊頻寬。越高越銳利；如果串流卡頓或掉格，請調低。"]
 ["Mobile data bitrate cap", "行動數據位元速率上限"]
 ["Maximum bitrate used on mobile data or metered hotspots to save data. Off sets no limit.", "限制使用行動數據或計量付費熱點時的最高位元速率，以節省數據用量。「關閉」則不設上限。"]

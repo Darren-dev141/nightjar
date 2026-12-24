@@ -11,5 +11,5 @@
     <string name="title_thermal_protection">温度保護</string>
     <string name="dialog_thermal_protection">デバイスが高温になった時にビットレートと解像度を下げます（「積極的」な適応ビットレートまたは適応品質が必要）。発熱が気になる場合にオンにしてください。</string>
     <string name="title_automatic_bitrate">自動ビットレート</string>
-    <string name="dialog_automatic_bitrate">解像度・フレームレート・コーデックに合ったビットレートを自動で選択します。モバイルデータや従量制のテザリングでは、その約4分の1にします。手動で設定するにはオフにしてください。</string>
+    <string name="dialog_automatic_bitrate">解像度・フレームレート・コーデックに合ったビットレートを自動で選択します。モバイルデータやその他の従量制ネットワークでは、その4分の1（最低5 Mbps）にします。手動で設定するにはオフにしてください。</string>
 </resources>

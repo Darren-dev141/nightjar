@@ -11,5 +11,5 @@
     <string name="title_thermal_protection">Protection thermique</string>
     <string name="dialog_thermal_protection">Réduit le débit et la résolution quand l’appareil chauffe (nécessite Débit adaptatif sur « Agressif » ou Qualité adaptative). Activez si votre appareil surchauffe.</string>
     <string name="title_automatic_bitrate">Débit automatique</string>
-    <string name="dialog_automatic_bitrate">Choisit automatiquement un débit adapté à votre résolution, fréquence d’images et codec. Sur données mobiles ou partage de connexion facturé à l’usage, il en prend environ le quart. Désactivez pour définir un débit personnalisé.</string>
+    <string name="dialog_automatic_bitrate">Choisit automatiquement un débit adapté à votre résolution, fréquence d’images et codec. Sur données mobiles ou un autre réseau facturé à l’usage, il en prend le quart, mais au moins 5 Mbit/s. Désactivez pour définir un débit personnalisé.</string>
 </resources>

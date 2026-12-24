@@ -11,5 +11,5 @@
     <string name="title_thermal_protection">Überhitzungsschutz</string>
     <string name="dialog_thermal_protection">Senkt Bitrate und Auflösung, wenn dieses Gerät heiß wird (erfordert Adaptive Bitrate auf „Aggressiv“ oder Adaptive Qualität). Aktivieren, wenn dein Gerät überhitzt.</string>
     <string name="title_automatic_bitrate">Automatische Bitrate</string>
-    <string name="dialog_automatic_bitrate">Wählt automatisch eine passende Bitrate für Auflösung, Bildrate und Codec. Über mobile Daten oder einen getakteten Hotspot nimmt sie etwa ein Viertel davon. Ausschalten für eine eigene Bitrate.</string>
+    <string name="dialog_automatic_bitrate">Wählt automatisch eine passende Bitrate für Auflösung, Bildrate und Codec. Über mobile Daten oder ein anderes getaktetes Netz nimmt sie ein Viertel davon, aber mindestens 5 Mbit/s. Ausschalten für eine eigene Bitrate.</string>
 </resources>

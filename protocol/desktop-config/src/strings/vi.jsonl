@@ -1245,7 +1245,7 @@
 ["Open help", "Mở trợ giúp"]
 ["Video resolution sent by the PC. Higher looks sharper but needs more bandwidth and decoding power.", "Độ phân giải video gửi từ PC. Cao hơn sẽ sắc nét hơn nhưng cần nhiều băng thông và sức giải mã hơn."]
 ["Stream frame rate (FPS). Higher looks smoother but needs more bandwidth and decoding power.", "Tốc độ khung hình luồng (FPS). Cao hơn sẽ mượt hơn nhưng cần nhiều băng thông và sức giải mã hơn."]
-["Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or a metered hotspot it uses about a quarter of that. Turn off to set a custom bitrate.", "Tự động chọn tốc độ bit phù hợp với độ phân giải, tốc độ khung hình và bộ mã hóa. Khi dùng dữ liệu di động hoặc điểm phát sóng tính phí, mức này còn khoảng một phần tư. Tắt để tự đặt tốc độ bit."]
+["Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or another metered network it uses a quarter of that, but at least 5 Mbps. Turn off to set a custom bitrate.", "Tự động chọn tốc độ bit phù hợp với độ phân giải, tốc độ khung hình và bộ mã hóa. Khi dùng dữ liệu di động hoặc mạng khác có đo lượng dữ liệu, mức này còn một phần tư, nhưng ít nhất 5 Mbps. Tắt để tự đặt tốc độ bit."]
 ["Video bandwidth per second. Higher looks sharper; lower it if the stream stutters or drops frames.", "Băng thông video mỗi giây. Cao hơn sẽ sắc nét hơn; hãy giảm nếu luồng bị giật hoặc rớt khung hình."]
 ["Mobile data bitrate cap", "Giới hạn tốc độ bit dữ liệu di động"]
 ["Maximum bitrate used on mobile data or metered hotspots to save data. Off sets no limit.", "Tốc độ bit tối đa khi dùng dữ liệu di động hoặc điểm phát sóng tính phí để tiết kiệm dữ liệu. Tắt nghĩa là không giới hạn."]

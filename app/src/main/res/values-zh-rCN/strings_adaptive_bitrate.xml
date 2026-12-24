@@ -11,5 +11,5 @@
     <string name="title_thermal_protection">过热保护</string>
     <string name="dialog_thermal_protection">设备发热时降低码率和分辨率（需要将自适应码率设为“激进”，或开启自适应画质）。设备易过热时请开启。</string>
     <string name="title_automatic_bitrate">自动码率</string>
-    <string name="dialog_automatic_bitrate">根据分辨率、帧率和编解码器自动选择合适的码率。在移动数据或按流量计费的热点上，约为其四分之一。关闭后可手动设置码率。</string>
+    <string name="dialog_automatic_bitrate">根据分辨率、帧率和编解码器自动选择合适的码率。在移动数据或其他按流量计费的网络上，使用其四分之一，但至少 5 Mbps。关闭后可手动设置码率。</string>
 </resources>

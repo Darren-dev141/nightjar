@@ -1245,7 +1245,7 @@
 ["Open help", "Открыть справку"]
 ["Video resolution sent by the PC. Higher looks sharper but needs more bandwidth and decoding power.", "Разрешение видео, отправляемое с ПК. Выше — чётче картинка, но выше требования к каналу и декодированию."]
 ["Stream frame rate (FPS). Higher looks smoother but needs more bandwidth and decoding power.", "Частота кадров трансляции (FPS). Выше — плавнее движение, но выше требования к каналу и декодированию."]
-["Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or a metered hotspot it uses about a quarter of that. Turn off to set a custom bitrate.", "Автоматически подбирает битрейт под разрешение, частоту кадров и кодек. В мобильной сети или через лимитную точку доступа берётся примерно четверть этого значения. Выключите, чтобы задать битрейт вручную."]
+["Automatically picks a bitrate matching your resolution, frame rate, and codec. On mobile data or another metered network it uses a quarter of that, but at least 5 Mbps. Turn off to set a custom bitrate.", "Автоматически подбирает битрейт под разрешение, частоту кадров и кодек. В мобильной или другой лимитной сети берётся четверть этого значения, но не меньше 5 Мбит/с. Выключите, чтобы задать битрейт вручную."]
 ["Video bandwidth per second. Higher looks sharper; lower it if the stream stutters or drops frames.", "Объём видеоданных в секунду. Выше — чётче изображение; снизьте, если трансляция дёргается или теряет кадры."]
 ["Mobile data bitrate cap", "Лимит битрейта в мобильной сети"]
 ["Maximum bitrate used on mobile data or metered hotspots to save data. Off sets no limit.", "Максимальный битрейт в мобильной сети или через лимитную точку доступа для экономии трафика. «Выкл.» — без лимита."]
