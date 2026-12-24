@@ -110,23 +110,6 @@ impl Hosts {
         });
     }
 
-    /// Loads the cover that was found earlier for `app`, whose PC lists none, from its file. Nothing is asked
-    /// for it: without a file the app stays as one whose cover was never asked for.
-    pub fn request_kept_art(&mut self, id: u64, app: i32, version: &str) {
-        let fallback = self.get(id).and_then(|host| self.cover_fallback(host, app));
-        let (Some(fallback), Some(host)) = (fallback, self.get_mut(id)) else {
-            return;
-        };
-        let Some(version) = host.begin_art(app, version) else {
-            return;
-        };
-        let scale = self.art_scale;
-        self.load_art(move || {
-            let kept = fallback.kept(id, app, &version, scale);
-            Some(kept.unwrap_or(Event::ArtAway { id, app, version }))
-        });
-    }
-
     /// Fetches wide hero key art once per app when the library advertises `artwork.hero` or
     /// SteamGridDB art is configured. Prefers local host hero cache/endpoint first, falling back
     /// to SteamGridDB hero art (cached or fetched) when the host has none.

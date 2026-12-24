@@ -228,6 +228,26 @@ impl Record {
     }
 }
 
+/// The most the looked-up pictures kept on disk may take, in bytes.
+pub const IMAGES_BUDGET: u64 = 512 << 20;
+
+/// Which of `files`, each with when it was last used and its size, go once they take more than `budget`
+/// bytes: the longest unused first, down to seven eighths of it, so the next picture does not start over.
+pub fn past_budget<T, U: Ord>(mut files: Vec<(T, U, u64)>, budget: u64) -> Vec<T> {
+    let mut total: u64 = files.iter().map(|f| f.2).sum();
+    if total <= budget {
+        return Vec::new();
+    }
+    files.sort_by(|a, b| a.1.cmp(&b.1));
+    let room = budget - budget / 8;
+    let gone = files.into_iter().take_while(|f| {
+        let over = total > room;
+        total = total.saturating_sub(f.2);
+        over
+    });
+    gone.map(|f| f.0).collect()
+}
+
 /// The file name an image URL is kept under: a stable hash of the URL in hex, with the URL's
 /// extension when it is one the apps decode.
 pub fn image_file(url: &str) -> String {

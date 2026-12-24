@@ -630,10 +630,10 @@ fn an_offline_placeholder_never_queues_a_cover_download() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Pages that show every game take a cover that was found earlier from its file. For the others nobody is
-/// asked, neither their PC nor a service, and the PC's page may still have one looked up.
+/// The saved list of a PC that is away shows the covers found earlier, from their files. Nobody is asked,
+/// neither the PC nor a service, and one that was never found waits for the PC to be back.
 #[test]
-fn a_cover_found_earlier_comes_from_its_file_and_nobody_is_asked() {
+fn a_pc_that_is_away_shows_found_covers_and_nobody_is_asked() {
     use nightjar_policy::game_info::cache::{Record, image_file, record_file};
     use nightjar_policy::game_info::job::{Keys, Request};
     struct Nobody;
@@ -698,22 +698,17 @@ fn a_cover_found_earlier_comes_from_its_file_and_nobody_is_asked() {
         landed.expect("the disk was looked at");
         hosts.drain(&ctx);
     };
-    for reach in [Reach::Online, Reach::Offline] {
-        forget(&mut hosts, reach);
-        for app in [7, 8] {
-            let view = hosts.list[0].ui_view();
-            hosts.request_kept_art(id, app, view.kept_request(app).expect("one look"));
-            land(&mut hosts);
-            assert_eq!(hosts.list[0].ui_view().kept_request(app), None, "one look");
-        }
-        assert_eq!(cover_pixels(&hosts.list[0], 7), Some([30, 40]));
-        assert!(hosts.list[0].ui_view().found_cover(7));
-        assert!(!hosts.list[0].art.contains_key(&8), "never found");
-    }
-    hosts.list[0].reach = Reach::Online;
-    assert_eq!(hosts.list[0].ui_view().cover_request(8), Some("v1"));
+    forget(&mut hosts, Reach::Offline);
+    hosts.request_art(id, 8, "v1", &store);
+    land(&mut hosts);
+    assert!(!hosts.list[0].art.contains_key(&8), "never found");
+    assert_eq!(
+        hosts.list[0].ui_view().cover_request(8),
+        None,
+        "not while away"
+    );
 
-    // The saved list of a PC that is away shows it too, unless the PC has a cover of its own.
+    // A found one stands in, unless the PC has a cover of its own.
     for own in [None, Some("/appasset?appid=7".to_owned())] {
         forget(&mut hosts, Reach::Offline);
         games.games[0].artwork.cover = own.clone();

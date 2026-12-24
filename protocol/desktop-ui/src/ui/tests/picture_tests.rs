@@ -459,10 +459,10 @@ fn a_card_for_two_pcs_shows_the_copy_that_has_a_picture() {
     }
 }
 
-/// A cover that was looked up for a game its PC has none for shows wherever the game does, once it is on
-/// this device. The pages that show every game take it from there and never have one looked up.
+/// A game its PC has no cover for is asked for on every page that shows it, so that one is looked up there
+/// too, with a key and only then. What was found shows wherever the game does.
 #[test]
-fn a_cover_found_earlier_shows_everywhere_and_no_page_looks_one_up() {
+fn every_page_asks_for_a_missing_cover_with_a_key_and_only_then() {
     let (mut f, _) = games_without_covers();
     let list = |f: &mut Frames, version: &str| {
         let library = f.hosts.list[0].native.library.as_mut().unwrap();
@@ -473,8 +473,7 @@ fn a_cover_found_earlier_shows_everywhere_and_no_page_looks_one_up() {
     let asked = |f: &mut Frames| {
         let commands = f.frame(Vec::new()).into_iter();
         let kept = commands.filter_map(|c| match c {
-            Command::RequestArt { app, .. } => panic!("{app} would be looked up"),
-            Command::RequestKeptArt { app, version, .. } => Some((app as u32, version)),
+            Command::RequestArt { app, version, .. } => Some((app as u32, version)),
             _ => None,
         });
         kept.filter(|(app, _)| *app == BARE).collect::<Vec<_>>()
@@ -482,7 +481,7 @@ fn a_cover_found_earlier_shows_everywhere_and_no_page_looks_one_up() {
     list(&mut f, "v1");
     for page in PAGES {
         show(&mut f, page);
-        assert_eq!(asked(&mut f), [], "{page}: without a key nothing was found");
+        assert_eq!(asked(&mut f), [], "{page}: without a key nothing is asked");
     }
     f.hosts.set_facts_source(Some(Arc::new(OfferedArt)));
     let texture = cover_texture(&f, "found");
@@ -493,13 +492,15 @@ fn a_cover_found_earlier_shows_everywhere_and_no_page_looks_one_up() {
         Arc::make_mut(&mut pc.art_versions).clear();
         show(&mut f, page);
         let look = vec![(BARE, "v1".to_owned()); places];
-        assert_eq!(asked(&mut f), look, "{page}: one look at the disk");
+        assert_eq!(asked(&mut f), look, "{page}: asked for");
 
-        // Nothing was there.
-        Arc::make_mut(&mut f.hosts.list[0].art_versions).insert(BARE as i32, "v1".into());
-        assert_eq!(asked(&mut f), [], "{page}: one look is enough");
+        // Asked for once, and nothing was found.
+        let pc = &mut f.hosts.list[0];
+        assert!(pc.begin_art(BARE as i32, "v1").is_some());
+        Arc::make_mut(&mut pc.art).insert(BARE as i32, Art::Missing);
+        assert_eq!(asked(&mut f), [], "{page}: once is enough");
 
-        // It is, or the PC's page had it looked up meanwhile.
+        // One is there.
         let put = |f: &mut Frames, art: Art| {
             Arc::make_mut(&mut f.hosts.list[0].art).insert(BARE as i32, art);
         };
@@ -510,7 +511,7 @@ fn a_cover_found_earlier_shows_everywhere_and_no_page_looks_one_up() {
         assert_eq!(
             asked(&mut f),
             look,
-            "{page}: given up for room, back from disk"
+            "{page}: given up for room, asked again"
         );
 
         // The PC's list changed: what was found for the old one waits for another look.

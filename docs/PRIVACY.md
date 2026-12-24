@@ -164,7 +164,8 @@ to `api.igdb.com` for their genres, themes and time to beat. The keys stay on
 this device, in a file of their own (`game_info_keys.json` beside the desktop
 settings; a preferences file of its own on Android), never in shared settings,
 profiles or logs, and the token only in memory. What came back is kept in the
-app's cache folder (`game-info`) for up to 30 days. Those services see your
+app's cache folder (`game-info`) for up to 30 days; on computers its pictures
+take at most 512 MB. Those services see your
 public IP address and the game names; their own terms and privacy policies
 apply. Clear the fields to stop it.
 

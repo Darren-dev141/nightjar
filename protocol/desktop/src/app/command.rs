@@ -1033,9 +1033,6 @@ Redacted logs, oldest line first; addresses, PC names, user folders, PINs and cr
             Command::RequestArt { host, app, version } => {
                 self.hosts.request_art(host, app, &version, &self.store)
             }
-            Command::RequestKeptArt { host, app, version } => {
-                self.hosts.request_kept_art(host, app, &version)
-            }
             Command::RequestHeroArt { host, app, version } => {
                 self.hosts
                     .request_hero_art(host, app, &version, &self.store)

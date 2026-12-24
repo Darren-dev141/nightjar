@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -137,7 +138,38 @@ pub struct GameInfo {
     session: Mutex<Option<Session>>,
     /// The records read or made this run, by key.
     records: Mutex<HashMap<String, Record>>,
+    /// The bytes of pictures written since the folder was last held to its budget.
+    unchecked: AtomicU64,
     started: Instant,
+}
+
+/// After this many bytes of new pictures the folder is measured again; the first of a run always is.
+const CHECK_EVERY: u64 = 32 << 20;
+
+/// A picture that is read counts as used; noted once a day, which is as fine as giving up needs.
+fn used(path: &Path) {
+    let day = Duration::from_secs(cache::DAY);
+    let old = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > day));
+    if old && let Ok(file) = std::fs::File::options().append(true).open(path) {
+        let _ = file.set_modified(SystemTime::now());
+    }
+}
+
+/// Deletes the pictures longest unused until the folder holds no more than `budget` bytes.
+fn hold_to(images: &Path, budget: u64) {
+    let Ok(listed) = std::fs::read_dir(images) else {
+        return;
+    };
+    let files = listed.filter_map(|entry| {
+        let entry = entry.ok()?;
+        let meta = entry.metadata().ok().filter(std::fs::Metadata::is_file)?;
+        Some((entry.path(), meta.modified().ok()?, meta.len()))
+    });
+    for path in cache::past_budget(files.collect(), budget) {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 fn wall_secs() -> u64 {
@@ -155,6 +187,7 @@ impl GameInfo {
             http,
             session: Mutex::new(None),
             records: Mutex::new(HashMap::new()),
+            unchecked: AtomicU64::new(CHECK_EVERY),
             started: Instant::now(),
         }
     }
@@ -288,6 +321,7 @@ impl GameInfo {
             if (bytes.len() as u64) < crate::update_net::EXCHANGE_LIMIT
                 && let Ok(decoded) = image::load_from_memory(&bytes)
             {
+                used(&path);
                 return Some(decoded);
             }
             let _ = std::fs::remove_file(&path);
@@ -318,6 +352,11 @@ impl GameInfo {
         let part = path.with_extension("part");
         if std::fs::write(&part, &answer.body).is_ok() && std::fs::rename(&part, &path).is_err() {
             let _ = std::fs::remove_file(&part);
+        }
+        let size = answer.body.len() as u64;
+        if self.unchecked.fetch_add(size, Ordering::Relaxed) + size >= CHECK_EVERY {
+            self.unchecked.store(0, Ordering::Relaxed);
+            hold_to(&self.dir.join("img"), cache::IMAGES_BUDGET);
         }
         Some(decoded)
     }
@@ -353,12 +392,7 @@ impl GameInfo {
             return None;
         }
         let record = self.kept(&names::key(&game.name, game.steam))?;
-        std::fs::read(
-            self.dir
-                .join("img")
-                .join(cache::image_file(record.cover.as_deref()?)),
-        )
-        .ok()
+        self.read_image(record.cover.as_deref()?)
     }
 
     /// SteamGridDB's cached hero banner for `game` when its record and image are already on disk; asks nothing.
@@ -367,12 +401,13 @@ impl GameInfo {
             return None;
         }
         let record = self.kept(&names::key(&game.name, game.steam))?;
-        std::fs::read(
-            self.dir
-                .join("img")
-                .join(cache::image_file(record.hero.as_deref()?)),
-        )
-        .ok()
+        self.read_image(record.hero.as_deref()?)
+    }
+    fn read_image(&self, url: &str) -> Option<Vec<u8>> {
+        let path = self.dir.join("img").join(cache::image_file(url));
+        let bytes = std::fs::read(&path).ok()?;
+        used(&path);
+        Some(bytes)
     }
 }
 

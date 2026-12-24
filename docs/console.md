@@ -77,7 +77,9 @@ fills in what a PC leaves out, for any host:
   picture the host brings itself. A cover the PC or its launcher set always
   wins. Games are found by their Steam app id when the PC gives one, else by
   their name without trademark signs, editions and platform tags. Get a key in
-  your SteamGridDB profile's preferences.
+  your SteamGridDB profile's preferences. A missing cover is looked up where
+  the game shows, on Home and in All games too. While a PC is away, the
+  computer shows the covers it already has and looks up none.
 - **Genres, themes and time to beat from IGDB** on a game's page, and **Genre**
   and **Length** filters in All games (under 5 hours, 5 to 15, 15 to 40, over
   40, by the usual time to finish). IGDB needs a Twitch developer app's client
@@ -89,7 +91,8 @@ grey one a host brings.
 
 Lookups run in the background, one at a time and at most four requests a
 second, and are kept for 30 days (7 when nothing was found, an hour after a
-failure). Without keys nothing is asked and nothing changes. Artwork is
+failure). On the computer the pictures take at most 512 MB; the longest unused
+go first. Without keys nothing is asked and nothing changes. Artwork is
 provided by SteamGridDB and game facts by IGDB.com; IGDB's API is free for
 non-commercial use under the Twitch Developer Services Agreement.
 

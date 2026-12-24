@@ -1,4 +1,5 @@
 use super::*;
+use std::time::{Duration, SystemTime};
 
 /// Answers from fixtures by the request's URL and body, counting what it was asked; never a network.
 struct Fixtures {
@@ -281,6 +282,39 @@ fn undecodable_or_truncated_images_are_not_cached_and_corrupt_cache_is_replaced(
         expected_rgba
     );
     assert_eq!(std::fs::read(&img_path).unwrap(), expected);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn new_pictures_push_out_the_longest_unused_past_the_budget() {
+    let root = dir("budget");
+    let img = root.join("game-info").join("img");
+    std::fs::create_dir_all(&img).unwrap();
+    let ago = |days: u64| SystemTime::now() - Duration::from_secs(days * cache::DAY);
+    // Sparse files of a budget's size together with what is fetched below.
+    let kept = |name: &str, days: u64| {
+        let file = std::fs::File::create(img.join(name)).unwrap();
+        file.set_len(cache::IMAGES_BUDGET / 2).unwrap();
+        file.set_modified(ago(days)).unwrap();
+        img.join(name)
+    };
+    let (unused, later) = (kept("unused.png", 20), kept("later.png", 10));
+    let url = "https://cdn2.steamgriddb.com/grid/new.png";
+    let info = GameInfo::new(&root, keys(), Box::new(fixture(|_| ok_bytes(&tiny_png()))));
+    assert!(info.image(url).is_some());
+    assert!(!unused.exists(), "the longest unused goes");
+    let fetched = img.join(cache::image_file(url));
+    assert!(later.exists() && fetched.exists());
+
+    // Reading a picture counts as using it.
+    let file = std::fs::File::options()
+        .append(true)
+        .open(&fetched)
+        .unwrap();
+    file.set_modified(ago(30)).unwrap();
+    assert!(info.image(url).is_some());
+    let at = std::fs::metadata(&fetched).unwrap().modified().unwrap();
+    assert!(at > ago(1), "noted as used");
     let _ = std::fs::remove_dir_all(&root);
 }
 

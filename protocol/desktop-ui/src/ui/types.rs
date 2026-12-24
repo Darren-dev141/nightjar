@@ -323,13 +323,6 @@ pub enum Command {
         app: i32,
         version: String,
     },
-    /// Take the cover that was found earlier for an app whose PC lists none, if this device has one.
-    /// Neither the PC nor a service is asked: this comes from pages that show every game.
-    RequestKeptArt {
-        host: u64,
-        app: i32,
-        version: String,
-    },
     /// Fetch what an app with a chosen picture would show without it, for the dialog that offers both:
     /// the PC's cover at `version`, else the one looked up.
     RequestAutomaticArt {

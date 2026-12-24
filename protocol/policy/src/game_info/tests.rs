@@ -1608,3 +1608,13 @@ mod choosing {
         }
     }
 }
+
+#[test]
+fn past_their_budget_the_longest_unused_pictures_go_first() {
+    let files = || vec![("new", 3, 40), ("old", 1, 40), ("between", 2, 40)];
+    assert!(past_budget(files(), 120).is_empty(), "they fit");
+    assert_eq!(past_budget(files(), 100), ["old"]);
+    assert_eq!(past_budget(files(), 50), ["old", "between"]);
+    // Down to seven eighths, so the next picture does not start over: 80 is within 90, not within 78.
+    assert_eq!(past_budget(files(), 90), ["old", "between"]);
+}

@@ -89,7 +89,6 @@ fn by_itself(command: &Command) -> bool {
         command,
         Command::LoadApps(_)
             | Command::RequestArt { .. }
-            | Command::RequestKeptArt { .. }
             | Command::RequestHeroArt { .. }
             | Command::RequestAutomaticArt { .. }
             | Command::WantFacts(_)
