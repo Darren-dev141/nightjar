@@ -8,6 +8,68 @@ When `release.yml` publishes a tag `vX.Y.Z`, `scripts/extract_release_notes.py` 
 - Structure each `## New in X.Y.Z` section into three tiers: a 1–2 sentence upgrade summary, `## What's new` / `## Fixes` (with contributor credits `Thanks to **Name** (@login, #N).` above the fold), and `<details><summary>Under the hood</summary>`.
 - Use full GitHub URLs (`https://github.com/RamazanKara/Rubylight/issues/N`) whenever referencing an issue or PR in the Rubylight host repository.
 
+## New in 8.1.2
+
+**The performance overlay is much smaller, and you choose its size. On Android, Smoothest video repeats fewer pictures on a busy Wi-Fi, and split screen keeps every controller, bitrate and place.** For games in the background, update your PC to [Rubylight 8.1.2](https://github.com/RamazanKara/Rubylight/releases/tag/v8.1.2) too.
+
+### What's new
+
+- **A game in the background while somebody uses the PC ([Rubylight #335](https://github.com/RamazanKara/Rubylight/issues/335)):** With Rubylight 8.1.2 on the PC and the switch turned on there, your game runs in a Windows session of its own. The PC keeps its screen and its sound for the person in front of it.
+- **A smaller overlay, as large as you like:** It is much smaller on Windows, Mac and Linux and a little smaller on phones and tablets. **Overlay size** changes it, and at 100% **Overlay opacity** nothing of the game shines through. On computers the Control Center is smaller too.
+- **Alt+Tab here or on the PC, while you play:** **Ctrl+Alt+Shift+G**, or **System keys** in the Control Center, switches where Alt+Tab, the Windows key and similar go. The choice holds until you switch again or the stream starts anew. On Android it needs a physical keyboard, and only some Android versions and devices hand these keys to an app.
+- **Vibration for more controllers (Android):** Many wired Xbox controllers now vibrate on devices that can't do it themselves; Nightjar asks during a stream. The Razer Kishi Ultra vibrates in its HID mode, with DualSense haptics.
+- **GameSir G7 Pro 8K on Linux and Mac:** Nightjar reads it in its HID mode, with gyro, back buttons and share button ([#451](https://github.com/RamazanKara/nightjar/issues/451)). With the Flatpak, AppImage or tarball, Linux first needs the udev rule from the controls guide.
+- **Every controller shortcut in one place:** **Settings → Controller → More settings → Controller shortcuts** ([#452](https://github.com/RamazanKara/nightjar/issues/452)).
+- **Home and All games find missing covers** on computers, with your own SteamGridDB key.
+
+### Different after updating
+
+- **On mobile data and metered Wi-Fi, such as many phones' hotspots, Automatic bitrate uses a quarter of the usual bitrate,** but at least 5 Mbps. The stream holds better there, and the picture can be softer. If your line is fast, choose a bitrate yourself: that one stays as it is.
+- **The controller mouse is twice as fast on a PC's 4K desktop** (Windows, Mac and Linux, with Rubylight's virtual display or Desktop Duplication on the PC), because it now crosses the screen equally fast at every resolution. If you had raised **Controller mouse sensitivity** for the desktop at 4K, set it back to 100%.
+- **On computers, the on-screen keyboard opens by itself only for a text box you reach by touch or with a controller,** not after a mouse click or typing ([#454](https://github.com/RamazanKara/nightjar/issues/454)).
+- **On computers with Native touchpad gestures on,** two-finger scrolling and 3/4-finger swipes reach the PC with **Automatic** and **Desktop pointer** too.
+
+### Fixes
+
+#### Smoother motion on Android
+- **Smoothest video repeats fewer pictures on a busy Wi-Fi:** The spare refresh for late pictures stays for ten seconds after it was last needed. There, pictures come about 10 ms later on average at 60 Hz and 4 ms at 120 Hz.
+- **Smoothest video no longer gets slower during a long stream** on screens that fall behind the PC, such as some Fire TV sticks ([#450](https://github.com/RamazanKara/nightjar/issues/450)).
+- **More pictures over a hotspot or an uneven Wi-Fi:** Where the network delivers pictures in bunches, **Balanced** now shows more of them, and more evenly. There, pictures come up to one picture later. It works when the stream is slower than the screen, and with a streaming PC other than Rubylight at every rate, on devices whose video decoder has a low-latency mode.
+- **When a device doesn't hold the screen rate Nightjar asks for,** Nightjar now asks for a lower one that still fits the stream, until the stream ends. Before, it kept asking for the same rate, and the picture could stutter.
+- **With a refresh rate limit in Android,** Nightjar asks for the highest rate within it. The screen could fall back to 60 Hz.
+
+#### Split screen
+- **Each side keeps its controllers, its bitrate and its place,** also when the other side reconnects or ends, on every device. Thanks to **karsyboy** (@karsyboy, [#360](https://github.com/RamazanKara/Rubylight/pull/360)).
+- **While one side reconnects, the other plays on.** When one ends, the other takes the whole screen and offers **Split screen** again.
+- **Picking a PC that is asleep wakes it,** and a muted microphone stays muted.
+
+#### Windows, Mac and Linux
+- **The controller mouse is no longer sluggish:** On Rubylight's virtual display the pointer follows the stick at once instead of waiting for the PC.
+- **Variable refresh rate on Fastest lost up to a third of the pictures on some Linux PCs with KDE.** Nightjar notices and shows the stream without tearing from then on.
+- **Sharp again in Fullscreen on a scaled Linux desktop (Wayland):** At 200% on a 4K screen, only 1920x1080 were used.
+- **Sound comes about 5 ms sooner on Linux with PipeWire.** If it crackles, start Nightjar with `NIGHTJAR_AUDIO_LOW_PERIOD=0`.
+- **Covers no longer stay pale** when they arrive while the window is behind another one.
+
+#### Every device
+- **Streaming from outside your home:** Nightjar no longer marks its picture and sound packets as urgent there. Some networks drop marked packets, and a stream could then end without a picture.
+- **Starting a stream over mobile data or a VPN** hangs less often: Nightjar sends smaller packets there. When a PC's name leads to several addresses and none answers, it tries them once more.
+- **Adding a PC by its address also finds a Rubylight that sits beside Apollo or Sunshine on that PC,** and lists it as a second PC. Before, you had to know its port.
+- **A key or a reconnect at the wrong moment no longer leaves a key held down** in split screen on computers.
+- **Work:** Two fingers on a touchpad scroll, and its displays are called Display 1 and Display 2. With Rubylight 8.1.2 on the PC, ending it says so at once, and what the PC refuses is said in your language.
+- **A Bluetooth keyboard that connects or drops out no longer disturbs the picture** (Android).
+- **Down goes back to where you were** in the library with a remote or controller (Android).
+- **LG TVs with webOS 4:** If a picture above 1080p stays black at a bitrate you chose above 50 Mbps, the next stream keeps the picture and lowers the bitrate.
+
+<details><summary>Under the hood</summary>
+
+- The log and a problem report say how evenly the pictures came on the screen, on Windows and on Linux with Wayland, apart from how evenly the game made them.
+- The Debug overlay shows how long the graphics chip really decodes (**Decoded by the chip**, Windows and Linux) and how long the PC's encoder waited for the graphics card.
+- If a connection goes silent at a start, the app list comes over a new one after about 2 seconds.
+- On Android 12 and older the automatic codec choice goes by when a picture is finished.
+- **Vulkan front buffer** avoids broken blocks along the tear line on more devices (Android 13 and later).
+
+</details>
+
 ## New in 8.1.1
 
 **On Windows, Mac and Linux, Work no longer stays black. You can choose the picture of every game yourself, and on Android, 120 fps runs more evenly on a 120 Hz screen.** For smooth windows and working dialogs in Work, update your PC to [Rubylight 8.1.1](https://github.com/RamazanKara/Rubylight/releases/tag/v8.1.1) too.

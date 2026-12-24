@@ -1,0 +1,7 @@
+• Play a game in the background while somebody uses the PC (with Rubylight 8.1.2)
+• Smaller performance overlay, as large as you like with Overlay size
+• Smoothest video repeats fewer pictures on a busy Wi-Fi
+• Split screen: each side keeps its controllers, bitrate and place, also when the other reconnects
+• Wired Xbox controllers and the Razer Kishi Ultra vibrate
+• All controller shortcuts in one place
+• Work: scroll with two fingers on a touchpad
