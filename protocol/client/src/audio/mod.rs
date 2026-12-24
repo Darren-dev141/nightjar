@@ -22,7 +22,7 @@ pub const MAX_PACKET_SIZE: usize = 1400;
 /// room for the RTP and FEC headers and the encryption padding. A 640 kbit/s AC3 frame is
 /// 2560 bytes, 2588 encrypted with its RTP header, which [`MAX_PACKET_SIZE`] would cut.
 pub const MAX_UNCHUNKED_PACKET_SIZE: usize = 4096 + 64;
-/// Audio received in the first half second is the host's backlog and is dropped.
+/// Discard at most half a second of audio queued during connection setup.
 const INITIAL_DROP_MS: u32 = 500;
 
 /// `remoteInputAesKey` and `remoteInputAesIv` when the host encrypts audio.
@@ -74,6 +74,8 @@ pub struct AudioReceiver {
     queue: AudioQueue,
     decryptor: Option<AudioDecryptor>,
     packets_to_drop: u32,
+    /// Read clock and remaining packets when the current run of paced audio began.
+    paced_since: Option<(u64, u32)>,
     received_data: bool,
     packet: Vec<u8>,
     plain: Vec<u8>,
@@ -102,6 +104,7 @@ impl AudioReceiver {
                 )
             }),
             packets_to_drop: INITIAL_DROP_MS / config.packet_duration_ms.max(1),
+            paced_since: None,
             received_data: false,
             packet: Vec::with_capacity(MAX_PACKET_SIZE),
             plain: Vec::with_capacity(MAX_PACKET_SIZE + 16),
@@ -270,6 +273,35 @@ impl AudioReceiver {
                     out,
                 ),
             }
+        }
+    }
+
+    /// A chunk is only part of a frame, so its count cannot measure elapsed audio.
+    pub(crate) fn startup_packets(&self) -> u32 {
+        if matches!(self.frames, Some(Frames::Chunks(_))) {
+            return 0;
+        }
+        self.packets_to_drop
+    }
+
+    /// A continuous stream may never time out. Stop discarding once accepted audio
+    /// has kept pace with socket reads for a full poll interval. Use the read clock
+    /// because even stale packets can carry perfectly spaced kernel timestamps.
+    pub(crate) fn finish_startup_read(&mut self, before: u32, read_us: u64) {
+        let left = self.packets_to_drop;
+        if left == 0 || left >= before {
+            return;
+        }
+        let (start, first) = *self.paced_since.get_or_insert((read_us, left));
+        let elapsed = read_us.saturating_sub(start);
+        let packet_us = self.queue.packet_duration_us;
+        let media = u64::from(first - left) * packet_us;
+        // Allow a 20 ms group of packets and one 5 ms scheduling slip. A burst
+        // or a stall restarts the observation, without extending the drop budget.
+        if media.abs_diff(elapsed) > 25_000.max(packet_us) {
+            self.paced_since = Some((read_us, left));
+        } else if elapsed >= 100_000.max(4 * packet_us) {
+            self.packets_to_drop = 0;
         }
     }
 

@@ -587,8 +587,10 @@ fn receive_thread(
                 break;
             }
         };
+        let pending = receiver.startup_packets();
+        let read_us = (pending != 0).then(now_us);
         session.received((0..count).map(|i| batch.length(i)).sum());
-        let mut fallback_now = None;
+        let mut fallback_now = read_us;
         for i in 0..count {
             let datagram = batch.datagram(i);
             let arrival = batch
@@ -634,6 +636,9 @@ fn receive_thread(
                     }
                 }
             });
+        }
+        if let Some(read_us) = read_us {
+            receiver.finish_startup_read(pending, read_us);
         }
         *lock(&shared.stats) = receiver.stats();
     }

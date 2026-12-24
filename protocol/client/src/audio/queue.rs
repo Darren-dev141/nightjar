@@ -156,7 +156,7 @@ pub(super) struct AudioQueue {
     incompatible_server: bool,
     incompatible_streak: u32,
     authenticated_aead: bool,
-    packet_duration_us: u64,
+    pub(super) packet_duration_us: u64,
     /// RTP timestamp increment per audio packet (`packet_duration_ms` for Opus/PCM16/Dolby,
     /// or `frames_per_packet` for Hi-Res PCM). Separated from `packet_duration_us` so RS-FEC
     /// recovery reconstructs the exact wire RTP timestamp needed for AEAD AAD verification
