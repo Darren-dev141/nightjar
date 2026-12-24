@@ -458,9 +458,11 @@ public class MediaCodecPhaseReportTest {
                 }
                 assertEquals(hostTakesReports ? 96 : 0, SlackBridge.slacks.size());
                 if (hostTakesReports) {
-                    assertEquals("phase uses readiness, including during recovery", 100_000L,
+                    // A millisecond of room before the latch, during recovery as before it.
+                    assertEquals("phase uses readiness, including during recovery", INTERVAL_NS + 100_000L - 1_000_000L,
                             SlackBridge.slacks.get(36).longValue());
-                    assertEquals(700_000L, SlackBridge.slacks.get(37).longValue());
+                    assertEquals(INTERVAL_NS + 700_000L - 1_000_000L, SlackBridge.slacks.get(37).longValue());
+                    assertEquals(SlackBridge.slacks.get(36), SlackBridge.slacks.get(2));
                 }
             } finally {
                 renderer.videoDecoder.release();
@@ -521,7 +523,7 @@ public class MediaCodecPhaseReportTest {
                     };
                     releaseOutput(renderer, i, ready);
                 }
-                assertEquals(Collections.nCopies(handoffDelays.length, 3_000_000L), SlackBridge.slacks);
+                assertEquals(Collections.nCopies(handoffDelays.length, 2_000_000L), SlackBridge.slacks);
             } finally {
                 OneFrameCodec.onHandoff = null;
                 renderer.videoDecoder.release();
@@ -531,10 +533,11 @@ public class MediaCodecPhaseReportTest {
 
     /**
      * The PC aims only nine in ten outputs safely ahead of the time it is told, and with one refresh for each
-     * picture every late one shows, so Balanced and Smoothest report an earlier one, on every screen (#291). Lowest
-     * latency reports the real one, and in no mode does the output itself get another refresh for it.
+     * picture every late one shows, so it is told an earlier one (#291). Lowest latency hands every output over as it
+     * comes and asks for half the room, on screens up to about 60 Hz only. In no mode does the output itself get another
+     * refresh for it.
      */
-    @Test public void balancedAndSmoothestAskThePcForRoomBeforeTheLatchAndTimeNothingByIt() throws Exception {
+    @Test public void aStreamAtTheScreensRateAsksThePcForRoomBeforeTheLatchAndTimesNothingByIt() throws Exception {
         try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
             for (int hz : new int[] {60, 90, 120, 144, 480}) {
                 long period = 1_000_000_000L / hz;
@@ -554,9 +557,12 @@ public class MediaCodecPhaseReportTest {
                         long latch = VSYNC_NS + period - DEADLINE_NS / 2;
                         // 0.7 ms before the latch: with a real deadline 2 ms earlier it would wait for the next refresh.
                         long stamp = releaseOutput(renderer, 0, latch - 700_000L);
-                        // The half millisecond on top is for the way to the compositor; Balanced counts it from 120 Hz on.
-                        long room = pacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY ? 0 : Math.min(period / 2,
-                                pacing == PreferenceConfiguration.FRAME_PACING_BALANCED && hz < 120 ? 2_000_000L : 2_500_000L);
+                        // Half a millisecond on top is for the way to the compositor: in Smoothest, in Balanced from 120 Hz on.
+                        long room = Math.min(period / 2, switch (pacing) {
+                            case PreferenceConfiguration.FRAME_PACING_MIN_LATENCY -> hz == 60 ? 1_000_000L : 0;
+                            case PreferenceConfiguration.FRAME_PACING_BALANCED -> hz < 120 ? 2_000_000L : 2_500_000L;
+                            default -> 2_500_000L;
+                        });
                         long slack = Math.floorMod(700_000L - room, period);
                         assertEquals(what, 1, SlackBridge.slacks.size());
                         assertEquals(what, slack, SlackBridge.slacks.get(0), 2);
@@ -564,6 +570,12 @@ public class MediaCodecPhaseReportTest {
                         if (pacing != PreferenceConfiguration.FRAME_PACING_MIN_LATENCY) {
                             assertEquals(what, VSYNC_NS + period - period / 2, stamp, 2);
                         }
+                        // Not at the screen's rate: no refresh of its own to be late for.
+                        renderer.setStreamFrameRateMilliHz(hz * 800);
+                        renderer.onFrameTimeline(VSYNC_NS + period, VSYNC_NS + 2 * period, VSYNC_NS + 2 * period - DEADLINE_NS / 2);
+                        releaseOutput(renderer, 1, latch + period - 500_000L);
+                        releaseOutput(renderer, 2, latch + 2 * period - 500_000L);
+                        assertEquals(what + ", a slower stream", 0, renderer.vsyncPacer.reportedRoomNs());
                     } finally {
                         renderer.videoDecoder.release();
                     }

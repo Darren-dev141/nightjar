@@ -202,13 +202,15 @@ final class MediaCodecVsyncPacer {
     private boolean previousTargetStamped;
 
     /**
-     * Balanced and Smoothest at the screen's rate: how much earlier than its deadline the PC is told
-     * to have the outputs ready. The PC aims so that most are ready 1.5 ms before the time it is
-     * told: about 97 in 100 on an even connection, nine in ten on an uneven one. With the real one
-     * enough of the others missed their refresh that a picture stood for two, again and again (#291).
+     * With a stream at the screen's rate: how much earlier than its deadline the PC is told to have
+     * the outputs ready ({@link #turnRoomNs}). The PC aims so that most are ready 1.5 ms before the
+     * time it is told: about 97 in 100 on an even connection, nine in ten on an uneven one. With the
+     * real one enough of the others missed their refresh that a picture stood for two, again and again
+     * (#291).
      * In milliseconds and no share of the refresh, because what makes an output late (network,
      * encoder, decoder) doesn't get shorter on a faster screen; half a refresh at most. Nothing here
-     * is timed by it.
+     * is timed by it. An output in time comes that much earlier than it had to, and none waits a
+     * refresh for one that was late, which mostly makes up for it.
      */
     static final long TURN_ROOM_NS = 2_000_000L;
     /**
@@ -384,6 +386,10 @@ final class MediaCodecVsyncPacer {
                 !streamExceedsDisplayRefresh();
     }
 
+    private boolean lowestLatency() {
+        return r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
+    }
+
     /** Whether this stream lets the app do it, by the game's rhythm ({@link #beatDisplayNs}). Any thread, without a lock. */
     private boolean beatFits() {
         return evensOutSlowerGames() && r.sourceBeatEnabled && r.upscaler == null &&
@@ -501,9 +507,7 @@ final class MediaCodecVsyncPacer {
             int refreshes = r.heldAnchorRefreshes;
             if (refreshes <= 1 || anchorNs == 0 || heldAnchorGen != displayTimingGen) {
                 intervalNs = r.vsyncIntervalNs;
-                if (!scheduled && refreshSlotsActive && wantsTurns()) {
-                    roomNs = Math.min(TURN_ROOM_NS + turnHandoffNs(intervalNs), intervalNs / 2);
-                }
+                if (!scheduled) roomNs = turnRoomNs(intervalNs);
                 slackNs = latchSlackNs(readyNs, r.vsyncTimeNs, intervalNs, r.vsyncPresentationDeadlineNs + roomNs);
             } else {
                 FramePacingPolicy.heldReportGrid(r.vsyncTimeNs, r.vsyncIntervalNs, anchorNs, refreshes, heldReportGridOut);
@@ -1164,9 +1168,7 @@ final class MediaCodecVsyncPacer {
             intervalNs = r.vsyncIntervalNs;
             deadlineNs = r.vsyncPresentationDeadlineNs + turnHandoffNs(intervalNs);
         }
-        int fpsMilliHz = r.streamFrameRateMilliHz;
-        if (!grid || fpsMilliHz < 1000 || fpsMilliHz > 1_000_000 ||
-                !cachedRefreshSlotsApplies(cachedFrameIntervalNs(fpsMilliHz), intervalNs)) {
+        if (!grid || !atScreenRate(intervalNs)) {
             return false;
         }
         return !r.refreshSlots.earliestClaimed(nowNs, vsyncNs, intervalNs, deadlineNs);
@@ -1191,9 +1193,7 @@ final class MediaCodecVsyncPacer {
             intervalNs = r.vsyncIntervalNs;
             deadlineNs = r.vsyncPresentationDeadlineNs + (slot == refreshSlot ? turnHandoffNs(intervalNs) : 0);
         }
-        int fpsMilliHz = r.streamFrameRateMilliHz;
-        if (!grid || fpsMilliHz < 1000 || fpsMilliHz > 1_000_000 ||
-                !cachedRefreshSlotsApplies(cachedFrameIntervalNs(fpsMilliHz), intervalNs)) {
+        if (!grid || !atScreenRate(intervalNs)) {
             if (refreshSlotsActive) {
                 r.refreshSlots.reset();
                 refreshSlotsActive = false;
@@ -1210,16 +1210,36 @@ final class MediaCodecVsyncPacer {
         return stampRefreshSlot(releaseNs, vsyncNs, intervalNs, deadlineNs, slot);
     }
 
-    /** Balanced and Smoothest wait for turns of their own, so the PC is asked for their outputs a little earlier. */
+    /**
+     * {@link #TURN_ROOM_NS} where outputs wait for turns of their own, in Balanced and Smoothest. Lowest latency hands them
+     * over as they come and holds none behind a late one, so all of them pay for the room and it is half as long there. On
+     * a handheld at 60 Hz pictures then stood for two refreshes 33 times a minute instead of 96, and came 0.9 ms later. On
+     * faster screens it asks for none: at 120 Hz the whole room took 88 down to 7, but cost 1.6 ms.
+     */
+    private long turnRoomNs(long intervalNs) {
+        if (lowestLatency()) {
+            return atScreenRate(intervalNs) && intervalNs >= BEAT_MIN_REFRESH_NS ? TURN_ROOM_NS / 2 : 0;
+        }
+        return refreshSlotsActive && wantsTurns() ?
+                Math.min(TURN_ROOM_NS + turnHandoffNs(intervalNs), intervalNs / 2) : 0;
+    }
+
     private boolean wantsTurns() {
         return r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_BALANCED ||
                 r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS;
     }
 
+    /** Whether the stream is about as fast as a screen with this refresh. */
+    private boolean atScreenRate(long intervalNs) {
+        int fpsMilliHz = r.streamFrameRateMilliHz;
+        return fpsMilliHz >= 1000 && fpsMilliHz <= 1_000_000 &&
+                cachedRefreshSlotsApplies(cachedFrameIntervalNs(fpsMilliHz), intervalNs);
+    }
+
     /**
-     * They also keep a refresh of reserve while outputs need it. Smoothest does on every screen: who picks it takes
-     * delay for even motion. So does Balanced from 120 Hz on (119.88 Hz too). The interval is the one the output is
-     * planned with, so a new screen mode counts at once.
+     * Smoothest and Balanced keep a refresh of reserve while outputs need it. Smoothest does on every screen: who
+     * picks it takes delay for even motion. So does Balanced from 120 Hz on (119.88 Hz too). The interval is the one
+     * the output is planned with, so a new screen mode counts at once.
      */
     private boolean keepsReserve(long intervalNs) {
         return r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ||
