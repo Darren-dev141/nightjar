@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::HostRecord;
 use super::files::Kind;
 use super::merge::{IdChange, Rule};
-use super::migrate::{tidy_layer, tidy_settings};
+use super::migrate::{split_ultra, tidy_layer, tidy_settings};
 use super::store::{HOTKEYS_FILE, PAD_SHORTCUTS_FILE, each_profiles_settings};
 
 /// Settings that one choice writes together, which two windows' changes must not mix. The rows of
@@ -37,6 +37,7 @@ pub(super) static SETTINGS: Kind = Kind {
     rule: SETTINGS_RULE,
     tidy: Some(tidy_settings),
     keep: Some(keep_newer_settings),
+    stored: Some(split_ultra),
     check: None,
 };
 
@@ -59,6 +60,7 @@ pub(super) static PROFILES: Kind = Kind {
     },
     tidy: Some(tidy_profiles),
     keep: None,
+    stored: Some(|profiles| each_profiles_settings(profiles, split_ultra)),
     check: None,
 };
 
@@ -96,6 +98,7 @@ pub(super) static HOSTS: Kind = Kind {
     },
     tidy: Some(tidy_hosts),
     keep: None,
+    stored: Some(|hosts| each_hosts_settings(hosts, split_ultra)),
     check: None,
 };
 
@@ -115,6 +118,7 @@ pub(super) static SHORTCUTS: Kind = Kind {
     },
     tidy: None,
     keep: None,
+    stored: None,
     // Together the two windows' shortcuts may be more than the file takes.
     check: Some(|merged| crate::shortcuts::parse(&merged.to_string()).map(drop)),
 };
@@ -136,6 +140,7 @@ pub(super) static PAD_SHORTCUTS: Kind = Kind {
     },
     tidy: None,
     keep: None,
+    stored: None,
     check: Some(one_combo_each),
 };
 
@@ -147,6 +152,7 @@ pub(super) static HOTKEYS: Kind = Kind {
     },
     tidy: None,
     keep: Some(keep_unread_hotkeys),
+    stored: None,
     check: Some(check_hotkeys),
 };
 
@@ -156,6 +162,7 @@ pub(super) static CONTROLLERS: Kind = Kind {
     rule: FIELDS,
     tidy: None,
     keep: None,
+    stored: None,
     check: None,
 };
 
@@ -164,6 +171,7 @@ pub(super) static FAVOURITES: Kind = Kind {
     rule: GAMES,
     tidy: None,
     keep: None,
+    stored: None,
     check: None,
 };
 
@@ -172,6 +180,7 @@ pub(super) static HIDDEN_GAMES: Kind = Kind {
     rule: GAMES,
     tidy: None,
     keep: None,
+    stored: None,
     check: None,
 };
 
@@ -186,6 +195,7 @@ pub(super) static RECENTS: Kind = Kind {
     },
     tidy: None,
     keep: None,
+    stored: None,
     check: Some(latest_first),
 };
 
@@ -197,6 +207,7 @@ pub(super) static HDR_CALIBRATIONS: Kind = Kind {
     },
     tidy: None,
     keep: None,
+    stored: None,
     check: Some(|merged| {
         nightjar_policy::hdr_calibration::CalibrationStore::from_json(&merged.to_string())
             .map(drop)
@@ -218,6 +229,7 @@ pub(super) static COLOR_LUTS: Kind = Kind {
     },
     tidy: None,
     keep: None,
+    stored: None,
     check: Some(|merged| {
         nightjar_policy::color_lut::ColorLutStore::from_json(&merged.to_string())
             .map(drop)
@@ -230,6 +242,7 @@ pub(super) static OSC_LANDSCAPE: Kind = Kind {
     rule: OSC_LAYOUT,
     tidy: None,
     keep: None,
+    stored: None,
     check: None,
 };
 
@@ -238,6 +251,7 @@ pub(super) static OSC_PORTRAIT: Kind = Kind {
     rule: OSC_LAYOUT,
     tidy: None,
     keep: None,
+    stored: None,
     check: None,
 };
 
@@ -308,13 +322,18 @@ fn tidy_profiles(profiles: &mut Value) {
 }
 
 fn tidy_hosts(hosts: &mut Value) {
+    each_hosts_settings(hosts, tidy_layer);
+}
+
+/// Every PC's and every game's own settings.
+fn each_hosts_settings(hosts: &mut Value, change: fn(&mut Value)) {
     for host in hosts.as_array_mut().into_iter().flatten() {
         if let Some(settings) = host.get_mut("settings") {
-            tidy_layer(settings);
+            change(settings);
         }
         let games = host.get_mut("app_settings").and_then(Value::as_object_mut);
         for settings in games.into_iter().flat_map(|games| games.values_mut()) {
-            tidy_layer(settings);
+            change(settings);
         }
     }
 }

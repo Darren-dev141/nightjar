@@ -422,6 +422,16 @@ fn moonlight_qt_options_change_one_streams_settings_as_moonlight_qt_does() {
     }
     .apply(&mut settings);
     assert_eq!(settings.frame_pacing, FramePacing::Latency);
+    // Off leaves the other choice that waits for nothing, and on replaces it.
+    for (asked, then) in [(false, FramePacing::Ultra), (true, FramePacing::Smoothness)] {
+        settings.frame_pacing = FramePacing::Ultra;
+        StreamOptions {
+            frame_pacing: Some(asked),
+            ..Default::default()
+        }
+        .apply(&mut settings);
+        assert_eq!(settings.frame_pacing, then);
+    }
 }
 
 fn entry<'a>(

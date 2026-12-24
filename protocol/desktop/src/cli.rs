@@ -260,12 +260,14 @@ impl StreamOptions {
         // Windows) is no choice.
         match self.frame_pacing {
             Some(true)
-                if [FramePacing::Latency, FramePacing::STANDARD]
-                    .contains(&settings.frame_pacing) =>
+                if !settings.frame_pacing.forces_vsync()
+                    || settings.frame_pacing == FramePacing::STANDARD =>
             {
                 settings.frame_pacing = FramePacing::Smoothness
             }
-            Some(false) => settings.frame_pacing = FramePacing::Latency,
+            Some(false) if settings.frame_pacing.forces_vsync() => {
+                settings.frame_pacing = FramePacing::Latency
+            }
             _ => {}
         }
         set(self.overlay, &mut settings.overlay);

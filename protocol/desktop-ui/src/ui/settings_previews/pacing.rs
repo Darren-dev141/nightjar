@@ -23,8 +23,8 @@ pub(super) fn pose(choice: FramePacing, vsync: bool) -> Pose {
         let before = frame.checked_sub(1).map(|earlier| shown[earlier]);
         shown[frame] = match choice {
             // At once when V-Sync is off; at the next refresh (newest frame) while V-Sync is on.
-            FramePacing::Latency if !vsync => ARRIVES[frame] + 0.1,
-            FramePacing::Latency => {
+            FramePacing::Ultra | FramePacing::Latency if !vsync => ARRIVES[frame] + 0.1,
+            FramePacing::Ultra | FramePacing::Latency => {
                 if frame + 1 < FRAMES && refresh(frame + 1) == refresh(frame) {
                     kept[frame] = 0.0;
                 }

@@ -90,7 +90,7 @@ const WORDS: &[&str] = &[
     "rav1d", "openh264", "libde265", "metal", "opengl", "software", "hardware", "gpu", "cpu",
     "video", "sdr", "hdr", "hdr10",
     // Pacing.
-    "latency", "balanced", "smoothest", "off", "on", "offer", "vsync", "v-sync", "vrr", "fifo",
+    "ultra", "latency", "balanced", "smoothest", "off", "on", "offer", "vsync", "v-sync", "vrr", "fifo",
     "mailbox", "immediate", "tearing", "true", "false", "none",
     // What the check of a stream found (`doctor::log_line`).
     "no", "findings", "network", "decoder", "host", "presentation", "heat", "periodic", "bursts",

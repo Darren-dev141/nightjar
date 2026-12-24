@@ -1146,11 +1146,15 @@ pub(super) fn draw_video_sections(
         "Frame pacing",
         if cfg!(windows) {
             en(
-                "Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest video queues frames in order for steadier motion with extra delay.",
+                "Balanced, the default, gives each frame its own refresh for more even motion, up to half a screen refresh later (about 8 ms at 60 Hz, 4 ms at 120 Hz). Low latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Smoothest video queues frames in order for steadier motion with extra delay. Ultra low latency never holds a frame back, so motion can be less even.",
+            )
+        } else if cfg!(target_vendor = "apple") {
+            en(
+                "Low latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Balanced paces to the stream’s frame rate using the newest frame. Smoothest video queues frames in order for steadier motion with extra delay.",
             )
         } else {
             en(
-                "Lowest latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Balanced paces to the stream’s frame rate using the newest frame. Smoothest video queues frames in order for steadier motion with extra delay.",
+                "Low latency shows frames immediately with V-Sync off, or at the next refresh with V-Sync on. Balanced paces to the stream’s frame rate using the newest frame. Smoothest video queues frames in order for steadier motion with extra delay. Ultra low latency never holds a frame back, so motion can be less even.",
             )
         },
         |ui, s| {
@@ -1158,7 +1162,7 @@ pub(super) fn draw_video_sections(
             let response = Combo::from_id_salt("frame-pacing")
                 .selected_text(tr(s.frame_pacing.label()))
                 .show_ui(ui, |ui| {
-                    for each in FramePacing::ALL {
+                    for &each in FramePacing::ALL {
                         ui.selectable_value(&mut s.frame_pacing, each, tr(each.label()));
                     }
                 })
@@ -1195,6 +1199,8 @@ pub(super) fn draw_video_sections(
             trf("Not used without {}", &[&tr("V-Sync")]),
             *ON_SURFACE_VARIANT,
         );
+    } else if !s.vrr && s.frame_pacing.never_holds() {
+        unused_with(rows, tr(s.frame_pacing.label()));
     } else if !fractional_vsync_applies(&video_driver()) {
         rows.note(
             tr("Not used: this desktop doesn’t report when pictures are shown").to_owned(),

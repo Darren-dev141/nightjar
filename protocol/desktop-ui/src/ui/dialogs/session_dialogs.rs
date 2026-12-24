@@ -764,7 +764,7 @@ impl Launcher {
                     );
                     dialog_buttons(ui, |ui| {
                         let balanced = primary_button(ui, "Use Balanced");
-                        let keep = quiet_button(ui, "Keep Lowest latency");
+                        let keep = quiet_button(ui, "Keep Low latency");
                         // A press meant for the page behind must not add the delay.
                         if focus_first {
                             keep.request_focus();

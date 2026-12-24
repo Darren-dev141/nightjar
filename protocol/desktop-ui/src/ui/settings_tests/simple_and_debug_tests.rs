@@ -666,7 +666,7 @@ fn a_hand_change_that_equals_another_profile_reads_as_custom() {
     );
 }
 
-/// An install from before Balanced was the default keeps Lowest latency, and its row still reads Auto.
+/// An install from before Balanced was the default keeps Low latency, and its row still reads Auto.
 #[test]
 fn a_lowest_latency_kept_from_before_reads_as_auto() {
     use crate::ui::settings::{SimpleRow, simple_row_custom};

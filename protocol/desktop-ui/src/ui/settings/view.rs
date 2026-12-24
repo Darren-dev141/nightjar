@@ -230,7 +230,7 @@ pub(crate) fn simple_current(
         FramePacing::Latency => Some(simple::Pacing::Latency),
         FramePacing::Balanced => Some(simple::Pacing::Balanced),
         FramePacing::Smoothness => Some(simple::Pacing::Smoothest),
-        FramePacing::CapFps => None,
+        FramePacing::Ultra | FramePacing::CapFps => None,
     };
     let bitrate_milli = match (s.bitrate_kbps, default_kbps) {
         (0, _) => None,

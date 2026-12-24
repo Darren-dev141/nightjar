@@ -52,7 +52,7 @@ impl Settings {
 /// 8.1.1 (`overlay_opacity` -> `overlay_panel_opacity`), runs one-time default
 /// transitions (`auto_reconnect`, `ui_zoom` 100% -> Auto, `mouse_mode` Capture -> Automatic, and
 /// `hide_connection_warnings` false -> true, `wifi_keepawake` true -> false) using
-/// `settings_version`, notes a Lowest latency frame pacing that may only be the old default, and
+/// `settings_version`, notes a Low latency frame pacing that may only be the old default, and
 /// drops retired keys so old files load cleanly without `.bad` backups.
 pub(super) fn migrate_raw_settings(values: &mut serde_json::Map<String, serde_json::Value>) {
     let version = values
@@ -103,8 +103,8 @@ pub(super) fn migrate_raw_settings(values: &mut serde_json::Map<String, serde_js
         values.insert("settings_version".to_owned(), 3.into());
     }
     if version < 4 {
-        // Balanced replaced Lowest latency as the default on Windows. Every save wrote all
-        // settings, so a saved Lowest latency may be a choice or only the old default: it stays,
+        // Balanced replaced Low latency as the default on Windows. Every save wrote all
+        // settings, so a saved Low latency may be a choice or only the old default: it stays,
         // and the launcher asks once.
         if FramePacing::STANDARD != FramePacing::Latency && lowest_latency_unexplained(values) {
             values.insert("balanced_pacing_notice".to_owned(), true.into());
@@ -128,8 +128,8 @@ pub(super) fn migrate_raw_settings(values: &mut serde_json::Map<String, serde_js
     fold_earlier_keys(values);
 }
 
-/// Whether the file holds Lowest latency without another setting that shows it was chosen: V-Sync
-/// off, or a Stream smoothness other than Auto (Lowest delay writes Lowest latency; the others write
+/// Whether the file holds Low latency without another setting that shows it was chosen: V-Sync
+/// off, or a Stream smoothness other than Auto (Lowest delay writes Low latency; the others write
 /// another pacing, so it was picked after them).
 fn lowest_latency_unexplained(values: &serde_json::Map<String, serde_json::Value>) -> bool {
     let text = |key: &str| values.get(key).and_then(serde_json::Value::as_str);
@@ -160,7 +160,31 @@ pub(super) fn fold_earlier_keys(values: &mut serde_json::Map<String, serde_json:
     fold_sharp_color(values);
     fold_lower_bitrate(values);
     fold_overlay_opacity(values);
+    fold_ultra(values);
     drop_retired_keys(values);
+}
+
+/// Beside a frame pacing of "Latency" in the files: it is Ultra low latency.
+const ULTRA_KEY: &str = "frame_pacing_ultra";
+
+fn fold_ultra(values: &mut serde_json::Map<String, serde_json::Value>) {
+    let ultra = values.remove(ULTRA_KEY) == Some(true.into());
+    if ultra && let Some(pacing) = values.get_mut("frame_pacing").filter(|p| *p == "Latency") {
+        *pacing = "Ultra".into();
+    }
+}
+
+/// The way back, for a layer of settings as the files hold it. A version before 8.1.3 knows no
+/// "Ultra" and would go on with its default, Balanced on Windows. This way it reads "Latency".
+pub(super) fn split_ultra(layer: &mut serde_json::Value) {
+    let Some(values) = layer.as_object_mut() else {
+        return;
+    };
+    values.remove(ULTRA_KEY);
+    if let Some(pacing) = values.get_mut("frame_pacing").filter(|p| *p == "Ultra") {
+        *pacing = "Latency".into();
+        values.insert(ULTRA_KEY.to_owned(), true.into());
+    }
 }
 
 /// Folds the retired `experimental_packed_444` key into `prefer_yuv444` (either key true -> true).

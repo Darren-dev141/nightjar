@@ -1017,7 +1017,7 @@ impl Streaming {
                     let wayland = false;
                     let quickest = cfg!(target_os = "linux")
                         && !wayland
-                        && self.settings.frame_pacing == config::FramePacing::Latency;
+                        && !self.settings.frame_pacing.forces_vsync();
                     present::phase_lock_aim_us(quickest, skipping, exclusive, deadline_us)
                 };
                 let timing = phase::aimed(timing, aim_us);

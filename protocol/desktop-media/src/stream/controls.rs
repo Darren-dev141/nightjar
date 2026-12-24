@@ -102,7 +102,7 @@ impl Streaming {
         nightjar_policy::recovery::video_started(self.first_frame, self.plan.video_shown)
     }
 
-    /// Lowest latency really paced this stream's pictures: they waited for a refresh, and VRR and
+    /// Low latency really paced this stream's pictures: they waited for a refresh, and VRR and
     /// V-Sync off left the pacing in charge.
     pub fn paced_by_lowest_latency(&self) -> bool {
         self.video_started() && self.pacer.paced(crate::config::FramePacing::Latency)

@@ -45,7 +45,7 @@ pub enum Codec {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Pacing {
-    /// Lowest latency.
+    /// Low latency.
     Latency,
     Balanced,
     /// Balanced with FPS limit.

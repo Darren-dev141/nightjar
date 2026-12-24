@@ -21,7 +21,7 @@ pub(in crate::stream::present) const PICTURES_SHORTEN: u32 = 1024;
 /// The same for Balanced (~34 s at 120 fps), whose pictures come out evener that way while the display
 /// tells no refreshes (`Pacer::host_grid`). Where it needs the longer hold, each step down loses
 /// pictures until it grows back: in a composed window at 120 Hz recorded arrivals lost 86 a minute with
-/// Lowest latency's and 57 with this, but took 2 ms longer, nearly all of both from the way back
+/// Low latency's and 57 with this, but took 2 ms longer, nearly all of both from the way back
 /// after [`SkippedPicture::missed`]. On the refresh grid the hold did not grow at all.
 const PICTURES_SHORTEN_BALANCED: u32 = 4096;
 /// One refused present in so many of those lets it get a step shorter (1.56%): late pictures now
@@ -56,6 +56,12 @@ fn a_picture_a_refresh(frame_us: u64, refresh_us: u64) -> bool {
     frame_us * 10 >= refresh_us * 9
 }
 
+/// Whether the display has a refresh to spare now and then: it is more than 2 % faster than the stream.
+/// A picture that waited there is caught up with by itself.
+pub(in crate::stream::present) fn a_refresh_to_spare(frame_us: u64, refresh_us: u64) -> bool {
+    frame_us * 50 > refresh_us * 51
+}
+
 /// A picture skipped for one that was still waiting. The next picture takes its place, but a still
 /// desktop may send none: then this one is drawn after all, a little later than the next would
 /// have come, or the screen would stay a picture behind.
@@ -79,6 +85,9 @@ pub struct SkippedPicture {
     pub(in crate::stream::present) missed: u32,
     /// Whether the last window reached `MISSED_WAIT`.
     missed_often: bool,
+    /// Ultra low latency: many misses don't make each picture wait its turn, unless the display has a
+    /// refresh to spare.
+    never_holds: bool,
     /// Pictures until misses count, on a new stream or display.
     pub(in crate::stream::present) settling: u32,
     /// Refusals kept coming even once the hold passed a whole refresh: wait for each picture's
@@ -108,6 +117,7 @@ impl SkippedPicture {
             missed_of: 0,
             missed: 0,
             missed_often: false,
+            never_holds: false,
             settling: MISSED_OF,
             waiting: false,
             resumed_pending: false,
@@ -116,11 +126,13 @@ impl SkippedPicture {
         }
     }
 
-    /// Lowest latency takes a longer hold back quickly, Balanced slowly.
+    /// Low latency takes a longer hold back quickly, Balanced slowly. At the display's own rate misses
+    /// never lengthen Ultra low latency's: that keeps every picture a refresh behind for over a minute.
     pub fn with_frame_pacing(mut self, frame_pacing: FramePacing) -> Self {
         if frame_pacing == FramePacing::Balanced {
             self.pictures_shorten = PICTURES_SHORTEN_BALANCED;
         }
+        self.never_holds = frame_pacing.never_holds();
         self
     }
 
@@ -147,7 +159,10 @@ impl SkippedPicture {
     /// leaves the decoder alone. It comes back a step at a time, like any hold that grew. Returns
     /// the new hold when it grew.
     pub fn missed(&mut self, frame_us: u64, refresh_us: u64) -> Option<std::time::Duration> {
-        if self.settling > 0 || !a_picture_a_refresh(frame_us, refresh_us) {
+        if self.never_holds && !a_refresh_to_spare(frame_us, refresh_us)
+            || self.settling > 0
+            || !a_picture_a_refresh(frame_us, refresh_us)
+        {
             return None;
         }
         self.missed += 1;

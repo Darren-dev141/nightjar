@@ -40,6 +40,8 @@ pub(super) struct Kind {
     pub tidy: Option<fn(&mut Value)>,
     /// Puts what `saved` holds and this version doesn't know into the value that replaces it.
     pub keep: Option<fn(saved: &Value, now: &mut Value)>,
+    /// Turns what this version holds into what the file does, where older ones read it otherwise.
+    pub stored: Option<fn(&mut Value)>,
     /// The last touch on a file that holds the changes of two windows, or why this version must not
     /// write it.
     pub check: Option<Check>,
@@ -256,7 +258,7 @@ impl Files {
         let seen = lock(&self.seen).get(kind.name).cloned();
         let as_seen = seen.as_ref().is_some_and(|seen| seen.text == text);
         let saved = text.as_deref().map(serde_json::from_str::<Value>);
-        let (value, whole) = match (saved, seen) {
+        let (mut value, whole) = match (saved, seen) {
             (Some(Ok(mut saved)), Some(seen)) if !as_seen => {
                 if let Some(tidy) = kind.tidy {
                     tidy(&mut saved);
@@ -285,6 +287,9 @@ impl Files {
             }
             (None, _) => (now.clone(), true),
         };
+        if let Some(stored) = kind.stored {
+            stored(&mut value);
+        }
         let text = serde_json::to_string_pretty(&value).map_err(io::Error::other)?;
         std::fs::create_dir_all(&self.dir)?;
         write_private(&path, text.as_bytes())?;

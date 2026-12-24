@@ -129,7 +129,7 @@ fn settings_screenshots() {
             f.l.settings_view.section = "Display & image";
             f.l.settings_view.to_top = true;
             f.settle();
-            click_value(&mut f, "Frame pacing", "Lowest latency");
+            click_value(&mut f, "Frame pacing", "Low latency");
             shoot(&mut f, "settings-frame-pacing-list");
             // About: the version, the source link and the credits, top and end.
             let mut f = fresh();

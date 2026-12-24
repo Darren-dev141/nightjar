@@ -52,6 +52,20 @@ const fn tunable(
     }
 }
 
+/// The frame pacing's choices, Ultra low latency first: Apple's displays go without it.
+const PACINGS: &[(&str, &str)] = if cfg!(target_vendor = "apple") {
+    ALL_PACINGS.split_at(1).1
+} else {
+    ALL_PACINGS
+};
+const ALL_PACINGS: &[(&str, &str)] = &[
+    ("Ultra", en("Ultra low latency")),
+    ("Latency", en("Low latency")),
+    ("Balanced", en("Balanced")),
+    ("CapFps", en("Balanced with FPS limit")),
+    ("Smoothness", en("Smoothest video (more delay)")),
+];
+
 const TUNABLES: [Tunable; 15] = [
     tunable(
         RESOLUTION,
@@ -114,12 +128,7 @@ const TUNABLES: [Tunable; 15] = [
         "frame_pacing",
         en("Frame pacing"),
         "How decoded frames wait for the display when it has no variable refresh rate.",
-        Kind::Choice(&[
-            ("Latency", en("Lowest latency")),
-            ("Balanced", en("Balanced")),
-            ("CapFps", en("Balanced with FPS limit")),
-            ("Smoothness", en("Smoothest video (more delay)")),
-        ]),
+        Kind::Choice(PACINGS),
     ),
     tunable(
         "vsync",

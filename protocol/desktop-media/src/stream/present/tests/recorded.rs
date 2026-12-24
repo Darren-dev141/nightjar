@@ -290,7 +290,7 @@ fn on_displays(present: Present, pacing: FramePacing, fps: u64, hz: u64, needs_u
     sum
 }
 
-/// Lowest latency, the default, is as quick as in 8.0.1: the same pictures at the same refreshes in a
+/// Low latency, the default, is as quick as in 8.0.1: the same pictures at the same refreshes in a
 /// composed window, shown directly and on a KMS plane. The checksums are those of 8.0.1's pacing.
 #[test]
 fn lowest_latency_shows_the_same_as_in_8_0_1() {
@@ -312,6 +312,38 @@ fn lowest_latency_shows_the_same_as_in_8_0_1() {
     assert_eq!(sums, in_8_0_1);
 }
 
+/// Ultra low latency never waits for many misses' sake: earlier than Low latency on every display
+/// at the stream's own rate, for more pictures nobody sees. The checksums keep it as it was measured.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn ultra_low_latency_is_quicker_than_low_latency_and_loses_more() {
+    let [low, ultra] = [FramePacing::Latency, FramePacing::Ultra].map(|pacing| {
+        [(60, 5_200), (60, 1_500), (120, 4_500), (120, 1_500)]
+            .map(|(fps, needs_us)| at_the_displays_rate(without_waiting, pacing, fps, needs_us))
+            .into_iter()
+            .chain([60, 120].map(|fps| at_the_displays_rate(on_a_plane, pacing, fps, 600)))
+            .collect::<Vec<_>>()
+    });
+    for (low, ultra) in low.iter().zip(&ultra) {
+        assert!(ultra.mean_delay_us() < low.mean_delay_us());
+        assert!(ultra.lost > low.lost);
+    }
+    assert!(
+        ultra[0].mean_delay_us() + 3_000 < low[0].mean_delay_us(),
+        "60 Hz, composed"
+    );
+    let as_measured: [u64; 6] = [
+        0x2e83_1655_eca5_5568,
+        0xd227_f522_f6c0_47ff,
+        0x3f39_38dd_ed8a_7611,
+        0x2022_b430_61d6_2a42,
+        0xa2b6_d044_e60e_e647,
+        0xd995_65b6_0df0_d19e,
+    ];
+    let checksums: Vec<u64> = ultra.iter().map(|sum| sum.checksum).collect();
+    assert_eq!(checksums, as_measured);
+}
+
 /// Balanced is the choice for even motion: in a composed window it has at most half of Lowest
 /// latency's badly timed pictures, loses fewer and takes at most 2.5 ms longer.
 #[cfg(not(target_vendor = "apple"))]
@@ -326,7 +358,7 @@ fn balanced_is_evener_than_lowest_latency_for_at_most_2_5_ms() {
     }
 }
 
-/// Where Windows shows a borderless window directly, Lowest latency makes an earlier refresh while
+/// Where Windows shows a borderless window directly, Low latency makes an earlier refresh while
 /// Balanced keeps to the composed desktop's deadline: still the evener one, for up to 8 ms more.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
@@ -340,10 +372,10 @@ fn balanced_takes_up_to_8_ms_longer_where_nothing_composes() {
 }
 
 /// On a display faster than the stream one late picture does not hold the ones after it back:
-/// Balanced takes at most a millisecond longer than Lowest latency.
+/// Balanced takes at most a millisecond longer than Low latency.
 ///
 /// At 120 fps it also loses fewer: 970 and 1,003 of 491,520 pictures at 144 and 165 Hz, Lowest
-/// latency 1,361 and 1,669. At 60 fps it loses 40 to 48 and Lowest latency 12 to 27: of pictures that
+/// latency 1,361 and 1,669. At 60 fps it loses 40 to 48 and Low latency 12 to 27: of pictures that
 /// come together after a stall Balanced shows only the newest, however short its wait is.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
@@ -380,7 +412,7 @@ fn balanced_is_evener_than_lowest_latency_on_a_kms_plane() {
 }
 
 /// A Rubylight host sends a still picture twice a second. After a minute of them, Balanced shows
-/// the first moving pictures at the refreshes Lowest latency does.
+/// the first moving pictures at the refreshes Low latency does.
 #[test]
 fn a_still_screen_does_not_hold_balanceds_first_moving_pictures() {
     const STILL: u64 = 120;

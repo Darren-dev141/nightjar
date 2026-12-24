@@ -1277,7 +1277,7 @@ fn the_usbipd_notice_gives_devices_back_only_when_asked() {
     );
 }
 
-/// A Home whose saved Lowest latency may only be the old default, with the question open.
+/// A Home whose saved Low latency may only be the old default, with the question open.
 fn asked_about_balanced() -> Frames {
     let mut f = Frames::new(record("Desk", true, false), Reach::Online);
     f.l.go(Screen::Home);
@@ -1296,7 +1296,7 @@ fn the_question_about_balanced_has_two_answers_and_never_returns() {
     use crate::config::FramePacing;
     for (button, pacing) in [
         ("Use Balanced", FramePacing::Balanced),
-        ("Keep Lowest latency", FramePacing::Latency),
+        ("Keep Low latency", FramePacing::Latency),
     ] {
         let mut f = asked_about_balanced();
         let place = f
@@ -1317,7 +1317,7 @@ fn the_question_about_balanced_has_two_answers_and_never_returns() {
 }
 
 /// VRR and V-Sync off win over the pacing, so nobody is asked while one of them decides; a stream
-/// that Lowest latency paced shows that VRR does not.
+/// that Low latency paced shows that VRR does not.
 #[test]
 fn the_question_about_balanced_waits_until_the_answer_changes_something() {
     let mut f = asked_about_balanced();

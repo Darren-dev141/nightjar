@@ -70,6 +70,85 @@ fn a_setting_taken_over_from_another_program_is_no_change_of_this_window() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// Ultra low latency came with 8.1.3. Older versions, and older ones that read a backup, find the
+/// frame pacing it comes closest to; a value they do not know would give them Balanced on Windows.
+#[test]
+fn ultra_low_latency_is_kept_so_that_an_older_version_reads_low_latency() {
+    let (dir, launcher, stream) = windows("ultra");
+    let (mut ours, mut theirs) = (launcher.settings(), stream.settings());
+    ours.frame_pacing = FramePacing::Ultra;
+    launcher.save_settings(&ours).unwrap();
+    let file = read(&dir, "settings.json");
+    assert_eq!(file["frame_pacing"], "Latency");
+    assert_eq!(file["frame_pacing_ultra"], true);
+    assert_eq!(launcher.settings().frame_pacing, FramePacing::Ultra);
+    // A window that saves something else keeps it, and so does one that has not read it yet.
+    theirs.fps = 90;
+    stream.save_settings(&theirs).unwrap();
+    let saved = Store::at(dir.clone()).unwrap().settings();
+    assert_eq!((saved.frame_pacing, saved.fps), (FramePacing::Ultra, 90));
+    // Another choice leaves nothing of it behind.
+    for other in [FramePacing::Latency, FramePacing::Smoothness] {
+        let mut settings = launcher.settings();
+        settings.frame_pacing = FramePacing::Ultra;
+        launcher.save_settings(&settings).unwrap();
+        settings.frame_pacing = other;
+        launcher.save_settings(&settings).unwrap();
+        assert_eq!(read(&dir, "settings.json").get("frame_pacing_ultra"), None);
+        let saved = Store::at(dir.clone()).unwrap().settings();
+        assert_eq!(saved.frame_pacing, other);
+    }
+    // An older version's own choice counts, though it leaves the key it doesn't know.
+    let mut file = read(&dir, "settings.json");
+    file["frame_pacing"] = json!("Balanced");
+    file["frame_pacing_ultra"] = json!(true);
+    std::fs::write(dir.join("settings.json"), file.to_string()).unwrap();
+    let saved = Store::at(dir.clone()).unwrap().settings();
+    assert_eq!(saved.frame_pacing, FramePacing::Balanced);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_pcs_a_games_and_a_profiles_ultra_low_latency_read_as_low_latency_in_an_older_version() {
+    let (dir, launcher, _) = windows("ultra-layers");
+    let own = || -> Overrides { serde_json::from_value(json!({"frame_pacing": "Ultra"})).unwrap() };
+    let host = HostRecord {
+        unique_id: "a".into(),
+        settings: Some(own()),
+        app_settings: [("7".to_owned(), own())].into_iter().collect(),
+        ..HostRecord::default()
+    };
+    launcher.save_hosts(&[host]).unwrap();
+    let file = read(&dir, "hosts.json");
+    for layer in [&file[0]["settings"], &file[0]["app_settings"]["7"]] {
+        assert_eq!(
+            layer,
+            &json!({"frame_pacing": "Latency", "frame_pacing_ultra": true})
+        );
+    }
+    let hosts = Store::at(dir.clone()).unwrap().hosts();
+    for layer in [
+        hosts[0].settings.as_ref().unwrap(),
+        &hosts[0].app_settings["7"],
+    ] {
+        let applied = layer.apply(&Settings::default());
+        assert_eq!(applied.frame_pacing, FramePacing::Ultra);
+    }
+
+    let profiles: Profiles = serde_json::from_value(json!({
+        "entries": [{"id": 1, "name": "Fast", "settings": {"frame_pacing": "Ultra"}}]
+    }))
+    .unwrap();
+    launcher.save_profiles(&profiles).unwrap();
+    let text = std::fs::read_to_string(dir.join("profiles.json")).unwrap();
+    assert!(
+        text.contains("\"Latency\"") && !text.contains("\"Ultra\""),
+        "{text}"
+    );
+    assert_eq!(Store::at(dir.clone()).unwrap().profiles(), profiles);
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn an_unreadable_or_newer_settings_file_is_not_replaced() {
     let (dir, old, newer) = windows("newer");

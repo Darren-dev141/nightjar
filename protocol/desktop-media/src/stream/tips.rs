@@ -117,6 +117,8 @@ fn codec(format: u32) -> Codec {
 pub fn pacing(setting: FramePacing, vrr: bool) -> Pacing {
     match setting {
         _ if vrr => Pacing::Other,
+        // Whoever picks it has decided about delay already.
+        FramePacing::Ultra => Pacing::Other,
         FramePacing::Latency => Pacing::Latency,
         FramePacing::Balanced => Pacing::Balanced,
         FramePacing::CapFps => Pacing::Capped,

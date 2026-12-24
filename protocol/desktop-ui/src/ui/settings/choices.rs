@@ -33,12 +33,14 @@ pub(in crate::ui) fn preset_key(preset: Preset) -> &'static str {
     }
 }
 
-fn preset_pacing(pacing: FramePacing) -> presets::Pacing {
+/// None for Ultra low latency, which no preset sets.
+fn preset_pacing(pacing: FramePacing) -> Option<presets::Pacing> {
     match pacing {
-        FramePacing::Latency => presets::Pacing::Latency,
-        FramePacing::CapFps => presets::Pacing::CapFps,
-        FramePacing::Balanced => presets::Pacing::Balanced,
-        FramePacing::Smoothness => presets::Pacing::Smoothness,
+        FramePacing::Ultra => None,
+        FramePacing::Latency => Some(presets::Pacing::Latency),
+        FramePacing::CapFps => Some(presets::Pacing::CapFps),
+        FramePacing::Balanced => Some(presets::Pacing::Balanced),
+        FramePacing::Smoothness => Some(presets::Pacing::Smoothness),
     }
 }
 
@@ -60,8 +62,8 @@ pub(in crate::ui) fn preset_current(s: &Settings, vrr_offered: bool) -> presets:
         default_bitrate: s.bitrate_kbps == 0,
         vrr: vrr_offered.then_some(s.vrr),
         default_upscaling: s.upscaling == defaults.upscaling,
-        pacing: Some(preset_pacing(s.frame_pacing)),
-        standard_pacing: preset_pacing(FramePacing::STANDARD),
+        pacing: preset_pacing(s.frame_pacing),
+        standard_pacing: preset_pacing(FramePacing::STANDARD).unwrap_or(presets::Pacing::Latency),
         ultra_low_latency: !s.vsync,
         // `Preset::Native` enables tear-free VRR (`On`); selecting `Fastest` (`vrr_tear_free = false`)
         // makes presets read as Custom where tear-free VRR applies instead of falsely matching Native.
@@ -810,7 +812,9 @@ impl Preview {
             .map(|(_, meaning)| tr(meaning))
             .collect();
         match self {
-            Preview::FramePacing => words.extend(FramePacing::ALL.map(|mode| tr(mode.label()))),
+            Preview::FramePacing => {
+                words.extend(FramePacing::ALL.iter().map(|mode| tr(mode.label())))
+            }
             // On and Off name no setting.
             Preview::Hdr => {}
             Preview::Upscaling => words.extend(

@@ -49,7 +49,7 @@ pub struct Settings {
     /// Schema migration marker for `settings.json` (1 = one-time `auto_reconnect` and `ui_zoom`
     /// default migrations applied; 2 = one-time `mouse_mode` Capture -> Automatic default
     /// migration applied; 3 = one-time `hide_connection_warnings` false -> true default
-    /// migration applied; 4 = on Windows, a Lowest latency saved while it was the default is asked
+    /// migration applied; 4 = on Windows, a Low latency saved while it was the default is asked
     /// about once, `balanced_pacing_notice`).
     pub settings_version: u32,
     /// 0x0 is the display's native resolution.
@@ -388,7 +388,7 @@ pub struct Settings {
     pub moonlight_offer_seen: bool,
     /// The Control Center was opened once on this device: the connecting screen stops saying how.
     pub control_center_opened: bool,
-    /// Frame pacing was Lowest latency when Balanced became the default (Windows), and nothing says
+    /// Frame pacing was Low latency when Balanced became the default (Windows), and nothing says
     /// whether that was a choice: the launcher asks once, and either answer clears this for good.
     pub balanced_pacing_notice: bool,
     /// The launcher's size in percent: one of [`UI_ZOOM_STEPS`], or 0 for Auto, which follows the
@@ -649,7 +649,8 @@ pub(super) mod labels {
     pub const STANDARD: &str = en("Standard");
     pub const STRONG: &str = en("Strong");
     pub const SUBTLE: &str = en("Subtle");
-    pub const LOWEST_LATENCY: &str = en("Lowest latency");
+    pub const ULTRA_LOW_LATENCY: &str = en("Ultra low latency");
+    pub const LOW_LATENCY: &str = en("Low latency");
     pub const BALANCED: &str = en("Balanced");
     pub const BALANCED_FPS_LIMIT: &str = en("Balanced with FPS limit");
     pub const SMOOTHEST_VIDEO: &str = en("Smoothest video (more delay)");

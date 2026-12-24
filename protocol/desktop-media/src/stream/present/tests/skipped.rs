@@ -456,6 +456,31 @@ fn many_missed_refreshes_make_each_picture_wait_its_turn() {
     assert_eq!(looks, 8, "8.5 seconds a step at 120 Hz");
 }
 
+/// At the display's own rate a hold of a whole refresh lasts over a minute. Ultra low latency goes
+/// without, unless the display catches up by itself.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn many_missed_refreshes_never_make_ultra_low_latency_wait() {
+    for (pacing, frame, refresh, waits) in [
+        (FramePacing::Ultra, 8_333, 8_333, false),
+        (FramePacing::Ultra, 16_667, 16_667, false),
+        (FramePacing::Ultra, 8_333, 6_944, true),
+        (FramePacing::Latency, 8_333, 8_333, true),
+    ] {
+        let mut skipped = SkippedPicture::new(REFUSED_HOLD).with_frame_pacing(pacing);
+        let mut waited = false;
+        for _ in 0..8 {
+            for _ in 0..MISSED_OF {
+                skipped.shown();
+            }
+            for _ in 0..2 * MISSED_WAIT {
+                waited |= skipped.missed(frame, refresh).is_some();
+            }
+        }
+        assert_eq!(waited, waits, "{pacing:?}, {frame} on {refresh} us");
+    }
+}
+
 #[test]
 fn misses_spread_over_many_pictures_leave_the_hold_as_it_is() {
     let mut skipped = SkippedPicture::new(REFUSED_HOLD);
@@ -532,15 +557,27 @@ fn the_desktop_deadline_stays_under_most_of_a_refresh() {
 #[test]
 fn fractional_vsync_stands_aside_while_vrr_is_active_and_engages_on_fallback() {
     assert!(
-        !fractional_vsync_stands_aside(false, PacingMode::Vsync),
+        !fractional_vsync_stands_aside(false, PacingMode::Vsync, false),
         "VRR off or fallen back to V-Sync: held"
     );
     assert!(
-        fractional_vsync_stands_aside(true, PacingMode::Vsync),
+        fractional_vsync_stands_aside(true, PacingMode::Vsync, false),
         "VRR active: fractional V-Sync stands aside"
     );
-    assert!(fractional_vsync_stands_aside(false, PacingMode::Immediate));
-    assert!(fractional_vsync_stands_aside(true, PacingMode::HostTimes));
+    assert!(fractional_vsync_stands_aside(
+        false,
+        PacingMode::Immediate,
+        false
+    ));
+    assert!(fractional_vsync_stands_aside(
+        true,
+        PacingMode::HostTimes,
+        false
+    ));
+    assert!(
+        fractional_vsync_stands_aside(false, PacingMode::Vsync, true),
+        "Ultra low latency holds nothing"
+    );
 }
 
 #[test]

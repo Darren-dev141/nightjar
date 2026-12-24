@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub enum Template {
     /// "On this device, {HEVC} pictures are shown {3} ms sooner than {AV1}."
     Sooner,
-    /// "On this device, {Lowest latency} shows pictures {4} ms sooner than {Smoothest}, and as evenly."
+    /// "On this device, {Low latency} shows pictures {4} ms sooner than {Smoothest}, and as evenly."
     SoonerPacing,
     /// "On this device, the picture is steadier with {90 fps} than with {120 fps}."
     Steadier,
@@ -132,7 +132,7 @@ impl Arg {
             }
             .into(),
             Self::Pacing(pacing) => match pacing {
-                Pacing::Latency => "Lowest latency",
+                Pacing::Latency => "Low latency",
                 Pacing::Balanced => "Balanced",
                 Pacing::Capped => "Balanced with FPS limit",
                 Pacing::Smoothest => "Smoothest video",

@@ -218,7 +218,7 @@ fn a_preset_sets_and_reads_the_desktops_settings() {
             frame_pacing: crate::config::FramePacing::Latency,
             ..Settings::default()
         },
-        "Native's Lowest latency, and the rest are the defaults"
+        "Native's Low latency, and the rest are the defaults"
     );
     assert_eq!(
         presets::chosen(&preset_current(&Settings::default(), true)),
@@ -750,7 +750,7 @@ fn vsync_and_fractional_vsync_are_independent_overridable_switches() {
     );
 
     // Picking Balanced turns V-Sync on automatically while keeping the user's Fractional V-Sync and Display phase lock.
-    click_value(&mut f, "Frame pacing", "Lowest latency");
+    click_value(&mut f, "Frame pacing", "Low latency");
     click_last(&mut f, "Balanced");
     f.settle();
     assert_eq!(

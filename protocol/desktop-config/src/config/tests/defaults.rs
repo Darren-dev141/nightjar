@@ -465,7 +465,7 @@ fn the_old_default_hide_connection_warnings_moves_to_on_once() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Balanced is the default on Windows, Lowest latency elsewhere. On Windows a saved Lowest latency
+/// Balanced is the default on Windows, Low latency elsewhere. On Windows a saved Low latency
 /// stays, and only one that nothing explains is asked about.
 #[test]
 fn a_saved_lowest_latency_stays_and_is_asked_about_once_unless_it_was_chosen() {
@@ -525,7 +525,7 @@ fn a_saved_lowest_latency_stays_and_is_asked_about_once_unless_it_was_chosen() {
             r#"{"settings_version":3,"frame_pacing":"Smoothness"}"#,
             (FramePacing::Smoothness, false),
         ),
-        // Chosen in this version, where Lowest latency is no default.
+        // Chosen in this version, where Low latency is no default.
         (
             r#"{"settings_version":4,"frame_pacing":"Latency"}"#,
             (latency, false),

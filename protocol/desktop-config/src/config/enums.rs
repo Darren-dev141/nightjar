@@ -303,6 +303,11 @@ pub fn rumble_feel_label(feel: nightjar_policy::rumble::RumbleFeel) -> &'static 
 /// wait for the display. `stream::present` applies it; with VRR it does not apply, as on Android.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FramePacing {
+    /// Like `Latency`, and no picture is ever held back either: not in a queue after repeated
+    /// pictures, not for the one before it, not for Fractional V-Sync. Motion can be less even.
+    /// The files hold it as `Latency` and a key of its own (`migrate::split_ultra`), so that a
+    /// version before 8.1.3 reads that.
+    Ultra,
     /// The pacing before this setting: the newest picture at each refresh, or each picture at once
     /// with V-Sync off. Adds no delay.
     Latency,
@@ -319,7 +324,7 @@ pub enum FramePacing {
 impl From<FramePacing> for FramePacingMode {
     fn from(pacing: FramePacing) -> Self {
         match pacing {
-            FramePacing::Latency => Self::MinLatency,
+            FramePacing::Ultra | FramePacing::Latency => Self::MinLatency,
             FramePacing::Balanced => Self::Balanced,
             FramePacing::CapFps => Self::CapFps,
             FramePacing::Smoothness => Self::MaxSmoothness,
@@ -336,32 +341,50 @@ impl Default for FramePacing {
 impl FramePacing {
     /// What a new install starts with: Balanced on Windows, where it is more even for up to
     /// half a refresh of delay.
-    /// Lowest latency elsewhere: on Wayland and with Vulkan its queue is the more even of the two.
+    /// Low latency elsewhere: on Wayland and with Vulkan its queue is the more even of the two.
     pub const STANDARD: Self = if cfg!(windows) {
         Self::Balanced
     } else {
         Self::Latency
     };
 
-    pub const ALL: [Self; 4] = [
-        Self::Latency,
-        Self::Balanced,
-        Self::CapFps,
-        Self::Smoothness,
-    ];
+    /// The choices on this platform. Apple's displays have no `Ultra`: nothing there tells it from
+    /// `Latency`, which one saved elsewhere reads as.
+    pub const ALL: &'static [Self] = if cfg!(target_vendor = "apple") {
+        &[
+            Self::Latency,
+            Self::Balanced,
+            Self::CapFps,
+            Self::Smoothness,
+        ]
+    } else {
+        &[
+            Self::Ultra,
+            Self::Latency,
+            Self::Balanced,
+            Self::CapFps,
+            Self::Smoothness,
+        ]
+    };
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Latency => labels::LOWEST_LATENCY,
+            Self::Ultra if self.never_holds() => labels::ULTRA_LOW_LATENCY,
+            Self::Ultra | Self::Latency => labels::LOW_LATENCY,
             Self::Balanced => labels::BALANCED,
             Self::CapFps => labels::BALANCED_FPS_LIMIT,
             Self::Smoothness => labels::SMOOTHEST_VIDEO,
         }
     }
 
-    /// Every mode but `Latency` waits for the refresh.
+    /// Every mode but `Ultra` and `Latency` waits for the refresh.
     pub fn forces_vsync(self) -> bool {
-        self != Self::Latency
+        !matches!(self, Self::Ultra | Self::Latency)
+    }
+
+    /// Whether no picture may be held back for another's sake.
+    pub fn never_holds(self) -> bool {
+        self == Self::Ultra && Self::ALL.contains(&Self::Ultra)
     }
 }
 

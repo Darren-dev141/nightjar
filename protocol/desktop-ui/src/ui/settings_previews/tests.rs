@@ -48,7 +48,7 @@ fn on_a_refresh(time: f32) -> bool {
 
 #[test]
 fn every_pacing_shows_a_frame_after_it_arrives_and_in_order() {
-    for choice in FramePacing::ALL {
+    for &choice in FramePacing::ALL {
         let (times, kept) = paced(choice);
         for frame in 0..pacing::FRAMES {
             assert!(
@@ -128,10 +128,20 @@ fn no_two_values_of_a_setting_draw_the_same_picture() {
     };
     differ(
         FramePacing::ALL
-            .map(|choice| Picture::Pacing(choice, choice.forces_vsync()).pose())
-            .to_vec(),
+            .iter()
+            .filter(|&&choice| choice != FramePacing::Ultra)
+            .map(|&choice| Picture::Pacing(choice, choice.forces_vsync()).pose())
+            .collect(),
         "Frame pacing",
     );
+    // Ultra low latency parts from Low latency only after many missed refreshes, more than eight
+    // frames can show: the row says it in words.
+    for vsync in [false, true] {
+        assert_eq!(
+            Picture::Pacing(FramePacing::Ultra, vsync).pose(),
+            Picture::Pacing(FramePacing::Latency, vsync).pose()
+        );
+    }
     differ(
         [false, true]
             .map(|hdr| Picture::Tone { hdr }.pose())
@@ -306,8 +316,9 @@ fn each(shapes: &[Shape], visit: &mut dyn FnMut(&Shape)) {
 
 fn pictures() -> Vec<Picture> {
     let mut all: Vec<Picture> = FramePacing::ALL
-        .map(|choice| Picture::Pacing(choice, choice.forces_vsync()))
-        .to_vec();
+        .iter()
+        .map(|&choice| Picture::Pacing(choice, choice.forces_vsync()))
+        .collect();
     all.extend([false, true].map(|hdr| Picture::Tone { hdr }));
     all.extend(
         [

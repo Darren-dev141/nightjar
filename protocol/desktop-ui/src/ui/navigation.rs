@@ -367,7 +367,7 @@ impl Launcher {
         }
     }
 
-    /// Asks once whether to move to Balanced where nothing says that Lowest latency was chosen
+    /// Asks once whether to move to Balanced where nothing says that Low latency was chosen
     /// (`Settings::balanced_pacing_notice`) and the answer changes something, once no other dialog
     /// is open or waits. The flag stays until an answer, so a question that another dialog replaced
     /// or a quit left open comes back. Returns whether it opened.
