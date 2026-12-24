@@ -293,6 +293,7 @@ class FrameLatencyStats {
         CompositorWatch cw;
         DisplayQueueWatch watch;
         long handoffNs;
+        long plannedNs;
         long renderNs;
         long presentedNs;
         int frameNumber = -1;
@@ -301,6 +302,7 @@ class FrameLatencyStats {
             cw = null;
             watch = null;
             handoffNs = 0L;
+            plannedNs = 0L;
             renderNs = 0L;
             presentedNs = 0L;
             frameNumber = -1;
@@ -754,6 +756,7 @@ class FrameLatencyStats {
             out.frameNumber = frame.number;
             out.presentedNs = presentedNs;
             out.handoffNs = frame.handoffNs;
+            out.plannedNs = frame.releaseTimestampNs;
             out.renderNs = renderNs;
             out.cw = compositorWatch;
             out.watch = (frame.handoffNs != 0 && renderNs >= frame.handoffNs) ? displayQueueWatch : null;
@@ -774,7 +777,7 @@ class FrameLatencyStats {
             else notify.cw.onUntimedCallback(notify.handoffNs);
         }
         if (notify.watch != null) {
-            notify.watch.onRendered(notify.renderNs - notify.handoffNs, notify.renderNs);
+            notify.watch.onShown(notify.handoffNs, notify.plannedNs, notify.renderNs);
             String event = notify.watch.takeEvent();
             if (event != null) com.limelight.LimeLog.info(event);
         }

@@ -2,6 +2,7 @@ package com.limelight.binding.video;
 
 import android.app.Activity;
 import android.app.Application;
+import android.media.MediaCodec;
 
 import com.limelight.preferences.PreferenceConfiguration;
 
@@ -12,6 +13,9 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
+import org.robolectric.shadows.ShadowMediaCodec;
 import org.robolectric.util.ReflectionHelpers;
 
 import static com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_BALANCED;
@@ -213,5 +217,33 @@ public class RefreshSlotsWiringTest {
         PreferenceConfiguration prefs = ReflectionHelpers.getField(renderer, "prefs");
         prefs.vrr = true;
         assertEquals(RELEASE, plan(renderer));
+    }
+
+    /**
+     * nightjar#450: a screen that keeps an output too many gets one less, every 17 seconds if it must. Smoothest had
+     * planned that one, and the outputs after it keep the reserve they need. Balanced starts over, as before.
+     */
+    @Config(sdk = 29, shadows = QuietCodec.class)
+    @Test public void anOutputLeftOutForTheScreenLeavesSmoothestItsReserve() throws Exception {
+        for (int pacing : new int[] {PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS, FRAME_PACING_BALANCED}) {
+            boolean smoothest = pacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS;
+            MediaCodecDecoderRenderer renderer = renderer(120_000, INTERVAL, true);
+            renderer.prefs.framePacing = pacing;
+            renderer.videoDecoder = MediaCodec.createByCodecName("c2.acme.hevc.decoder");
+            long next = 0;
+            for (int i = 0; i <= 101; i++) {
+                long release = release(renderer, i);
+                next = smoothest ? renderer.vsyncPacer.smoothDisplayNs(release) :
+                        renderer.vsyncPacer.planRefreshSlot(release);
+                if (i == 100) renderer.framePresenter.dropForDisplayQueue(0, release);
+            }
+            assertEquals("pacing " + pacing, VSYNC + (101 + (smoothest ? 3 : 2)) * INTERVAL - INTERVAL / 2, next);
+            renderer.videoDecoder.release();
+        }
+    }
+
+    @Implements(MediaCodec.class)
+    public static class QuietCodec extends ShadowMediaCodec {
+        @Implementation public void releaseOutputBuffer(int index, boolean render) {}
     }
 }

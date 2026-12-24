@@ -269,4 +269,34 @@ public class DisplayQueueWatchTest {
         display.show(60, 60 * MS);
         assertEquals(1, display.drops);
     }
+
+    /**
+     * nightjar#450: frames planned for their refresh and shown a fixed way later, through the statistics as the
+     * decoder's callback brings them. {@code hold} is how long each frame waits in the app before its hand-off.
+     */
+    private static int dropsWithAHold(boolean relativeOnly, java.util.function.IntToLongFunction hold) {
+        FrameLatencyStats stats = new FrameLatencyStats();
+        DisplayQueueWatch watch = new DisplayQueueWatch();
+        watch.configure(true, REFRESH_NS, relativeOnly);
+        stats.setDisplayQueueWatch(watch);
+        int drops = 0;
+        for (int i = 0; i < 60 * 60; i++) {
+            long planNs = 100_000 * MS + i * REFRESH_NS, readyNs = planNs - 40 * MS, shownNs = planNs + 30 * MS;
+            stats.onFrameReceived(readyNs - 3 * MS);
+            stats.onDecoderInput(i + 1, i + 1, readyNs - 3 * MS, readyNs - 2 * MS, readyNs - MS, (char) 0);
+            stats.onDecoderOutput(0, i + 1, readyNs);
+            stats.onOutputHandedOff(0, readyNs, readyNs + hold.applyAsLong(i), planNs, true);
+            stats.onFrameRendered(i + 1, shownNs, shownNs + MS);
+            if (watch.takeDrop(shownNs)) drops++;
+        }
+        return drops;
+    }
+
+    @Test
+    public void inSmoothestTheAppsOwnHoldIsNoQueue() {
+        // The reserve goes after 20 seconds: from then on frames are handed over a refresh sooner before their turn.
+        java.util.function.IntToLongFunction reserveGoes = i -> i < 20 * 60 ? REFRESH_NS + 5 * MS : 5 * MS;
+        assertEquals("Smoothest", 0, dropsWithAHold(true, reserveGoes));
+        assertTrue("Balanced measures from the hand-off as before", dropsWithAHold(false, reserveGoes) > 0);
+    }
 }

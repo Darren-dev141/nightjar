@@ -931,7 +931,9 @@ final class MediaCodecFramePresenter {
     void dropForDisplayQueue(int index, long nowNs) {
         r.frameLatencyStats.onOutputDropped(index, "display_queue", nowNs, reportsRenderTimes());
         r.videoDecoder.releaseOutputBuffer(index, false);
-        resetSlotsAfterDrop();
+        // Smoothest planned this output already. Its refresh stays empty, so the queue moves up by one, and the
+        // reserve the next outputs count on stays.
+        if (r.prefs.framePacing != PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS) resetSlotsAfterDrop();
     }
 
     private void resetSlotsAfterDrop() {

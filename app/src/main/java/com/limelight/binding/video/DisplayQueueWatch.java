@@ -31,9 +31,11 @@ final class DisplayQueueWatch implements AutoCloseable {
     }
 
     private boolean pendingEvent;
+    private boolean relativeOnly;
 
     /** Called with each frame's state; {@code relativeOnly} skips the startup probe (Smoothest mode). */
     synchronized void configure(boolean enabled, long refreshNs, boolean relativeOnly) {
+        this.relativeOnly = relativeOnly;
         if (NightjarPolicyJni.displayQueueOp(0, handle, refreshNs, relativeOnly ? 1L : 0L, enabled) != 0) {
             pendingEvent = true;
         }
@@ -47,6 +49,15 @@ final class DisplayQueueWatch implements AutoCloseable {
         if (NightjarPolicyJni.displayQueueOp(1, handle, waitNs, renderNs, false) != 0) {
             pendingEvent = true;
         }
+    }
+
+    /**
+     * The same from what the app knows of a frame. Smoothest holds a frame for its turn, and for how long changes with
+     * its reserve: there the wait runs from the time the frame was planned for, so that hold is not taken for a queue
+     * (nightjar#450). {@code plannedNs} is 0 for a frame without a plan.
+     */
+    synchronized void onShown(long handoffNs, long plannedNs, long renderNs) {
+        onRendered(renderNs - (relativeOnly && plannedNs > 0 ? plannedNs : handoffNs), renderNs);
     }
 
     /** Whether the frame about to be shown is dropped instead; true once per decision. */
