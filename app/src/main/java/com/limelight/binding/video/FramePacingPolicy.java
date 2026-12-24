@@ -188,6 +188,17 @@ public final class FramePacingPolicy {
                 && 1e9 / refreshHz >= MediaCodecVsyncPacer.BEAT_MIN_REFRESH_NS;
     }
 
+    /**
+     * Whether Lowest latency asks the PC for this stream's pictures 2 ms earlier while Fractional V-Sync is on
+     * ({@link MediaCodecVsyncPacer#TURN_ROOM_NS}): at the full rate of a screen at about 120 Hz, where each picture gets a
+     * refresh of its own, and that takes Android 13 too.
+     */
+    public static boolean latencyAsksEarlier(double refreshHz, double fps) {
+        long intervalNs = Math.round(1e9 / refreshHz);
+        return android.os.Build.VERSION.SDK_INT >= 33 && VsyncTimeline.about120Hz(intervalNs)
+                && VsyncTimeline.atPanelRate(Math.round(1e9 / fps), intervalNs);
+    }
+
     static long heldTargetNs(long earliestNs, long lastTargetNs, long vsyncNs, long intervalNs, int refreshes) {
         return heldTargetNs(earliestNs, lastTargetNs, vsyncNs, intervalNs, refreshes, false);
     }

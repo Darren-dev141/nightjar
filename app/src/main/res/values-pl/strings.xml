@@ -285,7 +285,7 @@
     <string name="title_phone_performance_hints">Wskazówki wydajności telefonu</string>
     <string name="summary_phone_performance_hints">Zgłaszaj czasy dekodowania systemowi Android, aby przyspieszał CPU, gdy dekodowanie nie nadąża. Domyślnie wyłączone; wypróbuj, jeśli dekodowanie nie nadąża.</string>
     <string name="title_fractional_vsync">Ułamkowy V-Sync</string>
-    <string name="summary_fractional_vsync">Wyświetla każdą klatkę równie długo, co zmniejsza zacięcia kosztem niewielkiego opóźnienia: na ekranach ze stałym odświeżaniem 2–4 razy wyższym niż FPS strumienia (np. 60 FPS na 120 Hz), a od Androida 13 także w wolniejszych grach (np. 30 FPS) na ekranach do 60 Hz. Nie działa i nie dodaje opóźnienia na ekranach z VRR.</string>
+    <string name="summary_fractional_vsync">Wyświetla każdą klatkę równie długo, co zmniejsza zacięcia kosztem niewielkiego opóźnienia: na ekranach ze stałym odświeżaniem 2–4 razy wyższym niż FPS strumienia (np. 60 FPS na 120 Hz), a od Androida 13 także przy 120 FPS na 120 Hz i w wolniejszych grach (np. 30 FPS) na ekranach do 60 Hz. Nie działa i nie dodaje opóźnienia na ekranach z VRR.</string>
     <string name="stream_menu">Strumień</string>
     <string name="stream_disconnect">Rozłącz</string>
     <string name="stream_clipboard_send">Wyślij schowek do komputera</string>

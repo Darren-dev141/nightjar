@@ -285,7 +285,7 @@
     <string name="title_phone_performance_hints">スマートフォンのパフォーマンス ヒント</string>
     <string name="summary_phone_performance_hints">デコードが追いつかないときに CPU クロックが上がるよう、デコード時間を Android に通知します。デフォルトではオフです。デコードが遅れる場合に、オンにして試してください。</string>
     <string name="title_fractional_vsync">分数V-Sync</string>
-    <string name="summary_fractional_vsync">各フレームを均等に保持し、わずかな遅延でカクつきを抑えます。ストリーム FPS の2〜4倍の固定リフレッシュ画面（120 Hz で 60 FPS など）で働き、Android 13 以降は 60 Hz までの画面で、より遅いゲーム（30 FPS など）にも働きます。VRR 画面では効果も遅延もありません。</string>
+    <string name="summary_fractional_vsync">各フレームを均等に保持し、わずかな遅延でカクつきを抑えます。ストリーム FPS の2〜4倍の固定リフレッシュ画面（120 Hz で 60 FPS など）で働き、Android 13 以降は 120 Hz で 120 FPS のときと、60 Hz までの画面でより遅いゲーム（30 FPS など）を表示するときにも働きます。VRR 画面では効果も遅延もありません。</string>
     <string name="stream_menu">ストリーム</string>
     <string name="stream_disconnect">切断</string>
     <string name="stream_clipboard_send">クリップボードを PC に送信</string>

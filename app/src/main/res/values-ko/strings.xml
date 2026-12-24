@@ -285,7 +285,7 @@
     <string name="title_phone_performance_hints">휴대전화 성능 힌트</string>
     <string name="summary_phone_performance_hints">디코딩이 밀릴 때 CPU 클럭이 올라가도록 디코드 시간을 Android에 보고합니다. 기본값은 끔이며, 디코딩이 밀릴 때 테스트하려면 켜세요.</string>
     <string name="title_fractional_vsync">분수 V-Sync</string>
-    <string name="summary_fractional_vsync">프레임을 균일하게 유지해 약간의 지연으로 끊김을 줄입니다. 스트림 FPS의 2~4배로 작동하는 고정 주사율 디스플레이(예: 120 Hz에서 60 FPS)에서 작동하며, Android 13부터는 최대 60 Hz 디스플레이에서 더 느린 게임(예: 30 FPS)에도 작동합니다. VRR 디스플레이에서는 효과나 지연이 없습니다.</string>
+    <string name="summary_fractional_vsync">프레임을 균일하게 유지해 약간의 지연으로 끊김을 줄입니다. 스트림 FPS의 2~4배로 작동하는 고정 주사율 디스플레이(예: 120 Hz에서 60 FPS)에서 작동하며, Android 13부터는 120 Hz에서 120 FPS일 때와 최대 60 Hz 디스플레이에서 더 느린 게임(예: 30 FPS)에도 작동합니다. VRR 디스플레이에서는 효과나 지연이 없습니다.</string>
     <string name="stream_menu">스트림</string>
     <string name="stream_disconnect">연결 끊기</string>
     <string name="stream_clipboard_send">PC로 클립보드 보내기</string>

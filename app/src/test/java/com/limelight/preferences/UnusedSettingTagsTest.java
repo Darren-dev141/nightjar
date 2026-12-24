@@ -171,6 +171,21 @@ public class UnusedSettingTagsTest {
         assertEquals("Not used at this screen’s 60 Hz: that isn’t 2 to 4 times the frame rate", reason(key));
     }
 
+    /** From Android 13 on it also has the PC's pictures ready earlier at the full rate of a 120 Hz screen, but not when upscaling. */
+    @Test
+    @Config(sdk = {32, 33})
+    public void fractionalVsyncIsUsedAtTheFullRateOfA120HzScreen() {
+        String key = SettingRules.FRACTIONAL_VSYNC;
+        for (int[] c : new int[][] {{90, 90}, {144, 144}, {90, 120}, {119, 120}, {120, 120}}) {
+            prefs.edit().putString(PreferenceConfiguration.FPS_PREF_STRING, String.valueOf(c[0])).commit();
+            screenAt(c[1]);
+            assertEquals(c[0] == 120 && android.os.Build.VERSION.SDK_INT >= 33 ? null :
+                    "Not used at this screen’s " + c[1] + " Hz: that isn’t 2 to 4 times the frame rate", reason(key));
+        }
+        prefs.edit().putString("upscaling_mode", "fsr1").commit();
+        assertEquals("Not used at this screen’s 120 Hz: that isn’t 2 to 4 times the frame rate", reason(key));
+    }
+
     /** The stream takes its own mode: the highest refresh that is a whole multiple of the frame rate. */
     @Test
     public void fractionalVsyncNamesTheRefreshTheStreamSwitchesTo() {

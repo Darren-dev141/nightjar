@@ -533,21 +533,23 @@ public class MediaCodecPhaseReportTest {
 
     /**
      * The PC aims only nine in ten outputs safely ahead of the time it is told, and with one refresh for each
-     * picture every late one shows, so it is told an earlier one (#291). Lowest latency hands every output over as it
-     * comes and asks for half the room, on screens up to about 60 Hz only. In no mode does the output itself get another
-     * refresh for it.
+     * picture every late one shows, so it is told an earlier one (#291). Lowest latency asks for half the room up to about
+     * 60 Hz, for all of it at 120 Hz unless Fractional V-Sync is off, as "Lowest delay" has it, and for none on other
+     * screens. In no mode does the output itself get another refresh for it.
      */
     @Test public void aStreamAtTheScreensRateAsksThePcForRoomBeforeTheLatchAndTimesNothingByIt() throws Exception {
         try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
             for (int hz : new int[] {60, 90, 120, 144, 480}) {
                 long period = 1_000_000_000L / hz;
-                for (int pacing : new int[] {PreferenceConfiguration.FRAME_PACING_MIN_LATENCY,
-                        PreferenceConfiguration.FRAME_PACING_BALANCED, PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS}) {
-                    String what = "pacing " + pacing + " at " + hz + " Hz";
+                for (int choice = 0; choice < 6; choice++) {
+                    int pacing = new int[] {PreferenceConfiguration.FRAME_PACING_MIN_LATENCY,
+                            PreferenceConfiguration.FRAME_PACING_BALANCED, PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS}[choice / 2];
+                    boolean fractional = choice % 2 == 1;
+                    String what = "pacing " + pacing + " at " + hz + " Hz, Fractional V-Sync " + fractional;
                     SlackBridge.slacks.clear();
                     MediaCodecDecoderRenderer renderer = renderer(controller.get(), false);
                     renderer.prefs.framePacing = pacing;
-                    renderer.prefs.fractionalVsync = false;
+                    renderer.prefs.fractionalVsync = fractional;
                     renderer.setStreamFrameRateMilliHz(hz * 1000);
                     renderer.refreshSlotsEnabled = true;
                     renderer.vsyncIntervalNs = period;
@@ -559,7 +561,8 @@ public class MediaCodecPhaseReportTest {
                         long stamp = releaseOutput(renderer, 0, latch - 700_000L);
                         // Half a millisecond on top is for the way to the compositor: in Smoothest, in Balanced from 120 Hz on.
                         long room = Math.min(period / 2, switch (pacing) {
-                            case PreferenceConfiguration.FRAME_PACING_MIN_LATENCY -> hz == 60 ? 1_000_000L : 0;
+                            case PreferenceConfiguration.FRAME_PACING_MIN_LATENCY ->
+                                    hz == 60 ? 1_000_000L : hz == 120 && fractional ? 2_000_000L : 0;
                             case PreferenceConfiguration.FRAME_PACING_BALANCED -> hz < 120 ? 2_000_000L : 2_500_000L;
                             default -> 2_500_000L;
                         });
