@@ -313,6 +313,26 @@ public class GameHostKeyboardTest {
         assertTrue(imeShown(game));
     }
 
+    // A handheld's stick that moves or drifts under a tap on a search icon.
+    @Test
+    public void aStickThatMovesDuringATapIsNoDrag() {
+        for (boolean toldBeforeTheLift : new boolean[] {false, true}) {
+            Game game = game();
+            StreamView stream = stream(game);
+            long down = SystemClock.uptimeMillis();
+            tap(game, stream, 100);
+            if (toldBeforeTheLift) raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
+            MotionEvent stick = MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, 0.3f, -0.2f, 0);
+            stick.setSource(InputDevice.SOURCE_JOYSTICK);
+            ReflectionHelpers.callInstanceMethod(game.keyboardInput, "noteStreamPress",
+                    ClassParameter.from(View.class, stream), ClassParameter.from(MotionEvent.class, stick));
+            stick.recycle();
+            lift(game, stream, down, 100);
+            if (!toldBeforeTheLift) raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
+            assertTrue("told before the lift: " + toldBeforeTheLift, imeShown(game));
+        }
+    }
+
     // With the touchscreen as a trackpad the finger says nothing about where the PC's pointer is:
     // hold, then drag keeps a field heard of then closed, a tap opens one.
     @Test

@@ -219,6 +219,8 @@ final class GameHostTextInput {
     // above the keyboard. A trackpad finger or a captured mouse moves the PC's pointer instead.
     // A right or middle click opens the PC's own menu or scrolls: it asks for no keyboard.
     void noteStreamPress(View view, MotionEvent event) {
+        // A stick's place is its axis, not a point: beside a finger that rests it would look like a drag.
+        if ((event.getSource() & InputDevice.SOURCE_CLASS_JOYSTICK) != 0) return;
         game.streamView.onStreamPress(event);
         int action = event.getActionMasked();
         if ((event.getButtonState() & ~MotionEvent.BUTTON_PRIMARY) != 0) {
