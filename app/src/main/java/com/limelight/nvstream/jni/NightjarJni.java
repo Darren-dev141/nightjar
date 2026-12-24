@@ -302,6 +302,7 @@ public final class NightjarJni {
     public static native int getMicrophoneState();
 
     public static native int getHostPacked444Modes();
+    public static native int getHostDolby();
 
     public static native int getAnnouncedHdrFormat();
 

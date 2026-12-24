@@ -207,6 +207,7 @@ impl Handshake {
                 control_connect_data: 0,
                 sdp: String::new(),
                 host_packed444_modes: 0,
+                host_dolby: 0,
                 hdr_format: 0,
                 dolby_vision_full_range: false,
                 packed_hdr10_plus: false,
@@ -394,6 +395,8 @@ impl Handshake {
             describe.audio_codecs,
             self.out.config.audio.channel_count,
         );
+        self.out.host_dolby =
+            super::dolby_ss::offered(&describe, self.out.config.audio.channel_count);
         // Without Rubylight's own codec, the `x-ss-audio` dialect's Dolby offer.
         self.ss_accept = super::dolby_ss::pick(
             describe.ss_audio_offer.as_ref().filter(|_| audio_codec == 0),

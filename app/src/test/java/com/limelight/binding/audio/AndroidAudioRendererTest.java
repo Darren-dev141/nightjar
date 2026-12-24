@@ -3,6 +3,7 @@ package com.limelight.binding.audio;
 import android.app.Application;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.media.AudioDeviceInfo;
 import android.media.AudioTrack;
 
 import com.limelight.R;
@@ -64,9 +65,20 @@ public class AndroidAudioRendererTest {
         assertFalse("a receiver", AudioOutputSupport.stereoOnly(new int[] {6}));
         assertFalse("one of them doesn't say", AudioOutputSupport.stereoOnly(new int[] {2, 0}));
         assertFalse(AudioOutputSupport.stereoOnly(new int[0]));
-        assertEquals(0, AndroidAudioRenderer.stereoOutputMessage(false, true));
-        assertEquals(R.string.audio_output_stereo_only, AndroidAudioRenderer.stereoOutputMessage(true, false));
-        assertEquals(R.string.audio_output_dolby_only, AndroidAudioRenderer.stereoOutputMessage(true, true));
+        int pcm = AudioPassthrough.CODEC_PCM, ac3 = AudioPassthrough.CODEC_AC3, eac3 = AudioPassthrough.CODEC_EAC3;
+        assertEquals(R.string.audio_output_stereo_only, AndroidAudioRenderer.stereoOnlyMessage(0, ac3 | eac3));
+        assertEquals(R.string.audio_output_dolby_only, AndroidAudioRenderer.stereoOnlyMessage(ac3, ac3 | eac3));
+        assertEquals("the PC can't send Dolby",
+                R.string.audio_output_stereo_only, AndroidAudioRenderer.stereoOnlyMessage(ac3 | eac3, 0));
+        assertEquals("the PC sends only the other one",
+                R.string.audio_output_stereo_only, AndroidAudioRenderer.stereoOnlyMessage(ac3, eac3));
+        assertEquals(R.string.audio_output_stereo_only, AndroidAudioRenderer.stereoOnlyMessage(pcm, ac3));
+        // 5.1 PCM taken directly means surround, but not on a phone's speaker or on headphones.
+        assertTrue(AudioOutputSupport.hasTwoSpeakers(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, false));
+        assertTrue(AudioOutputSupport.hasTwoSpeakers(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, true));
+        assertFalse(AudioOutputSupport.hasTwoSpeakers(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, true));
+        assertFalse(AudioOutputSupport.hasTwoSpeakers(AudioDeviceInfo.TYPE_HDMI, false));
+        assertFalse(AudioOutputSupport.hasTwoSpeakers(AudioDeviceInfo.TYPE_HDMI_ARC, true));
     }
 
     @Test public void headsetMixKeepsBothRearChannelsOfAFourChannelStream() {

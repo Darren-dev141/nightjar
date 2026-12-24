@@ -484,6 +484,10 @@ impl Listener for Events {
         engine::announce_host_packed444_modes(modes);
     }
 
+    fn host_dolby(&self, codecs: u8) {
+        engine::announce_host_dolby(codecs);
+    }
+
     fn announced_hdr_format(&self, format: u8) {
         engine::announce_hdr_format(format);
     }

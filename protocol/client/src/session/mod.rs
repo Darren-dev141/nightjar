@@ -365,6 +365,9 @@ pub trait Listener: Send + Sync {
     /// name why a 10-bit packed request streams 8-bit, and so the client can remember them for
     /// its next launch (which comes before DESCRIBE).
     fn host_packed444_modes(&self, _modes: u8) {}
+    /// The Dolby codecs the host would send for this stream's channels (`RtspOutcome::host_dolby`),
+    /// so the client can suggest passthrough only where it works.
+    fn host_dolby(&self, _codecs: u8) {}
     /// The HDR format this stream's ANNOUNCE asked for (one `rubylight_protocol::hdr` bit, 0 for
     /// stock HDR), with the `hdr::DV_81_FULL_RANGE` flag beside a Dolby Vision 8.1 asked for full
     /// range and `hdr::PACKED_HDR10_PLUS` on a packed 4:4:4 stream asked for with HDR10+; called

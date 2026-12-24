@@ -263,6 +263,7 @@ pub(super) fn start(
     listener.host_control_messages(&outcome.host_control_messages);
     listener.capture_timing(outcome.capture_timing);
     listener.host_packed444_modes(outcome.host_packed444_modes);
+    listener.host_dolby(outcome.host_dolby);
     let mut hdr_format = outcome.hdr_format;
     if outcome.dolby_vision_full_range {
         hdr_format |= rubylight_protocol::hdr::DV_81_FULL_RANGE;

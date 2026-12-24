@@ -14,6 +14,7 @@
 use rubylight_protocol::audio_ext::{CODEC_AC3, CODEC_EAC3};
 
 use super::RtspError;
+use super::describe::DescribeInfo;
 use super::message::RtspResponse;
 
 /// The DESCRIBE attribute naming the Dolby codec the host offers.
@@ -110,6 +111,18 @@ pub fn pick(offer: Option<&Offer>, output: u8, channels: u8) -> Option<Accept> {
                 token: token.clone(),
             })
         })
+}
+
+/// The `audio_ext::CODEC_*` bits of the Dolby codecs this host would stream for `channels` if the
+/// ANNOUNCE asked, in Rubylight's dialect or this one; 0 when it can only send Opus or PCM.
+pub fn offered(describe: &DescribeInfo, channels: u8) -> u8 {
+    let ours =
+        |codec| crate::audio::passthrough::pick_codec(codec, describe.audio_codecs, channels);
+    let theirs = |codec| pick(describe.ss_audio_offer.as_ref(), codec, channels).is_some();
+    [CODEC_AC3, CODEC_EAC3]
+        .into_iter()
+        .filter(|&codec| ours(codec) != 0 || theirs(codec))
+        .fold(0, |bits, codec| bits | codec)
 }
 
 /// The codec the host confirmed for `accepted` in its ANNOUNCE reply: `accepted.codec`, or 0

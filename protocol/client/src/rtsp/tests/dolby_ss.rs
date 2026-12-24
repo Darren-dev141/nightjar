@@ -159,6 +159,35 @@ fn nothing_is_accepted_without_passthrough_an_output_that_plays_it_or_stereo_or_
 }
 
 #[test]
+fn the_outcome_names_the_dolby_this_host_would_send_even_when_nobody_asked() {
+    let stock = stock_describe();
+    for (describe, stereo_and_51) in [
+        (stock.clone(), 0),
+        (offering("AC3"), CODEC_AC3),
+        (offering("EAC3"), CODEC_EAC3),
+        // A Rubylight PC without the Dolby encoders, and one with them.
+        (format!("{stock}a=x-rl-audio.codecs:2\r\n"), 0),
+        (
+            format!("{stock}a=x-rl-audio.codecs:14\r\n"),
+            CODEC_AC3 | CODEC_EAC3,
+        ),
+    ] {
+        for (audio, expected) in [
+            (AudioConfiguration::SURROUND_51, stereo_and_51),
+            (AudioConfiguration::SURROUND_71, 0),
+        ] {
+            let (announce, outcome) = negotiate(audio, 0, &describe, "");
+            let outcome = outcome.unwrap();
+            assert_eq!(
+                (outcome.host_dolby, outcome.audio_codec),
+                (expected, 0),
+                "{announce}"
+            );
+        }
+    }
+}
+
+#[test]
 fn rubylights_own_codec_negotiation_wins_with_unchanged_bytes() {
     let rubylight = format!("{DESCRIBE}a=x-rl-audio.codecs:15\r\n");
     for audio in [AudioConfiguration::STEREO, AudioConfiguration::SURROUND_51] {

@@ -193,6 +193,14 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_getHostPacked
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_getHostDolby(
+    _: JNIEnv,
+    _: JClass,
+) -> jint {
+    engine::host_dolby()
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_getAnnouncedHdrFormat(
     _: JNIEnv,
     _: JClass,

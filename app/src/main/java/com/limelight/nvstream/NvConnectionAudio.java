@@ -330,7 +330,7 @@ final class NvConnectionAudio {
                 listener.audioPassthroughFallback(context.getString(message, asked(context)));
             } else if (stats[MoonBridge.AUDIO_STAT_CODEC] == MoonBridge.AUDIO_CODEC_OPUS
                     && renderer instanceof AndroidAudioRenderer output) {
-                int stereo = output.stereoOutputMessage(channels);
+                int stereo = output.stereoOutputMessage(channels, MoonBridge.getHostDolby());
                 if (stereo != 0) {
                     listener.audioPassthroughFallback(context.getString(stereo,
                             context.getString(R.string.title_checkbox_audio_passthrough)));

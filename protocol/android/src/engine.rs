@@ -192,6 +192,8 @@ struct Engine {
     /// The packed 4:4:4 modes the host's DESCRIBE offered, -1 until the handshake has them.
     /// Set with `host_messages`, so the video setup can read it before the session is stored.
     host_packed444_modes: AtomicI32,
+    /// The Dolby codecs the host would send for this stream's channels, 0 until the handshake.
+    host_dolby: AtomicI32,
     /// The HDR format this stream's ANNOUNCE asked for, 0 until the handshake has it.
     announced_hdr_format: AtomicI32,
     /// The path the packet size was picked for, from the preflight to the start that follows it.
@@ -232,6 +234,7 @@ static ENGINE: LazyLock<Engine> = LazyLock::new(|| Engine {
     host_messages: Mutex::new(Vec::new()),
     phase_lock_supported: AtomicBool::new(false),
     host_packed444_modes: AtomicI32::new(-1),
+    host_dolby: AtomicI32::new(0),
     announced_hdr_format: AtomicI32::new(0),
     jumbo_path: Mutex::new(None),
     launch: Mutex::default(),
@@ -388,6 +391,7 @@ pub fn start(bridge: Arc<Bridge>, params: StartParams) -> i32 {
     *lock(&ENGINE.interrupt) = interrupt.clone();
     set_host_messages(&[]);
     ENGINE.host_packed444_modes.store(-1, Ordering::SeqCst);
+    ENGINE.host_dolby.store(0, Ordering::SeqCst);
     ENGINE.announced_hdr_format.store(0, Ordering::SeqCst);
     ENGINE.capture_timing.store(false, Ordering::SeqCst);
     lock(&ENGINE.capture_latency).reset();
@@ -586,6 +590,7 @@ pub fn stop() {
     set_host_messages(&[]);
     crate::frame_warp::end();
     ENGINE.host_packed444_modes.store(-1, Ordering::SeqCst);
+    ENGINE.host_dolby.store(0, Ordering::SeqCst);
     ENGINE.announced_hdr_format.store(0, Ordering::SeqCst);
     ENGINE.capture_timing.store(false, Ordering::SeqCst);
     lock(&ENGINE.capture_latency).reset();
@@ -635,6 +640,19 @@ pub fn announce_host_packed444_modes(modes: u8) {
 /// `MoonBridge.getHostPacked444Modes`: what this stream's DESCRIBE offered, -1 before it.
 pub fn host_packed444_modes() -> i32 {
     ENGINE.host_packed444_modes.load(Ordering::SeqCst)
+}
+
+/// The listener's side of [`host_dolby`], kept like [`announce_host_packed444_modes`].
+pub fn announce_host_dolby(codecs: u8) {
+    if lock(&ENGINE.interrupt).is_interrupted() {
+        return;
+    }
+    ENGINE.host_dolby.store(i32::from(codecs), Ordering::SeqCst);
+}
+
+/// `MoonBridge.getHostDolby`: the `audio_ext::CODEC_AC3` and `CODEC_EAC3` bits on offer.
+pub fn host_dolby() -> i32 {
+    ENGINE.host_dolby.load(Ordering::SeqCst)
 }
 
 /// The listener's side of [`announced_hdr_format`], kept like [`announce_host_packed444_modes`].

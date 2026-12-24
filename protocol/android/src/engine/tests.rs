@@ -105,6 +105,8 @@ fn the_host_packed_modes_last_from_the_handshake_until_stop() {
     stop();
     assert_eq!(host_packed444_modes(), -1, "unknown before a handshake");
     announce_host_packed444_modes(0b0101);
+    announce_host_dolby(0b1100);
+    assert_eq!(host_dolby(), 0b1100);
     assert_eq!(
         host_packed444_modes(),
         0b0101,
@@ -116,11 +118,13 @@ fn the_host_packed_modes_last_from_the_handshake_until_stop() {
         -1,
         "a stopped stream leaves none behind"
     );
+    assert_eq!(host_dolby(), 0);
 
     // A DESCRIBE answered after an interrupt is not kept for the next stream.
     interrupt();
     announce_host_packed444_modes(0b1111);
-    assert_eq!(host_packed444_modes(), -1);
+    announce_host_dolby(0b1100);
+    assert_eq!((host_packed444_modes(), host_dolby()), (-1, 0));
     *lock(&ENGINE.interrupt) = Interrupt::default();
 }
 

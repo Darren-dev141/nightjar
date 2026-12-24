@@ -652,6 +652,11 @@ public class MoonBridge implements MoonBridgeConstants {
         return NightjarJni.isAvailable() ? NightjarJni.getHostPacked444Modes() : -1;
     }
 
+    /** {@link #AUDIO_CODEC_AC3} and {@link #AUDIO_CODEC_EAC3} as this PC would send them for the stream's channels. */
+    public static int getHostDolby() {
+        return NightjarJni.isAvailable() ? NightjarJni.getHostDolby() : 0;
+    }
+
     public static int getMicrophoneState() {
         return NightjarJni.isAvailable() ? NightjarJni.getMicrophoneState() : MIC_STATE_OFF;
     }

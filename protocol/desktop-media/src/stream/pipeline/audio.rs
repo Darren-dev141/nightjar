@@ -458,8 +458,9 @@ const STEREO_OUTPUT: &str = crate::strings::en(
 );
 
 /// Whether `stream` channels end on two or fewer: `own` is what the output has itself, `opened` what
-/// SDL opened it with, 0 for not known. PipeWire, PulseAudio and macOS open surround on a stereo
-/// output and mix it down themselves, so there only `own` tells.
+/// SDL opened it with, 0 when SDL can't say. PipeWire, PulseAudio and macOS open surround on a stereo
+/// output and mix it down themselves, so there only `own` tells. For an output that names no channel
+/// count SDL itself says two, so such a one counts as stereo.
 fn mixed_to_stereo(driver: &str, stream: usize, own: i32, opened: i32) -> bool {
     let output = match driver {
         "pipewire" | "pulseaudio" => own,
@@ -2031,7 +2032,7 @@ mod drop_tests {
         assert!(!mixed_to_stereo("pipewire", 6, 6, 6));
         assert!(!mixed_to_stereo("pipewire", 8, 6, 8), "7.1 on 5.1");
         assert!(!mixed_to_stereo("pipewire", 2, 2, 2));
-        assert!(!mixed_to_stereo("pipewire", 6, 0, 6), "not known");
+        assert!(!mixed_to_stereo("pipewire", 6, 0, 6), "no such device");
         // Windows opens the device's own layout, ALSA what the device took.
         assert!(mixed_to_stereo("wasapi", 6, 2, 2));
         assert!(!mixed_to_stereo("alsa", 6, 2, 6));

@@ -203,6 +203,9 @@ pub struct RtspOutcome {
     /// Rubylight's `x-rl-audio.codec`, or the AC3 or E-AC3 the host confirmed in the
     /// `x-ss-audio` dialect ([`dolby_ss`]); 0 for stock Opus.
     pub audio_codec: u8,
+    /// The Dolby codecs the host would have sent for this layout ([`dolby_ss::offered`]), asked
+    /// for or not.
+    pub host_dolby: u8,
     /// The AC3 or E-AC3 frames of `audio_codec` come unchunked, one whole frame per datagram,
     /// as hosts of the `x-ss-audio` dialect send them; false for Rubylight's chunked frames.
     pub audio_unchunked: bool,

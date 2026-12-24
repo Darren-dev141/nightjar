@@ -521,8 +521,11 @@ final class AudioOutputSupport {
         }
     }
 
-    /** Every output the stream's sound can go to has two channels at most, and Android places no surround there. */
-    static boolean playsStereoOnly(Context context, String preference, boolean asMedia) {
+    /**
+     * Every output the stream's sound can go to has two channels at most, and Android places no surround there.
+     * directPcm: the route takes the stream's channels as PCM without Android's mixer.
+     */
+    static boolean playsStereoOnly(Context context, String preference, boolean asMedia, boolean directPcm) {
         if (context == null) return false;
         try {
             AudioManager manager = (AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
@@ -532,6 +535,10 @@ final class AudioOutputSupport {
             List<AudioDeviceInfo> outputs = chosen != null ? Collections.singletonList(chosen)
                     : Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? manager.getAudioDevicesForAttributes(sound)
                     : Arrays.asList(manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS));
+            PackageManager pm = context.getPackageManager();
+            boolean tv = pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+                    || pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+            if (directPcm && !outputs.stream().allMatch(output -> hasTwoSpeakers(output.getType(), tv))) return false;
             return stereoOnly(outputs.stream().filter(output -> output.getType() != AudioDeviceInfo.TYPE_TELEPHONY)
                     .mapToInt(AudioOutputSupport::pcmChannels).toArray())
                     && (SpatialSound.read(context, preference, sound) & SpatialSound.RENDERS) == 0;
@@ -539,6 +546,15 @@ final class AudioOutputSupport {
             LimeLog.warning("Could not read the audio output's channels: " + e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * An output that can't have more than two speakers. Phones take 5.1 PCM directly for these too (Qualcomm's
+     * direct_pcm) and mix it down in the sound chip; anywhere else a direct 5.1 path means surround.
+     */
+    static boolean hasTwoSpeakers(int type, boolean tv) {
+        return SpatialSound.kind(type) == SpatialSound.HEADPHONES
+                || !tv && (type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || type == 24); // 24: the speaker at a safe volume
     }
 
     /** {@code most}: each output's channels, 0 where it doesn't say, which leaves the answer open. */
