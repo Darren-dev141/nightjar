@@ -508,6 +508,9 @@ pub struct Pacer {
     /// held by a picture waiting here, the decoder drops the oldest of them instead of the
     /// newest frame.
     pub(super) pending: std::sync::Arc<std::sync::Mutex<VecDeque<Pending>>>,
+    /// Reused across bursts. Returning discarded surfaces to the driver must happen
+    /// after releasing the queue shared with the decoder.
+    discarded: Vec<Pending>,
     /// The frame pacing setting, which applies while the mode is V-Sync.
     pub(super) frame_pacing: FramePacing,
     /// The pictures go straight to the display (KMS), where each present waits for the refresh.
@@ -557,6 +560,7 @@ impl Pacer {
             clock: PresentClock::new(ClockSettings::adaptive(min_interval_us))
                 .with_grid_percentile(BALANCED_PERCENTILE),
             pending,
+            discarded: Vec::with_capacity(2),
             frame_pacing: FramePacing::Latency,
             kms: false,
             grid: None,
@@ -890,76 +894,61 @@ impl Pacer {
         now_us: u64,
         kms_late_commit: bool,
     ) -> (Option<Pending>, u32) {
+        self.take_due_releasing(now_us, kms_late_commit, drop)
+    }
+
+    pub(super) fn take_due_releasing(
+        &mut self,
+        now_us: u64,
+        kms_late_commit: bool,
+        release: impl FnMut(Pending),
+    ) -> (Option<Pending>, u32) {
         const KMS_SUSTAINED_QUEUE_REFRESHES: u8 = 4;
-        let mut chosen = None;
-        let mut dropped = 0;
         let keeps_every_picture = self.keeps_every_picture();
         if !keeps_every_picture && self.balanced_due_at().is_some_and(|gate| now_us < gate) {
             return (None, 0);
         }
         let stale_us = self.stale_frame_us();
+        let stale = |p: &Pending| now_us.saturating_sub(p.decoded.ready_us) > stale_us;
         let mut pending = super::super::pipeline::lock(&self.pending);
+        let mut take_one = keeps_every_picture;
         if keeps_every_picture {
             self.kms_two_deep_streak = 0;
             while pending.get(1).is_some_and(|next| next.present_us <= now_us)
-                && pending
-                    .front()
-                    .is_some_and(|p| now_us.saturating_sub(p.decoded.ready_us) > stale_us)
+                && pending.front().is_some_and(stale)
             {
-                pending.pop_front();
-                dropped += 1;
+                self.discarded.push(pending.pop_front().unwrap());
             }
-            if pending.front().is_some_and(|p| p.present_us <= now_us) {
-                chosen = pending.pop_front();
-            }
-            return (chosen, dropped);
-        }
-        if kms_late_commit {
-            let mut due_count = 0usize;
-            for item in pending.iter() {
-                if item.present_us <= now_us {
-                    due_count += 1;
-                    if due_count >= 3 {
-                        break;
-                    }
-                } else {
-                    break;
-                }
-            }
-            if due_count == 2 {
-                let front_stale = pending
-                    .front()
-                    .is_some_and(|p| now_us.saturating_sub(p.decoded.ready_us) > stale_us);
-                let next_streak = self.kms_two_deep_streak.saturating_add(1);
-                if !front_stale && next_streak < KMS_SUSTAINED_QUEUE_REFRESHES {
-                    self.kms_two_deep_streak = next_streak;
-                    chosen = pending.pop_front();
-                } else {
-                    self.kms_two_deep_streak = 0;
-                    let _ = pending.pop_front();
-                    dropped = 1;
-                    chosen = pending.pop_front();
-                }
-            } else {
-                self.kms_two_deep_streak = 0;
-                while pending.front().is_some_and(|p| p.present_us <= now_us) {
-                    if chosen.is_some() {
-                        dropped += 1;
-                    }
-                    chosen = pending.pop_front();
-                }
-            }
+        } else if kms_late_commit
+            && pending
+                .iter()
+                .take(3)
+                .take_while(|p| p.present_us <= now_us)
+                .count()
+                == 2
+            && !pending.front().is_some_and(stale)
+            && self.kms_two_deep_streak < KMS_SUSTAINED_QUEUE_REFRESHES - 1
+        {
+            self.kms_two_deep_streak += 1;
+            take_one = true;
         } else {
             self.kms_two_deep_streak = 0;
-            while pending.front().is_some_and(|p| p.present_us <= now_us) {
-                if chosen.is_some() {
-                    dropped += 1;
-                }
-                chosen = pending.pop_front();
+        }
+        let mut chosen = None;
+        while pending.front().is_some_and(|p| p.present_us <= now_us) {
+            if let Some(older) = chosen.take() {
+                self.discarded.push(older);
+            }
+            chosen = pending.pop_front();
+            if take_one {
+                break;
             }
         }
         drop(pending);
-        if let Some(shown) = &chosen
+        let dropped = self.discarded.len() as u32;
+        self.discarded.drain(..).for_each(release);
+        if !keeps_every_picture
+            && let Some(shown) = &chosen
             && self.balanced_on_clock()
         {
             self.next_balanced_ns = video_pacing::next_frame_time_ns_for_vsync(

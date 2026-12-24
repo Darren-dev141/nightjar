@@ -4,6 +4,39 @@ use super::super::*;
 use super::decoded;
 
 #[test]
+fn bursts_release_discarded_surfaces_in_order_after_unlocking_the_decoder_queue() {
+    for (mode, pacing, kms, due) in [
+        (PacingMode::Immediate, FramePacing::Latency, false, 5),
+        (PacingMode::Vsync, FramePacing::Smoothness, false, 3),
+        (PacingMode::Vsync, FramePacing::Latency, true, 2),
+        (PacingMode::Vsync, FramePacing::Latency, true, 3),
+    ] {
+        let mut pacer = Pacer::new(mode, 16_667).with_frame_pacing(pacing, 60);
+        let backlog = pacer.pending.clone();
+        for ready in 1..=due {
+            pacer.accept(decoded(ready));
+        }
+        pacer.accept(decoded(80_000));
+        let mut released = Vec::new();
+        let (shown, dropped) = pacer.take_due_releasing(50_000, kms, |old| {
+            assert!(
+                backlog.try_lock().is_ok(),
+                "surface released under the queue lock"
+            );
+            released.push(old.decoded.ready_us);
+            drop(old);
+        });
+        assert_eq!(released, (1..due).collect::<Vec<_>>());
+        assert_eq!(dropped, released.len() as u32);
+        assert_eq!(shown.unwrap().decoded.ready_us, due);
+        assert_eq!(pacer.next_due(), Some(80_000));
+        let (next, dropped) = pacer.take_due_releasing(80_000, kms, |_| panic!("retained surface"));
+        assert_eq!(next.unwrap().decoded.ready_us, 80_000);
+        assert_eq!(dropped, 0);
+    }
+}
+
+#[test]
 fn immediate_pacing_takes_the_newest_ready_picture_without_holding_it() {
     let mut pacer = Pacer::new(PacingMode::Immediate, 16_667);
     assert!(pacer.next_due().is_none());
