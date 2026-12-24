@@ -9,4 +9,6 @@
     <string name="audio_passthrough_eac3">仅限 Dolby Digital Plus (E-AC3)</string>
     <string name="audio_passthrough_output_fallback">此音频输出或扬声器布局不支持 %1$s，已改用 Opus。</string>
     <string name="audio_passthrough_host_fallback">电脑未确认 %1$s，已改用 Opus。</string>
+    <string name="audio_output_stereo_only">此输出仅支持立体声，因此环绕声会混合为两个声道播放。</string>
+    <string name="audio_output_dolby_only">此输出仅接受 Dolby 格式的环绕声。要听到 5.1，请在“设置 › 音频”中打开“%1$s”。</string>
 </resources>

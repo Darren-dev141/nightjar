@@ -159,7 +159,7 @@ public final class SpatialSound {
                 + ((answer & HEAD_TRACKING) != 0 ? ", head tracking available" : ""));
     }
 
-    private static int read(Context context, String outputPreference, AudioAttributes sound) {
+    static int read(Context context, String outputPreference, AudioAttributes sound) {
         AudioManager manager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         if (manager == null) return 0;
         try {

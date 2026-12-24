@@ -3349,3 +3349,4 @@
 ["Work is ending on the PC. Try again in a moment.", "电脑上的工作站正在结束。请稍后重试。"]
 ["Work is ending on the PC.", "电脑上的工作站正在结束。"]
 ["So the bitrate is lower here. “{}” in Settings changes it.", "因此这里的码率较低。可在设置的“{}”中更改。"]
+["This output plays stereo only, so surround sound is mixed down to two channels.", "此输出仅支持立体声，因此环绕声会混合为两个声道播放。"]

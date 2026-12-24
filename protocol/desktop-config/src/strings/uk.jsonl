@@ -3349,3 +3349,4 @@
 ["Work is ending on the PC. Try again in a moment.", "Робоча станція на ПК завершує роботу. Спробуйте ще раз трохи згодом."]
 ["Work is ending on the PC.", "Робоча станція на ПК завершує роботу."]
 ["So the bitrate is lower here. “{}” in Settings changes it.", "Тому бітрейт тут нижчий. Змінити його можна в налаштуваннях: «{}»."]
+["This output plays stereo only, so surround sound is mixed down to two channels.", "Цей вихід відтворює лише стерео, тому об’ємний звук зводиться у два канали."]

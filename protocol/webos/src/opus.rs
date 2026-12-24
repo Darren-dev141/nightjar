@@ -342,6 +342,86 @@ mod tests {
         assert!(Repacker::new(&wrong_rate, 240).is_err());
     }
 
+    /// High-quality 5.1 made by the same libopus, repacked for the TV and decoded as the TV does.
+    #[test]
+    fn repacked_surround_keeps_the_subwoofers_tone_on_its_channel() {
+        const FRAMES: usize = 240;
+        const TONES: [f64; 6] = [400.0, 500.0, 600.0, 40.0, 700.0, 800.0];
+        let Ok(api) = api() else {
+            eprintln!("skipped: no libopus here");
+            return;
+        };
+        let (Some(create), Some(encode), Some(destroy)) =
+            (api.enc_create, api.enc_encode, api.enc_destroy)
+        else {
+            eprintln!("skipped: libopus without an encoder");
+            return;
+        };
+        let mut config = OpusConfig {
+            sample_rate: 48_000,
+            channel_count: 6,
+            streams: 6,
+            coupled_streams: 0,
+            mapping: [0, 1, 4, 5, 2, 3, 0, 0, 0, 0, 0, 0],
+        };
+        let mut error = 0;
+        // SAFETY: the mapping has an entry for each of the six channels.
+        let host = unsafe {
+            create(
+                48_000,
+                6,
+                6,
+                0,
+                config.mapping.as_ptr(),
+                OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+                &mut error,
+            )
+        };
+        assert_eq!(error, 0);
+        let mut repacker = Repacker::new(&config, FRAMES).unwrap();
+        (config.streams, config.coupled_streams) = (NDL_51_STREAMS, NDL_51_COUPLED);
+        let mut tv = Decoder::new(&config, FRAMES).unwrap();
+        let (mut heard, mut pcm) = (vec![], vec![]);
+        for packet in 0..220 {
+            let sound: Vec<i16> = (0..FRAMES * 6)
+                .map(|i| {
+                    let at = (packet * FRAMES + i / 6) as f64 / 48_000.0;
+                    (3_000.0 * (std::f64::consts::TAU * TONES[i % 6] * at).sin()) as i16
+                })
+                .collect();
+            let mut data = [0u8; 4096];
+            // SAFETY: `sound` holds FRAMES frames of six samples, `data` its own length.
+            let length = unsafe {
+                encode(
+                    host,
+                    sound.as_ptr(),
+                    FRAMES as c_int,
+                    data.as_mut_ptr(),
+                    data.len() as i32,
+                )
+            };
+            assert!(length > 0);
+            let repacked = repacker.repack(Some(&data[..length as usize])).unwrap();
+            assert_eq!(tv.decode(Some(repacked), &mut pcm), FRAMES);
+            if packet >= 20 {
+                heard.extend_from_slice(&pcm);
+            }
+        }
+        // SAFETY: created above, destroyed once.
+        unsafe { destroy(host) };
+        for output in 0..6 {
+            let (mut re, mut im) = (0.0, 0.0);
+            for (at, frame) in heard.as_chunks::<6>().0.iter().enumerate() {
+                let phase = std::f64::consts::TAU * 40.0 * at as f64 / 48_000.0;
+                re += f64::from(frame[output]) * phase.cos();
+                im += f64::from(frame[output]) * phase.sin();
+            }
+            let gain = 2.0 * re.hypot(im) / 48_000.0 / 3_000.0;
+            let wanted = if output == 3 { 1.0 } else { 0.0 };
+            assert!((gain - wanted).abs() < 0.03, "40 Hz on {output} is {gain}");
+        }
+    }
+
     #[test]
     fn decoder_config_accepts_mono_stereo_and_surround_and_rejects_invalid() {
         let stereo = OpusConfig {

@@ -9,4 +9,6 @@
     <string name="audio_passthrough_eac3">Dolby Digital Plus (E-AC3) のみ</string>
     <string name="audio_passthrough_output_fallback">この出力先またはスピーカー構成は %1$s に対応していないため、Opus を使用します。</string>
     <string name="audio_passthrough_host_fallback">PC で %1$s を確認できなかったため、Opus を使用します。</string>
+    <string name="audio_output_stereo_only">この出力先はステレオのみのため、サラウンド音声は 2 チャンネルにまとめて再生されます。</string>
+    <string name="audio_output_dolby_only">この出力先のサラウンドは Dolby のみ対応です。5.1 で聞くには、設定 › 音声で「%1$s」をオンにしてください。</string>
 </resources>

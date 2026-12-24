@@ -9,4 +9,6 @@
     <string name="audio_passthrough_eac3">僅限 Dolby Digital Plus (E-AC3)</string>
     <string name="audio_passthrough_output_fallback">此音訊輸出或喇叭配置不支援 %1$s，已改用 Opus。</string>
     <string name="audio_passthrough_host_fallback">電腦未確認 %1$s，已改用 Opus。</string>
+    <string name="audio_output_stereo_only">此輸出僅支援立體聲，因此環繞聲會混合為兩個聲道播放。</string>
+    <string name="audio_output_dolby_only">此輸出僅接受 Dolby 格式的環繞聲。若要聽到 5.1，請在「設定 › 音訊」中開啟「%1$s」。</string>
 </resources>

@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.media.AudioTrack;
 
+import com.limelight.R;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -42,9 +44,9 @@ public class AndroidAudioRendererTest {
         assertEquals(2, AndroidAudioRenderer.reserveStarvations(stats));
     }
 
-    @Test public void headsetMixKeepsLeftRightAndCenterInTheirCorrectChannels() {
+    @Test public void headsetMixKeepsEveryChannelInItsPlace() {
         for (int channels : new int[] {6, 8}) {
-            short[][] expected = {{1000, 0}, {0, 1000}, {707, 707}, {0, 0},
+            short[][] expected = {{1000, 0}, {0, 1000}, {707, 707}, {354, 354},
                     {707, 0}, {0, 707}, {707, 0}, {0, 707}};
             for (int channel = 0; channel < channels; channel++) {
                 short[] input = new short[channels];
@@ -54,6 +56,17 @@ public class AndroidAudioRendererTest {
                 assertArrayEquals(expected[channel], stereo);
             }
         }
+    }
+
+    @Test public void surroundOnAnOutputKnownToBeStereoIsSaid() {
+        assertTrue(AudioOutputSupport.stereoOnly(new int[] {2}));
+        assertTrue(AudioOutputSupport.stereoOnly(new int[] {1, 2}));
+        assertFalse("a receiver", AudioOutputSupport.stereoOnly(new int[] {6}));
+        assertFalse("one of them doesn't say", AudioOutputSupport.stereoOnly(new int[] {2, 0}));
+        assertFalse(AudioOutputSupport.stereoOnly(new int[0]));
+        assertEquals(0, AndroidAudioRenderer.stereoOutputMessage(false, true));
+        assertEquals(R.string.audio_output_stereo_only, AndroidAudioRenderer.stereoOutputMessage(true, false));
+        assertEquals(R.string.audio_output_dolby_only, AndroidAudioRenderer.stereoOutputMessage(true, true));
     }
 
     @Test public void headsetMixKeepsBothRearChannelsOfAFourChannelStream() {

@@ -686,11 +686,13 @@ fn fold_51_to_stereo(src: &[i16], dst: &mut Vec<i16>) {
         let fl = i32::from(frame[0]);
         let fr = i32::from(frame[1]);
         let c = i32::from(frame[2]);
+        // The subwoofer's channel, 9 dB down on each side.
+        let lfe = i32::from(frame[3]) * 354 / 1000;
         let rl = i32::from(frame[4]);
         let rr = i32::from(frame[5]);
-        let l = (fl + ((c * 707) / 1000) + ((rl * 707) / 1000))
+        let l = (fl + ((c * 707) / 1000) + ((rl * 707) / 1000) + lfe)
             .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
-        let r = (fr + ((c * 707) / 1000) + ((rr * 707) / 1000))
+        let r = (fr + ((c * 707) / 1000) + ((rr * 707) / 1000) + lfe)
             .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         dst.push(l);
         dst.push(r);
@@ -2125,7 +2127,7 @@ mod tests {
         let mut out = Vec::new();
         // Frame 0: pure FL/FR; Frame 1: loud C + surrounds that must clamp cleanly.
         let src: [i16; 12] = [
-            1000, -1000, 0, 500, 0, 0, 25_000, -25_000, 20_000, 0, 10_000, -10_000,
+            1000, -1000, 0, 0, 0, 0, 25_000, -25_000, 20_000, 0, 10_000, -10_000,
         ];
         fold_51_to_stereo(&src, &mut out);
         assert_eq!(out.len(), 4);
@@ -2133,6 +2135,27 @@ mod tests {
         assert_eq!(out[1], -1000);
         assert_eq!(out[2], i16::MAX);
         assert!(out[3] < 0);
+    }
+
+    #[test]
+    fn fold_51_to_stereo_keeps_the_subwoofers_channel() {
+        let mut out = Vec::new();
+        for (channel, expected) in [
+            [1000, 0],
+            [0, 1000],
+            [707, 707],
+            [354, 354],
+            [707, 0],
+            [0, 707],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut src = [0; 6];
+            src[channel] = 1000;
+            fold_51_to_stereo(&src, &mut out);
+            assert_eq!(out, expected, "channel {channel}");
+        }
     }
 
     #[test]

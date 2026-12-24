@@ -321,13 +321,20 @@ final class NvConnectionAudio {
                     : context.getString(R.string.title_checkbox_audio_passthrough);
         }
 
-        void afterStart(Context context, NvConnectionListener listener) {
-            if (!wanted) return;
+        void afterStart(Context context, NvConnectionListener listener, AudioRenderer renderer, int channels) {
+            if (!wanted && channels <= 2) return;
             long[] stats = new long[MoonBridge.AUDIO_STATS_FIELDS];
             if (!MoonBridge.getAudioStreamStats(stats)) return;
             int message = fallbackMessage(stats[MoonBridge.AUDIO_STAT_CODEC]);
             if (message != 0) {
                 listener.audioPassthroughFallback(context.getString(message, asked(context)));
+            } else if (stats[MoonBridge.AUDIO_STAT_CODEC] == MoonBridge.AUDIO_CODEC_OPUS
+                    && renderer instanceof AndroidAudioRenderer output) {
+                int stereo = output.stereoOutputMessage(channels);
+                if (stereo != 0) {
+                    listener.audioPassthroughFallback(context.getString(stereo,
+                            context.getString(R.string.title_checkbox_audio_passthrough)));
+                }
             }
         }
     }

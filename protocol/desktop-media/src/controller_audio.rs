@@ -280,6 +280,9 @@ fn pack_stereo_s16le(l: f32, r: f32) -> [u8; 4] {
     [l0, l1, r0, r1]
 }
 
+/// What the subwoofer's channel adds to each side of a stereo mix: 9 dB down, as PipeWire's mixer has it.
+const LFE: f32 = 0.5 * std::f32::consts::FRAC_1_SQRT_2;
+
 /// Downmixes interleaved `f32` PCM (`channels` per frame) into packed stereo `i16` little-endian
 /// bytes inside `out`, reusing `out`'s existing allocation.
 pub fn downmix_stereo_s16le(samples: &[f32], channels: usize, out: &mut Vec<u8>) {
@@ -332,22 +335,22 @@ pub fn downmix_stereo_s16le(samples: &[f32], channels: usize, out: &mut Vec<u8>)
             }
             6 => {
                 for (slot, &f) in dst.iter_mut().zip(samples.as_chunks::<6>().0) {
-                    let l = f[0] + S * (f[2] + f[4]);
-                    let r = f[1] + S * (f[2] + f[5]);
+                    let l = f[0] + S * (f[2] + f[4]) + LFE * f[3];
+                    let r = f[1] + S * (f[2] + f[5]) + LFE * f[3];
                     slot.write([float_to_s16(l), float_to_s16(r)]);
                 }
             }
             8 => {
                 for (slot, &f) in dst.iter_mut().zip(samples.as_chunks::<8>().0) {
-                    let l = f[0] + S * (f[2] + f[4]) + S * f[6];
-                    let r = f[1] + S * (f[2] + f[5]) + S * f[7];
+                    let l = f[0] + S * (f[2] + f[4]) + LFE * f[3] + S * f[6];
+                    let r = f[1] + S * (f[2] + f[5]) + LFE * f[3] + S * f[7];
                     slot.write([float_to_s16(l), float_to_s16(r)]);
                 }
             }
             12 => {
                 for (slot, &f) in dst.iter_mut().zip(samples.as_chunks::<12>().0) {
-                    let l = f[0] + S * (f[2] + f[4]) + S * f[6] + S * (f[8] + f[10]);
-                    let r = f[1] + S * (f[2] + f[5]) + S * f[7] + S * (f[9] + f[11]);
+                    let l = f[0] + S * (f[2] + f[4]) + LFE * f[3] + S * f[6] + S * (f[8] + f[10]);
+                    let r = f[1] + S * (f[2] + f[5]) + LFE * f[3] + S * f[7] + S * (f[9] + f[11]);
                     slot.write([float_to_s16(l), float_to_s16(r)]);
                 }
             }
@@ -383,22 +386,22 @@ pub fn downmix_stereo_s16le(samples: &[f32], channels: usize, out: &mut Vec<u8>)
         }
         6 => {
             for (slot, &f) in dst.iter_mut().zip(samples.as_chunks::<6>().0) {
-                let l = f[0] + S * (f[2] + f[4]);
-                let r = f[1] + S * (f[2] + f[5]);
+                let l = f[0] + S * (f[2] + f[4]) + LFE * f[3];
+                let r = f[1] + S * (f[2] + f[5]) + LFE * f[3];
                 slot.write(pack_stereo_s16le(l, r));
             }
         }
         8 => {
             for (slot, &f) in dst.iter_mut().zip(samples.as_chunks::<8>().0) {
-                let l = f[0] + S * (f[2] + f[4]) + S * f[6];
-                let r = f[1] + S * (f[2] + f[5]) + S * f[7];
+                let l = f[0] + S * (f[2] + f[4]) + LFE * f[3] + S * f[6];
+                let r = f[1] + S * (f[2] + f[5]) + LFE * f[3] + S * f[7];
                 slot.write(pack_stereo_s16le(l, r));
             }
         }
         12 => {
             for (slot, &f) in dst.iter_mut().zip(samples.as_chunks::<12>().0) {
-                let l = f[0] + S * (f[2] + f[4]) + S * f[6] + S * (f[8] + f[10]);
-                let r = f[1] + S * (f[2] + f[5]) + S * f[7] + S * (f[9] + f[11]);
+                let l = f[0] + S * (f[2] + f[4]) + LFE * f[3] + S * f[6] + S * (f[8] + f[10]);
+                let r = f[1] + S * (f[2] + f[5]) + LFE * f[3] + S * f[7] + S * (f[9] + f[11]);
                 slot.write(pack_stereo_s16le(l, r));
             }
         }
@@ -475,7 +478,8 @@ fn downmix(frame: &[f32]) -> [i16; 2] {
     std::array::from_fn(|channel| {
         let mut value = frame[channel.min(frame.len() - 1)];
         if frame.len() >= 6 {
-            value += std::f32::consts::FRAC_1_SQRT_2 * (frame[2] + frame[4 + channel]);
+            value +=
+                std::f32::consts::FRAC_1_SQRT_2 * (frame[2] + frame[4 + channel]) + LFE * frame[3];
             if frame.len() >= 8 {
                 value += std::f32::consts::FRAC_1_SQRT_2 * frame[6 + channel];
             }
@@ -1128,8 +1132,12 @@ mod tests {
 
     #[test]
     fn headphones_mix_surround_and_speaker_without_touching_haptics() {
-        assert_eq!(downmix(&[0.0, 0.0, 1.0, 1.0, 0.0, 0.0]), [23170; 2]);
-        assert_eq!(downmix(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]), [0; 2]);
+        assert_eq!(downmix(&[0.0, 0.0, 1.0, 0.0, 0.0, 0.0]), [23170; 2]);
+        assert_eq!(
+            downmix(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+            [11585; 2],
+            "the subwoofer's channel on both sides"
+        );
         assert_eq!(
             downmix(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, -0.5]),
             [11585, -11585]
@@ -1165,6 +1173,53 @@ mod tests {
             playback.headphones.frames, MAX_FRAMES,
             "overflow evicts only oldest chunks"
         );
+    }
+
+    /// The amplitude of `hz` on one side of 48 kHz stereo, over whole seconds.
+    fn level(stereo: &[u8], side: usize, hz: f64) -> f64 {
+        let (mut re, mut im) = (0.0, 0.0);
+        let frames = stereo.as_chunks::<4>().0;
+        for (i, frame) in frames.iter().enumerate() {
+            let s = f64::from(i16::from_le_bytes([frame[side * 2], frame[side * 2 + 1]])) / 32768.0;
+            let (sin, cos) = (std::f64::consts::TAU * hz * i as f64 / 48_000.0).sin_cos();
+            re += s * cos;
+            im += s * sin;
+        }
+        2.0 * re.hypot(im) / frames.len() as f64
+    }
+
+    #[test]
+    fn a_subwoofer_tone_reaches_both_sides_of_every_layout() {
+        const TONES: [f64; 12] = [
+            400.0, 500.0, 600.0, 40.0, 700.0, 800.0, 900.0, 1000.0, 1100.0, 1200.0, 1300.0, 1400.0,
+        ];
+        for channels in [6, 8, 12] {
+            let pcm: Vec<f32> = (0..48_000 * channels)
+                .map(|i| {
+                    let (frame, channel) = (i / channels, i % channels);
+                    let phase = std::f64::consts::TAU * TONES[channel] * frame as f64 / 48_000.0;
+                    (0.1 * phase.sin()) as f32
+                })
+                .collect();
+            let mut out = Vec::new();
+            downmix_stereo_s16le(&pcm, channels, &mut out);
+            for (channel, &hz) in TONES[..channels].iter().enumerate() {
+                let expected = match channel {
+                    0 | 1 => [1.0, 0.0],
+                    2 => [0.707; 2],
+                    3 => [0.354; 2],
+                    _ => [0.707, 0.0],
+                };
+                for side in 0..2 {
+                    let gain = level(&out, side, hz) / 0.1;
+                    let wanted: f64 = expected[(side + channel) % 2];
+                    assert!(
+                        (gain - wanted).abs() < 0.01,
+                        "{channels} ch, {hz} Hz: {gain}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

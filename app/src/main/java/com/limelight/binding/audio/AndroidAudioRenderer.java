@@ -11,6 +11,7 @@ import android.os.SystemClock;
 import androidx.annotation.RequiresApi;
 
 import com.limelight.LimeLog;
+import com.limelight.R;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.utils.ProblemReport;
@@ -200,6 +201,23 @@ public class AndroidAudioRenderer implements AudioRenderer {
         } catch (RuntimeException unavailable) {
             return false;
         }
+    }
+
+    /** What to say when the output mixes the stream's surround sound down to stereo, 0 for nothing. */
+    public int stereoOutputMessage(int channels) {
+        if (channels <= 2 || isSoundPlaced()) return 0;
+        boolean stereo = AudioOutputSupport.playsStereoOnly(context, audioOutputDevice, asMedia);
+        int playable = stereo && channels == 6 ? AudioPassthrough.playableCodecs(channels) : 0;
+        boolean dolby = false;
+        for (int codec : new int[] {AudioPassthrough.CODEC_AC3, AudioPassthrough.CODEC_EAC3}) {
+            dolby |= (playable & codec) != 0 && preferredOutputSupports(codec, channels);
+        }
+        return stereoOutputMessage(stereo, dolby);
+    }
+
+    static int stereoOutputMessage(boolean stereo, boolean dolby) {
+        if (!stereo) return 0;
+        return dolby ? R.string.audio_output_dolby_only : R.string.audio_output_stereo_only;
     }
 
     /** Who places this stream's sound around the player, known before {@link #setup}; null with Spatial sound off. */

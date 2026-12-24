@@ -264,6 +264,19 @@ Nightjar plays stereo, 5.1 and 7.1 Opus, and 7.1.4 from a Rubylight 3.0 PC on a 
 
 On Windows, macOS, Linux, iPhone, iPad, Apple TV and older LG TVs, Nightjar learns how late audio packets really come on your network and keeps that much sound waiting. A single hiccup is filled in and costs no delay afterwards. Jitter that keeps coming back is held for, up to 35 ms, and the delay goes away again about 20 seconds after the network calms down. Older LG TVs cannot fill in what is missing, so there Nightjar holds sound for up to 55 ms and remembers late packets for ten minutes. On Windows, Nightjar asks for a 5 ms audio period, which shortens the sound's way only where the driver offers one below 10 ms; set the environment variable `NIGHTJAR_WASAPI_LOW_PERIOD=0` if a sound driver crackles with it. On Linux it asks PipeWire for the same 5 ms; `NIGHTJAR_AUDIO_LOW_PERIOD=0` goes back to 10 ms.
 
+### Surround and a subwoofer
+
+A 5.1 or 7.1 stream has a channel of its own for the subwoofer, and Nightjar passes it on unchanged. For it to arrive, every step has to be surround:
+
+1. **In Nightjar**, set **Audio channels** to 5.1 or 7.1 and start the stream again: a running stream keeps its channels.
+2. **In the game**, pick surround, 5.1 or home theater if its sound settings have such a choice, and start the game after the stream.
+3. **On the PC**, Rubylight sets its virtual speakers to surround by itself. With **Keep PC audio playing**, or a playback device of your choice, the PC captures that device: set it to 5.1 with **Configure** in Windows' sound settings. **Game only** audio is always stereo.
+4. **On this device**, the output has to be surround too. On a computer, set the speakers to 5.1 in the system's sound settings. On a TV or TV box, look for the sound output's format. If the output plays stereo only, surround is mixed down to two channels; Nightjar for Android, Windows, Linux and Mac says so when the stream starts, where the system reports it.
+
+Many TVs pass surround to a soundbar or receiver only as Dolby. Turn on **Audio passthrough** in Nightjar for Android then.
+
+If the subwoofer plays, but too little, look at the receiver or soundbar. The subwoofer's channel holds only what the game sends there. The bass of the other channels reaches the subwoofer only if the receiver takes it from them, usually with the speakers set to **small** and a crossover around 80 Hz.
+
 ### Spatial sound
 
 **Spatial sound** (**Settings → Audio**, off by default) puts a game's surround sound around you. One side does it, never both:

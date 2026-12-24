@@ -9,4 +9,6 @@
     <string name="audio_passthrough_eac3">Только Dolby Digital Plus (E-AC3)</string>
     <string name="audio_passthrough_output_fallback">Этот аудиовыход или конфигурация динамиков не поддерживает %1$s. Используется Opus.</string>
     <string name="audio_passthrough_host_fallback">ПК не подтвердил формат %1$s. Используется Opus.</string>
+    <string name="audio_output_stereo_only">Этот выход воспроизводит только стерео, поэтому объёмный звук сводится в два канала.</string>
+    <string name="audio_output_dolby_only">Этот выход принимает объёмный звук только в Dolby. Чтобы слышать 5.1, включите «%1$s» в разделе «Настройки › Звук».</string>
 </resources>

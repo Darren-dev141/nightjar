@@ -452,6 +452,32 @@ fn short_period(rate: u32) -> Option<&'static std::ffi::CStr> {
     (allowed && rate <= 48_000).then_some(SHORT_PERIOD)
 }
 
+/// Said when a surround stream plays on an output with two channels.
+const STEREO_OUTPUT: &str = crate::strings::en(
+    "This output plays stereo only, so surround sound is mixed down to two channels.",
+);
+
+/// Whether `stream` channels end on two or fewer: `own` is what the output has itself, `opened` what
+/// SDL opened it with, 0 for not known. PipeWire, PulseAudio and macOS open surround on a stereo
+/// output and mix it down themselves, so there only `own` tells.
+fn mixed_to_stereo(driver: &str, stream: usize, own: i32, opened: i32) -> bool {
+    let output = match driver {
+        "pipewire" | "pulseaudio" => own,
+        "coreaudio" if cfg!(target_os = "macos") => own,
+        "coreaudio" => 0,
+        _ => opened,
+    };
+    stream > 2 && (1..=2).contains(&output)
+}
+
+/// The channels SDL has for `device`: before it is open the output's own, afterwards the opened ones.
+fn sdl_device_channels(device: SDL_AudioDeviceID) -> i32 {
+    let mut spec = SDL_AudioSpec::default();
+    // SAFETY: `spec` outlives the call; SDL refuses an unknown device.
+    let known = unsafe { SDL_GetAudioDeviceFormat(device, &mut spec, std::ptr::null_mut()) };
+    if known { spec.channels } else { 0 }
+}
+
 /// The name SDL has for the system's sound it plays through.
 fn sdl_audio_driver() -> String {
     // SAFETY: SDL's string is static, null without an audio driver.
@@ -706,6 +732,8 @@ pub struct Audio {
     callback: *const Mutex<Playout>,
     /// The no-output-device toast was shown: once per stream, not per reopen attempt.
     no_output_noted: bool,
+    /// The same for the toast about an output with two channels.
+    stereo_noted: bool,
     /// Scratch list of upgraded controller headphone sinks, reused across `play` calls so we
     /// snapshot `shared.controller_audio` before taking the `sink` or `playout` locks.
     controller_sinks: Vec<Arc<Mutex<crate::controller_audio::Playback>>>,
@@ -750,6 +778,7 @@ impl Audio {
             core_audio_excused_us: 0,
             callback: std::ptr::null(),
             no_output_noted: false,
+            stereo_noted: false,
             controller_sinks: Vec::new(),
             headphone_pcm_scratch: Vec::new(),
             headphone_s16le_scratch: Vec::new(),
@@ -803,6 +832,16 @@ impl Audio {
         }
     }
 
+    /// Says once that this output mixes the stream's surround sound down.
+    fn note_stereo_output(&mut self, own: i32, opened: i32) {
+        if !self.stereo_noted && mixed_to_stereo(&sdl_audio_driver(), self.channels, own, opened) {
+            self.stereo_noted = true;
+            self.shared.notify(Notice::EchoCancelOff(
+                crate::strings::tr(STEREO_OUTPUT).to_owned(),
+            ));
+        }
+    }
+
     /// Whether the sound has an output, for the Control Center's first page.
     fn output_open(&self, open: bool) {
         self.shared
@@ -832,6 +871,7 @@ impl Audio {
             channels: self.channels as i32,
             freq: self.sample_rate as i32,
         };
+        let own_channels = sdl_device_channels(device_id);
         // SAFETY: SDL audio subsystem is active; `spec` outlives the call.
         unsafe {
             self.stream = open_output(device_id, &spec);
@@ -847,6 +887,10 @@ impl Audio {
             self.output_open(true);
             self.opened_device_name = sdl_device_name(self.stream);
             log_sdl_audio_device(self.stream, self.channels, self.sample_rate);
+            self.note_stereo_output(
+                own_channels,
+                sdl_device_channels(SDL_GetAudioStreamDevice(self.stream)),
+            );
             let device_frames = sdl_device_frames(self.stream, self.sample_rate);
             {
                 let mut guard = lock(&playout);
@@ -905,6 +949,7 @@ impl Audio {
         );
         self.output_device = output;
         self.no_output_noted = false;
+        self.stereo_noted = false;
         if self.channels == 0 {
             return;
         }
@@ -1979,6 +2024,26 @@ mod drop_tests {
     }
 
     #[test]
+    fn only_surround_on_an_output_known_to_be_stereo_is_said() {
+        // PipeWire opens what it is asked for; the sink's own channels tell.
+        assert!(mixed_to_stereo("pipewire", 6, 2, 6));
+        assert!(mixed_to_stereo("pulseaudio", 8, 1, 8));
+        assert!(!mixed_to_stereo("pipewire", 6, 6, 6));
+        assert!(!mixed_to_stereo("pipewire", 8, 6, 8), "7.1 on 5.1");
+        assert!(!mixed_to_stereo("pipewire", 2, 2, 2));
+        assert!(!mixed_to_stereo("pipewire", 6, 0, 6), "not known");
+        // Windows opens the device's own layout, ALSA what the device took.
+        assert!(mixed_to_stereo("wasapi", 6, 2, 2));
+        assert!(!mixed_to_stereo("alsa", 6, 2, 6));
+        #[cfg(target_vendor = "apple")]
+        assert_eq!(
+            mixed_to_stereo("coreaudio", 6, 2, 6),
+            cfg!(target_os = "macos"),
+            "iOS has no channel count before it opens"
+        );
+    }
+
+    #[test]
     fn surround_51_and_71_pcm_preserve_channel_isolation_through_playout() {
         for (channels, frame_samples) in [(6usize, 96usize), (8usize, 48usize)] {
             for active_ch in 0..channels {
@@ -2012,6 +2077,111 @@ mod drop_tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_subwoofer_tone_comes_out_of_the_hosts_opus_on_its_own_channel() {
+        use std::ffi::{c_int, c_uchar};
+        unsafe extern "C" {
+            fn opus_multistream_encoder_create(
+                rate: c_int,
+                channels: c_int,
+                streams: c_int,
+                coupled: c_int,
+                mapping: *const c_uchar,
+                application: c_int,
+                error: *mut c_int,
+            ) -> *mut c_void;
+            fn opus_multistream_encoder_ctl(encoder: *mut c_void, request: c_int, ...) -> c_int;
+            fn opus_multistream_encode_float(
+                encoder: *mut c_void,
+                pcm: *const f32,
+                frame_size: c_int,
+                data: *mut c_uchar,
+                max: c_int,
+            ) -> c_int;
+            fn opus_multistream_encoder_destroy(encoder: *mut c_void);
+        }
+        const LOW_DELAY: c_int = 2051;
+        const SET_BITRATE: c_int = 4002;
+        const TONES: [f64; 8] = [400.0, 500.0, 600.0, 40.0, 700.0, 800.0, 900.0, 1000.0];
+        // The layouts and bitrates of `butterpollo_media_policy::audio::OpusLayout`.
+        for (channels, streams, coupled, mapping, bitrate) in [
+            (6usize, 4, 2, &[0u8, 1, 4, 5, 2, 3][..], 256_000),
+            (6, 6, 0, &[0, 1, 4, 5, 2, 3], 1_536_000),
+            (8, 5, 3, &[0, 1, 6, 7, 2, 3, 4, 5], 450_000),
+            (8, 8, 0, &[0, 1, 6, 7, 2, 3, 4, 5], 2_048_000),
+        ] {
+            const FRAMES: usize = 240;
+            let decoder =
+                media::OpusDecoder::new(channels as u8, streams as u8, coupled as u8, mapping)
+                    .unwrap();
+            let mut playout =
+                Playout::with_sample_rate(AudioDecoder::Opus(decoder), 48_000, FRAMES, 0);
+            let mut heard = vec![];
+            // SAFETY: `mapping` has an entry per channel, the buffers hold what is passed, and the
+            // encoder is destroyed once after its last use.
+            unsafe {
+                let mut error = 0;
+                let encoder = opus_multistream_encoder_create(
+                    48_000,
+                    channels as c_int,
+                    streams,
+                    coupled,
+                    mapping.as_ptr(),
+                    LOW_DELAY,
+                    &mut error,
+                );
+                assert_eq!(error, 0);
+                opus_multistream_encoder_ctl(encoder, SET_BITRATE, bitrate as c_int);
+                for packet in 0..220 {
+                    let pcm: Vec<f32> = (0..FRAMES * channels)
+                        .map(|i| {
+                            let at = (packet * FRAMES + i / channels) as f64 / 48_000.0;
+                            let phase = std::f64::consts::TAU * TONES[i % channels] * at;
+                            (0.1 * phase.sin()) as f32
+                        })
+                        .collect();
+                    let mut data = [0u8; 4000];
+                    let length = opus_multistream_encode_float(
+                        encoder,
+                        pcm.as_ptr(),
+                        FRAMES as c_int,
+                        data.as_mut_ptr(),
+                        data.len() as c_int,
+                    );
+                    assert!(length > 0);
+                    // On time and in order: a packet's worth queued ahead of each.
+                    let Fed::Play { lead, .. } = playout.packet(
+                        Some(&data[..length as usize]),
+                        FRAMES,
+                        packet as u64 * 5_000,
+                    ) else {
+                        panic!("packet {packet} was not played");
+                    };
+                    if packet >= 20 {
+                        heard.extend_from_slice(&playout.pcm()[lead * channels..]);
+                    }
+                }
+                opus_multistream_encoder_destroy(encoder);
+            }
+            let frames = heard.len() / channels;
+            assert_eq!(frames, 48_000, "one second");
+            for output in 0..channels {
+                let (mut re, mut im) = (0.0, 0.0);
+                for (at, frame) in heard.chunks_exact(channels).enumerate() {
+                    let phase = std::f64::consts::TAU * 40.0 * at as f64 / 48_000.0;
+                    re += f64::from(frame[output]) * phase.cos();
+                    im += f64::from(frame[output]) * phase.sin();
+                }
+                let gain = 2.0 * re.hypot(im) / frames as f64 / 0.1;
+                let wanted = if output == 3 { 1.0 } else { 0.0 };
+                assert!(
+                    (gain - wanted).abs() < 0.03,
+                    "{channels} channels, {streams} streams: 40 Hz on {output} is {gain}"
+                );
             }
         }
     }

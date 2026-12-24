@@ -9,4 +9,6 @@
     <string name="audio_passthrough_eac3">Chỉ Dolby Digital Plus (E-AC3)</string>
     <string name="audio_passthrough_output_fallback">Đầu ra hoặc cách bố trí loa này không hỗ trợ %1$s. Đang dùng Opus.</string>
     <string name="audio_passthrough_host_fallback">PC không xác nhận %1$s. Đang dùng Opus.</string>
+    <string name="audio_output_stereo_only">Đầu ra này chỉ phát stereo, nên âm thanh vòm được trộn xuống còn hai kênh.</string>
+    <string name="audio_output_dolby_only">Đầu ra này chỉ nhận âm thanh vòm dạng Dolby. Bật “%1$s” trong Cài đặt › Âm thanh để nghe 5.1.</string>
 </resources>

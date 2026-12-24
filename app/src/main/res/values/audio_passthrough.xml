@@ -19,4 +19,6 @@
         <item>ac3</item>
         <item>eac3</item>
     </string-array>
+    <string name="audio_output_stereo_only">This output plays stereo only, so surround sound is mixed down to two channels.</string>
+    <string name="audio_output_dolby_only">This output takes surround sound only as Dolby. Turn on “%1$s” in Settings › Audio to hear 5.1.</string>
 </resources>

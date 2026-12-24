@@ -3349,3 +3349,4 @@
 ["Work is ending on the PC. Try again in a moment.", "Le poste de travail est en train de s’arrêter sur le PC. Réessayez dans un instant."]
 ["Work is ending on the PC.", "Le poste de travail est en train de s’arrêter sur le PC."]
 ["So the bitrate is lower here. “{}” in Settings changes it.", "Le débit est donc plus bas ici. « {} » dans les paramètres permet de le changer."]
+["This output plays stereo only, so surround sound is mixed down to two channels.", "Cette sortie ne lit que la stéréo : le son surround est donc réduit à deux canaux."]

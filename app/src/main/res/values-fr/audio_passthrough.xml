@@ -9,4 +9,6 @@
     <string name="audio_passthrough_eac3">Dolby Digital Plus (E-AC3) uniquement</string>
     <string name="audio_passthrough_output_fallback">Cette sortie ou configuration des enceintes ne prend pas en charge %1$s. Opus sera utilisé.</string>
     <string name="audio_passthrough_host_fallback">Le PC n’a pas confirmé %1$s. Opus sera utilisé.</string>
+    <string name="audio_output_stereo_only">Cette sortie ne lit que la stéréo : le son surround est donc réduit à deux canaux.</string>
+    <string name="audio_output_dolby_only">Cette sortie n’accepte le son surround qu’en Dolby. Activez « %1$s » dans Paramètres › Audio pour entendre le 5.1.</string>
 </resources>

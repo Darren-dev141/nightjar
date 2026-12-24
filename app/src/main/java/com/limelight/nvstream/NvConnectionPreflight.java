@@ -762,7 +762,10 @@ final class NvConnectionPreflight {
                     }
                     conn.nativeConnected = true;
                     started = true;
-                    if (!conn.stopRequested) passthrough.afterStart(appContext, context.connListener);
+                    if (!conn.stopRequested) {
+                        passthrough.afterStart(appContext, context.connListener, audioRenderer,
+                                context.streamConfig.getAudioConfiguration().channelCount);
+                    }
                     if (context.jumboFallback) {
                         context.connListener.displayTransientMessage(appContext.getString(R.string.jumbo_frames_fallback));
                     }

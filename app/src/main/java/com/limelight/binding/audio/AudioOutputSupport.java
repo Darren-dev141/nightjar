@@ -11,14 +11,17 @@ import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioProfile;
 import android.media.AudioTrack;
 import android.media.audiofx.AudioEffect;
 import android.os.Build;
 
 import com.limelight.LimeLog;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -452,6 +455,8 @@ final class AudioOutputSupport {
                     firstSurround = 2 + side;
                 } else {
                     if (channels >= 3) mix += 0.7071f * input[base + 2];
+                    // The subwoofer's channel, 9 dB down on each side.
+                    if (channels >= 6) mix += 0.3536f * input[base + 3];
                     firstSurround = 4 + side;
                 }
                 for (int c = firstSurround; c < channels; c += 2) mix += 0.7071f * input[base + c];
@@ -514,6 +519,47 @@ final class AudioOutputSupport {
         } catch (RuntimeException e) {
             return new int[0][];
         }
+    }
+
+    /** Every output the stream's sound can go to has two channels at most, and Android places no surround there. */
+    static boolean playsStereoOnly(Context context, String preference, boolean asMedia) {
+        if (context == null) return false;
+        try {
+            AudioManager manager = (AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
+            if (manager == null) return false;
+            AudioAttributes sound = pcmAttributes(false, false, asMedia);
+            AudioDeviceInfo chosen = findPreferredOutputDevice(context, preference);
+            List<AudioDeviceInfo> outputs = chosen != null ? Collections.singletonList(chosen)
+                    : Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? manager.getAudioDevicesForAttributes(sound)
+                    : Arrays.asList(manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS));
+            return stereoOnly(outputs.stream().filter(output -> output.getType() != AudioDeviceInfo.TYPE_TELEPHONY)
+                    .mapToInt(AudioOutputSupport::pcmChannels).toArray())
+                    && (SpatialSound.read(context, preference, sound) & SpatialSound.RENDERS) == 0;
+        } catch (RuntimeException e) {
+            LimeLog.warning("Could not read the audio output's channels: " + e.getMessage());
+            return false;
+        }
+    }
+
+    /** {@code most}: each output's channels, 0 where it doesn't say, which leaves the answer open. */
+    static boolean stereoOnly(int[] most) {
+        for (int channels : most) if (channels < 1 || channels > 2) return false;
+        return most.length > 0;
+    }
+
+    /** The most PCM channels an output lists, 0 when it lists none. Before Android 12 Dolby's count is among them. */
+    private static int pcmChannels(AudioDeviceInfo output) {
+        int most = 0;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            for (AudioProfile profile : output.getAudioProfiles()) {
+                if (profile.getFormat() != AudioFormat.ENCODING_PCM_16BIT) continue;
+                for (int mask : profile.getChannelMasks()) most = Math.max(most, Integer.bitCount(mask));
+                for (int mask : profile.getChannelIndexMasks()) most = Math.max(most, Integer.bitCount(mask));
+            }
+            return most;
+        }
+        for (int count : output.getChannelCounts()) most = Math.max(most, count);
+        return most;
     }
 
     static void sendAudioFxSession(Context context, AudioTrack track, boolean open) {

@@ -9,4 +9,6 @@
     <string name="audio_passthrough_eac3">Solo Dolby Digital Plus (E-AC3)</string>
     <string name="audio_passthrough_output_fallback">Questa uscita o configurazione degli altoparlanti non supporta %1$s. Verrà usato Opus.</string>
     <string name="audio_passthrough_host_fallback">Il PC non ha confermato %1$s. Verrà usato Opus.</string>
+    <string name="audio_output_stereo_only">Questa uscita riproduce solo stereo, quindi l’audio surround viene ridotto a due canali.</string>
+    <string name="audio_output_dolby_only">Questa uscita accetta l’audio surround solo in Dolby. Attiva “%1$s” in Impostazioni › Audio per sentire il 5.1.</string>
 </resources>
