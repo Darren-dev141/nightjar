@@ -36,6 +36,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.Assert.*;
 
@@ -101,12 +102,20 @@ public class MediaTekDecoderTest {
         ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
         FakeCodec.reset();
         MediaCodecHelper.setTelevision(true);
+        forgetProbes();
     }
 
     @After
     public void tearDown() {
         MediaCodecHelper.setTelevision(false);
         ReflectionHelpers.setStaticField(MediaCodecCapabilities.class, "mediaTekHevcRfiHangs", false);
+        forgetProbes();
+    }
+
+    /** What decoders list is kept for the whole process. A failed probe in another test would hide the keys set here. */
+    private static void forgetProbes() {
+        ReflectionHelpers.<Map<String, List<String>>>getStaticField(MediaCodecHelper.class, "vendorParameterCache").clear();
+        ReflectionHelpers.<Set<String>>getStaticField(MediaCodecHelper.class, "unprobeableDecoders").clear();
     }
 
     @Test
