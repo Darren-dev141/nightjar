@@ -231,6 +231,9 @@ public class MediaTekDecoderTest {
                     FakeCodec.parameters.clear();
                     FakeCodec.refusesParameters = refuses;
 
+                    renderer.setStreamFrameRateMilliHz(29_970);
+                    assertFalse(renderer.reconfigure.applyStreamChanges());
+                    assertTrue("the same rate is not sent again", FakeCodec.parameters.isEmpty());
                     renderer.setStreamFrameRateMilliHz(60_000);
                     assertFalse("no restart", renderer.reconfigure.applyStreamChanges());
 
