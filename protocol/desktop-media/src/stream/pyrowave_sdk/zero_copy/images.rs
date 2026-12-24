@@ -10,6 +10,7 @@ use sdl3_sys::everything::*;
 
 use super::super::{GpuBuffers, GpuConfig, ImageView};
 use super::{PlaneHandoff, SdlVulkan, note};
+use crate::media::Finished;
 
 /// The queue families the plane images are shared by: none (EXCLUSIVE, SDL's family alone) unless
 /// the decodes run on a queue of another family, then SDL's and that one (CONCURRENT).
@@ -513,6 +514,20 @@ impl SharedImages {
         // SAFETY: `self.decode` is a live timeline semaphore on `self.device`.
         unsafe { self.device.get_semaphore_counter_value(self.decode) }
             .map_err(|e| format!("reading the PyroWave decode semaphore failed ({e})"))
+    }
+
+    /// Waits on the calling thread until the decode that signals `value` is done.
+    pub fn wait_decoded(&self, value: u64, limit: std::time::Duration) -> Finished {
+        let (semaphores, values) = ([self.decode], [value]);
+        let wait = vk::SemaphoreWaitInfo::default()
+            .semaphores(&semaphores)
+            .values(&values);
+        // SAFETY: `self.decode` is a live timeline semaphore on `self.device`; any thread may wait.
+        match unsafe { self.device.wait_semaphores(&wait, limit.as_nanos() as u64) } {
+            Ok(()) => Finished::Yes,
+            Err(vk::Result::TIMEOUT) => Finished::NotYet,
+            Err(_) => Finished::Unknown,
+        }
     }
 
     /// Orders subsequent transfer work on SDL's GPU queue behind `value` on the

@@ -38,6 +38,7 @@ use std::sync::atomic::Ordering;
 use nightjar_core::session::{self, DecodeStatus, VideoSetup};
 use nightjar_core::video::Frame;
 
+use super::chip_time::ChipClock;
 use super::native_common::{
     AllCodecParsers, Losses, ParseErrorCtx, Parsed, arm_stall_since, check_stall_unless_waiting,
     finish_rebuild, frame_pts, handle_parse_error, meta_color_range_for, meta_color_space_for,
@@ -187,6 +188,8 @@ pub(super) struct D3d12Direct {
     /// counted for the log line, deliberately uncapped — see
     /// `pipeline::rebuild_decision`.
     rebuilds: u64,
+    /// Waits for the chip to end the pictures.
+    chip: ChipClock,
     /// Pictures that may wait for the presenter, as for FFmpeg's pool ([`output_waiting`]).
     waiting: usize,
     // Validate every shape before submitting the first picture of this AU.
@@ -214,6 +217,7 @@ impl D3d12Direct {
             awaiting_idr: false,
             losses: Losses::default(),
             rebuilds: 0,
+            chip: ChipClock::default(),
             waiting,
             shapes: Vec::new(),
         }
@@ -359,6 +363,8 @@ impl D3d12Direct {
             // re-decodes the whole AU, so it is only sound before the first
             // submit (see the `ParameterChange` arm).
             let mut submitted_any = false;
+            // The end of the last picture of the AU is the AU's.
+            let mut last_end = None;
             for (index, parsed) in pictures.iter().enumerate() {
                 let (display_w, display_h, coded_w, coded_h, ten_bit, chroma444) =
                     self.shapes[index];
@@ -427,6 +433,7 @@ impl D3d12Direct {
                 match attempted {
                     Ok(Some(lease)) => {
                         submitted_any = true;
+                        last_end = Some(lease.finish());
                         // Queue this shown picture now (a multi-picture AU may
                         // queue several, each with its own shape/meta; the
                         // session returns `Some` only for shown pictures).
@@ -593,6 +600,9 @@ impl D3d12Direct {
             self.shared
                 .counters
                 .record_decode_us(ready.saturating_sub(started));
+            if let Some(finish) = last_end {
+                self.chip.watch(&self.shared, started, finish);
+            }
             return Ok(DecodeStatus::Ok);
         }
     }

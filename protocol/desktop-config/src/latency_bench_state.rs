@@ -138,7 +138,10 @@ impl Codec {
 /// A decoder's time per frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Measured {
+    /// Until the decoder handed the picture on.
     pub median_us: u64,
+    /// Until the graphics chip had finished it, where the decoder does not wait for that.
+    pub chip_us: Option<u64>,
     /// FFmpeg's decoder.
     pub decoder: String,
     /// The backend that decoded: a hardware backend's name, or none for software.
@@ -223,7 +226,7 @@ impl Bench {
             .iter()
             .filter_map(|result| result.outcome.as_ref().ok().map(|m| (result.codec, m)))
             .map(|(codec, m)| {
-                json!({
+                let mut decoder = json!({
                     "codec": codec.name(),
                     "mime": codec.mime(),
                     "decoder": decoder_identifier(&m.decoder),
@@ -231,7 +234,11 @@ impl Bench {
                     "medianDecodeMs": round(m.median_us as f64 / 1000.0),
                     "featureLowLatency": Value::Null,
                     "vendorLowLatencyKeys": Value::Null,
-                })
+                });
+                if let Some(chip_us) = m.chip_us {
+                    decoder["medianChipDecodeMs"] = round(chip_us as f64 / 1000.0).into();
+                }
+                decoder
             })
             .collect();
         let measured = self.decoders_measured || !decoders.is_empty();
@@ -289,8 +296,8 @@ impl Bench {
                 Some(Summary { samples: 99, mean: 0.52, p95: 0.98, p99: 1.21 }),
             ],
             results: vec![
-                DecoderResult { codec: Codec::H264, outcome: Ok(Measured { median_us: 1180, decoder: "h264_d3d11va".into(), hardware: Some("D3D11VA") }) },
-                DecoderResult { codec: Codec::Hevc, outcome: Ok(Measured { median_us: 1040, decoder: "hevc_d3d11va".into(), hardware: Some("D3D11VA") }) },
+                DecoderResult { codec: Codec::H264, outcome: Ok(Measured { median_us: 1180, chip_us: Some(3820), decoder: "h264_d3d11va".into(), hardware: Some("D3D11VA") }) },
+                DecoderResult { codec: Codec::Hevc, outcome: Ok(Measured { median_us: 1040, chip_us: None, decoder: "hevc_d3d11va".into(), hardware: Some("D3D11VA") }) },
                 DecoderResult { codec: Codec::Av1, outcome: Err("no hardware decoder decodes it here".into()) },
             ],
         }
@@ -370,9 +377,9 @@ mod tests {
                 Some(Summary { samples: 99, mean: 0.148, p95: 0.237, p99: 0.34 }),
             ],
             results: vec![
-                DecoderResult { codec: Codec::H264, outcome: Ok(Measured { median_us: 1888, decoder: "h264 vaapi".into(), hardware: Some("VAAPI") }) },
-                DecoderResult { codec: Codec::Hevc, outcome: Ok(Measured { median_us: 1573, decoder: "hevc_vaapi".into(), hardware: Some("VAAPI") }) },
-                DecoderResult { codec: Codec::Av1, outcome: Ok(Measured { median_us: 1912, decoder: "av1_v4l2m2m".into(), hardware: Some("V4L2 M2M") }) },
+                DecoderResult { codec: Codec::H264, outcome: Ok(Measured { median_us: 1888, chip_us: None, decoder: "h264 vaapi".into(), hardware: Some("VAAPI") }) },
+                DecoderResult { codec: Codec::Hevc, outcome: Ok(Measured { median_us: 1573, chip_us: None, decoder: "hevc_vaapi".into(), hardware: Some("VAAPI") }) },
+                DecoderResult { codec: Codec::Av1, outcome: Ok(Measured { median_us: 1912, chip_us: None, decoder: "av1_v4l2m2m".into(), hardware: Some("V4L2 M2M") }) },
             ],
             ..Bench::default()
         };

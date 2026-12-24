@@ -31,6 +31,7 @@ The text is JSON with these parts:
 | `decoderBenchmark.clip` | Size and frame rate of the test clip, for example `1920x1080@60`. |
 | `backend` | Desktop decode backend (`VAAPI`, `D3D11VA`, `VideoToolbox`, `Vulkan`, `NVDEC`, `V4L2 M2M`, or `software`). Omitted on Android. |
 | `medianDecodeMs` | Median time from queuing one frame to getting it back from the decoder, in milliseconds. Lower is better. A 120 FPS frame lasts 8.3 ms, so decode times near that leave no headroom. |
+| `medianChipDecodeMs` | **Decoded by the chip**, desktop only: the same time until the graphics chip has finished the picture. Many of its decoders hand the picture on as soon as the chip has the job, so `medianDecodeMs` is much shorter there. With `D3D11VA` it holds a copy for display too. Left out where the decoder waits for the finished picture itself. |
 | `featureLowLatency` | Whether the decoder advertises Android's standard low-latency mode; `null` if not recorded. |
 | `vendorLowLatencyKeys` | The vendor low-latency keys the decoder declares. They describe capabilities: with vendor or HEVC low-latency flags turned off, a stream leaves them unset. An empty list means the decoder declares none; `null` means unknown (Android 11 or older, or recorded by an older version). |
 | `latencyTest.panelHz` | The refresh rate the display reports. |

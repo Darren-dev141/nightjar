@@ -146,7 +146,7 @@ export function validateResults(input) {
       benchmark.results.slice(0, MAX_DECODERS).forEach((decoder, index) => {
         const path = 'decoderBenchmark.results[' + index + ']';
         if (!check(path, isObject(decoder), 'not an object')) return;
-        known(path + '.', decoder, ['codec', 'mime', 'decoder', 'backend', 'medianDecodeMs', 'featureLowLatency', 'vendorLowLatencyKeys']);
+        known(path + '.', decoder, ['codec', 'mime', 'decoder', 'backend', 'medianDecodeMs', 'medianChipDecodeMs', 'featureLowLatency', 'vendorLowLatencyKeys']);
         let rawDecoder = decoder.decoder;
         if (!isAndroid && typeof rawDecoder === 'string' && rawDecoder.length <= MAX_TEXT) {
           const legacy = rawDecoder.match(LEGACY_DESKTOP_DECODER);
@@ -159,6 +159,7 @@ export function validateResults(input) {
         };
         if (decoder.backend !== undefined) entry.backend = text(path + '.backend', decoder.backend);
         entry.medianDecodeMs = decimal(path + '.medianDecodeMs', decoder.medianDecodeMs, 1000);
+        if (decoder.medianChipDecodeMs !== undefined) entry.medianChipDecodeMs = decimal(path + '.medianChipDecodeMs', decoder.medianChipDecodeMs, 1000);
         entry.featureLowLatency = bool(path + '.featureLowLatency', decoder.featureLowLatency, true);
         entry.vendorLowLatencyKeys = null;
         const keys = decoder.vendorLowLatencyKeys;

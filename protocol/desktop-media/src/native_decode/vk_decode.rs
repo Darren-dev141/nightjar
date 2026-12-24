@@ -37,6 +37,7 @@ use super::vk_common::{
     self, OpenedSource, OpenedVideoDevice, OwnedOpenGuard, SessionCore, SessionOpenCoreSpec,
     SubmitScratch,
 };
+use crate::media::{Finish, Finished};
 
 /// Device extensions the probe requires, in `vk::String` order of the enable list.
 const EXTENSIONS: [&CStr; 3] = [
@@ -976,6 +977,16 @@ impl OutputLease {
         self.semaphore_value
     }
 
+    /// When the chip has finished this picture. It keeps the session's semaphore, not the image,
+    /// which goes back to the pool as if nobody waited.
+    pub fn finish(&self) -> Option<Box<dyn Finish>> {
+        let guard = self.slot.as_ref()?.semaphore_guard.clone()?;
+        Some(Box::new(TimelineFinish {
+            guard,
+            value: self.semaphore_value,
+        }))
+    }
+
     /// The decode queue family of the producing session.
     pub fn queue_family(&self) -> u32 {
         self.queue_family
@@ -1026,6 +1037,30 @@ impl OutputLease {
     /// lease's `Drop`, so a cached entry never starves the session's output pool.
     pub fn slot_handle(&self) -> Option<Arc<PictureSlot>> {
         self.slot.clone()
+    }
+}
+
+struct TimelineFinish {
+    guard: Arc<SemaphoreGuard>,
+    value: u64,
+}
+
+impl Finish for TimelineFinish {
+    fn wait(&self, limit: std::time::Duration) -> Finished {
+        let (semaphores, values) = ([self.guard.semaphore()], [self.value]);
+        let wait = vk::SemaphoreWaitInfo::default()
+            .semaphores(&semaphores)
+            .values(&values);
+        // SAFETY: the guard keeps the timeline semaphore and its device alive; any thread may wait.
+        let done = unsafe {
+            let device = &self.guard.device_guard.device;
+            device.wait_semaphores(&wait, limit.as_nanos() as u64)
+        };
+        match done {
+            Ok(()) => Finished::Yes,
+            Err(vk::Result::TIMEOUT) => Finished::NotYet,
+            Err(_) => Finished::Unknown,
+        }
     }
 }
 

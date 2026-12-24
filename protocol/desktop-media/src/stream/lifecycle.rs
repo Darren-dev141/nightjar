@@ -762,6 +762,9 @@ impl Streaming {
                 self.shared.counters.replaced.load(Ordering::Relaxed)
             )
         );
+        if let Some(summary) = self.shared.counters.chip.summary() {
+            eprintln!("nightjar: {summary}");
+        }
         if self.facts.early_decode {
             let c = &self.shared.counters;
             eprintln!(

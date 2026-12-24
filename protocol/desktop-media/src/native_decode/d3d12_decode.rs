@@ -2554,6 +2554,8 @@ mod session_impl {
     use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
     use windows::core::{IUnknown, Interface};
 
+    use crate::media::{Finish, Finished};
+
     static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
     struct CachedFenceEvent(Cell<HANDLE>);
@@ -2679,6 +2681,21 @@ mod session_impl {
         format: DXGI_FORMAT,
     }
 
+    struct FenceFinish {
+        fence: ID3D12Fence,
+        value: u64,
+    }
+
+    impl Finish for FenceFinish {
+        fn wait(&self, limit: std::time::Duration) -> Finished {
+            match Session::wait_for(&self.fence, self.value, limit) {
+                Ok(()) => Finished::Yes,
+                Err(D3d12DecodeError::Timeout) => Finished::NotYet,
+                Err(_) => Finished::Unknown,
+            }
+        }
+    }
+
     impl OutputLease {
         /// Monotonic identifier of the [`Session`] that created this lease.
         pub fn session_id(&self) -> u64 {
@@ -2693,6 +2710,15 @@ mod session_impl {
         /// The session fence value signalling this picture's decode.
         pub fn fence_value(&self) -> u64 {
             self.fence_value
+        }
+
+        /// When the chip has finished this picture and its copy. It keeps the session's fence, not
+        /// the resource.
+        pub fn finish(&self) -> Box<dyn Finish> {
+            Box::new(FenceFinish {
+                fence: self.fence.clone(),
+                value: self.fence_value,
+            })
         }
 
         /// The coded extent of the leased resource (the pool texture's size).
@@ -4926,6 +4952,8 @@ mod session_impl {
                 .decode_picture_h264(au, &info)
                 .expect("decode first AU");
             session.wait(lease.fence_value()).expect("decode fence");
+            let done = lease.finish().wait(std::time::Duration::ZERO);
+            assert_eq!(done, Finished::Yes);
             assert_lease_readback(&session, &lease);
         }
 

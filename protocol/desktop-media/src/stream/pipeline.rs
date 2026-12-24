@@ -26,6 +26,7 @@ pub(crate) fn bump_decoder_generation() -> u64 {
 
 mod audio;
 mod audio_list;
+mod chip_time;
 #[cfg(windows)]
 mod d3d12_direct;
 mod ffmpeg;
@@ -50,6 +51,7 @@ pub use audio::{
 };
 pub(super) use audio::{AudioDecoder, NO_OUTPUT};
 pub use audio_list::{GuardedList, Lockable};
+pub use chip_time::ChipTick;
 pub use ffmpeg::MAC_CPU_INSTEAD;
 pub(super) use ffmpeg::{Attempt, backends_after, map_to_vulkan};
 #[cfg(target_os = "linux")]
@@ -254,6 +256,11 @@ pub struct Decoder {
     /// The backends FFmpeg took to software for a stream format (`VideoSetup::format`), left
     /// out when the decoder is opened again for it.
     refused: Vec<(Hardware, u32)>,
+    /// Waits for the chip to end FFmpeg's and PyroWave's pictures; the built-in decoders have
+    /// their own.
+    chip: chip_time::ChipClock,
+    /// Finds the end of `decoder`'s pictures.
+    ends: media::FrameEnds,
     /// When the FFmpeg decoder was installed (session clock, us): pictures ready before that are
     /// another decoder's.
     installed_us: u64,
@@ -349,6 +356,8 @@ impl Decoder {
             vaapi_mapped: false,
             stands_in: None,
             refused: Vec::new(),
+            chip: Default::default(),
+            ends: Default::default(),
             installed_us: 0,
             d3d11_rebuilt: false,
             last_d3d11_removal: media::D3d11Removal::None,

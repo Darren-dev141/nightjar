@@ -304,7 +304,8 @@ fn is_software_decoder_name(name: &str) -> bool {
 }
 
 /// Local enqueue-to-input wait is useful decoder telemetry. Desktop has
-/// no measurement of network queueing above a recent minimum.
+/// no measurement of network queueing above a recent minimum. The chip's own time
+/// (`Counters::chip`) is not judged here: it holds the wait behind other pictures.
 fn decoder_stats(timing: &pipeline::DecodeWindow, decode_ms: Option<f32>) -> Stats {
     Stats {
         decode_ms,
@@ -333,6 +334,7 @@ impl Streaming {
         let shared = Arc::clone(&self.shared);
         let c = &shared.counters;
         let (decode_us_total, now_samples) = c.decode_totals();
+        let chip = c.chip.take(elapsed.as_micros() as u64);
         let now = (
             // The frames that arrived for the decoder: the ones it skipped for a newer frame too.
             stats.frames_submitted + stats.frames_skipped,
@@ -500,6 +502,9 @@ impl Streaming {
                 if now.3 > last.3 { ", errors" } else { "" }
             ),
         ));
+        if let Some(chip) = &chip {
+            lines.push(("Decoded by the chip".into(), chip.line()));
+        }
         if decoder_drops > 0 {
             lines.push((
                 "Decoder drops".into(),

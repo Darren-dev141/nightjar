@@ -59,6 +59,8 @@ use crate::stream::pyrowave_sdk::zero_copy::Chain;
 
 mod abi;
 mod device;
+#[cfg(target_os = "linux")]
+mod finish;
 /// `VaapiMap`'s imports of a decoder's surfaces, one per surface, kept while the pool lasts.
 #[cfg(target_os = "linux")]
 mod imports;
@@ -73,6 +75,8 @@ pub use device::{
     device_context, frames_context, interleaved_444, map_device_context, map_node, map_plan,
     render_minor, sw_format,
 };
+#[cfg(target_os = "linux")]
+pub use finish::FinishDevice;
 pub use planes::Planes;
 pub use sample_state::{
     describe_route, mapped_held, route, sample_switched_on, sampled_pass_actions, Eligibility,

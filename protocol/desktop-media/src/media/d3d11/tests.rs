@@ -723,6 +723,53 @@ fn decode_bridge_off_thread_drop_allocates_instead_of_stalling_and_removal_stops
     assert_eq!(bridge.reuse_counter.load(Ordering::Acquire), reuse_before);
 }
 
+/// The picture's end is the chip's: not reached while the decode device still works, and reached
+/// once it is done, with nobody waiting on the renderer.
+#[test]
+fn a_bridged_picture_ends_when_the_decode_device_has_finished_it() {
+    use crate::media::{Finish, Finished};
+    use std::time::Duration;
+    let Ok((renderer, _)) = make_device(D3D_DRIVER_TYPE_HARDWARE) else {
+        return;
+    };
+    let bridge = DecodeBridge::new(&renderer, Pictures::default()).expect("DecodeBridge");
+    let mut src_tex = None;
+    unsafe {
+        bridge.decode_device().CreateTexture2D(
+            &D3D11_TEXTURE2D_DESC {
+                Width: 16, Height: 16, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_NV12,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_DEFAULT, BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                ..Default::default()
+            },
+            None,
+            Some(&mut src_tex),
+        ).unwrap();
+    }
+    let src_tex = src_tex.unwrap();
+    let mut fake: AVFrame = unsafe { std::mem::zeroed() };
+    fake.data[0] = src_tex.as_raw().cast();
+    // Work the decode device cannot end before the renderer's signal.
+    let (gate_dec, gate_ren) = create_shared_fence_pair(
+        &bridge.decode_device.cast::<ID3D11Device5>().unwrap(),
+        &renderer.cast::<ID3D11Device5>().unwrap(),
+        "test-finish",
+    ).unwrap();
+    unsafe { bridge.decode_queue.Wait(&gate_dec, 1).unwrap() };
+    let shared = unsafe { bridge.export(&fake) }.expect("export");
+    let finish = shared.finish();
+    drop(shared);
+    let early = finish.wait(Duration::from_millis(30));
+    // Before any assertion: a device left behind this gate would never be freed.
+    unsafe {
+        bridge.render_queue.Signal(&gate_ren, 1).unwrap();
+        bridge.render_context.Flush();
+    }
+    assert_eq!(early, Finished::NotYet);
+    let waited = std::thread::spawn(move || finish.wait(Duration::from_secs(1)));
+    assert_eq!(waited.join().unwrap(), Finished::Yes);
+}
+
 #[test]
 #[ignore = "hardware benchmark: run manually in release mode with -- --ignored --nocapture"]
 fn bench_d3d11va_and_bridge_hot_path() {
@@ -739,30 +786,55 @@ fn bench_d3d11va_and_bridge_hot_path() {
         let mut decoder = super::super::VideoDecoder::open_for(codec, Pictures::default(), hw, 1, false)
             .expect("open D3D11VA decoder");
         let mut samples = Vec::with_capacity(240);
+        // From the same start to the picture's end on the chip.
+        let mut ends = Vec::with_capacity(240);
         let mut pts = 0i64;
+        let mut decode = |sample: &[u8]| {
+            let t0 = Instant::now();
+            assert!(decoder.send(sample, pts) >= 0);
+            pts += 1;
+            let mut got = None;
+            while let super::super::Received::Frame(frame) = decoder.receive() {
+                got = Some(frame);
+            }
+            let frame = got.expect("decoded frame");
+            let held = frame.reference().expect("frame reference");
+            let handed = t0.elapsed().as_nanos() as u64;
+            let finish = frame.shared.as_ref().map(SharedFrame::finish);
+            drop(frame);
+            held.mark_d3d11_flushed();
+            drop(held);
+            if let Some(finish) = finish {
+                let done = crate::media::Finish::wait(&finish, std::time::Duration::from_secs(1));
+                assert_eq!(done, crate::media::Finished::Yes);
+            }
+            (handed, t0.elapsed().as_nanos() as u64)
+        };
         for round in 0..11 {
             for (idx, sample) in clip.samples.iter().enumerate() {
-                let t0 = Instant::now();
-                assert!(decoder.send(sample, pts) >= 0);
-                pts += 1;
-                let mut got = None;
-                while let super::super::Received::Frame(frame) = decoder.receive() {
-                    got = Some(frame);
-                }
-                let frame = got.expect("decoded frame");
-                let held = frame.reference().expect("frame reference");
-                let elapsed = t0.elapsed().as_nanos() as u64;
-                drop(frame);
-                held.mark_d3d11_flushed();
-                drop(held);
+                let (handed, end) = decode(sample);
                 if round > 0 && idx > 0 {
-                    samples.push(elapsed);
+                    samples.push(handed);
+                    ends.push(end);
                 }
             }
+        }
+        // At a stream's pace the chip rests between two pictures and clocks down.
+        let mut rests = Vec::with_capacity(360);
+        let begun = Instant::now();
+        for (n, sample) in (0..360).zip(clip.samples.iter().cycle()) {
+            std::thread::sleep((begun + n * std::time::Duration::from_micros(8_333)) - Instant::now());
+            let (handed, end) = decode(sample);
+            rests.push(end - handed);
         }
         samples.sort_unstable();
         let p50 = samples[samples.len() / 2] as f64 / 1000.0;
         let p95 = samples[(samples.len() * 95) / 100] as f64 / 1000.0;
+        for (what, times) in [("end", &mut ends), ("rest after the hand-over at 120 fps", &mut rests)] {
+            times.sort_unstable();
+            let [p50, p90, p99] = [50, 90, 99].map(|share| times[times.len() * share / 100] as f64 / 1000.0);
+            eprintln!("BENCH_END {label} 1080p60 D3D11VA {what}: p50={p50:.1}us p90={p90:.1}us p99={p99:.1}us");
+        }
         let (made, reused) = decoder.frame_allocations();
         eprintln!("BENCH_CLIP {label} 1080p60 D3D11VA+Bridge: p50={p50:.1}us p95={p95:.1}us (avframe made={made} reused={reused}, n={})", samples.len());
     }

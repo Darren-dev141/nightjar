@@ -60,6 +60,13 @@ impl<const N: usize> Stages<N> {
             self.frame[stage].saturating_add(nanos(to.saturating_duration_since(from)));
     }
 
+    /// Adds `us` to each stage of the frame in progress, for times read elsewhere.
+    pub fn add_us(&mut self, us: [u64; N]) {
+        for (stage, us) in self.frame.iter_mut().zip(us) {
+            *stage = stage.saturating_add(us.saturating_mul(1000));
+        }
+    }
+
     /// Keeps the frame's totals.
     pub fn commit(&mut self) {
         for (counts, total) in self.counts.iter_mut().zip(self.frame) {

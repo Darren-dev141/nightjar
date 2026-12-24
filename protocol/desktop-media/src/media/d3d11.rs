@@ -710,6 +710,14 @@ impl Drop for SharedFrame {
 }
 
 impl SharedFrame {
+    /// The end of the decoding and of the copy behind it, for a wait on another thread.
+    pub(super) fn finish(&self) -> super::finish::D3d11Finish {
+        super::finish::D3d11Finish {
+            fence: self.bridge.decode_fence_dec.clone(),
+            value: self.decode_value,
+        }
+    }
+
     pub(super) fn bridge_id(&self) -> u64 { self.bridge.id }
     pub(super) fn render_texture_raw(&self) -> *mut c_void { self.slot.render_tex.as_raw() }
     pub(super) fn mark_renderer_flushed(&self) { self.bridge.mark_renderer_flushed(); }

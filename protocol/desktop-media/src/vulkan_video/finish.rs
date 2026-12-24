@@ -1,0 +1,98 @@
+//! When the chip has finished a picture of FFmpeg's Vulkan video (`media::Finish`).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use ash::vk;
+use sdl3_sys::everything::SDL_GPUDevice;
+
+use super::{VkFrame, frame_now, zero_copy};
+use crate::media::ffi::{AV_PIX_FMT_VULKAN, AVBufferRef, av_buffer_unref};
+use crate::media::{Finish, Finished, Frame};
+
+unsafe extern "C" {
+    fn av_buffer_ref(reference: *const AVBufferRef) -> *mut AVBufferRef;
+}
+
+/// The renderer's device as the waits use it. Its functions are loaded once a decoder.
+pub struct FinishDevice(Arc<ash::Device>);
+
+impl FinishDevice {
+    /// # Safety
+    /// `gpu` is the renderer's live SDL GPU device, which outlives this and every wait made with it.
+    pub unsafe fn of(gpu: *mut SDL_GPUDevice) -> Result<Self, String> {
+        // SAFETY: Caller guarantees `gpu` is a live SDL GPU device.
+        unsafe {
+            let sdl = zero_copy::SdlVulkan::of_device(gpu)?;
+            let entry = ash::StaticFn {
+                get_instance_proc_addr: zero_copy::get_instance_proc_addr()?,
+            };
+            let instance = ash::Instance::load(&entry, sdl.instance);
+            let device = ash::Device::load(instance.fp_v1_0(), sdl.device);
+            Ok(Self(Arc::new(device)))
+        }
+    }
+
+    /// The end of `frame`'s decoding, read before anything else uses the picture: each use signals
+    /// its semaphores one higher.
+    pub fn finish(&self, frame: &Frame) -> Option<Box<dyn Finish>> {
+        let raw = frame.raw_ptr()?;
+        // SAFETY: a live frame the decoder just made; a Vulkan one has its `AVVkFrame` in `data[0]`
+        // and its frames context, whose pool keeps every `AVVkFrame` while it is referenced.
+        unsafe {
+            if (*raw).format != AV_PIX_FMT_VULKAN || (*raw).hw_frames_ctx.is_null() {
+                return None;
+            }
+            let source = (*raw).data[0].cast::<VkFrame>();
+            if source.is_null() {
+                return None;
+            }
+            let now = frame_now(source);
+            let used = |index: &usize| now.sem[*index] != vk::Semaphore::null();
+            let planes: Vec<usize> = (0..now.sem.len()).filter(used).collect();
+            let frames = av_buffer_ref((*raw).hw_frames_ctx);
+            (!planes.is_empty() && !frames.is_null()).then(|| {
+                Box::new(FrameFinish {
+                    device: self.0.clone(),
+                    semaphores: planes.iter().map(|&plane| now.sem[plane]).collect(),
+                    values: planes.iter().map(|&plane| now.sem_value[plane]).collect(),
+                    _frames: FramesRef(frames),
+                }) as Box<dyn Finish>
+            })
+        }
+    }
+}
+
+struct FrameFinish {
+    device: Arc<ash::Device>,
+    semaphores: Vec<vk::Semaphore>,
+    values: Vec<u64>,
+    _frames: FramesRef,
+}
+
+impl Finish for FrameFinish {
+    fn wait(&self, limit: Duration) -> Finished {
+        let wait = vk::SemaphoreWaitInfo::default()
+            .semaphores(&self.semaphores)
+            .values(&self.values);
+        // SAFETY: timeline semaphores of `device`, alive with the frames context; any thread may wait.
+        match unsafe { self.device.wait_semaphores(&wait, limit.as_nanos() as u64) } {
+            Ok(()) => Finished::Yes,
+            Err(vk::Result::TIMEOUT) => Finished::NotYet,
+            Err(_) => Finished::Unknown,
+        }
+    }
+}
+
+/// A reference to FFmpeg's frames context.
+struct FramesRef(*mut AVBufferRef);
+
+// SAFETY: FFmpeg counts buffer references atomically, so any thread may let one go.
+unsafe impl Send for FramesRef {}
+
+impl Drop for FramesRef {
+    fn drop(&mut self) {
+        // SAFETY: the one reference `finish` made.
+        unsafe { av_buffer_unref(&mut self.0) };
+    }
+}

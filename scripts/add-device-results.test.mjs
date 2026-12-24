@@ -255,11 +255,13 @@ test('Linux and Windows desktop exports pass with null build/sdk and preserve os
   windows.device.os = 'windows';
   windows.device.gpu = 'AMD Radeon RX 7900 XT';
   windows.decoderBenchmark.results = [
-    { codec: 'H.264', mime: 'video/avc', decoder: 'h264_d3d11va', backend: 'D3D11VA', medianDecodeMs: 1.18, featureLowLatency: null, vendorLowLatencyKeys: null }
+    { codec: 'H.264', mime: 'video/avc', decoder: 'h264_d3d11va', backend: 'D3D11VA', medianDecodeMs: 1.18, medianChipDecodeMs: 3.82, featureLowLatency: null, vendorLowLatencyKeys: null }
   ];
   const winChecked = validateResults(windows);
   assert.deepEqual(winChecked.errors, []);
   assert.deepEqual(winChecked.dropped, []);
+  assert.equal(winChecked.results.decoderBenchmark.results[0].medianChipDecodeMs, 3.82);
+  assert.ok(!('medianChipDecodeMs' in checked.results.decoderBenchmark.results[0]));
   assert.equal(winChecked.results.device.gpu, 'AMD Radeon RX 7900 XT');
   assert.equal(winChecked.results.device.os, 'windows');
   assert.equal(winChecked.results.decoderBenchmark.results[0].backend, 'D3D11VA');

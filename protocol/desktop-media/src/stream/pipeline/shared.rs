@@ -128,6 +128,8 @@ pub struct Counters {
     /// updated and snapshotted together under a single lock so reporting windows never split a
     /// duration from its sample count across decoder transitions or AV1 multi-picture AUs.
     decode_totals: Mutex<(u64, u64)>,
+    /// How long the chip decodes, where the decoder hands its pictures on before their end.
+    pub chip: super::chip_time::ChipTimes,
     /// The header's processing times (100 us units) of the received frames that carried one, and
     /// how many did: the overlay's Host processing, counted like Artemis does, before any decode.
     pub host_latency_total: AtomicU64,

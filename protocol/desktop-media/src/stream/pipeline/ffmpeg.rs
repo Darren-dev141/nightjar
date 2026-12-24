@@ -764,6 +764,7 @@ impl Decoder {
         }
         *lock(&self.shared.packed_from_memory) = from_memory;
         self.packed_mapped = setup.chroma_packing != 0 && mapped;
+        self.ends = media::FrameEnds::of(&decoder);
         self.decoder = Some(decoder);
         self.in_flight.clear();
         self.pictured = false;
@@ -810,6 +811,9 @@ impl Decoder {
                 timing.record_samples += 1;
             }
             drop(timing);
+            if let Some(finish) = output.picture.finish() {
+                self.chip.watch(&self.shared, start, finish);
+            }
             let decoded = Decoded {
                 picture: output.picture,
                 setup,
@@ -974,6 +978,7 @@ impl Decoder {
         let fps_millihz = self.shared.fps_millihz.load(Ordering::Relaxed).max(1);
         let (shared, in_flight, pool_waiting) =
             (&self.shared, &mut self.in_flight, self.pool_waiting);
+        let (ends, chip) = (&self.ends, &mut self.chip);
         let mut wait = decoder.picture_wait();
         let sent_at = std::time::Instant::now();
         // FFmpeg takes the frame's bytes by reference, not copied; ours goes back after the frame,
@@ -1004,6 +1009,9 @@ impl Decoder {
                 let budget_us = 2_000_000_000 / u64::from(fps_millihz);
                 timing.late += u32::from(ready.saturating_sub(own.enqueue_us) >= budget_us);
                 drop(timing);
+                if let Some(finish) = ends.finish(&picture) {
+                    chip.watch(shared, own.input_us, finish);
+                }
                 let decoded = Decoded {
                     picture: Picture::Frame(picture),
                     setup,

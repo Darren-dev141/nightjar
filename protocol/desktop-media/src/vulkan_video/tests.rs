@@ -686,6 +686,50 @@ fn every_queue_ffmpeg_submits_to_takes_sdls_queue_lock() {
     }
 }
 
+/// At a stream's pace of 120 fps the chip still works on a picture FFmpeg has handed on, and the
+/// presenter's wait for its end sees that.
+fn its_pictures_end_after_the_hand_over(gpu: *mut SDL_GPUDevice, codec: Codec) {
+    use crate::media::{FrameEnds, Hardware, Received, VideoDecoder};
+    use std::time::{Duration, Instant};
+    let clip = crate::mp4::read(match codec {
+        Codec::H264 => crate::latency_bench::H264_CLIP,
+        Codec::Hevc => crate::latency_bench::HEVC_CLIP,
+        Codec::Av1 => crate::latency_bench::AV1_CLIP,
+    });
+    let clip = clip.expect("bundled clip");
+    let hardware = Hardware::Vulkan(gpu.cast());
+    let mut decoder = VideoDecoder::open_for(codec, Pictures::default(), hardware, 1, false)
+        .unwrap_or_else(|e| panic!("{codec:?}: {e}"));
+    let ends = FrameEnds::of(&decoder);
+    let (mut handed, mut rests) = (Vec::new(), Vec::new());
+    let begun = Instant::now();
+    for (n, sample) in (0..360).zip(clip.samples.iter().cycle()) {
+        let due = begun + n * Duration::from_micros(8_333);
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        let sent = Instant::now();
+        assert!(decoder.send(sample, i64::from(n)) >= 0);
+        while let Received::Frame(frame) = decoder.receive() {
+            let end = ends.finish(&frame).expect("a Vulkan picture has an end");
+            handed.push(sent.elapsed().as_micros() as u64);
+            let given = Instant::now();
+            assert_eq!(end.wait(Duration::from_secs(1)), crate::media::Finished::Yes);
+            rests.push(given.elapsed().as_micros() as u64);
+        }
+    }
+    assert!(rests.len() > 300, "{codec:?}: {} pictures", rests.len());
+    handed.sort_unstable();
+    rests.sort_unstable();
+    let at = |times: &[u64], share: usize| times[times.len() * share / 100];
+    println!(
+        "{codec:?} 1080p at 120 fps: handed over after {} us, then at work for {} (p90 {}, p99 {})",
+        at(&handed, 50),
+        at(&rests, 50),
+        at(&rests, 90),
+        at(&rests, 99)
+    );
+    assert!(at(&rests, 50) > 100, "the end was there at the hand-over");
+}
+
 /// FFmpeg takes the shared renderer's device for every codec its video extensions decode. Needs
 /// a Vulkan device with video decoding (ANV only with `ANV_VIDEO_DECODE=1`) and SDL's offscreen
 /// driver: `ANV_VIDEO_DECODE=1 cargo test -p nightjar-desktop -- --ignored --test-threads=1 vulkan_video`.
@@ -721,6 +765,7 @@ fn ffmpeg_takes_the_shared_renderers_device() {
             let mut context = device_context(gpu, codec, Pictures::default())
                 .unwrap_or_else(|e| panic!("{codec:?}: {e}"));
             av_buffer_unref(&mut context);
+            its_pictures_end_after_the_hand_over(gpu, codec);
         }
         SDL_DestroyRenderer(renderer);
         SDL_DestroyWindow(window);

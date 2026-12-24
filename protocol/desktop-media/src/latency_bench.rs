@@ -21,7 +21,8 @@
 //!   picture taken, 3 rounds; the median of rounds 2 and 3 without the key frame, as Android. The
 //!   stream's decoder order is tried first, then software, as a stream falls back. The time is
 //!   what the stream's overlay counts as decode time: from handing the frame to FFmpeg to getting
-//!   its picture.
+//!   its picture. Many of the graphics chip's decoders hand it on before the chip has finished it,
+//!   so one more round waits for that as well: the time the results have as `medianChipDecodeMs`.
 //!
 //! Nothing here runs during a stream: the page stops the test when it is left, and a stream starts
 //! only from another page.
@@ -378,7 +379,7 @@ fn measure(hardware: media::Hardware, clip: &mp4::Clip, cancel: &AtomicBool) -> 
                 let backend = decoder.hardware.label();
                 match time(&mut decoder, samples, cancel) {
                     Ok(_) if decoder.refused() => failures.push(format!("{backend}: the pictures came out in memory")),
-                    Ok(median_us) => return Ok(Measured { median_us, decoder: decoder.name.clone(), hardware: Some(backend) }),
+                    Ok((median_us, chip_us)) => return Ok(Measured { median_us, chip_us, decoder: decoder.name.clone(), hardware: Some(backend) }),
                     Err(why) => failures.push(format!("{backend}: {why}")),
                 }
             }
@@ -390,60 +391,84 @@ fn measure(hardware: media::Hardware, clip: &mp4::Clip, cancel: &AtomicBool) -> 
     }
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().min(4)) as i32;
     let software = media::VideoDecoder::open(codec, media::Hardware::None, threads, false)
-        .and_then(|mut decoder| time(&mut decoder, samples, cancel).map(|median_us| Measured { median_us, decoder: decoder.name.clone(), hardware: None }));
+        .and_then(|mut decoder| time(&mut decoder, samples, cancel).map(|(median_us, _)| Measured { median_us, chip_us: None, decoder: decoder.name.clone(), hardware: None }));
     software.map_err(|why| {
         failures.push(format!("software: {why}"));
         failures.join("; ")
     })
 }
 
-/// Feeds the frames one at a time and waits for each picture, as a low-latency stream does:
-/// the median time per frame in microseconds, over every round but the first and without the key
-/// frame, which a stream rarely has.
-fn time(decoder: &mut media::VideoDecoder, samples: &[Vec<u8>], cancel: &AtomicBool) -> Result<u64, String> {
-    let mut times = Vec::with_capacity(samples.len() * (ROUNDS - 1));
-    let mut pictures = 0;
+/// The decoder's time per frame in microseconds: the median of every round but the first. Then the
+/// same of one more round, up to the moment the chip has finished each picture: None where the
+/// decoder waits for that itself, and where that round fails, which the others then outlive.
+fn time(decoder: &mut media::VideoDecoder, samples: &[Vec<u8>], cancel: &AtomicBool) -> Result<(u64, Option<u64>), String> {
     let mut pts = 0;
+    let mut times = Vec::with_capacity(samples.len() * (ROUNDS - 1));
     for round in 0..ROUNDS {
-        // Each round starts again at the key frame, which resets the decoder's references.
-        for (index, sample) in samples.iter().enumerate() {
-            if cancel.load(Ordering::Relaxed) {
-                return Err("stopped".into());
-            }
-            let started = Instant::now();
-            let mut status = decoder.send(sample, pts);
-            if status == media::AGAIN {
-                // A picture still waits: taken, then the frame again.
-                while matches!(decoder.receive(), media::Received::Frame(_)) {}
-                status = decoder.send(sample, pts);
-            }
-            pts += 1;
-            if status < 0 {
-                return Err(format!("the decoder refused frame {index} ({status})"));
-            }
-            if take_picture(decoder)? {
-                pictures += 1;
-                if round > 0 && index > 0 {
-                    times.push(started.elapsed().as_micros() as u64);
-                }
-            }
+        let round_times = time_round(decoder, samples, cancel, &mut pts, None)?;
+        if round > 0 {
+            times.extend(round_times);
         }
     }
-    if pictures == 0 || times.is_empty() {
-        return Err("the decoder made no picture".into());
-    }
-    times.sort_unstable();
-    Ok(times[times.len() / 2])
+    let median_us = median(times).ok_or("the decoder made no picture")?;
+    let ends = media::FrameEnds::of(decoder);
+    Ok((median_us, time_round(decoder, samples, cancel, &mut pts, Some(&ends)).ok().and_then(median)))
 }
 
-/// Whether the frame just sent gave a picture; any further pictures are taken too.
-fn take_picture(decoder: &mut media::VideoDecoder) -> Result<bool, String> {
+fn median(mut times: Vec<u64>) -> Option<u64> {
+    times.sort_unstable();
+    times.get(times.len() / 2).copied()
+}
+
+/// Feeds the frames one at a time and waits for each picture, as a low-latency stream does, with
+/// `ends` until the chip has finished it: the times without the key frame's, which a stream rarely
+/// has. The round starts at the key frame, which resets the decoder's references.
+fn time_round(
+    decoder: &mut media::VideoDecoder,
+    samples: &[Vec<u8>],
+    cancel: &AtomicBool,
+    pts: &mut i64,
+    ends: Option<&media::FrameEnds>,
+) -> Result<Vec<u64>, String> {
+    let mut times = Vec::with_capacity(samples.len());
+    for (index, sample) in samples.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("stopped".into());
+        }
+        let started = Instant::now();
+        let mut status = decoder.send(sample, *pts);
+        if status == media::AGAIN {
+            // A picture still waits: taken, then the frame again.
+            while matches!(decoder.receive(), media::Received::Frame(_)) {}
+            status = decoder.send(sample, *pts);
+        }
+        *pts += 1;
+        if status < 0 {
+            return Err(format!("the decoder refused frame {index} ({status})"));
+        }
+        if take_picture(decoder, ends)? && index > 0 {
+            times.push(started.elapsed().as_micros() as u64);
+        }
+    }
+    Ok(times)
+}
+
+/// Whether the frame just sent gave a picture; any further pictures are taken too. With `ends` it
+/// waits until the chip has finished them, and fails where nothing says when that is.
+fn take_picture(decoder: &mut media::VideoDecoder, ends: Option<&media::FrameEnds>) -> Result<bool, String> {
     let deadline = Instant::now() + PICTURE_TIMEOUT;
     let mut wait = decoder.picture_wait();
     let mut got = false;
     loop {
         match decoder.receive() {
-            media::Received::Frame(_) => got = true,
+            media::Received::Frame(frame) => {
+                got = true;
+                if let Some(ends) = ends
+                    && ends.finish(&frame).is_none_or(|end| end.wait(PICTURE_TIMEOUT) != media::Finished::Yes)
+                {
+                    return Err("the picture's end is not known".into());
+                }
+            }
             media::Received::Error => return Err("the decoder failed".into()),
             media::Received::None if !got && decoder.asynchronous() && Instant::now() < deadline => {
                 let left = deadline.saturating_duration_since(Instant::now());
@@ -612,6 +637,8 @@ mod tests {
         assert_eq!(results[0]["codec"], "H.264");
         assert_eq!(results[0]["mime"], "video/avc");
         assert_eq!(results[0]["medianDecodeMs"], 1.18);
+        assert_eq!(results[0]["medianChipDecodeMs"], 3.82);
+        assert!(results[1].get("medianChipDecodeMs").is_none(), "not measured on its own");
         assert_eq!(results[1]["backend"], "D3D11VA");
         let test = &json["latencyTest"];
         assert_eq!(test["panelHz"], 143.998);
@@ -643,7 +670,7 @@ mod tests {
         for codec in Codec::ALL {
             let clip = mp4::read(codec_clip(codec)).unwrap();
             let measured = measure(media::Hardware::None, &clip, &never).unwrap_or_else(|why| panic!("{}: {why}", codec.name()));
-            assert_eq!(measured.hardware, None);
+            assert_eq!((measured.hardware, measured.chip_us), (None, None));
             assert!(measured.median_us > 0 && measured.median_us < 2_000_000, "{}: {} us", codec.name(), measured.median_us);
         }
         let stopped = AtomicBool::new(true);

@@ -28,6 +28,7 @@ mod audio;
 mod d3d11;
 mod decoder;
 mod decoder_io;
+mod finish;
 mod frame;
 mod hardware;
 #[cfg(any(target_os = "linux", test))]
@@ -50,6 +51,7 @@ pub(crate) use d3d11::DecodeBridge;
 #[cfg(test)]
 pub use decoder::v4l2_pts_round_trip;
 pub use decoder::{packet_timebase, D3d11Removal, Received, VideoDecoder, AGAIN};
+pub use finish::{Finish, Finished, FrameEnds};
 #[cfg(windows)]
 pub use frame::{D3d11Surface, D3d12Meta, DolbyVision};
 pub use frame::{Frame, Picture, VkMeta};
