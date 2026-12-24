@@ -968,9 +968,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     ", dropped " + (decodeUnitLength - queuedLength) + " zero bytes after it");
         }
         int[] dropRange = vividDecoder != null && hdrPossible && (direct != null ?
-                HdrBitstream.findVividSei(direct, queuedLength, decodeLoop.vividSeiRange) :
-                HdrBitstream.findVividSei(decodeUnitData, queuedLength, decodeLoop.vividSeiRange)) ? decodeLoop.vividSeiRange : null;
-        decodeLoop.logVividDropIfNeeded(vividDecoder, dropRange);
+                HdrBitstream.findVividSei(direct, queuedLength, dolbyVision, decodeLoop.vividSeiRange) :
+                HdrBitstream.findVividSei(decodeUnitData, queuedLength, dolbyVision, decodeLoop.vividSeiRange)) ? decodeLoop.vividSeiRange : null;
+        decodeLoop.logVividDropIfNeeded(vividDecoder, dolbyVision, dropRange);
         if (dropRange == null && av1TdEnd > 0 && av1TdEnd < queuedLength) {
             decodeLoop.vividSeiRange[0] = 0;
             decodeLoop.vividSeiRange[1] = av1TdEnd;

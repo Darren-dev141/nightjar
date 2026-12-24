@@ -130,6 +130,8 @@ public final class HdrBitstream {
     private static final int HEVC_LAST_VCL = 31;
     private static final int HEVC_PREFIX_SEI = 39;
     private static final int SEI_USER_DATA_REGISTERED_ITU_T_T35 = 4;
+    /** The T.35 header of an HDR10+ message: USA, provider Samsung (0x003C), provider-oriented code 0x0001. */
+    private static final byte[] HDR10_PLUS_T35 = {(byte) 0xB5, 0x00, 0x3C, 0x00, 0x01};
     /** The T.35 header of an HDR Vivid message: China, provider CUVA (0x0004), provider-oriented code 0x0005. */
     private static final byte[] VIVID_T35 = {0x26, 0x00, 0x04, 0x00, 0x05};
 
@@ -141,43 +143,66 @@ public final class HdrBitstream {
      * <p>
      * The Rubylight host sends HDR10+ and HDR Vivid with every HDR frame, each message in its own
      * prefix SEI NAL unit (hdr_dynamic::hevc_t35_sei), before the first slice.
+     * <p>
+     * With {@code hdr10Plus} the range is the first run of HDR10+ and HDR Vivid units, for a Dolby
+     * Vision decoder: beside the frame's Dolby Vision data the HDR10+ SEI leaves the picture black
+     * on MediaTek's (Fire TV 4K sticks, Google TV Streamer and TCL TVs, androidx/media issue 1895).
+     * Kodi and a Media3 proposal (pull request 3085) leave it out there too.
      */
-    public static boolean findVividSei(byte[] data, int length, int[] range) {
+    public static boolean findVividSei(byte[] data, int length, boolean hdr10Plus, int[] range) {
+        boolean found = false;
         int code = startCode(data, 0, length);
         while (code >= 0) {
             int header = code + 3;
-            if (header + 1 >= length) return false;
+            if (header + 1 >= length) return found;
             int type = (data[header] >> 1) & 0x3F;
-            if (type <= HEVC_LAST_VCL) return false;
+            if (type <= HEVC_LAST_VCL) return found;
             int next = startCode(data, header, length);
             int end = next < 0 ? length : unitStart(data, next);
-            if (type == HEVC_PREFIX_SEI && isVivid(data, header + 2, end)) {
-                range[0] = unitStart(data, code);
+            if (type == HEVC_PREFIX_SEI && (isT35(data, header + 2, end, VIVID_T35) ||
+                    hdr10Plus && isT35(data, header + 2, end, HDR10_PLUS_T35))) {
+                if (!found) range[0] = unitStart(data, code);
                 range[1] = end;
+                if (!hdr10Plus) return true;
+                found = true;
+            } else if (found) {
                 return true;
             }
             code = next;
         }
-        return false;
+        return found;
+    }
+
+    public static boolean findVividSei(byte[] data, int length, int[] range) {
+        return findVividSei(data, length, false, range);
     }
 
     public static boolean findVividSei(ByteBuffer data, int length, int[] range) {
+        return findVividSei(data, length, false, range);
+    }
+
+    public static boolean findVividSei(ByteBuffer data, int length, boolean hdr10Plus, int[] range) {
+        boolean found = false;
         int code = startCode(data, 0, length);
         while (code >= 0) {
             int header = code + 3;
-            if (header + 1 >= length) return false;
+            if (header + 1 >= length) return found;
             int type = (data.get(header) >> 1) & 0x3F;
-            if (type <= HEVC_LAST_VCL) return false;
+            if (type <= HEVC_LAST_VCL) return found;
             int next = startCode(data, header, length);
             int end = next < 0 ? length : unitStart(data, next);
-            if (type == HEVC_PREFIX_SEI && isVivid(data, header + 2, end)) {
-                range[0] = unitStart(data, code);
+            if (type == HEVC_PREFIX_SEI && (isT35(data, header + 2, end, VIVID_T35) ||
+                    hdr10Plus && isT35(data, header + 2, end, HDR10_PLUS_T35))) {
+                if (!found) range[0] = unitStart(data, code);
                 range[1] = end;
+                if (!hdr10Plus) return true;
+                found = true;
+            } else if (found) {
                 return true;
             }
             code = next;
         }
-        return false;
+        return found;
     }
 
     /** The number of bytes {@link #put} queues: {@code length} without the range {@code drop}, if any. */
@@ -237,8 +262,8 @@ public final class HdrBitstream {
         return view;
     }
 
-    /** Whether the SEI payload at {@code at} is a T.35 message with the HDR Vivid header. */
-    private static boolean isVivid(byte[] data, int at, int end) {
+    /** Whether the SEI payload at {@code at} is a T.35 message with this header. */
+    private static boolean isT35(byte[] data, int at, int end, byte[] t35) {
         int payloadType = 0;
         while (at < end && data[at] == (byte) 0xFF) {
             payloadType += 255;
@@ -247,14 +272,14 @@ public final class HdrBitstream {
         if (at >= end || payloadType + (data[at++] & 0xFF) != SEI_USER_DATA_REGISTERED_ITU_T_T35) return false;
         while (at < end && data[at] == (byte) 0xFF) at++;
         at++;
-        if (at + VIVID_T35.length > end) return false;
-        for (int i = 0; i < VIVID_T35.length; i++) {
-            if (data[at + i] != VIVID_T35[i]) return false;
+        if (at + t35.length > end) return false;
+        for (int i = 0; i < t35.length; i++) {
+            if (data[at + i] != t35[i]) return false;
         }
         return true;
     }
 
-    private static boolean isVivid(ByteBuffer data, int at, int end) {
+    private static boolean isT35(ByteBuffer data, int at, int end, byte[] t35) {
         int payloadType = 0;
         while (at < end && data.get(at) == (byte) 0xFF) {
             payloadType += 255;
@@ -264,9 +289,9 @@ public final class HdrBitstream {
         // The size, whose value does not matter here.
         while (at < end && data.get(at) == (byte) 0xFF) at++;
         at++;
-        if (at + VIVID_T35.length > end) return false;
-        for (int i = 0; i < VIVID_T35.length; i++) {
-            if (data.get(at + i) != VIVID_T35[i]) return false;
+        if (at + t35.length > end) return false;
+        for (int i = 0; i < t35.length; i++) {
+            if (data.get(at + i) != t35[i]) return false;
         }
         return true;
     }

@@ -179,6 +179,31 @@ public class HdrBitstreamTest {
     }
 
     @Test
+    public void aDolbyVisionFrameLosesItsHdr10PlusSeiToo() {
+        byte[] hdr10Plus = t35Sei(HDR10_PLUS, 20);
+        byte[] vivid = t35Sei(VIVID, 300);
+        byte[][] metadata = {concat(hdr10Plus, vivid), concat(vivid, hdr10Plus), hdr10Plus, vivid};
+        for (byte[] units : metadata) {
+            byte[] au = concat(AUD, units, slice(), rpu());
+            int[] range = new int[2];
+            int[] direct = new int[2];
+            assertTrue(HdrBitstream.findVividSei(au, au.length, true, range));
+            assertTrue(HdrBitstream.findVividSei(direct(au, 50), au.length, true, direct));
+            assertArrayEquals(new int[] {AUD.length, AUD.length + units.length}, range);
+            assertArrayEquals(range, direct);
+        }
+        // Another unit ends the run, and a frame that ends after its metadata still counts.
+        byte[] apart = concat(hdr10Plus, AUD, vivid, slice());
+        int[] range = new int[2];
+        assertTrue(HdrBitstream.findVividSei(apart, apart.length, true, range));
+        assertArrayEquals(new int[] {0, hdr10Plus.length}, range);
+        assertTrue(HdrBitstream.findVividSei(hdr10Plus, hdr10Plus.length, true, range));
+        assertArrayEquals(new int[] {0, hdr10Plus.length}, range);
+        byte[] none = concat(AUD, slice(), rpu());
+        assertFalse(HdrBitstream.findVividSei(none, none.length, true, range));
+    }
+
+    @Test
     public void aVividSeiWithoutAnythingBeforeItIsFound() {
         byte[] vivid = t35Sei(VIVID, 10);
         byte[] au = concat(vivid, slice());

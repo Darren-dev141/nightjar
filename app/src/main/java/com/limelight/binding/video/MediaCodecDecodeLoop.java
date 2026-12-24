@@ -574,9 +574,14 @@ final class MediaCodecDecodeLoop {
         return timestampUs;
     }
 
-    void logVividDropIfNeeded(String vividDecoder, int[] vividRange) {
+    void logVividDropIfNeeded(String vividDecoder, boolean dolbyVision, int[] vividRange) {
         if (vividRange != null && !vividSeiDropLogged) {
             vividSeiDropLogged = true;
+            if (dolbyVision) {
+                LimeLog.info("Dolby Vision: frames reach " + vividDecoder + " without the host's HDR10+ and HDR Vivid SEI (" +
+                        (vividRange[1] - vividRange[0]) + " bytes)");
+                return;
+            }
             LimeLog.warning("HDR Vivid: " + vividDecoder + " shows Vivid as SDR on displays without it;" +
                     " frames reach it without the host's Vivid SEI (" + (vividRange[1] - vividRange[0]) +
                     " bytes), with HDR10+ and HDR10");

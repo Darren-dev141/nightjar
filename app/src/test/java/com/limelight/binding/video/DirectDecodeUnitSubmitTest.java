@@ -264,7 +264,7 @@ public class DirectDecodeUnitSubmitTest {
             ReflectionHelpers.setField(renderer, "dolbyVisionActive", dolbyVision);
             ReflectionHelpers.setField(renderer, "vividSeiDropDecoder", vivid ? "c2.mtk.hevc.decoder" : null);
             ReflectionHelpers.setField(renderer, "vulkanHdr10Plus", hdr10Plus);
-            byte[] expected = concat(AUD, HDR10_PLUS, vivid ? new byte[0] : VIVID, SLICE, RPU,
+            byte[] expected = concat(AUD, dolbyVision && vivid ? new byte[0] : HDR10_PLUS, vivid ? new byte[0] : VIVID, SLICE, RPU,
                     dolbyVision ? new byte[0] : PADDING);
             byte[] t35 = hdr10Plus ? Hdr10PlusSeiTest.bytes(Hdr10PlusSeiTest.T35) : null;
 
