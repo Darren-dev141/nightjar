@@ -586,7 +586,7 @@ Defaults are those of a fresh installation. **Main** rows show when a section op
 | Minimum frame rate<br>`quality_min_fps` | More | 30 fps | 30, 45, 60, 90, 120 fps | Always listed; says "Not used without Adaptive quality" while it is off here, since the Control Center or a PC's, game's or profile's settings can turn it on. |
 | Match desktop HDR brightness<br>`hdr_desktop_brightness` | More | Off | On, Off | Linux only. Scales HDR stream brightness with your desktop brightness slider. Off shows the PC's native HDR brightness. |
 | RTX HDR<br>`rtx_hdr` | More | PC’s setting | PC’s setting, On, Off | Uses NVIDIA RTX HDR on the PC to convert SDR games into HDR. |
-| RTX Video<br>`rtx_video` | More | PC’s setting | PC’s setting, On, Off | Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding. |
+| RTX Video<br>`rtx_video` | More | PC’s setting | PC’s setting, On, Off | Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding. Adds delay to every picture, more at higher resolutions. |
 
 ### Display & image
 
