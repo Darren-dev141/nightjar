@@ -1031,18 +1031,12 @@ final class GameMenuActions {
                         stream.getIntExtra(Game.EXTRA_PORT, com.limelight.nvstream.http.NvHTTP.DEFAULT_HTTP_PORT),
                         stream.getIntExtra(Game.EXTRA_HTTPS_PORT, 0));
                 SplitScreenSetup.showBeside(game, saved, stream.getStringExtra(Game.EXTRA_UNIQUEID), manager,
-                        pc, game.app, this::leaveForSplitScreen, this::unbind);
+                        pc, game.app, GameMenuActions.this::leaveForSplitScreen, this::unbind);
             }
 
             private void unbind() {
                 // An activity that is gone took its connections with it.
                 if (!game.isDestroyed()) game.unbindService(this);
-            }
-
-            private void leaveForSplitScreen() {
-                // The game keeps running on the PC: the first side resumes it in its half.
-                if (game.connected && game.conn != null) game.conn.announceDisconnect();
-                game.finish();
             }
 
             @Override
@@ -1052,21 +1046,29 @@ final class GameMenuActions {
                 android.content.Context.BIND_AUTO_CREATE);
     }
 
-    /**
-     * Leaves the stream as the player asked. A game set to quit on leave is quit first, while the
-     * stream still holds the host connection; a failure is reported because the game stays running.
-     */
+    /** Ends the stream for split screen to start in its place: the game keeps running, a muted microphone stays muted. */
+    void leaveForSplitScreen() {
+        game.streamRecovery.rememberMicrophoneMute();
+        if (game.connected && game.conn != null) game.conn.announceDisconnect();
+        game.finish();
+    }
+
     /**
      * The side left of a split screen runs in a process of its own, which the setup can't ask PCs from: the game keeps
      * running, the stream starts again as any stream does, and that one opens the setup once it plays.
      */
     private void startAsItsOwnStream() {
+        game.streamRecovery.rememberMicrophoneMute();
         android.content.Intent own = SplitScreen.ownStream(game, game.getIntent());
         if (game.connected && game.conn != null) game.conn.announceDisconnect();
         game.finish();
         game.startActivity(own);
     }
 
+    /**
+     * Leaves the stream as the player asked. A game set to quit on leave is quit first, while the
+     * stream still holds the host connection; a failure is reported because the game stays running.
+     */
     void leaveStream() {
         if (com.limelight.console.OpenPlay.isAutoStart(game.getIntent())) {
             com.limelight.console.OpenPlay.streamEnded(game, 0, true);

@@ -207,6 +207,7 @@ public class SplitSideStateTest {
         assertTrue(menu.splitScreenOffered(true));
         assertFalse("a device that can't split", menu.splitScreenOffered(false));
 
+        side.conn.setMicrophoneMuted(true);
         menu.showSplitScreen();
         Intent own = shadowOf(side).getNextStartedActivity();
         assertNotNull(own);
@@ -218,6 +219,15 @@ public class SplitSideStateTest {
         assertFalse(own.hasExtra(SplitScreen.EXTRA_ALONE));
         assertFalse(own.hasExtra(SplitScreen.EXTRA_BITRATE));
         assertFalse(own.hasExtra(GameRecovery.EXTRA_RECOVERY_QUALITY_STEP));
+        assertTrue("muted stays muted", own.getBooleanExtra(Game.EXTRA_MICROPHONE_MUTED, false));
+        assertTrue(side.isFinishing());
+    }
+
+    /** A stream that ends for split screen says so to the sides that start in its place. */
+    @Test public void leavingForSplitScreenKeepsTheMicrophoneMuted() {
+        side.conn.setMicrophoneMuted(true);
+        new GameMenuActions(side).leaveForSplitScreen();
+        assertTrue(side.getIntent().getBooleanExtra(Game.EXTRA_MICROPHONE_MUTED, false));
         assertTrue(side.isFinishing());
     }
 

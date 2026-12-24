@@ -91,10 +91,18 @@ public final class SplitScreenSetup {
             sheet.dismiss();
         }
         @Override public void onActivityCreated(Activity one, Bundle state) {}
-        @Override public void onActivityStarted(Activity one) {}
+        @Override public void onActivityStarted(Activity one) {
+            if (one != activity) return;
+            // Back on screen: asked at once, then every few seconds again.
+            handler.removeCallbacks(askAgain);
+            handler.post(askAgain);
+        }
         @Override public void onActivityResumed(Activity one) {}
         @Override public void onActivityPaused(Activity one) {}
-        @Override public void onActivityStopped(Activity one) {}
+        @Override public void onActivityStopped(Activity one) {
+            // As on Home: nothing is asked and nothing waited for while nobody looks.
+            if (one == activity) stopAsking();
+        }
         @Override public void onActivitySaveInstanceState(Activity one, Bundle state) {}
     };
     private boolean ended;
@@ -136,10 +144,14 @@ public final class SplitScreenSetup {
     private void end() {
         if (ended) return;
         ended = true;
-        handler.removeCallbacks(askAgain);
-        wake.cancel();
+        stopAsking();
         activity.getApplication().unregisterActivityLifecycleCallbacks(watch);
         closed.run();
+    }
+
+    private void stopAsking() {
+        handler.removeCallbacks(askAgain);
+        wake.cancel();
     }
 
     private ComputerDetails known(String uuid) {
@@ -708,6 +720,9 @@ public final class SplitScreenSetup {
         if (beforeStart != null) beforeStart.run();
         ServerHelper.startSplitScreen(activity, new NvApp[] {sides[0].app, sides[1].app},
                 new ComputerDetails[] {sides[0].pc, sides[1].pc}, uniqueId, intents -> {
+                    // Each side records the microphone: one muted on the stream stays muted on both.
+                    boolean muted = beforeStart != null
+                            && activity.getIntent().getBooleanExtra(Game.EXTRA_MICROPHONE_MUTED, false);
                     for (int i = 0; i < 2; i++) {
                         Side side = sides[i];
                         intents[i].putExtra(SplitScreen.EXTRA_SIDE, i)
@@ -721,6 +736,7 @@ public final class SplitScreenSetup {
                                 .putExtra(SplitScreen.EXTRA_SELECTOR, selector)
                                 .putExtra(SplitScreen.EXTRA_STARTED, started);
                         if (side.profile != null) intents[i].putExtra(SplitScreen.EXTRA_PROFILE, side.profile);
+                        if (muted) intents[i].putExtra(Game.EXTRA_MICROPHONE_MUTED, true);
                     }
                     // The side already streaming resumes its game where it is.
                     if (beforeStart != null) intents[0].putExtra(Game.EXTRA_JOIN_RUNNING, true);
