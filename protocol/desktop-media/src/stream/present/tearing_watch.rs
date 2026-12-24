@@ -287,7 +287,7 @@ mod tests {
         };
         assert_eq!(replaced(REFRESH_US), None);
         assert_eq!(replaced(0), None, "a display that tells no refresh");
-        assert!(replaced(4_000).is_some(), "a 250 Hz screen had time for it");
+        assert!(replaced(2_083).is_some(), "a 480 Hz screen had time for it");
     }
 
     /// The overlay drawn over the same picture takes its place on the screen; nothing is missing.
