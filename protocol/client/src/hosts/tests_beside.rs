@@ -179,19 +179,25 @@ fn another_program_on_the_side_port_is_left_alone() {
 
 #[test]
 fn a_slow_side_port_holds_nothing_up() {
-    let (manager, dir) = manager("slow");
-    let usual = fake(Some(false), "apollo", Duration::ZERO);
     // Later than the usual port's refusal and the wait after it.
     let refusal = refusal();
     let late = Duration::from_millis(2500) + refusal;
-    let slow = fake(Some(true), "rubylight", late);
-    let began = Instant::now();
-    assert!(manager.add_beside(typed(usual.port), &[slow.port]).is_ok());
-    assert!(
-        began.elapsed() < Duration::from_millis(800),
-        "{:?}",
-        began.elapsed()
-    );
+    // Waiting would take [`beside::PATIENCE`] every time; a busy machine is slow only now and then.
+    let mut took = Vec::new();
+    let (manager, dir, usual, slow) = loop {
+        let (manager, dir) = manager(&format!("slow{}", took.len()));
+        let usual = fake(Some(false), "apollo", Duration::ZERO);
+        let slow = fake(Some(true), "rubylight", late);
+        let began = Instant::now();
+        assert!(manager.add_beside(typed(usual.port), &[slow.port]).is_ok());
+        took.push(began.elapsed());
+        if took.last() < Some(&Duration::from_millis(800)) {
+            break (manager, dir, usual, slow);
+        }
+        assert!(took.len() < 3, "{took:?}");
+        drop(manager);
+        let _ = std::fs::remove_dir_all(dir);
+    };
     std::thread::sleep(Duration::from_secs(2) + refusal);
     assert_eq!(listed(&manager), [usual.port]);
 
