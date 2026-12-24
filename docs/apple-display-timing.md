@@ -10,7 +10,7 @@ A `CAMetalLayer` queues up to three drawables. At a stream rate equal to the ref
 
 Nightjar works out which refresh takes a picture (`OneWaiting`). The refresh times come from the display link of the stream's window. Until the display has taken the last picture, the next one could at best queue up behind it:
 
-- With **Lowest latency** at the display's rate, the next picture waits for its turn if the last one is shown within 5 ms. Otherwise it gives way to the picture after it, as on Windows and X11.
+- With **Low latency** at the display's rate, the next picture waits for its turn if the last one is shown within 5 ms. Otherwise it gives way to the picture after it, as on Windows and X11.
 - Any other present waits its turn.
 - **Balanced** lets two pictures wait instead of one. **Smoothest video** and the FPS limit keep Metal's queue.
 
@@ -55,7 +55,7 @@ SDL runs the app once per refresh there. During a stream a decoded picture or an
 
 ## Check on a device
 
-Compare this build with the one before it, with the same PC, game and settings: V-Sync on, Variable refresh rate off, Lowest latency, HEVC, no upscaling. Use a game that runs faster than the stream, or the phase lock does not steer. Use a cable where possible. Take two minutes for each run and leave out the first 20 seconds.
+Compare this build with the one before it, with the same PC, game and settings: V-Sync on, Variable refresh rate off, Low latency, HEVC, no upscaling. Use a game that runs faster than the stream, or the phase lock does not steer. Use a cable where possible. Take two minutes for each run and leave out the first 20 seconds.
 
 | Device | Runs |
 | --- | --- |

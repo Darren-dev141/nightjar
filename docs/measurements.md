@@ -6,6 +6,7 @@ The guides say what each feature does and what it costs; this note keeps the mea
 them, with their conditions. Each records the build and the devices it was taken on, so a later
 build can differ. Measurements of the host and of both together are in Rubylight's
 [measurement record](https://github.com/RamazanKara/Rubylight/blob/main/rust/PERFORMANCE.md).
+The frame pacing **Low latency** was called Lowest latency up to 8.1.2; it is the same mode.
 
 ## Real VRR
 
@@ -89,18 +90,44 @@ frames that then waited for a refresh to end were shown 1.1 to 1.5 ms late, so i
 
 ## PyroWave records decoded while they arrive
 
-Measured on a Retroid Pocket 6 (1080p60, 400 Mbps, Lowest latency pacing, 50 s per arm in the order off, on, on, off): the median from the frame's last packet to its completed decode went from 3.5 and 3.8 ms to 3.0 ms (p95 from 6.0 to 3.4 ms), and the native submit per frame from 1.8 to 0.8 ms. The median picture age went from 29.2 and 30.2 ms to 28.2 and 28.8 ms (p95 from 33.6 and 35.8 ms to 33.0 and 33.2 ms). Every frame arrived early, and no frame was pushed whole.
+Measured on a Retroid Pocket 6 (1080p60, 400 Mbps, Low latency pacing, 50 s per arm in the order off, on, on, off): the median from the frame's last packet to its completed decode went from 3.5 and 3.8 ms to 3.0 ms (p95 from 6.0 to 3.4 ms), and the native submit per frame from 1.8 to 0.8 ms. The median picture age went from 29.2 and 30.2 ms to 28.2 and 28.8 ms (p95 from 33.6 and 35.8 ms to 33.0 and 33.2 ms). Every frame arrived early, and no frame was pushed whole.
 
 ## A PyroWave decoder slower than the stream
 
 On a Radeon 780M laptop with a stream its decoder could not keep up with (7168x4032 at 120 fps), the median delay from the PC's frame to the present fell from 88 to 90 ms to 34 ms. Skipped frames count as **Decoder drops**.
+
+## Low latency and Ultra low latency
+
+Measured on 2026-12-24 with debug builds of the state before **Ultra low latency** (Low latency as in 8.1.2)
+and of its pacing: HEVC 1080p at 32 Mbps over Wi-Fi from a Rubylight 8.1.2 host to a Retroid with a 120 Hz
+screen, a test animation at the stream's rate, 60 s a run, two runs each in the order low, ultra, ultra,
+low (with others between). At 120 fps on 120 Hz Low latency has four runs, two of them with the finished
+build, around the two of the finished Ultra low latency. Shown is when the picture reached the screen
+(SurfaceFlinger).
+
+| Stream and screen | Frame pacing | Received to shown, median | 95 % | Shown again, a minute | Never seen, a minute |
+|---|---|---|---|---|---|
+| 120 fps, 120 Hz | Low latency | 21.6 ms | 26.0 ms | 179 | 179 |
+| | Ultra low latency | 17.8 ms | 21.5 ms | 491 | 490 |
+| 60 fps, 60 Hz | Low latency | 31.0 ms | 39.2 ms | 138 | 143 |
+| | Ultra low latency | 30.6 ms | 38.2 ms | 149 | 154 |
+| 60 fps, 120 Hz | Low latency, Fractional V-Sync on | 27.2 ms | 30.9 ms | 43 | 5 |
+| | Ultra low latency | 24.8 ms | 30.8 ms | 72 | 22 |
+
+At 120 fps it saves 3.8 ms for almost three times the uneven pictures, and at 60 fps on 120 Hz 2.4 ms. When
+fewer pictures arrived late, the same evening, it was 3.1 ms for four times as many (one run against two). On a
+60 Hz screen the two hardly differ: there Low latency holds a picture only after repeated conflicts.
+
+On Windows and Linux only a replay of recorded arrivals compares them so far, at the display's own rate. In
+a composed window Ultra low latency took 3.5 ms less on average at 60 Hz and 1.6 ms at 120 Hz, for 2.4 and
+1.6 times the pictures never seen. Shown directly it was 0.2 to 0.3 ms, and under KMS 0.6 to 0.7 ms.
 
 ## Balanced on the next free refresh
 
 In the Android app, from a host that takes phase-lock reports and a stream within 2 % of the
 panel's rate, **Balanced** gives each frame the next free refresh: 0.10 % of display intervals off
 expected at 120 fps on a 120 Hz screen, against 7.73 % without it, for about one refresh more delay
-than **Lowest latency** (25 against 17 ms receive to present, medians).
+than **Low latency** (25 against 17 ms receive to present, medians).
 
 **Frames shown twice at 120 fps on a 120 Hz screen**
 ([#291](https://github.com/RamazanKara/Rubylight/issues/291)). Up to 8.1.0 **Balanced** and **Smoothest
@@ -177,7 +204,7 @@ rows, and at no position more repeats than before.
 
 The limit for the third row, set before the run, was 2.1 ms more. It measured 4.1 ms: the limit was missed.
 The change was accepted all the same, because this mode is one the user chooses for even motion (the
-default is **Lowest latency**), a connection without late frames pays almost nothing (0.2 ms in the last
+default is **Low latency**), a connection without late frames pays almost nothing (0.2 ms in the last
 row), and on the busy Wi-Fi 55 % fewer frames were shown twice at 60 Hz and 39 % fewer at 120 Hz. With the
 TV stick's arrival times it was 18 % on this handheld; the TV stick itself wasn't measured.
 
@@ -234,7 +261,7 @@ With 8 loops, Decoder priority for receiving had a p95 receive-to-release of 3.2
 
 ## Speed up frame hand-off at the app's defaults
 
-Measured on 2026-11-26 with a debug build of main (`88fe00458e`): HEVC 1080p60 at 20 Mbps from an isolated test host on this PC over Wi-Fi, Lowest latency pacing, Decoder priority for receiving, Direct submit and Prioritize stream traffic on (the defaults), 90 s per leg in the order off, on, on, off (`tools/hw/settings_ab.py run --setting submit --defaults`). Receive to release from Nightjar's latency CSV after the first 5 s.
+Measured on 2026-11-26 with a debug build of main (`88fe00458e`): HEVC 1080p60 at 20 Mbps from an isolated test host on this PC over Wi-Fi, Low latency pacing, Decoder priority for receiving, Direct submit and Prioritize stream traffic on (the defaults), 90 s per leg in the order off, on, on, off (`tools/hw/settings_ab.py run --setting submit --defaults`). Receive to release from Nightjar's latency CSV after the first 5 s.
 
 | Device | Load | Off p50 / p95 ms (each leg) | On p50 / p95 ms (each leg) |
 | --- | --- | --- | --- |
@@ -257,7 +284,7 @@ On the TCL both legs with the dot beat both legs without it: 1.0 to 1.4 ms off t
 
 ## Zero-dot `SurfaceControl` keepalive at 1 Hz
 
-Measured on 2026-11-26 on the same two devices (`checkbox_submit_hint` on, Lowest latency pacing, HEVC 20 Mbps over Wi-Fi, 60 s per leg, metrics after 10 s warmup) comparing off against a `1×1` transparent child `SurfaceControl` (`PixelFormat.RGBA_8888`, `PorterDuff.Mode.CLEAR`, `NightjarCompositorKeepalive`) ticked off the UI thread at `1000 ms` (1 Hz) or `100 ms` (10 Hz).
+Measured on 2026-11-26 on the same two devices (`checkbox_submit_hint` on, Low latency pacing, HEVC 20 Mbps over Wi-Fi, 60 s per leg, metrics after 10 s warmup) comparing off against a `1×1` transparent child `SurfaceControl` (`PixelFormat.RGBA_8888`, `PorterDuff.Mode.CLEAR`, `NightjarCompositorKeepalive`) ticked off the UI thread at `1000 ms` (1 Hz) or `100 ms` (10 Hz).
 
 - **TCL Smart TV Pro (MediaTek MT9689, Android 14, 60 Hz panel, `resolution_follows_screen` negotiated `3840x2160` 60 fps)**:
   - Off (`tv=false`, `baseline-off-r1`): `0.0%` `rendered` callbacks (`1077` `render_unobserved`, `0` `rendered`), `r2r p50 / p95 = 13.96 / 18.39 ms`, `669` release gaps `> 25 ms`. (A second baseline leg and `view_black` control leg were interrupted when remote Back input stopped launch before RTSP.)
@@ -270,7 +297,7 @@ Measured on 2026-11-26 on the same two devices (`checkbox_submit_hint` on, Lowes
 
 ## MediaTek Android TV decoder, pacing and full-range sweep (exploratory debug builds)
 
-Measured on 2026-12-21 with debug APKs (exploratory A/B comparisons within one session, not release-build performance benchmarks) on a TCL Smart TV Pro (MediaTek MT9689 / `mt5896`, Android 14, `armeabi-v7a`, `3840x2160@60 Hz`, Mali-G52) against an isolated Windows Rubylight host running a 60 fps motion probe over Wi-Fi (45 s per leg, first 10 s warmup excluded; Lowest latency pacing, `checkbox_submit_hint` on, direct `SurfaceView` unless noted).
+Measured on 2026-12-21 with debug APKs (exploratory A/B comparisons within one session, not release-build performance benchmarks) on a TCL Smart TV Pro (MediaTek MT9689 / `mt5896`, Android 14, `armeabi-v7a`, `3840x2160@60 Hz`, Mali-G52) against an isolated Windows Rubylight host running a 60 fps motion probe over Wi-Fi (45 s per leg, first 10 s warmup excluded; Low latency pacing, `checkbox_submit_hint` on, direct `SurfaceView` unless noted).
 
 | Leg | Stream / mode | Decode (`input_to_output`) p50 / p95 ms | `output_to_render` p50 / p95 ms | Render gaps > 33.3 ms | `rendered` CB % | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | --- |

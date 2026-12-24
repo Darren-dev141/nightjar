@@ -23,7 +23,7 @@ Record the app build, host version, phone/tablet/TV model, SoC, Android build, c
 
 - [ ] Compare H.264, HEVC and AV1 at 720p, 1080p and native resolution; 60/120 FPS and higher where supported. Record decoder name, profile, accepted low-latency keys and all stage timings.
 - [ ] On a foldable, stream with **Ready the decoder for folding** on and off and fold/unfold mid-stream; record decoder reconfiguration, black frames and stalls.
-- [ ] With Lowest latency or Balanced pacing, compare **Take back display queue delay** on and off on a device that reports present times; record queue delay and skipped frames.
+- [ ] With Low latency or Balanced pacing, compare **Take back display queue delay** on and off on a device that reports present times; record queue delay and skipped frames.
 - [ ] Test **Dual screen mode** on a device with a second screen and a host that supports it: second stream start, touch mode on both screens, loss of either screen, and Disconnect.
 - [ ] Compare all four pacing modes at matched and mixed panel rates, including 60→90, 60→120, 90→120 and fractional rates. Check first-frame output, bounded queues, starvation, static-to-motion transitions and recovery.
 - [ ] Compare received, rendered (submitted) and on-screen (callback-observed) FPS. Check delayed/missing render callbacks, estimated drops after five seconds and unavailable fields. Use a trace/camera to measure physical presentation separately.

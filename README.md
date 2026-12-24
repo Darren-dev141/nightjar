@@ -95,7 +95,7 @@ Search finds a setting by everyday words too, such as "input lag" or "second mon
   </picture>
 </p>
 
-- **Previews show what a picture setting does** before you start a game: SDR against HDR with its tone curve, frame pacing from **Lowest latency** over **Balanced** to **Smoothest video**, how the picture fills the screen (**Fit**, **Fill**, **Stretch**), and upscaling with **FSR 1**, **Snapdragon GSR (SGSR 1)**, **MetalFX** (macOS and iOS) or **Windows GPU AI enhancement**.
+- **Previews show what a picture setting does** before you start a game: SDR against HDR with its tone curve, frame pacing from **Ultra low latency** over **Low latency** and **Balanced** to **Smoothest video**, how the picture fills the screen (**Fit**, **Fill**, **Stretch**), and upscaling with **FSR 1**, **Snapdragon GSR (SGSR 1)**, **MetalFX** (macOS and iOS) or **Windows GPU AI enhancement**.
 - **Colors for your display.** Run the **HDR calibration** once per display, or load a **`.cube` 3D LUT** (up to 65³, one each for SDR and HDR10) and switch it on and off during a stream to compare.
 
 ### Controller Studio
