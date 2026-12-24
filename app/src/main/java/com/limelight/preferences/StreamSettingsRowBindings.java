@@ -200,6 +200,8 @@ final class StreamSettingsRowBindings {
         CharSequence[] values = context.getResources().getTextArray(R.array.mtk_low_latency_mode_values);
         list.setEntries(java.util.Arrays.copyOf(names, names.length - 1));
         list.setEntryValues(java.util.Arrays.copyOf(values, values.length - 1));
+        // Settings brought over from a TV: the choice does here what Auto does, so the row says so.
+        if (list.findIndexOfValue(list.getValue()) < 0) list.setValue("auto");
     }
 
     /** Offers the 5 base choices on every host and adds extended models when a saved PC supports them or one is already chosen. */

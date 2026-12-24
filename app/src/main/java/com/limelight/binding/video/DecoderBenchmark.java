@@ -144,12 +144,12 @@ public final class DecoderBenchmark {
                         times = measure(app, decoder, MIMES[i], CLIPS[i], hevcLowLatencyMode, mtkLowLatencyMode,
                                 androidFlag, !quarantined && !av1Off, false, false);
                     }
-                    if (times[0] == 0 && VendorLowLatencyKeys.isMediaTekCodec2(decoder.getName())) {
+                    if (times[0] == 0 && VendorLowLatencyKeys.isMediaTekCodec2(decoder.getName()) && !isStreamActive()) {
                         // Flushing a c2.mtk decoder can leave its picture queue broken for good (Media3 releases
                         // the codec instead), so these get a new decoder and picture queue for each round.
                         times = measure(app, decoder, MIMES[i], CLIPS[i], hevcLowLatencyMode, mtkLowLatencyMode,
                                 androidFlag, !quarantined && !av1Off, true, true);
-                        if (times[0] == 0) {
+                        if (times[0] == 0 && !isStreamActive()) {
                             times = measure(app, decoder, MIMES[i], CLIPS[i], hevcLowLatencyMode, mtkLowLatencyMode,
                                     androidFlag, !quarantined && !av1Off, false, true);
                         }

@@ -684,9 +684,14 @@ public class SettingsStructureTest {
             try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
                 StreamSettings.SettingsFragment fragment = open(controller.get(), "advanced");
                 controller.get().hasMediaTekDecoder = true;
-                StreamSettingsRowBindings.showKnownPcRows(fragment);
                 android.preference.ListPreference list = (android.preference.ListPreference)
                         fragment.findPreference(PreferenceConfiguration.MTK_LOW_LATENCY_MODE_PREF_STRING);
+                list.setEntryValues(R.array.mtk_low_latency_mode_values);
+                list.setEntries(R.array.mtk_low_latency_mode_names);
+                list.setValue("tv_full_rate");
+                StreamSettingsRowBindings.showKnownPcRows(fragment);
+                assertEquals("imported from a TV", tv ? "tv_full_rate" : "auto", list.getValue());
+                assertNotNull("the row names its choice", list.getEntry());
                 List<CharSequence> values = java.util.Arrays.asList(list.getEntryValues());
                 assertEquals("tv " + tv, tv, values.contains("tv_full_rate"));
                 assertEquals(list.getEntries().length, values.size());

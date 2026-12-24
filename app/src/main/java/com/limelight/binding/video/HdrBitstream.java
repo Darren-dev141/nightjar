@@ -1,5 +1,7 @@
 package com.limelight.binding.video;
 
+import android.os.Build;
+
 import com.limelight.nvstream.jni.MoonBridge;
 
 import java.nio.Buffer;
@@ -119,12 +121,20 @@ public final class HdrBitstream {
      * "oriInFmt[Hdr HDRVIVID -> SDR]". With no dynamic metadata at all (hdr_dynamic_metadata off)
      * its Dolby Vision decoder showed the same stream as HDR10, and its AV1 decoder shows HDR10+.
      * Only HEVC streams ({@code videoFormat}), through the HEVC or the Dolby Vision profile 8
-     * decoder: AV1 has no Vivid carriage, and a profile 10 decoder gets AV1 OBUs.
+     * decoder: AV1 has no Vivid carriage, and a profile 10 decoder gets AV1 OBUs. Dolby's own
+     * decoder name says nothing of the chip under it, so the chip's maker decides there (Android 12).
      */
     public static boolean dropsVivid(String decoderName, int videoFormat) {
         String name = decoderName.toLowerCase(java.util.Locale.ROOT);
         boolean hevc = (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_H265) != 0;
-        return hevc && (name.startsWith("c2.mtk.") || name.startsWith("omx.mtk."));
+        return hevc && (name.startsWith("c2.mtk.") || name.startsWith("omx.mtk.") ||
+                name.startsWith("c2.dolby.") && isMediaTekChip());
+    }
+
+    private static boolean isMediaTekChip() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || Build.SOC_MANUFACTURER == null) return false;
+        String maker = Build.SOC_MANUFACTURER.trim().toLowerCase(java.util.Locale.ROOT);
+        return maker.startsWith("mediatek") || maker.equals("mtk");
     }
 
     private static final int HEVC_LAST_VCL = 31;

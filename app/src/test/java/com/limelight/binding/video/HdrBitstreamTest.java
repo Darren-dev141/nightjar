@@ -5,6 +5,10 @@ import static org.junit.Assert.*;
 import com.limelight.nvstream.jni.MoonBridge;
 
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
@@ -12,6 +16,7 @@ import java.nio.ByteOrder;
 import java.util.Random;
 
 /** Made-up HEVC access units shaped like the Rubylight host's: slice, then the RPU, then FEC padding. */
+@RunWith(RobolectricTestRunner.class)
 public class HdrBitstreamTest {
     /** NAL type 62, layer 0, TemporalId 0; an RPU ends with 0x80. */
     private static byte[] rpu() {
@@ -263,6 +268,22 @@ public class HdrBitstreamTest {
         for (String other : new String[] {"c2.qti.hevc.decoder", "OMX.amlogic.hevc.decoder.awesome2",
                 "c2.exynos.hevc.decoder", "c2.android.hevc.decoder", "OMX.Nvidia.h265.decode"}) {
             assertFalse(other, HdrBitstream.dropsVivid(other, hevc));
+        }
+    }
+
+    @Test
+    @Config(sdk = 34)
+    public void dolbysOwnDecoderLosesVividOnMediaTekChipsOnly() {
+        int hevc = MoonBridge.VIDEO_FORMAT_H265_MAIN10;
+        for (String maker : new String[] {"Mediatek", " MediaTek Inc. ", "MTK"}) {
+            ReflectionHelpers.setStaticField(android.os.Build.class, "SOC_MANUFACTURER", maker);
+            assertTrue(maker, HdrBitstream.dropsVivid("c2.dolby.vision.decoder", hevc));
+            assertFalse(maker, HdrBitstream.dropsVivid("c2.dolby.vision.decoder", MoonBridge.VIDEO_FORMAT_AV1_MAIN10));
+            assertFalse(maker, HdrBitstream.dropsVivid("c2.android.hevc.decoder", hevc));
+        }
+        for (String maker : new String[] {"QTI", "Qualcomm", "Samsung", "Google", "Amlogic", "unknown", null}) {
+            ReflectionHelpers.setStaticField(android.os.Build.class, "SOC_MANUFACTURER", maker);
+            assertFalse(maker, HdrBitstream.dropsVivid("c2.dolby.vision.decoder", hevc));
         }
     }
 

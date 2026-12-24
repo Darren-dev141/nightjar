@@ -184,9 +184,12 @@ pub fn hdr_change(
 pub fn restart_recreates(decoder_name: &str, tuning_keys_lines: &str) -> bool {
     let lower = decoder_name.to_ascii_lowercase();
     if lower.starts_with("c2.mtk.") {
-        tuning_keys_lines
-            .lines()
-            .any(|key| key.starts_with("vendor.mtk.vdec.low-latency.mode=") && !key.ends_with("=0"))
+        // The second key is the TV decoders' own, sent by the full frame rate choice.
+        tuning_keys_lines.lines().any(|key| {
+            (key.starts_with("vendor.mtk.vdec.low-latency.mode=")
+                || key.starts_with("vendor.mtk-codec2.low-latency-mode="))
+                && !key.ends_with("=0")
+        })
     } else if lower.starts_with("c2.dolby.") {
         tuning_keys_lines
             .lines()

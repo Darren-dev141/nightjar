@@ -240,6 +240,10 @@ fn hdr_change_restart_recreates_and_static_info_match() {
     let standard = "low-latency=1\npriority=0";
     assert!(restart_recreates("c2.mtk.dvhe.st.decoder", vendor_mtk));
     assert!(restart_recreates("c2.mtk.hevc.decoder", vendor_mtk));
+    assert!(restart_recreates(
+        "c2.mtk.hevc.decoder",
+        "vendor.mtk-codec2.game-mode=1\nvendor.mtk-codec2.low-latency-mode=1\npriority=0"
+    ));
     assert!(!restart_recreates("c2.mtk.av1.decoder", standard));
     assert!(!restart_recreates(
         "c2.mtk.av1.decoder",

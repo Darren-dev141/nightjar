@@ -1,5 +1,6 @@
 package com.limelight.binding.video;
 
+import android.app.Activity;
 import android.app.Application;
 import android.graphics.SurfaceTexture;
 import android.media.MediaCodec;
@@ -8,15 +9,21 @@ import android.media.MediaCodecInfo.CodecCapabilities;
 import android.media.MediaCodecInfo.CodecProfileLevel;
 import android.media.MediaCrypto;
 import android.media.MediaFormat;
+import android.os.Build;
+import android.os.Bundle;
 import android.view.Surface;
 
+import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
 
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
@@ -38,7 +45,9 @@ import static org.junit.Assert.*;
 
 /** What only MediaTek decoders get: the keys of TVs, the RFI exclusion and the benchmark's own rounds. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 34, application = Application.class, shadows = MediaTekDecoderTest.FakeCodec.class)
+@Config(sdk = 34, application = Application.class,
+        shadows = {com.limelight.PcViewLifecycleTest.NoNativeMoonBridge.class, MediaTekDecoderTest.FakeCodec.class},
+        instrumentedPackages = "com.limelight.nvstream.jni")
 public class MediaTekDecoderTest {
     private static final String HEVC = "video/hevc";
     private static final String C2 = "c2.mtk.hevc.decoder";
@@ -56,6 +65,8 @@ public class MediaTekDecoderTest {
         static boolean flushBreaks;
         static boolean silent;
         static int released;
+        static boolean refusesParameters;
+        static final List<Bundle> parameters = new ArrayList<>();
         static final List<Long> waits = new ArrayList<>();
         private final Deque<Long> decoded = new ArrayDeque<>();
         private boolean broken;
@@ -63,6 +74,8 @@ public class MediaTekDecoderTest {
         static void reset() {
             configured.clear();
             waits.clear();
+            parameters.clear();
+            refusesParameters = false;
             refused = new String[0];
             flushBreaks = false;
             silent = false;
@@ -75,6 +88,19 @@ public class MediaTekDecoderTest {
                 if (format.containsKey(key)) throw new IllegalArgumentException(key);
             }
         }
+        @Implementation public void setParameters(Bundle params) {
+            parameters.add(params);
+            if (refusesParameters) throw new IllegalStateException("parameters");
+        }
+        @Implementation public String getName() {
+            return C2;
+        }
+        @Implementation public MediaFormat getInputFormat() {
+            return format();
+        }
+        @Implementation public void setVideoScalingMode(int mode) {}
+        @Implementation public void setOnFrameRenderedListener(MediaCodec.OnFrameRenderedListener listener,
+                                                               android.os.Handler handler) {}
         @Implementation public void start() {}
         @Implementation public void stop() {}
         @Implementation public void release() {
@@ -178,6 +204,76 @@ public class MediaTekDecoderTest {
         assertEquals(Collections.singletonList("priority=0"), keys(FakeCodec.configured.get(2)));
         assertEquals("each refused decoder is released", 2, FakeCodec.released);
         codec.release();
+    }
+
+    @Test
+    public void aStreamStartsOnATvDecoderThatRefusesTheGameKeys() {
+        FakeCodec.refused = new String[] {GAME_MODE};
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            assertEquals(0, stream(activity.get(), FULL_RATE, 60).initializeDecoder(false));
+        }
+        assertEquals(3, FakeCodec.configured.size());
+        assertEquals(Arrays.asList(TV_LOW_LATENCY + "=1", GAME_MODE + "=1", "operating-rate=60", "priority=0"),
+                keys(FakeCodec.configured.get(0)));
+        assertEquals(Collections.singletonList("priority=0"), keys(FakeCodec.configured.get(2)));
+        assertEquals("each refused decoder is released", 2, FakeCodec.released);
+    }
+
+    @Test
+    public void aRunningDecoderFollowsTheStreamsRateOnlyWithTheFullFrameRateChoice() {
+        for (int mode : new int[] {FULL_RATE, AUTO, BOOST}) {
+            for (boolean refuses : new boolean[] {false, true}) {
+                FakeCodec.reset();
+                try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+                    MediaCodecDecoderRenderer renderer = stream(activity.get(), mode, 30);
+                    assertEquals(0, renderer.initializeDecoder(false));
+                    MediaFormat running = FakeCodec.configured.get(FakeCodec.configured.size() - 1);
+                    FakeCodec.parameters.clear();
+                    FakeCodec.refusesParameters = refuses;
+
+                    renderer.setStreamFrameRateMilliHz(60_000);
+                    assertFalse("no restart", renderer.reconfigure.applyStreamChanges());
+
+                    assertEquals(60, running.getInteger(MediaFormat.KEY_FRAME_RATE));
+                    if (mode == FULL_RATE) {
+                        assertEquals(60, running.getInteger(MediaFormat.KEY_OPERATING_RATE));
+                        assertEquals(1, FakeCodec.parameters.size());
+                        assertEquals(60f, FakeCodec.parameters.get(0).getFloat(MediaFormat.KEY_OPERATING_RATE), 0);
+                    } else {
+                        assertTrue("mode " + mode, FakeCodec.parameters.isEmpty());
+                    }
+                }
+            }
+        }
+    }
+
+    private static MediaCodecDecoderRenderer stream(Activity activity, int mode, int fps) {
+        PreferenceConfiguration prefs = new PreferenceConfiguration();
+        prefs.videoFormat = PreferenceConfiguration.FormatOption.AUTO;
+        prefs.mtkLowLatencyMode = mode;
+        MediaCodecDecoderRenderer renderer = new MediaCodecDecoderRenderer(activity, prefs, null, 0, false, true, "", null);
+        ReflectionHelpers.setField(renderer, "hevcDecoder", decoder(C2, TV_LOW_LATENCY, GAME_MODE));
+        ReflectionHelpers.setField(renderer, "videoFormat", MoonBridge.VIDEO_FORMAT_H265);
+        ReflectionHelpers.setField(renderer, "initialWidth", 1920);
+        ReflectionHelpers.setField(renderer, "initialHeight", 1080);
+        ReflectionHelpers.setField(renderer, "refreshRate", fps);
+        return renderer;
+    }
+
+    @Test
+    public void amazonsDevicesKeepHevcReferenceInvalidationOnTheseChips() {
+        String maker = Build.MANUFACTURER;
+        try {
+            for (String name : new String[] {"Amazon", "amazon", "Xiaomi"}) {
+                ReflectionHelpers.setStaticField(Build.class, "MANUFACTURER", name);
+                MediaCodecCapabilities.initializeDeviceRules(RuntimeEnvironment.getApplication(), "PowerVR Rogue GE8300",
+                        new ArrayList<>(), new ArrayList<>());
+                boolean hangs = ReflectionHelpers.getStaticField(MediaCodecCapabilities.class, "mediaTekHevcRfiHangs");
+                assertEquals(name, name.equals("Xiaomi"), hangs);
+            }
+        } finally {
+            ReflectionHelpers.setStaticField(Build.class, "MANUFACTURER", maker);
+        }
     }
 
     @Test
