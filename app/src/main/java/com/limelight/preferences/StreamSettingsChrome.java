@@ -383,7 +383,9 @@ final class StreamSettingsChrome {
                 preference.setLayoutResource(R.layout.settings_preference_value);
             } else {
                 preference.setLayoutResource(R.layout.settings_preference);
-                if (!(preference instanceof android.preference.TwoStatePreference) && !ACTS_IN_PLACE.contains(preference.getKey())) {
+                // A row that only says something leads nowhere (the controller shortcuts' first line).
+                if (preference.isSelectable() && !(preference instanceof android.preference.TwoStatePreference)
+                        && !ACTS_IN_PLACE.contains(preference.getKey())) {
                     preference.setWidgetLayoutResource(R.layout.settings_open);
                 }
             }

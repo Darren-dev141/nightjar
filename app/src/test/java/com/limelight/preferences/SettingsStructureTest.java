@@ -331,6 +331,8 @@ public class SettingsStructureTest {
                     "radial_wheel_places", "controller_shortcut_combos", "list_stream_menu_button_y",
                     "list_stream_menu_button_x", "list_stream_menu_button_lb", "list_stream_menu_button_rb"),
                     keys(shortcuts));
+            // The first line only says how to open the Control Center: no arrow that promises a page.
+            assertEquals(0, shortcuts.findPreference("controller_shortcuts_help").getWidgetLayoutResource());
             java.util.regex.Pattern shortcut = java.util.regex.Pattern.compile(
                     "combo|guide_menu|back_button|radial_wheel|mouse_emulation|stream_menu_button");
             for (int i = 0; i < controller.getPreferenceCount(); i++) {
@@ -370,7 +372,7 @@ public class SettingsStructureTest {
         mobileData(true);
         org.json.JSONArray questions = new org.json.JSONArray(new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("../protocol/policy/search-questions.json")), java.nio.charset.StandardCharsets.UTF_8));
-        assertEquals(61, questions.length());
+        assertEquals(62, questions.length());
         try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
             StreamSettings.SettingsFragment fragment = open(controller.get(), "video");
             List<String> missed = new ArrayList<>();

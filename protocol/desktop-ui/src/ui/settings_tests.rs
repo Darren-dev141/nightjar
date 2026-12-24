@@ -983,7 +983,7 @@ fn the_shared_questions_are_answered_among_the_first_three() {
     let questions: Vec<serde_json::Value> =
         serde_json::from_str(include_str!("../../../policy/search-questions.json"))
             .expect("the questions");
-    assert_eq!(questions.len(), 61);
+    assert_eq!(questions.len(), 62);
     let mut f = settings_with(Settings::default());
     f.l.sign_in = Some(false);
     f.l.tearing_supported = true;
