@@ -695,31 +695,40 @@ fn connection<T>(
     )
     .and_then(|tcp| {
         let abort = Abort::new(&tcp)?;
-        let mut ids = Vec::with_capacity(cancels.len());
-        let result = cancels
-            .iter()
-            .try_for_each(|cancel| cancel.register(&abort).map(|id| ids.push(id)))
-            .and_then(|()| {
-                open(
-                    request,
-                    tcp,
-                    abort,
-                    deadline,
-                    write_timeout,
-                    head,
-                    continue_by,
-                )
-            })
-            .and_then(|(mut stream, peer)| exchange(&mut *stream, peer));
-        for (cancel, id) in cancels.iter().zip(ids) {
-            cancel.unregister(id);
-        }
-        result
+        abortable(&abort.clone(), cancels, || {
+            let (mut stream, peer) = open(
+                request,
+                tcp,
+                abort,
+                deadline,
+                write_timeout,
+                head,
+                continue_by,
+            )?;
+            exchange(&mut *stream, peer)
+        })
     });
     match result {
         Err(_) if cancelled() => Err(Error::Cancelled),
         other => other,
     }
+}
+
+/// Runs `call` on a connection that any of `cancels` can end from another thread meanwhile.
+fn abortable<T>(
+    abort: &Arc<Abort>,
+    cancels: &[&Cancel],
+    call: impl FnOnce() -> Result<T, Error>,
+) -> Result<T, Error> {
+    let mut ids = Vec::with_capacity(cancels.len());
+    let result = cancels
+        .iter()
+        .try_for_each(|cancel| cancel.register(abort).map(|id| ids.push(id)))
+        .and_then(|()| call());
+    for (cancel, id) in cancels.iter().zip(ids) {
+        cancel.unregister(id);
+    }
+    result
 }
 
 pub(crate) fn connect(
@@ -745,10 +754,19 @@ pub(crate) fn connect_with_cancels(
     if addresses.len() > 1 {
         connect_happy_eyeballs(&addresses, timeout, deadline, cancels)
     } else {
-        connect_each_with(&addresses, timeout, deadline, cancels, |address, budget| {
-            connect_timeout_cancellable(address, budget, cancels)
-        })
+        connect_in_turn(&addresses, timeout, deadline, cancels)
     }
+}
+
+fn connect_in_turn(
+    addresses: &[SocketAddr],
+    timeout: Duration,
+    deadline: Option<std::time::Instant>,
+    cancels: &[&Cancel],
+) -> Result<TcpStream, Error> {
+    connect_each_with(addresses, timeout, deadline, cancels, |address, budget| {
+        connect_timeout_cancellable(address, budget, cancels)
+    })
 }
 
 /// Non-blocking TCP connect that checks `cancels` every ~15 ms so cancelling a poll or request
@@ -1304,6 +1322,18 @@ impl DeadlineSocket {
         self.socket.set_read_timeout(self.read_timeout)?;
         self.socket.set_write_timeout(self.write_timeout)?;
         Ok(())
+    }
+
+    /// Whether something arrives within `wait`, without taking it. A connection that ended or
+    /// failed counts: the next read says so.
+    fn arrives_within(&self, wait: Duration) -> std::io::Result<bool> {
+        self.socket.set_read_timeout(Some(wait))?;
+        let peeked = self.abort.guard(|| self.socket.peek(&mut [0]));
+        self.socket.set_read_timeout(self.read_timeout)?;
+        Ok(!matches!(
+            peeked,
+            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock)
+        ))
     }
 
     fn remaining(&self) -> std::io::Result<Option<Duration>> {

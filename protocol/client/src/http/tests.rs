@@ -221,11 +221,24 @@ fn the_cancel_request_has_no_read_timeout() {
 /// One request as [`keeping_host`] saw it: its connection, path and `Connection` field.
 type Seen = (usize, String, String);
 
+/// What [`keeping_host`] does with a request.
+#[derive(Clone, Copy)]
+enum Reply {
+    Answers,
+    /// Answers this late, and does nothing else meanwhile.
+    Late(Duration),
+    /// Closes the connection without a word.
+    Drops,
+    /// Leaves the connection open without a word, and goes on with the next one.
+    Never,
+}
+use Reply::{Answers, Drops, Late, Never};
+
 /// A paired PC on loopback that keeps connections and says so with `keep_alive`. `answers` says
-/// for each request in turn whether it is answered, or the connection dropped without a word.
+/// what it does with each request in turn.
 fn keeping_host(
     keep_alive: &'static str,
-    answers: &'static [bool],
+    answers: &'static [Reply],
 ) -> (HostClient, std::thread::JoinHandle<Vec<Seen>>) {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
     let identity = Arc::new(identity::tests::fixture());
@@ -269,10 +282,17 @@ fn keeping_host(
                     .unwrap()
                     .to_owned();
                 let closes = field == "close";
-                let answered = answers[seen.len()];
+                let reply = answers[seen.len()];
                 seen.push((connection, path, field));
-                if !answered {
-                    break;
+                match reply {
+                    Answers => {}
+                    Late(by) => std::thread::sleep(by),
+                    Drops => break,
+                    Never => {
+                        // Open for as long as the test process runs.
+                        std::mem::forget(tls);
+                        break;
+                    }
                 }
                 let body = serverinfo::tests::RUBYLIGHT;
                 let reply = format!(
@@ -306,7 +326,7 @@ fn seen(connection: usize, path: &str, field: &str) -> Seen {
 
 #[test]
 fn a_launchs_requests_share_a_connection_once_the_pc_says_it_keeps_them() {
-    let (client, server) = keeping_host("Keep-Alive: timeout=10\r\n", &[true; 5]);
+    let (client, server) = keeping_host("Keep-Alive: timeout=10\r\n", &[Answers; 5]);
     for path in [
         "serverinfo",
         "serverinfo",
@@ -332,7 +352,7 @@ fn a_launchs_requests_share_a_connection_once_the_pc_says_it_keeps_them() {
 
 #[test]
 fn a_pc_that_says_nothing_about_connections_closes_each() {
-    let (client, server) = keeping_host("", &[true; 3]);
+    let (client, server) = keeping_host("", &[Answers; 3]);
     for path in ["serverinfo", "serverinfo", "launch"] {
         classic(&client, path).unwrap();
     }
@@ -351,7 +371,7 @@ fn a_dropped_kept_connection_repeats_a_read_but_never_a_launch() {
     // The third request, a read, is dropped and goes again; the launch is dropped for good.
     let (client, server) = keeping_host(
         "Keep-Alive: timeout=10\r\n",
-        &[true, true, false, true, false],
+        &[Answers, Answers, Drops, Answers, Drops],
     );
     for path in ["serverinfo", "serverinfo", "applist"] {
         classic(&client, path).unwrap();
@@ -369,9 +389,97 @@ fn a_dropped_kept_connection_repeats_a_read_but_never_a_launch() {
     );
 }
 
+/// A classic request with this read limit; a kept connection has a third of it for an answer
+/// before the request also goes over a new one.
+fn within(client: &HostClient, path: &str, read: Duration) -> Result<String, Error> {
+    let connect = Duration::from_secs(5);
+    client.request_text(Scheme::Https, path, None, connect, Some(read))
+}
+
+const KEEPS: &str = "Keep-Alive: timeout=10\r\n";
+
+#[test]
+fn a_kept_connection_gone_silent_holds_a_read_up_for_a_moment_only() {
+    let (client, server) = keeping_host(KEEPS, &[Answers, Answers, Never, Answers, Answers]);
+    classic(&client, "serverinfo").unwrap();
+    classic(&client, "serverinfo").unwrap();
+    let asked = std::time::Instant::now();
+    within(&client, "applist", Duration::from_secs(6)).unwrap();
+    let took = asked.elapsed();
+    assert!(took >= Duration::from_millis(1900), "{took:?}");
+    assert!(took < Duration::from_secs(5), "{took:?}");
+    // The connection that answered is the one kept.
+    classic(&client, "serverinfo").unwrap();
+    assert_eq!(
+        server.join().unwrap(),
+        [
+            seen(1, "serverinfo", "close"),
+            seen(2, "serverinfo", "keep-alive"),
+            seen(2, "applist", "keep-alive"),
+            seen(3, "applist", "keep-alive"),
+            seen(3, "serverinfo", "keep-alive"),
+        ]
+    );
+}
+
+#[test]
+fn a_late_answer_on_the_kept_connection_still_counts() {
+    // The PC answers nobody else meanwhile, so the new connection gets nowhere.
+    const LATE: Reply = Late(Duration::from_millis(800));
+    let (client, server) = keeping_host(KEEPS, &[Answers, Answers, LATE, Answers, Answers]);
+    classic(&client, "serverinfo").unwrap();
+    classic(&client, "serverinfo").unwrap();
+    let asked = std::time::Instant::now();
+    within(&client, "applist", Duration::from_millis(1500)).unwrap();
+    assert!(asked.elapsed() < Duration::from_millis(1400));
+    classic(&client, "serverinfo").unwrap();
+    client.close_kept();
+    classic(&client, "serverinfo").unwrap();
+    let connections: Vec<_> = server.join().unwrap().iter().map(|s| s.0).collect();
+    // The third one is the applist's second, given up without a request.
+    assert_eq!(connections, [1, 2, 2, 2, 4]);
+}
+
+#[test]
+fn a_read_neither_connection_answered_gets_its_last_try_as_before() {
+    let (client, server) = keeping_host(KEEPS, &[Answers, Answers, Never, Never, Answers]);
+    classic(&client, "serverinfo").unwrap();
+    classic(&client, "serverinfo").unwrap();
+    within(&client, "applist", Duration::from_millis(900)).unwrap();
+    let connections: Vec<_> = server.join().unwrap().iter().map(|s| s.0).collect();
+    assert_eq!(connections, [1, 2, 2, 3, 4]);
+}
+
+#[test]
+fn a_launch_on_a_silent_kept_connection_goes_once() {
+    let (client, server) = keeping_host(KEEPS, &[Answers, Answers, Never, Answers]);
+    classic(&client, "serverinfo").unwrap();
+    classic(&client, "serverinfo").unwrap();
+    assert!(within(&client, "launch", Duration::from_millis(900)).is_err());
+    classic(&client, "serverinfo").unwrap();
+    let paths: Vec<_> = server.join().unwrap().into_iter().map(|s| s.1).collect();
+    assert_eq!(paths, ["serverinfo", "serverinfo", "launch", "serverinfo"]);
+}
+
+#[test]
+fn a_cancel_ends_both_connections_of_a_read() {
+    let (client, server) = keeping_host(KEEPS, &[Answers, Answers, Never, Never]);
+    classic(&client, "serverinfo").unwrap();
+    classic(&client, "serverinfo").unwrap();
+    let asked = std::time::Instant::now();
+    std::thread::scope(|scope| {
+        let read = scope.spawn(|| within(&client, "applist", Duration::from_secs(9)));
+        // The PC has both requests and answers neither.
+        assert_eq!(server.join().unwrap().len(), 4);
+        client.cancel_pending_requests();
+        assert!(matches!(read.join().unwrap(), Err(Error::Cancelled)));
+    });
+    assert!(asked.elapsed() < Duration::from_secs(5));
+}
+
 #[test]
 fn a_cancelled_or_put_away_client_uses_no_kept_connection() {
-    let (client, server) = keeping_host("Keep-Alive: timeout=10\r\n", &[true; 3]);
+    let (client, server) = keeping_host("Keep-Alive: timeout=10\r\n", &[Answers; 3]);
     classic(&client, "serverinfo").unwrap();
     classic(&client, "serverinfo").unwrap();
     client.close_kept();
