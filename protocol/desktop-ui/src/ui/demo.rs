@@ -235,14 +235,12 @@ pub fn covers(hosts: &mut Hosts, ctx: &egui::Context) {
     let Apps::Loaded(apps) = &pc.apps else { return };
     let ids: Vec<i32> = apps.iter().map(|app| app.id).collect();
     for (n, app) in ids.into_iter().enumerate() {
-        let image = decoded(COVERS[n]);
+        let (image, hero_img, hero_soft) = pictures(n);
         let art_tex = ctx.load_texture(
             format!("demo-cover-{n}"),
             image.clone(),
             egui::TextureOptions::LINEAR,
         );
-        let hero_img = wide_art(n).unwrap_or_else(|| synthesize_hero_banner(&image));
-        let hero_soft = crate::ambient::PreparedCover::from_wide(&hero_img);
         let hero_tex = ctx.load_texture(
             format!("demo-hero-{n}"),
             hero_img,
@@ -253,6 +251,34 @@ pub fn covers(hosts: &mut Hosts, ctx: &egui::Context) {
         Arc::make_mut(&mut pc.art).insert(app, Art::Ready(art_tex));
         Arc::make_mut(&mut pc.hero_art).insert(app, Art::Ready(hero_tex));
     }
+}
+
+/// A demo cover, its wide art and the backdrop made from that.
+type Pictures = (
+    egui::ColorImage,
+    egui::ColorImage,
+    crate::ambient::PreparedCover,
+);
+
+fn made_pictures(n: usize) -> Pictures {
+    let image = decoded(COVERS[n]);
+    let hero = wide_art(n).unwrap_or_else(|| synthesize_hero_banner(&image));
+    let soft = crate::ambient::PreparedCover::from_wide(&hero);
+    (image, hero, soft)
+}
+
+#[cfg(not(test))]
+fn pictures(n: usize) -> Pictures {
+    made_pictures(n)
+}
+
+/// Kept for the next window: decoding and resampling them was most of the time it takes to make
+/// one, and some tests make dozens.
+#[cfg(test)]
+fn pictures(n: usize) -> Pictures {
+    static KEPT: [std::sync::OnceLock<Pictures>; COVERS.len()] =
+        [const { std::sync::OnceLock::new() }; COVERS.len()];
+    KEPT[n].get_or_init(|| made_pictures(n)).clone()
 }
 
 pub(super) fn decoded(jpeg: &[u8]) -> egui::ColorImage {
