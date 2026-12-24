@@ -184,6 +184,43 @@ public class SplitSideStateTest {
         assertTrue("every controller is its own then", new SplitSide(side).ownsPad(OTHER_PAD));
     }
 
+    /** The side left when the other ended offers "Split screen" again: it starts as a stream of its own, which opens the setup. */
+    @Test public void theSideLeftAloneOffersSplitScreenAgain() throws Exception {
+        GameMenuActions menu = new GameMenuActions(side);
+        assertTrue("in a split screen", menu.splitScreenOffered(false));
+        side.getIntent().putExtra(SplitScreen.EXTRA_ALONE, true).putExtra(Game.EXTRA_PC_UUID, "this-pc");
+        side.split = new SplitSide(side);
+        // Left from a reconnect of the side: a stream of its own begins without it.
+        side.getIntent().putExtra(GameRecovery.EXTRA_RECOVERY_QUALITY_STEP, new int[] {640, 720, 60});
+        com.limelight.computers.ComputerDatabaseManager database =
+                new com.limelight.computers.ComputerDatabaseManager(RuntimeEnvironment.getApplication());
+        com.limelight.nvstream.http.ComputerDetails pc = new com.limelight.nvstream.http.ComputerDetails();
+        pc.uuid = "other-pc";
+        pc.name = "Other PC";
+        pc.serverCert = com.limelight.nativeapi.NativeApiFixtures.certificate();
+        database.updateComputer(pc);
+        database.close();
+        Thread reader = menu.readOtherPcs();
+        assertNotNull("the side left alone learns of the other PCs", reader);
+        reader.join(10_000);
+        ShadowLooper.idleMainLooper();
+        assertTrue(menu.splitScreenOffered(true));
+        assertFalse("a device that can't split", menu.splitScreenOffered(false));
+
+        menu.showSplitScreen();
+        Intent own = shadowOf(side).getNextStartedActivity();
+        assertNotNull(own);
+        assertEquals(Game.class.getName(), own.getComponent().getClassName());
+        assertEquals("this-pc", own.getStringExtra(Game.EXTRA_PC_UUID));
+        assertTrue("the game keeps running", own.getBooleanExtra(Game.EXTRA_JOIN_RUNNING, false));
+        assertTrue(own.getBooleanExtra(SplitScreen.EXTRA_OPEN_SETUP, false));
+        assertFalse(own.hasExtra(SplitScreen.EXTRA_SIDE));
+        assertFalse(own.hasExtra(SplitScreen.EXTRA_ALONE));
+        assertFalse(own.hasExtra(SplitScreen.EXTRA_BITRATE));
+        assertFalse(own.hasExtra(GameRecovery.EXTRA_RECOVERY_QUALITY_STEP));
+        assertTrue(side.isFinishing());
+    }
+
     @Test public void aReconnectGoesOnWithTheShareTheLayoutAndThePlayersOfNow() throws Exception {
         Intent retry = retry();
         drop();

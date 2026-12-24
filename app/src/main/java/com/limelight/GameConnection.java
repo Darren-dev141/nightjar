@@ -650,6 +650,10 @@ final class GameConnection {
             }
             dropConnectingCover();
             game.connected = true;
+            if (game.getIntent().getBooleanExtra(SplitScreen.EXTRA_OPEN_SETUP, false)) {
+                game.getIntent().removeExtra(SplitScreen.EXTRA_OPEN_SETUP);
+                game.menuActions.showSplitScreen();
+            }
             // Stays over the stream while the game starts on the PC, when the launch has a curtain.
             if (game.spinner != null) {
                 game.spinner.setDetail(null);

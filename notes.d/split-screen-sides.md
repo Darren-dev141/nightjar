@@ -1,5 +1,6 @@
 ## en
 - Split screen: each side keeps its controllers, its bitrate and its place, also when the other side reconnects or ends. Thanks to **karsyboy** (@karsyboy, #360).
+- Split screen: the side left after one ended offers **Split screen** again.
 
 ## desktop
 - Split screen on Windows, Linux and macOS: while one side reconnects, the other plays on with its keyboard, mouse and controllers. When both drop, both come back, each in its half, and a side left alone takes the whole screen with every controller. A stream you added a second PC to goes back to the resolution you set for it once it plays alone. A key held as the selector opens is let go on the PC. On Linux and macOS, locking the computer mutes both sides until you unlock it. Thanks to **karsyboy** (@karsyboy, #360).
