@@ -213,6 +213,59 @@ fn a_hole_holds_the_chunks_until_parity_fills_it() {
 }
 
 #[test]
+fn pyrowave_repairs_a_lost_first_shard_at_the_tunnels_packet_size() {
+    use rubylight_protocol::{fec_gf16::slice_bytes, pyrowave::Records};
+
+    // One 2048-byte block spans two data shards. The lost first shard carries
+    // both the frame header and the sequence header, and parity sets the stride.
+    const WIRE: usize = 1264;
+    let mut bits = Vec::new();
+    for word in [
+        0x9000_0000u32 | 63 | (63 << 14),
+        1,
+        (1 << 28) | (512 << 16),
+        0,
+    ] {
+        bits.extend_from_slice(&word.to_le_bytes());
+    }
+    bits.extend((0..2048 - 8).map(|i| (i * 37) as u8));
+
+    for gf16 in [false, true] {
+        let mut rx = VideoReceiver::new(VideoConfig {
+            packet_size: 1360,
+            pyrowave_records: true,
+            early_chunks: true,
+            ..config(crate::sdp::VIDEO_FORMAT_PYROWAVE)
+        });
+        let packets = if gf16 {
+            rx.enable_gf16();
+            gf16_test_frame(&mut 100, 1, &bits, 2, slice_bytes(WIRE).unwrap(), 100, 20)
+        } else {
+            Host::with_packet_size(WIRE).frame(&bits, 2)
+        };
+        let mut events = Vec::new();
+        for packet in &packets[1..] {
+            rx.receive(packet, 7, &mut events);
+        }
+        assert_eq!(rx.stats().packets_recovered, 1);
+        assert_eq!(frames(&events).len(), 1);
+        if gf16 {
+            assert_eq!(chunk_count(&events), 0);
+        } else {
+            assert_chunks_make_the_frames(&events);
+        }
+        let mut records = Records::default();
+        let mut reconstructed = Vec::new();
+        assert!(records.push_frame(frames(&events)[0].data(), |bytes| {
+            reconstructed.extend_from_slice(bytes);
+            true
+        }));
+        assert_eq!(records.loss_percent, 0.0);
+        assert_eq!(reconstructed, bits);
+    }
+}
+
+#[test]
 fn losses_and_reordering_never_differ_from_the_plain_path() {
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     for round in 0..60 {
