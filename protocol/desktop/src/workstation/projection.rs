@@ -478,8 +478,16 @@ pub fn apply_directory_reply(
 
 /// Surfaces a structured `SessionReply::Refused` message truthfully in [`WorkHostState`]
 /// without falling back to GameStream or ordinary Desktop.
-pub fn apply_refusal(work: &mut WorkHostState, reason: RefusalReason, message: &str) {
-    let text = if message.trim().is_empty() {
+/// A known `code` has Nightjar's own sentence, which is drawn in the user's language.
+pub fn apply_refusal(
+    work: &mut WorkHostState,
+    reason: RefusalReason,
+    code: Option<&str>,
+    message: &str,
+) {
+    let text = if let Some(words) = code.and_then(super::refusal_words::refusal_words) {
+        words.to_owned()
+    } else if message.trim().is_empty() {
         default_refusal_message(reason).to_owned()
     } else {
         message.trim().to_owned()
@@ -1134,6 +1142,7 @@ mod tests {
         apply_refusal(
             &mut projected,
             RefusalReason::ApprovalRequired,
+            None,
             "Approve this device on the PC first.",
         );
         assert_eq!(
@@ -1141,6 +1150,24 @@ mod tests {
             Some("Approve this device on the PC first.")
         );
         assert!(!projected.diagnostics.healthy);
+        // A known code is said in Nightjar's words, an unknown one in the PC's.
+        apply_refusal(
+            &mut projected,
+            RefusalReason::NotActive,
+            Some("not_running"),
+            "the PC's words",
+        );
+        assert_eq!(
+            projected.status_notice.as_deref(),
+            Some("No workstation is running on this PC.")
+        );
+        apply_refusal(
+            &mut projected,
+            RefusalReason::NotActive,
+            Some("from_a_newer_pc"),
+            "the PC's words",
+        );
+        assert_eq!(projected.status_notice.as_deref(), Some("the PC's words"));
     }
 
     #[test]
@@ -1158,7 +1185,7 @@ mod tests {
             ),
         ] {
             let mut work = project_work_host_state(None, &status, &WorkExtras::default());
-            apply_refusal(&mut work, RefusalReason::RevisionConflict, said);
+            apply_refusal(&mut work, RefusalReason::RevisionConflict, None, said);
             let shown = work.status_notice.unwrap();
             assert!(translate(Lang::De, &shown).starts_with(german), "{shown}");
         }

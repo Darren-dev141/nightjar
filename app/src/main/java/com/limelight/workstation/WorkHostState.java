@@ -4007,16 +4007,16 @@ public final class WorkHostState {
         return args != null && args.length > 0 ? String.format(java.util.Locale.US, fallback, args) : fallback;
     }
 
-    /** The PC writes a refusal in English. Two of them say what a person can do about it. */
+    /**
+     * The PC writes a refusal in English. The code beside it names the app's own words; an older
+     * PC sends none, and two of its sentences are known.
+     */
     @Nullable
     private String said(@NonNull NativeWorkstation.Refused refused) {
-        if (NO_WINDOW_AT_START.equals(refused.message)) {
-            return text("ws_err_no_window_at_start", NO_WINDOW_AT_START);
-        }
-        if (NO_WINDOW_RIGHT_NOW.equals(refused.message)) {
-            return text("ws_err_no_window_right_now", NO_WINDOW_RIGHT_NOW);
-        }
-        return refused.message;
+        String code = refused.code;
+        if (code.isEmpty() && NO_WINDOW_AT_START.equals(refused.message)) code = "no_window_start";
+        if (code.isEmpty() && NO_WINDOW_RIGHT_NOW.equals(refused.message)) code = "no_window";
+        return code.isEmpty() ? refused.message : text("ws_refused_" + code, refused.message);
     }
 
     private static void deleteQuietly(@Nullable String path) {

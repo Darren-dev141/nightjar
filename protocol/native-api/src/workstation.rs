@@ -555,6 +555,10 @@ pub enum SessionReply {
         reason: RefusalReason,
         /// Plain English the client can show as it is.
         message: String,
+        /// Which sentence that is ([`crate::workstation_refusals`]), for a client
+        /// that has it in its user's language. Older hosts send none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
     },
     #[serde(other)]
     Unknown,

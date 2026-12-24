@@ -462,6 +462,7 @@ fn idle_overview_start_dispatches_once_and_shows_host_refusal() {
             request_id,
             reason: RefusalReason::ApprovalRequired,
             message: message.into(),
+            code: None,
         }),
     });
     let work = pc.hosts.work(pc.id).unwrap();
@@ -485,6 +486,7 @@ fn coordinator_handles_refusal_error_ticket_and_disconnect_truthfully() {
             request_id: 1,
             reason: RefusalReason::ApprovalRequired,
             message: "Approve this device on the PC first.".into(),
+            code: None,
         }),
     });
     assert!(!pc.coord.has_active_session());
@@ -1127,6 +1129,7 @@ fn a_lost_connection_keeps_the_copies_until_resuming_is_no_longer_offered() {
                         request_id,
                         reason: RefusalReason::RevisionConflict,
                         message: "Look again.".into(),
+                        code: None,
                     })
                 } else {
                     Err("timed out".into())
@@ -1651,6 +1654,7 @@ fn b5_desktop_switch_requires_host_confirmed_viewer_removal_and_refuses_drift() 
             request_id: pending_disconnect.request_id,
             reason: RefusalReason::RevisionConflict,
             message: "Audience changed".into(),
+            code: None,
         }),
     });
     assert!(pc.coord.pending_presentation_switch.is_none());
@@ -4286,6 +4290,7 @@ fn b3_invalidation_clears_pending_attach_and_superseded_refusals_cannot_block_li
             request_id: 20,
             reason: RefusalReason::NotActive,
             message: "superseded refusal".into(),
+            code: None,
         }),
     });
     pc.event(WorkstationEvent::Session {
@@ -4295,6 +4300,7 @@ fn b3_invalidation_clears_pending_attach_and_superseded_refusals_cannot_block_li
             request_id: 11,
             reason: RefusalReason::StaleAttachment,
             message: "post-invalidation refusal".into(),
+            code: None,
         }),
     });
 

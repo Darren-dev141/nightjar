@@ -36,6 +36,7 @@ pub mod wake_relay;
 pub mod workspace;
 pub mod workstation;
 pub mod workstation_agent;
+pub mod workstation_refusals;
 pub mod workstation_workspaces;
 
 /// The version this crate describes. It is also the `NativeApiVersion` value

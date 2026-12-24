@@ -207,6 +207,24 @@ public class WorkHostStateTest {
         assertFalse(state.lastTicket().toString().contains("opaque-attachment"));
     }
 
+    /** A code from the PC is said in the app's words; without one, or unknown, in the PC's. */
+    @Test
+    public void refusalCodesAreSaidInTheAppsWords() {
+        transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));
+        WorkHostState state = state();
+        state.setTextProvider((key, args) ->
+                "ws_refused_not_running".equals(key) ? "app words" : null);
+        state.start();
+        for (String[] each : new String[][] {
+                {"not_running", "app words"}, {"from_a_newer_pc", "PC words"}}) {
+            transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
+                    "{\"result\":\"refused\",\"request_id\":2,\"reason\":\"not_active\","
+                            + "\"message\":\"PC words\",\"code\":\"" + each[0] + "\"}"));
+            state.restart(false);
+            assertEquals(each[1], state.lastError());
+        }
+    }
+
     @Test
     public void restartAndEndRequireExplicitFlagsAndPreserveHostRefusals() {
         transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));

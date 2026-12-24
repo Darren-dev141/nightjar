@@ -13,6 +13,7 @@ pub mod files;
 mod picture_note;
 pub mod present;
 pub mod projection;
+mod refusal_words;
 pub mod runtime;
 mod toolbar_gui;
 pub mod webauthn;
@@ -4371,7 +4372,7 @@ impl WorkCoordinator {
                     request_id,
                     reason,
                     message,
-                    ..
+                    code,
                 }) => {
                     if origin_req_id != 0 && request_id != origin_req_id {
                         return;
@@ -4417,7 +4418,7 @@ impl WorkCoordinator {
                     }
                     if let Some(work) = hosts.get_mut(host_id).and_then(|h| h.native.work.as_mut())
                     {
-                        apply_refusal(work, reason, &message);
+                        apply_refusal(work, reason, code.as_deref(), &message);
                     }
                     // B3: Correlate StaleAttachment refusal strictly to the active attachment!
                     let matches_active = self

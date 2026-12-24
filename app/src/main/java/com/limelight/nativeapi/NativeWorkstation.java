@@ -355,10 +355,13 @@ public final class NativeWorkstation {
         public final String reason;
         /** Plain English the UI can show as it is. */
         public final String message;
+        /** Which sentence that is, for the UI's own text; empty from older hosts. */
+        public final String code;
 
         Refused(Json.Obj json) {
             this.reason = json.getString("reason");
             this.message = json.getString("message");
+            this.code = json.optString("code", "");
         }
 
         @Override
@@ -388,7 +391,8 @@ public final class NativeWorkstation {
             if ("refused".equals(result)) {
                 Json.Obj refused = Json.obj()
                         .put("reason", json.getString("reason"))
-                        .put("message", json.getString("message"));
+                        .put("message", json.getString("message"))
+                        .put("code", json.optString("code", ""));
                 return new SessionReply(requestId, null, new Refused(refused));
             }
             throw new Json.SyntaxException("unknown workstation session reply: " + result);
