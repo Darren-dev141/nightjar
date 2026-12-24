@@ -34,9 +34,7 @@ pub fn slower_games(path: PicturePath, mode: FramePacingMode, left_to_pc: bool) 
         (PicturePath::Android, Balanced | CapFps | MaxSmoothness) if left_to_pc => {
             SlowerGames::Repeat
         }
-        // Never with Lowest latency: the app keeps an even game's rhythm there too, and an uneven one goes out as it
-        // comes. A handheld's Android evens out about 30 pictures a second by itself, but not with others between
-        // them: steps of 25, 42 and 33 ms were four times as uneven then (December 2026).
+        // Lowest latency shows the newest picture at each refresh: those between only make it slower.
         // On the other paths, a Windows laptop showed no certain gain and the rest wasn't measured.
         _ => SlowerGames::Even,
     }
@@ -147,7 +145,7 @@ impl OwnRhythm {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source_beat::{BeatPicture, BeatScreen, SourceBeat};
+    use crate::source_beat::{BeatPicture, BeatScreen, Hold, SourceBeat};
 
     #[test]
     fn every_path_and_mode_has_its_answer() {
@@ -219,10 +217,9 @@ mod tests {
                 vsync_ns: 1_000_000_000_000,
                 interval_ns: STREAM_NS,
                 lead_ns: 0,
-                handoff_ns: 0,
                 taken_ns: 0,
             };
-            let follows = self.beat.plan(picture, screen, false).is_some();
+            let follows = self.beat.plan(picture, screen, Hold::Firm).is_some();
             self.own.picture(at_ns, STREAM_NS, follows);
             if follows {
                 self.kept_ns += at_ns - self.at_ns;

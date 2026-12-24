@@ -53,12 +53,6 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
     private long previousFastReleaseNs;
     private long timelineSampleNs;
     private boolean liveDeadline;
-    /**
-     * For how many more vsyncs whose timeline can't be right the deadline of the last good one stands, 0 without Android
-     * 13's timeline: after more of them it would go with another anchor. Under vsyncMonitor.
-     */
-    private int timelineStands;
-    static final int TIMELINE_STANDS = 8;
     private volatile boolean slotPlateauLogged;
     private volatile boolean slotSharedLogged;
     volatile HandlerThread choreographerHandlerThread;
@@ -92,16 +86,13 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
      */
     static final long BEAT_HANDOFF_NS = 1_700_000;
     /**
-     * The rule is for screens up to about 60 Hz. At 120 Hz the handheld's Android evens a slower game out itself for the
-     * most part, and the rule gains too little: 30 fps with Lowest latency had 124 uneven steps a minute without it and 137
-     * with it, 60 fps 316 and 249.
+     * The rule is for screens up to about 60 Hz. At 120 Hz that hand-over is not enough: of the pictures handed over 12
+     * to 13 ms before their refresh, where Android names 10.3 ms, 119 of 287 came one later, and the rule showed no gain.
      */
     static final long BEAT_MIN_REFRESH_NS = 16_000_000;
     /** Whether the game's own rhythm ({@link SourceBeat}) was asked for the last picture. Decoder thread. */
     private boolean beatAsked;
     private boolean beatLogged;
-    /** The time stamp of the last picture placed by it, until Lowest latency's own rule took over again. Decoder thread. */
-    private long beatTargetNs;
 
     // Immutable cached FramePacingPolicy snapshots so Decoder, Choreographer, and Main threads never
     // tear 64-bit longs or read mismatched key/value pairs.
@@ -385,11 +376,12 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
     /**
      * Whether a slower game is evened out on this screen at all, by the app or by the PC: only on the device's own, at a
      * fixed refresh rate up to about 60 Hz. Not with a stream above that rate, whose pictures don't go by the refreshes:
-     * some TVs report 60 Hz and show 120. Not with Vulkan, where nothing follows the screen's rate here. Any thread,
-     * without a lock.
+     * some TVs report 60 Hz and show 120. Not with Vulkan, where nothing follows the screen's rate here, nor with Lowest
+     * latency: no device has shown yet that it is worth the wait there. Any thread, without a lock.
      */
     private boolean evensOutSlowerGames() {
         return r.outputVsyncAvailable && r.vsyncIntervalNs >= BEAT_MIN_REFRESH_NS &&
+                r.prefs.framePacing != PreferenceConfiguration.FRAME_PACING_MIN_LATENCY &&
                 !r.prefs.vrr && !adaptiveInUse() && !r.hostFrameTimes && r.vulkanRenderer == null &&
                 !streamExceedsDisplayRefresh();
     }
@@ -401,46 +393,27 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
     /** Whether this stream lets the app do it, by the game's rhythm ({@link #beatDisplayNs}). Any thread, without a lock. */
     private boolean beatFits() {
         return evensOutSlowerGames() && r.sourceBeatEnabled && r.upscaler == null &&
-                AvSyncOffset.appliedOffsetMs() == 0 && (!lowestLatency() || latencyMayWait());
+                AvSyncOffset.appliedOffsetMs() == 0;
     }
 
-    /**
-     * Whether pictures may wait at all with Lowest latency: Fractional V-Sync is the switch for that, which "Lowest delay"
-     * turns off, and it needs the phase lock ({@code SettingRules}). The release methods Fast V-Sync and Immediate time each
-     * picture their own way.
-     */
-    private boolean latencyMayWait() {
-        return r.prefs.fractionalVsync && r.prefs.phaseLock &&
-                r.prefs.lowLatencyReleaseMode != PreferenceConfiguration.LOW_LATENCY_RELEASE_FAST_VSYNC &&
-                r.prefs.lowLatencyReleaseMode != PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE;
-    }
-
-    /**
-     * Whether the PC is to do it for now, because the app can't or finds no rhythm. Never with Lowest latency: a
-     * handheld's Android evens out about 30 pictures a second by itself when they are released at once, but not with the
-     * PC's repeats between them, which made an uneven game four times as uneven. Any thread.
-     */
+    /** Whether the PC is to do it for now, because the app can't or finds no rhythm. Any thread. */
     boolean leavesSlowerGamesToPc() {
-        return !lowestLatency() && evensOutSlowerGames() && !(beatFits() && r.sourceBeat.keeps());
+        return evensOutSlowerGames() && !(beatFits() && r.sourceBeat.keeps());
     }
 
     /**
      * A game that runs steadily below the screen's rate, 30 fps on 60 Hz for one: the time to release this picture with
      * so that it stays as long as the game meant it to ({@link SourceBeat}), or 0 where the pacing mode's own rule
-     * applies. Asked once for every picture, before that rule. Lowest latency wants Android 13's own timeline for it: a
-     * configured deadline can be off, and the rule doesn't count the wait that costs. Decoder thread.
+     * applies. Asked once for every picture, before that rule. Decoder thread.
      */
     long beatDisplayNs(long ptsUs, long releaseNs) {
-        long vsyncNs, intervalNs, leadNs, handoffNs;
+        long vsyncNs, intervalNs, leadNs;
         boolean grid;
         synchronized (r.vsyncMonitor) {
-            grid = beatFits() && r.vsyncTimeNs > 0 && (timelineStands > 0 || !lowestLatency());
+            grid = beatFits() && r.vsyncTimeNs > 0;
             vsyncNs = r.vsyncTimeNs;
             intervalNs = r.vsyncIntervalNs;
-            // It is written while it is handed over: the longer of both counts, and the writing can't be done without.
-            long writeNs = writeLeadNs(0);
-            leadNs = r.vsyncPresentationDeadlineNs + writeNs;
-            handoffNs = Math.max(0, BEAT_HANDOFF_NS - writeNs);
+            leadNs = r.vsyncPresentationDeadlineNs + Math.max(BEAT_HANDOFF_NS, writeLeadNs(0));
         }
         int fpsMilliHz = r.streamFrameRateMilliHz;
         long hostUs = grid ? r.hostFrameClock.hostUsFor(ptsUs) : -1;
@@ -451,15 +424,13 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
         }
         beatAsked = true;
         long previousTargetNs = refreshSlot.vsyncNs != 0 ? refreshSlot.targetNs : 0;
-        // After a stall Lowest latency goes on with the newest picture, as it does without the rhythm.
         if (!r.sourceBeat.plan(r.refreshSlots, hostUs * 1000, releaseNs, cachedFrameIntervalNs(fpsMilliHz), vsyncNs,
-                intervalNs, leadNs, handoffNs, lowestLatency(), refreshSlot)) {
+                intervalNs, leadNs, false, refreshSlot)) {
             return 0;
         }
         if (holdStampActive) holdStampNs(releaseNs, 1, false);
         // Never before the picture that still waits for its refresh.
         refreshSlot.targetNs = Math.max(refreshSlot.targetNs, previousTargetNs + 1);
-        beatTargetNs = refreshSlot.targetNs;
         refreshSlotsActive = true;
         if (!beatLogged) {
             beatLogged = true;
@@ -632,7 +603,6 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
             invalidateHeldTimingLocked();
             r.vsyncTimeNs = 0;
             liveDeadline = false;
-            timelineStands = 0;
             resetLatencySamples();
             if (refreshSlotsActive) {
                 r.refreshSlots.reset();
@@ -686,12 +656,7 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
             if (!liveDeadline || Math.abs(deadlineLeadNs - r.vsyncPresentationDeadlineNs) > r.vsyncIntervalNs / 2) {
                 resetLatencySamples();
             }
-            if (deadlineLeadNs >= 0) {
-                r.vsyncPresentationDeadlineNs = deadlineLeadNs;
-                timelineStands = TIMELINE_STANDS;
-            } else if (timelineStands > 0) {
-                timelineStands--;
-            }
+            if (deadlineLeadNs >= 0) r.vsyncPresentationDeadlineNs = deadlineLeadNs;
             reportedNs = reportedPresentationDeadlineNs;
         }
         if (deadlineLeadNs >= 0 && VsyncTimeline.worthLogging(loggedDeadlineLeadNs, deadlineLeadNs)) {
@@ -1053,13 +1018,7 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
         // Intentional exit from fixed-grid recovery (stale timeline, VRR on, or disabled):
         // drop the slot and return immediate releaseNs (covered by MediaCodecPhaseReportTest).
         forgetDecoderSlot();
-        long displayAtNs = r.hostPhaseLock ? heldDisplayNs(releaseNs) : releaseNs;
-        // A slower game that speeds up can leave its last picture waiting for the very refresh this one reaches. They
-        // share it, and the newer one is shown: at the full rate no refresh is free to work the wait off, so moving
-        // this one too would delay every picture until one is skipped. But it never overtakes the one that waits.
-        long waitingNs = beatTargetNs;
-        beatTargetNs = 0;
-        return waitingNs == 0 ? displayAtNs : Math.max(displayAtNs, waitingNs + 1);
+        return r.hostPhaseLock ? heldDisplayNs(releaseNs) : releaseNs;
     }
 
     private long fastDisplayNs(long releaseNs, long vsyncNs, long intervalNs, long leadNs, boolean restart) {

@@ -7,7 +7,7 @@ use jni::objects::{JClass, JFloatArray, JIntArray, JLongArray};
 use jni::sys::{JNI_FALSE, jboolean, jdouble, jfloat, jint, jlong};
 use nightjar_policy::external_hold::ExternalHold;
 use nightjar_policy::slower_games::OwnRhythm;
-use nightjar_policy::source_beat::{BeatPicture, BeatScreen, SourceBeat};
+use nightjar_policy::source_beat::{BeatPicture, BeatScreen, Hold, SourceBeat};
 use nightjar_policy::video_pacing::{
     self, ArrHalfRateCheck, ContentRateVote, PanelMode, RefreshSlots, Reserve,
 };
@@ -419,8 +419,7 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_sourceB
     vsync_ns: jlong,
     interval_ns: jlong,
     lead_ns: jlong,
-    handoff_ns: jlong,
-    lowest_latency: jboolean,
+    gentle: jboolean,
     out: JLongArray,
 ) -> jboolean {
     let taken_ns = REFRESH_SLOTS_SLAB
@@ -435,12 +434,16 @@ pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarPolicyJni_sourceB
         vsync_ns,
         interval_ns,
         lead_ns,
-        handoff_ns,
         taken_ns,
+    };
+    let hold = if gentle == JNI_FALSE {
+        Hold::Firm
+    } else {
+        Hold::Gentle
     };
     let Some(plan) = SOURCE_BEAT_SLAB
         .with(handle, |(beat, own)| {
-            let plan = beat.plan(picture, screen, lowest_latency != JNI_FALSE);
+            let plan = beat.plan(picture, screen, hold);
             own.picture(source_ns, frame_ns, plan.is_some());
             plan
         })

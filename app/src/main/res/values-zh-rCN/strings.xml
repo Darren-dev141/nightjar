@@ -285,7 +285,7 @@
     <string name="title_phone_performance_hints">手机性能提示</string>
     <string name="summary_phone_performance_hints">向 Android 上报解码耗时，在解码吃紧时提升 CPU 频率。默认关闭；若解码跟不上可开启测试。</string>
     <string name="title_fractional_vsync">分数 V-Sync</string>
-    <string name="summary_fractional_vsync">均匀保持每帧以减少卡顿，延迟略增：适用于刷新率为串流 FPS 2 至 4 倍的固定刷新率显示器（如 120 Hz 显示 60 FPS）；从 Android 13 起，在最高 60 Hz 的显示器上也适用于较慢的游戏（如 30 FPS）。在 VRR 显示器上无效果也不会增加延迟。</string>
+    <string name="summary_fractional_vsync">在刷新率为串流 FPS 2 至 4 倍的固定刷新率显示器上（如 120 Hz 显示 60 FPS），均匀保持每帧以减少卡顿，延迟略增。在 1:1、非倍数或 VRR 显示器上无效果也不会增加延迟。</string>
     <string name="stream_menu">串流</string>
     <string name="stream_disconnect">断开连接</string>
     <string name="stream_clipboard_send">将剪贴板发送到电脑</string>

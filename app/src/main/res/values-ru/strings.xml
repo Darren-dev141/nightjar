@@ -285,7 +285,7 @@
     <string name="title_phone_performance_hints">Подсказки производительности телефона</string>
     <string name="summary_phone_performance_hints">Передавать время декодирования в Android для разгона CPU при отставании декодера. По умолчанию выключено; включите для проверки, если декодер не успевает.</string>
     <string name="title_fractional_vsync">Дробная V-Sync</string>
-    <string name="summary_fractional_vsync">Равномерно удерживает кадры и уменьшает рывки ценой небольшой задержки: на экранах с фиксированной частотой, которая в 2–4 раза выше FPS трансляции (например, 60 FPS на 120 Гц), а начиная с Android 13 и в более медленных играх (например, 30 FPS) на экранах до 60 Гц. На экранах с VRR не действует и задержки не добавляет.</string>
+    <string name="summary_fractional_vsync">На экранах с фиксированной частотой, которая в 2–4 раза выше FPS трансляции (например, 60 FPS на 120 Гц), равномерно удерживает каждый кадр и уменьшает рывки ценой небольшой задержки. На экранах 1:1, с некратной частотой или с VRR не действует и задержки не добавляет.</string>
     <string name="stream_menu">Трансляция</string>
     <string name="stream_disconnect">Отключиться</string>
     <string name="stream_clipboard_send">Отправить буфер обмена на ПК</string>

@@ -324,8 +324,7 @@ public final class NightjarPolicyJni {
     public static native long externalHoldOp(int op, long handle, long a, long b);
 
     public static native boolean sourceBeatPlan(long handle, long slotsHandle, long sourceNs, long readyNs, long frameNs,
-                                                long vsyncNs, long intervalNs, long leadNs, long handoffNs,
-                                                boolean lowestLatency, long[] out);
+                                                long vsyncNs, long intervalNs, long leadNs, boolean gentle, long[] out);
     public static native long sourceBeatOp(int op, long handle);
 
     public static native int displayIntGate(int op, int a, int b, int c, int d, int e, int f, boolean flag, float hz);

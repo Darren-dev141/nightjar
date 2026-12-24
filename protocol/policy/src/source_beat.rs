@@ -9,8 +9,8 @@
 //! Here a picture goes to the refresh that lies as many refreshes after the previous one as the host's own picture
 //! times say. It waits one refresh at most, and only while pictures really arrive on both sides of the limit: which
 //! of the two refreshes the pictures take is decided by how many of the last [`LAST`] would miss the earlier one
-//! ([`Waiting`]). On average waiting costs three quarters of a refresh at most ([`SHARE`]), which only a game that
-//! stays right on the limit or restless Wi-Fi comes close to, and over time 4 ms with Lowest latency ([`LATENCY`]).
+//! ([`Hold`]). On average waiting costs three quarters of a refresh at most ([`SHARE`]), which only a game that
+//! stays right on the limit or restless Wi-Fi comes close to.
 //!
 //! A screen is hardly ever at exactly twice the game's rate: at 59.92 Hz a 30 fps game passes through the whole
 //! refresh every 12 s (measured on a handheld). Deciding by how many miss makes that one change for each time round.
@@ -37,12 +37,6 @@ const MAX_LEFT_OUT: i64 = 3;
 /// that shows a 30 fps game on its own refreshes moves pictures by a few milliseconds.
 const OFF_LINE_NS: f64 = 4_500_000.0;
 const OFF_LINE_KEEP_NS: f64 = 7_000_000.0;
-/// The same while it is followed with Lowest latency. A game that limits itself to 30 fps drifts past the refreshes
-/// of a 120 Hz PC screen and moves by one, 8.3 ms, every few seconds: at 7 ms that ended the rhythm each time, and it
-/// was forgotten where both refreshes took turns for a while. In the other modes the PC fills such a game up instead
-/// ([`OwnRhythm`](crate::slower_games::OwnRhythm)), and one that turns uneven has to leave the rhythm for that. Less than
-/// half a period in any case: the app asks for the rhythm on screens up to about 60 Hz, where that is 16.7 ms at least.
-const OFF_LINE_KEEP_LATENCY_NS: f64 = 9_000_000.0;
 /// A step this far off a whole number of periods starts the line anew.
 const OFF_STEP_NS: i64 = 9_000_000;
 /// How far the period may be from a whole number of refreshes, before and while the rhythm is followed.
@@ -52,49 +46,49 @@ const OFF_REFRESH_KEEP: f64 = 0.01;
 const REMEMBER_NS: i64 = 5_000_000_000;
 /// Over how many pictures the ones that miss a refresh are counted: a second at 30 fps.
 const LAST: usize = 32;
-/// Pictures count as making the earlier refresh with this much to spare.
-const SPARE_NS: i64 = 500_000;
-/// Waiting may cost this share of a refresh on average. With half of one, it ran out wherever a quarter to a half of
-/// the pictures missed the earlier refresh, and they went to and fro.
+/// Waiting may cost this share of a refresh on average. With half of one, Lowest latency ran out of it wherever a
+/// quarter to a half of the pictures missed the earlier refresh, and went to and fro.
 const SHARE: (i64, i64) = (3, 4);
-
-/// When pictures wait, and what that may cost.
-struct Waiting {
-    /// They take the later refresh once so many of the last [`LAST`] missed the earlier one, and the earlier one again
-    /// once at most so many would miss it.
-    later: usize,
-    earlier: usize,
-    /// On average over so many pictures, waiting costs this at most, or [`SHARE`] where that is less.
-    over: i64,
-    most_ns: i64,
-    /// Once that ran out, pictures wait again only when so many of the last [`LAST`] miss the earlier refresh by the
-    /// screen's own deadline, without the time for the hand-over.
-    again: usize,
-}
-
-const SMOOTH: Waiting = Waiting {
-    later: 6,
-    earlier: 2,
-    over: 120,
-    most_ns: i64::MAX,
-    again: 0,
-};
-/// Lowest latency is what people have who chose nothing, so all the rhythm shows later there than without it, the time
-/// for the hand-over included, is 4 ms at most on average. With the numbers above it was 4 to 6 ms with the arrivals of a
-/// TV on restless Wi-Fi, and 12 ms for a game that stayed right on the limit. Ten seconds of a 30 fps game let one
-/// through that drifts past the limit, not one that stays there; such ten seconds by themselves can cost 6 to 10 ms. One
-/// that stays within the time for the hand-over is even without waiting on a screen that doesn't need that time: it went
-/// to and fro there as often as the 4 ms let it.
-const LATENCY: Waiting = Waiting {
-    later: 7,
-    earlier: 3,
-    over: 300,
-    most_ns: 4_000_000,
-    again: 2,
-};
+/// Over how many pictures that average is kept.
+const AVERAGE_OVER: i64 = 120;
 /// Refreshes outside of this (10 to 1000 Hz) and times beyond this are no screen's.
 const INTERVAL_NS: std::ops::RangeInclusive<i64> = 1_000_000..=100_000_000;
 const MAX_TIME_NS: i64 = i64::MAX / 8;
+
+/// How readily pictures wait.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hold {
+    /// Balanced and Smoothest: pictures take the later refresh once 6 of the last 32 missed the earlier one, and the
+    /// earlier one again once at most 2 of 32 would miss it.
+    #[default]
+    Firm,
+    /// Lowest latency: from 8 of 32, back at 3.
+    Gentle,
+}
+
+/// See [`Hold`].
+struct Limits {
+    later: usize,
+    earlier: usize,
+}
+
+/// Pictures count as making the earlier refresh with this much to spare.
+const SPARE_NS: i64 = 500_000;
+
+impl Hold {
+    const fn limits(self) -> Limits {
+        match self {
+            Self::Firm => Limits {
+                later: 6,
+                earlier: 2,
+            },
+            Self::Gentle => Limits {
+                later: 8,
+                earlier: 3,
+            },
+        }
+    }
+}
 
 /// A picture that came out of the decoder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,8 +108,6 @@ pub struct BeatScreen {
     pub vsync_ns: i64,
     pub interval_ns: i64,
     pub lead_ns: i64,
-    /// What the hand-over takes on top of that: only the rhythm reckons with it.
-    pub handoff_ns: i64,
     /// The refresh the caller's own rule last gave away, 0 without one.
     pub taken_ns: i64,
 }
@@ -132,8 +124,7 @@ impl BeatScreen {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BeatPlan {
     pub vsync_ns: i64,
-    /// How much later that is than the refresh it would get without the rhythm: 0 or one refresh, or two where too little
-    /// time was left for the hand-over.
+    /// How much later than the first refresh it could reach that is: 0 or one refresh.
     pub hold_ns: i64,
 }
 
@@ -165,14 +156,11 @@ impl SourceBeat {
         Self::default()
     }
 
-    /// Forgets the rhythm, for a new screen mode or stream. The counters stay, and so does what waiting has used up: it
-    /// could cost more than its limit where this happens again and again.
+    /// Forgets the rhythm, for a new screen mode or stream; the counters stay.
     pub fn reset(&mut self) {
         *self = Self {
             planned: self.planned,
             held: self.held,
-            credit_ns: self.credit_ns,
-            spent: self.spent,
             ..Self::default()
         };
     }
@@ -194,16 +182,11 @@ impl SourceBeat {
 
     /// The refresh for a picture, or None where the caller's own rule applies. To be called once for every
     /// picture, in order, also while it says None.
-    ///
-    /// With `lowest_latency`, pictures a stall held up, which then arrive together, share the first refresh and the
-    /// newest is seen, as that mode has it without the rhythm: what is on the screen is up to date at once and moves
-    /// as far as the game did in that time. Else each is shown while a refresh is free for it: the game runs too fast
-    /// for a moment and catches up.
     pub fn plan(
         &mut self,
         picture: BeatPicture,
         screen: BeatScreen,
-        lowest_latency: bool,
+        hold: Hold,
     ) -> Option<BeatPlan> {
         let (iv, ready) = (screen.interval_ns, picture.ready_ns);
         let time = 1..MAX_TIME_NS;
@@ -212,7 +195,6 @@ impl SourceBeat {
             || !time.contains(&screen.vsync_ns)
             || !(0..MAX_TIME_NS).contains(&picture.source_ns)
             || !(0..=4 * iv).contains(&screen.lead_ns)
-            || !(0..=iv).contains(&screen.handoff_ns)
         {
             self.reset();
             return None;
@@ -223,8 +205,7 @@ impl SourceBeat {
         }
         let followed = self.follows();
         let steps = self.add(picture.source_ns);
-        let steady = self.steady(picture.stream_interval_ns, lowest_latency);
-        let Some((period, count)) = steady else {
+        let Some((period, count)) = self.steady(picture.stream_interval_ns) else {
             if followed {
                 self.leave(ready);
             }
@@ -238,7 +219,7 @@ impl SourceBeat {
         self.period_ns = period;
         self.known_ns = period;
         let refreshes = (period / iv as f64).round() as i64 * steps;
-        Some(self.place(screen, ready, lowest_latency, followed.then_some(refreshes)))
+        Some(self.place(screen, ready, hold, followed.then_some(refreshes)))
     }
 
     /// Adds a picture time: how many periods it lies after the last one, 1 where the line starts anew with it.
@@ -273,7 +254,7 @@ impl SourceBeat {
 
     /// The period, once the picture times lie on a line and it is a whole number of refreshes, and how many times
     /// that rests on: the last [`SHORT`] are enough to find a known rhythm again.
-    fn steady(&self, stream_interval_ns: i64, lowest_latency: bool) -> Option<(f64, usize)> {
+    fn steady(&self, stream_interval_ns: i64) -> Option<(f64, usize)> {
         let follows = self.follows();
         let known = self.known_ns > 0.0;
         let all = self.times.len();
@@ -303,10 +284,10 @@ impl SourceBeat {
             });
             up / down
         };
-        let (off_refresh, off_line) = match (follows, lowest_latency) {
-            (false, _) => (OFF_REFRESH, OFF_LINE_NS),
-            (true, false) => (OFF_REFRESH_KEEP, OFF_LINE_KEEP_NS),
-            (true, true) => (OFF_REFRESH_KEEP, OFF_LINE_KEEP_LATENCY_NS),
+        let (off_refresh, off_line) = if follows {
+            (OFF_REFRESH_KEEP, OFF_LINE_KEEP_NS)
+        } else {
+            (OFF_REFRESH, OFF_LINE_NS)
         };
         let iv = self.interval_ns as f64;
         let refreshes = (period / iv).round();
@@ -345,23 +326,17 @@ impl SourceBeat {
         &mut self,
         screen: BeatScreen,
         ready_ns: i64,
-        lowest_latency: bool,
+        hold: Hold,
         refreshes: Option<i64>,
     ) -> BeatPlan {
-        let (iv, lead) = (screen.interval_ns, screen.lead_ns + screen.handoff_ns);
+        let (iv, lead) = (screen.interval_ns, screen.lead_ns);
+        let limits = hold.limits();
         let first = first_vsync_ns(ready_ns, screen.vsync_ns, iv, lead);
-        // Lowest latency's own rule doesn't reckon with the hand-over. A picture with less time than that left still goes
-        // to the rhythm's refresh there: if it misses it, it is shown at the next one, where it would have been put.
-        let least = if lowest_latency {
-            first_vsync_ns(ready_ns, screen.vsync_ns, iv, screen.lead_ns)
-        } else {
-            first
-        };
         let mut beat = if let Some(refreshes) = refreshes {
             screen.nearest(self.beat_ns + refreshes * iv)
         } else {
             self.ahead.clear();
-            least
+            first
         };
         if self.ahead.len() == LAST {
             self.ahead.pop_front();
@@ -369,40 +344,35 @@ impl SourceBeat {
         // A later one than that cannot be made up by one refresh. Counted in full, a stall would move the rhythm again
         // with each of its pictures.
         self.ahead.push_back((beat - lead - ready_ns).max(1 - iv));
-        let waiting = if lowest_latency { LATENCY } else { SMOOTH };
         let missing = |within: i64| self.ahead.iter().filter(|&&ahead| ahead <= within).count();
-        let settled = self.ahead.len() == LAST && missing(iv + SPARE_NS) <= waiting.earlier;
-        let uneven = missing(-screen.handoff_ns) >= waiting.again;
-        if missing(0) >= waiting.later && !self.spent {
+        let settled = self.ahead.len() == LAST && missing(iv + SPARE_NS) <= limits.earlier;
+        if missing(0) >= limits.later && !self.spent {
             beat = self.change(beat, beat + iv);
         } else if settled || beat - first >= 2 * iv {
             beat = self.change(beat, beat - iv);
         }
 
-        let part = (iv * SHARE.0 / SHARE.1).min(waiting.most_ns);
-        let full = part * waiting.over;
+        let part = iv * SHARE.0 / SHARE.1;
+        let full = part * AVERAGE_OVER;
         let credit = (self.credit_ns.unwrap_or(full) + part).min(full);
-        self.spent &= credit < full / 2 || !uneven;
-        // Used up: a picture goes where it would without the rhythm.
-        if beat > least && (self.spent || credit < iv) {
+        self.spent &= credit < full / 2;
+        if beat > first && (self.spent || credit < iv) {
             self.spent = true;
-            beat = self.change(beat, least);
+            beat = self.change(beat, first);
         }
 
-        // A refresh of its own, unless too many come in a burst: then the newer one takes the older one's place.
+        // A refresh of its own, unless pictures come in a burst: then the newer one takes the older one's place.
         let taken = self.last_ns.max(screen.taken_ns);
-        let free = if taken <= 0 {
-            least
-        } else if lowest_latency {
-            screen.nearest(taken)
-        } else {
+        let free = if taken > 0 {
             screen.nearest(taken + iv)
+        } else {
+            first
         };
-        let mut vsync = beat.max(least).max(free);
+        let mut vsync = beat.max(first).max(free);
         if vsync - first >= 2 * iv {
             vsync = first + iv;
         }
-        let hold_ns = vsync - least;
+        let hold_ns = vsync - first;
         self.beat_ns = beat;
         self.last_ns = vsync;
         self.credit_ns = Some(credit - hold_ns);

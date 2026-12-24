@@ -12,7 +12,7 @@
     <string name="stream_restore_help">Stream unterbrochen.\nÖffne die App-Liste deines PCs zum Fortsetzen.</string>
     <string name="stream_presets">Vorgaben</string>
     <string name="stream_presets_help">Nativ: Bildschirmauflösung und Bildwiederholrate mit Voreinstellungen für niedrige Latenz.\nFlüssig am TV: Bildschirmauflösung und Bildwiederholrate, getaktet für möglichst flüssige Bewegung.\nWLAN / Unterwegs: 2/3-Auflösung bei 60 FPS für schwächere Netzwerke.\nAkku sparen: 2/3-Auflösung bei 30 FPS.\nEigene Einstellungen einzelner PCs haben weiterhin Vorrang.</string>
-    <string name="summary_frame_pacing">„Niedrigste Latenz“ zeigt Bilder sofort, außer wo „Fraktionales V-Sync“ sie gleichmäßig verteilt. „Ausgewogen“ und „Flüssigstes Bild“ warten auf die nächste Bildwiederholung; die Bewegung wird ruhiger, die Latenz etwas höher.</string>
+    <string name="summary_frame_pacing">„Niedrigste Latenz“ zeigt Bilder sofort. „Ausgewogen“ und „Flüssigstes Bild“ warten auf die nächste Bildwiederholung; die Bewegung wird ruhiger, die Latenz etwas höher.</string>
     <string name="summary_language">Anzeigesprache für Nightjar-Menüs.</string>
     <string name="overlay_mode_help">„Aus“ blendet das Overlay aus. „Kompakt“ zeigt eine Zeile: gerenderte FPS, Netzwerk-Umlaufzeit (RTT) und Bildverlust, davor ein Punkt, der gelb oder rot wird, wenn der Stream hakt. „Mikro“ zeigt dieselben drei Werte ohne Beschriftung und kleiner, für ein Overlay, das immer an bleibt. „Statistik“ zeigt aktuelle Messwerte des Streams. „Debug“ ergänzt Zeitperzentile und Decoder-Diagnosen; scrolle, um alles zu sehen. Du kannst das auch im Kontrollzentrum umstellen.</string>
     <string name="overlay_statistics">Statistik</string>

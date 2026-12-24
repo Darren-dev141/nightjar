@@ -285,7 +285,7 @@
     <string name="title_phone_performance_hints">Leistungshinweise an Android</string>
     <string name="summary_phone_performance_hints">Meldet Dekodierzeiten an Android, damit es den CPU-Takt erhöht, wenn das Dekodieren nicht hinterherkommt. Standardmäßig aus; zum Ausprobieren einschalten, falls das passiert.</string>
     <string name="title_fractional_vsync">Fraktionales V-Sync</string>
-    <string name="summary_fractional_vsync">Zeigt Bilder gleich lang, auf Displays mit fester Bildwiederholrate beim 2- bis 4-Fachen der Stream-FPS (z. B. 60 FPS bei 120 Hz) und ab Android 13 auch in langsameren Spielen (z. B. 30 FPS) auf Displays bis 60 Hz. Das verringert Ruckeln bei etwas mehr Verzögerung. Ohne Wirkung und ohne Verzögerung bei VRR.</string>
+    <string name="summary_fractional_vsync">Zeigt auf Displays mit fester Bildwiederholrate, die mit dem 2- bis 4-Fachen der Stream-FPS laufen (z. B. 60 FPS bei 120 Hz), jedes Bild gleich lang. Das verringert Ruckeln bei etwas mehr Verzögerung. Ohne Wirkung und ohne Verzögerung bei gleicher Rate, bei anderen Verhältnissen und bei VRR.</string>
     <string name="stream_menu">Stream</string>
     <string name="stream_disconnect">Verbindung trennen</string>
     <string name="stream_clipboard_send">Text an PC senden</string>

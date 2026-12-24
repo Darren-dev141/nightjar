@@ -177,8 +177,7 @@ final class SettingRules {
     }
 
     /**
-     * Fractional V-Sync holds Lowest latency frames for their turn, and those of a slower game for its
-     * rhythm. The other pacings keep that rhythm without it. Balanced shows a stream at a half
+     * Fractional V-Sync holds Lowest latency frames for their turn. Balanced shows a stream at a half
      * to a quarter of the refresh from the vsync callback, at that cadence already, where no phase
      * report is sent (FramePacingPolicy.balancedPacesOnVsync); Smoothest and FPS-capped pacing hold
      * an early frame for its turn without it (MediaCodecDecoderRenderer.smoothDisplayNs), and the PC's
@@ -190,8 +189,7 @@ final class SettingRules {
 
     /**
      * Why fractional V-Sync holds nothing at the refresh the stream will run at, or null: it has to be
-     * 2 to 4 times the frame rate (FramePacingPolicy.refreshesPerFrame), or one where a slower game's
-     * rhythm is kept (latencyKeepsRhythm), which no upscaler does. The stream switches the screen
+     * 2 to 4 times the frame rate (FramePacingPolicy.refreshesPerFrame). The stream switches the screen
      * to the mode DisplayModeChoice picks (GameVideoOutput.prepareDisplayForRendering), so the tag names
      * that mode's refresh. Null where the settings can't know it: before Android 6, with "Reduce refresh
      * rate" (the stream asks Android for the frame rate, or the game's content rate, and Android picks
@@ -225,9 +223,6 @@ final class SettingRules {
         float refreshHz = chosen < 0 ? current.getRefreshRate() : supported[chosen].getRefreshRate();
         if (!(refreshHz >= fps)) return null;
         if (FramePacingPolicy.refreshesPerFrame(refreshHz, fps, false, true) > 1) return null;
-        if (FramePacingPolicy.latencyKeepsRhythm(refreshHz) && "off".equals(prefs.getString("upscaling_mode", "off"))) {
-            return null;
-        }
         boolean switched = Math.abs(refreshHz - current.getRefreshRate()) > 0.01f;
         return context.getString(switched ? R.string.tag_unused_refresh_switched : R.string.tag_unused_refresh,
                 Math.round(refreshHz));

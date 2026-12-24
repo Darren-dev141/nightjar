@@ -1,2 +1,0 @@
-## en
-- With **Lowest latency**, a game that runs steadily at 30 fps in a 60 fps stream now moves more evenly on screens of up to about 60 Hz with Android 13 or later: on a handheld there were half as many uneven steps. Its pictures came about 1 ms later there; over time it is at most about 4 ms. To have none of them wait, turn **Fractional V-Sync** off or set **Stream smoothness** to **Lowest delay**.
