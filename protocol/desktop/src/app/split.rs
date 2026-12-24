@@ -97,6 +97,12 @@ impl SplitScreen {
         &self.setup.sides[side.index()]
     }
 
+    /// Whether the side stepping aside for `returning` had the keyboard only while that one was
+    /// away: it goes back now, with its releases.
+    fn keyboard_goes_back(&self, returning: Side) -> bool {
+        self.assignments.keyboard_mouse() == returning
+    }
+
     /// A side's stream size.
     pub(crate) fn side_size(&self) -> (u32, u32) {
         policy::side_size(self.full, self.setup.layout)
@@ -1166,9 +1172,14 @@ impl App {
             split.other_pads = self.pads.for_second_side(settings);
         }
         std::mem::swap(&mut self.pads, &mut split.other_pads);
+        let goes_back = split.keyboard_goes_back(side);
         split.other = self.streaming.take();
         split.current = side;
         if let Some((s, _)) = split.other.as_mut() {
+            // Key releases follow the keyboard: nothing stays down on the PC it leaves.
+            if goes_back {
+                s.split_let_go(None);
+            }
             s.set_capture(self.window, false);
         }
     }
@@ -2114,12 +2125,7 @@ impl App {
         let ended = Event::Ended {
             side,
             end,
-            start_goes_on: start_goes_on(
-                starts,
-                split.question.is_some(),
-                waits_for_device,
-                exit,
-            ),
+            start_goes_on: start_goes_on(starts, split.question.is_some(), waits_for_device, exit),
         };
         let after = aftermath::after(split.sides(true), ended);
         if let Next::Connects(size) = after.of(side.other())
@@ -2481,6 +2487,21 @@ mod tests {
             window_mode: WindowMode::Fullscreen,
             ..Default::default()
         }
+    }
+
+    /// The keyboard's side drops and the other one is typed into meanwhile: as it returns, what is
+    /// held down on the other PC has to come up, since the releases go to the returning one.
+    #[test]
+    fn the_keyboard_goes_back_to_its_side_as_that_one_returns() {
+        let mut split = split(false, true);
+        assert!(split.keyboard_goes_back(Side::First));
+        assert!(
+            !split.keyboard_goes_back(Side::Second),
+            "it stays where it is"
+        );
+        split.assignments.place(Input::KeyboardMouse, Side::Second);
+        assert!(split.keyboard_goes_back(Side::Second));
+        assert!(!split.keyboard_goes_back(Side::First));
     }
 
     #[test]
