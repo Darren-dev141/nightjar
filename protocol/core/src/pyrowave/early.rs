@@ -1,6 +1,6 @@
 //! Early record push for a decoder that keeps the records itself (the PyroWave SDK): each record
 //! of a records frame goes to it as soon as its packets have arrived, so when the frame completes
-//! only the sequence header and the last records are left to push before the decode.
+//! only the sequence header and recovered records are left to push before the decode.
 //!
 //! The packets come as the session's early chunks (`VideoDecoder::chunk`), the frame itself
 //! afterwards. The frame decides: the early packets are used only if they add up to its envelope
@@ -10,7 +10,7 @@
 
 use alloc::vec::Vec;
 
-use super::{HEADER_BIT, Records, le32};
+use super::{Records, le32};
 
 /// What [`EarlyPush::finish`] did with a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,8 +52,6 @@ pub struct EarlyPush {
     /// The frame's first packet as the envelope has it (length, flags, payload): an earlier frame
     /// of the same length whose finish never came is not the frame.
     first_packet: Vec<u8>,
-    /// The records already pushed, sorted before [`Self::finish`] inspects them.
-    pushed: Vec<u32>,
     pub stats: EarlyStats,
 }
 
@@ -72,10 +70,6 @@ impl EarlyPush {
     ) {
         if first {
             records.begin_frame();
-            self.pushed.clear();
-            if self.pushed.capacity() > 4096 {
-                self.pushed.shrink_to(4096);
-            }
             self.state = State::Active;
             self.bytes = 4;
             self.missed_start = false;
@@ -97,16 +91,10 @@ impl EarlyPush {
             return;
         }
         let mut failed = false;
-        let pushed = &mut self.pushed;
-        records.drain_new(|index, record| {
-            if failed {
-                return;
+        records.drain_new(|_, record| {
+            if !failed {
+                failed = !push(record);
             }
-            if !push(record) {
-                failed = true;
-                return;
-            }
-            pushed.push(index);
         });
         if failed {
             self.state = State::Failed;
@@ -149,13 +137,13 @@ impl EarlyPush {
     }
 
     /// Ends the frame whose envelope (the container) is `data`. With [`Finish::Done`] the header
-    /// and the records not pushed early (the last ones, and those `records` replays for lost ones)
-    /// went to `push`, and `records` holds the frame's loss.
+    /// and any records replayed to replace lost ones went to `push`, and `records`
+    /// holds the frame's loss.
     pub fn finish(
         &mut self,
         records: &mut Records,
         data: &[u8],
-        mut push: impl FnMut(&[u8]) -> bool,
+        push: impl FnMut(&[u8]) -> bool,
     ) -> Finish {
         let state = core::mem::take(&mut self.state);
         let missed_start = core::mem::take(&mut self.missed_start);
@@ -163,20 +151,7 @@ impl EarlyPush {
         let done = state == State::Active
             && self.bytes == data.len()
             && first_packet == Some(&self.first_packet[..])
-            && {
-                self.pushed.sort_unstable();
-                let pushed = &self.pushed;
-                records.finish_frame(|packet| {
-                    let index = le32(packet, 4) >> 8;
-                    let early =
-                        le32(packet, 0) & HEADER_BIT == 0 && pushed.binary_search(&index).is_ok();
-                    early || push(packet)
-                })
-            };
-        self.pushed.clear();
-        if self.pushed.capacity() > 4096 {
-            self.pushed.shrink_to(4096);
-        }
+            && records.finish_after_drain(push);
         if done {
             self.stats.done += 1;
             Finish::Done
@@ -186,10 +161,5 @@ impl EarlyPush {
             self.stats.fallback += 1;
             Finish::Fallback
         }
-    }
-
-    #[cfg(test)]
-    pub(super) fn pushed_capacity(&self) -> usize {
-        self.pushed.capacity()
     }
 }

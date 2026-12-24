@@ -957,6 +957,65 @@ fn a_frame_that_never_finished_does_not_leak_into_the_next() {
 }
 
 #[test]
+fn finishing_after_drain_rejects_missing_drains_and_duplicate_indices_before_the_header() {
+    let mut records = Records::default();
+    for duplicate in [false, true] {
+        let body = [
+            record(1, 3, 4, 1),
+            record(1, if duplicate { 3 } else { 2 }, 4, 2),
+        ]
+        .concat();
+        let data = container(&packets(header(1, 2), &body, 24), &[]);
+        records.begin_frame();
+        assert!(records.feed_envelope(&data[4..]));
+        if duplicate {
+            records.drain_new(|_, _| {});
+        }
+        assert!(!records.finish_after_drain(|_| panic!("invalid frame reached the decoder")));
+        assert!(!records.have_previous);
+    }
+
+    records.begin_frame();
+    let empty = container(&packets(header(2, 0), &[], 24), &[]);
+    assert!(records.feed_envelope(&empty[4..]));
+    let mut final_pushes = Vec::new();
+    assert!(records.finish_after_drain(|p| {
+        final_pushes.push(p.to_vec());
+        true
+    }));
+    assert_eq!(final_pushes, [header(2, 0)]);
+}
+
+#[test]
+fn refusal_after_drain_keeps_the_recovery_cache_for_a_whole_retry() {
+    use super::early::{EarlyPush, Finish};
+    let frame = |seq, lost: &[usize]| {
+        let body: Vec<_> = [2, 0, 1]
+            .into_iter()
+            .flat_map(|i| record(seq, i, 6, (seq * 8 + i) as u8))
+            .collect();
+        container(&packets(header(seq, 3), &body, 24), lost)
+    };
+    let mut records = Records::default();
+    decode(&mut records, &frame(1, &[])).unwrap();
+    let partial = frame(2, &[1]);
+    let expected = decode(&mut records.clone(), &partial).unwrap();
+    for refuse in [0, 1] {
+        let mut early = EarlyPush::default();
+        early.chunks(&mut records, &partial[4..], true, |_| true);
+        let mut calls = 0;
+        let finish = early.finish(&mut records, &partial, |_| {
+            calls += 1;
+            calls <= refuse
+        });
+        assert_eq!(finish, Finish::Fallback);
+        assert_eq!(calls, refuse + 1);
+        assert_eq!(records.previous_header, header(1, 3));
+        assert_eq!(decode(&mut records.clone(), &partial).unwrap(), expected);
+    }
+}
+
+#[test]
 fn early_push_sparse_max_index_does_not_allocate_megabytes() {
     use super::early::{EarlyPush, Finish};
     let body = [record(1, 0xff_ffff, 4, 0x42), record(1, 7, 4, 0x43)].concat();
@@ -965,11 +1024,9 @@ fn early_push_sparse_max_index_does_not_allocate_megabytes() {
     let mut early = EarlyPush::default();
 
     early.chunks(&mut records, &data[4..], true, |_| true);
-    assert!(
-        early.pushed_capacity() <= 64,
-        "sparse 24-bit index must not allocate a 2 MiB dense bitset (cap={})",
-        early.pushed_capacity()
-    );
+    // Sparse indices must cost only the storage of the two received records.
+    assert!(records.incoming.records.capacity() <= 64);
+    assert!(records.incoming.bytes.capacity() <= 128);
     let mut final_pushes = Vec::new();
     assert_eq!(
         early.finish(&mut records, &data, |p| {

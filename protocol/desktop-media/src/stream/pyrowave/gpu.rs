@@ -1,4 +1,4 @@
-//! GPU PyroWave stream decoder (`GpuStream`) and pushed-record bitmap (`BlockSet`).
+//! GPU PyroWave stream decoder (`GpuStream`).
 
 use std::time::Instant;
 
@@ -47,48 +47,33 @@ fn push_checked(gpu: &mut GpuDecoder, packet: &[u8]) -> bool {
     gpu.push_packet(packet).is_ok()
 }
 
-/// The block indices of the records a frame gave the SDK early, as a bitmap. A 4K 4:4:4 frame
-/// has about 24,000 records, each inserted as it arrives and looked up again when the frame
-/// completes; a `HashSet` hashed each of them (SipHash) on the decoder thread, inside the push.
-/// Indices are 24 bits (`word >> 8`), so the map is at most 2 MiB; `clear` zeroes only the words
-/// the frame touched.
-#[derive(Default)]
-pub(super) struct BlockSet {
-    pub(super) words: Vec<u64>,
-    /// One past the highest word set since `clear`.
-    used: usize,
-    len: usize,
-}
-
-impl BlockSet {
-    pub(super) fn clear(&mut self) {
-        self.words[..self.used].fill(0);
-        self.used = 0;
-        self.len = 0;
+/// A frame can finish after draining only if the SDK accepted every completed record.
+/// Timestamp the first chunk that pushed a block, even if a later push in it fails.
+pub(super) fn push_chunk(
+    records: &mut Records,
+    flags: u32,
+    payload: &[u8],
+    first_block_us: &mut u64,
+    mut push: impl FnMut(&[u8]) -> bool,
+) -> Early {
+    if !records.feed_packet(flags, payload) {
+        return Early::Failed;
     }
-
-    /// Adds `index`; false if it was there already.
-    pub(super) fn insert(&mut self, index: u32) -> bool {
-        let (word, bit) = (index as usize / 64, 1u64 << (index % 64));
-        if word >= self.words.len() {
-            self.words.resize(word + 1, 0);
+    let mut state = Early::Active;
+    let mut pushed = false;
+    records.drain_new(|_, record| {
+        if state == Early::Active {
+            if push(record) {
+                pushed = true;
+            } else {
+                state = Early::Failed;
+            }
         }
-        self.used = self.used.max(word + 1);
-        let added = self.words[word] & bit == 0;
-        self.words[word] |= bit;
-        self.len += usize::from(added);
-        added
+    });
+    if pushed && *first_block_us == 0 {
+        *first_block_us = nightjar_core::session::now_us();
     }
-
-    pub(super) fn contains(&self, index: u32) -> bool {
-        self.words
-            .get(index as usize / 64)
-            .is_some_and(|word| word & (1u64 << (index % 64)) != 0)
-    }
-
-    pub(super) fn is_empty(&self) -> bool {
-        self.len == 0
-    }
+    state
 }
 
 /// PyroWave frames decoded by the SDK on the GPU into plane sets. The records go to
@@ -102,8 +87,6 @@ pub struct GpuStream {
     missed_start: bool,
     early_bytes: usize,
     first_block_us: u64,
-    /// The records already given to the SDK for the frame in flight, by block index.
-    pushed: BlockSet,
     /// Where the last frame's records came from (`Pyrowave::source`).
     pub(super) source: Source,
     stages: Stages<4>,
@@ -201,7 +184,6 @@ impl GpuStream {
             missed_start: false,
             early_bytes: 0,
             first_block_us: 0,
-            pushed: BlockSet::default(),
             source: Source::Frame,
             stages: Stages::new(GPU_STAGE_NAMES),
             #[cfg(target_os = "linux")]
@@ -253,7 +235,6 @@ impl GpuStream {
             &mut self.missed_start,
             &mut self.early_bytes,
             &mut self.first_block_us,
-            &mut self.pushed,
             &mut self.source,
         );
     }
@@ -271,7 +252,6 @@ impl GpuStream {
                 self.stages.reset();
                 self.gpu.clear();
                 self.records.begin_frame();
-                self.pushed.clear();
                 self.early = Early::Active;
                 self.early_bytes = 4;
                 self.first_block_us = 0;
@@ -293,33 +273,13 @@ impl GpuStream {
 
     fn take_chunk(&mut self, flags: u32, payload: &[u8]) {
         self.early_bytes += 8 + payload.len();
-        if !self.records.feed_packet(flags, payload) {
-            self.early = Early::Failed;
-            return;
-        }
-        let Self {
-            records,
-            gpu,
-            pushed,
-            ..
-        } = self;
-        let mut failed = false;
-        records.drain_new(|index, record| {
-            if failed {
-                return;
-            }
-            if !push_checked(gpu, record) {
-                failed = true;
-                return;
-            }
-            pushed.insert(index);
-        });
-        if failed {
-            self.early = Early::Failed;
-        }
-        if !self.pushed.is_empty() && self.first_block_us == 0 {
-            self.first_block_us = nightjar_core::session::now_us();
-        }
+        self.early = push_chunk(
+            &mut self.records,
+            flags,
+            payload,
+            &mut self.first_block_us,
+            |record| push_checked(&mut self.gpu, record),
+        );
     }
 
     /// Passes over a frame that a newer one replaces: nothing is decoded and no plane set is
@@ -376,19 +336,8 @@ impl GpuStream {
             // The chunks are the frame only if they add up to its envelope; the frame decides.
             if whole_early {
                 let step = Instant::now();
-                let Self {
-                    records,
-                    gpu,
-                    pushed,
-                    ..
-                } = self;
-                finished = records.finish_frame(|packet| {
-                    if word(packet, 0) & HEADER_BIT != 0 || !pushed.contains(word(packet, 4) >> 8) {
-                        push_checked(gpu, packet)
-                    } else {
-                        true
-                    }
-                });
+                let Self { records, gpu, .. } = self;
+                finished = records.finish_after_drain(|packet| push_checked(gpu, packet));
                 self.stages.add(GPU_PUSH, step);
             }
             source = if finished {
@@ -494,7 +443,6 @@ impl GpuStream {
 }
 
 /// Resets per-stream state on [`GpuStream::flush`].
-#[allow(clippy::too_many_arguments)]
 fn reset_flush_state(
     records: &mut Records,
     config: GpuConfig,
@@ -502,7 +450,6 @@ fn reset_flush_state(
     missed_start: &mut bool,
     early_bytes: &mut usize,
     first_block_us: &mut u64,
-    pushed: &mut BlockSet,
     source: &mut Source,
 ) {
     // A fresh recovery cache: no block of the last stream's frames can stand in for one the
@@ -512,30 +459,34 @@ fn reset_flush_state(
     *missed_start = false;
     *early_bytes = 0;
     *first_block_us = 0;
-    pushed.clear();
     *source = Source::Frame;
 }
 
 #[cfg(test)]
 mod flush_tests {
+    use super::super::tests::{arrived, bitstream, envelope, fixture, host_packets};
     use super::*;
 
     #[test]
     fn flush_resets_stream_state() {
+        let (container, width, height, chroma444) = fixture(0);
         let config = GpuConfig {
-            width: 1920,
-            height: 1080,
-            chroma444: false,
+            width: width as u32,
+            height: height as u32,
+            chroma444,
             ten_bit: false,
             slots: 4,
         };
         let mut records = Records::with_geometry(config.width, config.height, config.chroma444);
-        let mut early = Early::Active;
+        let packets = arrived(&host_packets(&bitstream(container)), &[]);
+        assert!(records.push_frame(&envelope(&packets), |_| true));
+        let (flags, payload) = &packets[0];
+        records.begin_frame();
+        let mut first_block_us = 123_456;
+        let mut early = push_chunk(&mut records, *flags, payload, &mut first_block_us, |_| true);
+        assert!(early == Early::Active);
         let mut missed_start = true;
         let mut early_bytes = 4096;
-        let mut first_block_us = 123_456;
-        let mut pushed = BlockSet::default();
-        pushed.insert(7);
         let mut source = Source::Early;
 
         reset_flush_state(
@@ -545,14 +496,26 @@ mod flush_tests {
             &mut missed_start,
             &mut early_bytes,
             &mut first_block_us,
-            &mut pushed,
             &mut source,
         );
 
         assert!(early == Early::Off);
         assert!(!missed_start);
         assert_eq!((early_bytes, first_block_us), (0, 0));
-        assert!(pushed.is_empty());
         assert_eq!(source, Source::Frame);
+        assert!(!records.finish_after_drain(|_| true), "no frame in flight");
+
+        // A partial frame after reconnect must not replay old blocks.
+        records.begin_frame();
+        assert!(
+            push_chunk(&mut records, *flags, payload, &mut first_block_us, |_| true)
+                == Early::Active
+        );
+        let mut remaining = 0;
+        assert!(records.finish_after_drain(|_| {
+            remaining += 1;
+            true
+        }));
+        assert_eq!(remaining, 1, "only the sequence header");
     }
 }

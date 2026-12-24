@@ -946,12 +946,12 @@ ratio says little. `Stages` now adds nanoseconds and rounds once per frame
 video decoder's included, is exact from now on, and push numbers from before the change cannot be
 compared with later ones.
 
-**The push's bookkeeping hashed every record.** The records pushed early were kept in a
-`HashSet<u32>` (SipHash): about 24,300 inserts as the packets arrive and as many lookups when the
-frame completes, at 4K 4:4:4 (one record per 32x32 block of coefficients, three full-size planes).
-It is now a bitmap over the 24-bit block index (`BlockSet` in `stream/pyrowave.rs`; at most 2 MiB,
-and `clear` zeroes only the words the frame touched). This changes Windows and Linux alike. The
-ignored test `pyrowave::tests::block_set_against_a_hash_set` times both for one frame.
+**Early record delivery.** The desktop decoder originally hashed every block index and later
+tracked it in a bitmap. From 8.1.3, the desktop and Android decoders use the count from
+`Records::drain_new`. Once the decoder accepts every received record, `finish_after_drain`
+pushes the header and only the records recovered from the previous picture. The parser
+still checks the frame and rejects duplicate indices before committing the recovery cache.
+A decoder that refused an early record clears its state and retries the whole frame.
 
 Nothing in the push reads mapped GPU memory: the records go from the packet into the records cache
 (`Records`, a `Vec`) and into the SDK's own `std::vector` (`decoder_push_packet` appends the payload

@@ -1,4 +1,4 @@
-//! Unit tests for the CPU PyroWave decoder, early chunk decoding, `BlockSet`, and dump helpers.
+//! Unit tests for the CPU PyroWave decoder, early CPU and GPU chunks, and dump helpers.
 
 use std::time::Instant;
 
@@ -11,79 +11,83 @@ use super::*;
 pub(super) mod gpu_common;
 
 #[test]
-fn the_block_set_holds_what_a_frame_pushed_and_forgets_it_with_the_next() {
-    let mut set = BlockSet::default();
-    assert!(set.is_empty() && !set.contains(0) && !set.contains(5));
-    assert!(set.insert(5) && set.insert(0) && set.insert(64) && set.insert(130));
-    assert!(!set.insert(64), "a record already pushed");
-    assert!(!set.is_empty());
-    assert!([0, 5, 64, 130].iter().all(|&i| set.contains(i)));
-    assert!(
-        [1, 63, 65, 129, 131, 1 << 20]
-            .iter()
-            .all(|&i| !set.contains(i))
-    );
-    // The highest index a record can name (24 bits) fits.
-    let top = (1u32 << 24) - 1;
-    assert!(set.insert(top) && set.contains(top));
-    set.clear();
-    assert!(set.is_empty());
-    assert!(
-        [0, 5, 64, 130, top].iter().all(|&i| !set.contains(i)),
-        "the next frame starts empty"
-    );
-    assert!(set.insert(64), "and takes the same records again");
-    let words = set.words.len();
-    set.clear();
-    assert_eq!(
-        set.words.len(),
-        words,
-        "the map keeps its size across frames"
-    );
+fn gpu_chunks_push_in_arrival_order_then_only_the_header_and_missing_blocks() {
+    let _ = nightjar_core::session::now_us();
+    let (container, width, height, full) = fixture(0);
+    let bits = bitstream(container);
+    let mut packets = host_packets(&bits);
+    packets.swap(2, 3); // Push out of index order, even though finish sorts the cache.
+    let mut records = Records::with_geometry(width as u32, height as u32, full);
+    for lost in [&[][..], &[1][..], &[][..]] {
+        records.begin_frame();
+        let mut first_block_us = 0;
+        for (i, (flags, payload)) in arrived(&packets, lost).into_iter().enumerate() {
+            let before = first_block_us;
+            let mut pushed = Vec::new();
+            let state = gpu::push_chunk(
+                &mut records,
+                flags,
+                &payload,
+                &mut first_block_us,
+                |block| {
+                    pushed.extend_from_slice(block);
+                    true
+                },
+            );
+            assert!(state == Early::Active);
+            assert_eq!(pushed, &payload[if i == 0 { 16 } else { 0 }..]);
+            assert!(first_block_us > 0);
+            if before != 0 {
+                assert_eq!(first_block_us, before);
+            }
+        }
+        let mut tail = Vec::new();
+        assert!(records.finish_after_drain(|packet| {
+            tail.extend_from_slice(packet);
+            true
+        }));
+        let mut expected = bits[..8].to_vec();
+        for index in lost {
+            expected.extend_from_slice(&packets[*index].1);
+        }
+        assert_eq!(tail, expected);
+    }
 }
 
-/// `cargo test -p nightjar-desktop --release -- --ignored --nocapture block_set_against_a_hash_set`:
-/// the push's record bookkeeping for one 4K 4:4:4 frame (about 24,300 records of 32x32
-/// coefficients), as the bitmap and as the `HashSet` it replaced.
 #[test]
-#[ignore = "manual CPU timing"]
-fn block_set_against_a_hash_set() {
-    const RECORDS: u32 = 24_300;
-    let median = |mut v: Vec<f64>| {
-        v.sort_by(f64::total_cmp);
-        v[v.len() / 2]
-    };
-    let mut set = BlockSet::default();
-    let bitmap: Vec<f64> = (0..500)
-        .map(|_| {
-            let start = Instant::now();
-            set.clear();
-            for i in 0..RECORDS {
-                set.insert(i);
-            }
-            let found = (0..RECORDS).filter(|&i| set.contains(i)).count();
-            assert_eq!(found, RECORDS as usize);
-            start.elapsed().as_secs_f64() * 1e3
-        })
-        .collect();
-    let mut hashed = std::collections::HashSet::new();
-    let hash: Vec<f64> = (0..500)
-        .map(|_| {
-            let start = Instant::now();
-            hashed.clear();
-            for i in 0..RECORDS {
-                hashed.insert(i);
-            }
-            let found = (0..RECORDS).filter(|i| hashed.contains(i)).count();
-            assert_eq!(found, RECORDS as usize);
-            start.elapsed().as_secs_f64() * 1e3
-        })
-        .collect();
-    println!(
-        "{RECORDS} records, insert and look up, ms per frame (median of 500): bitmap {:.4}, HashSet {:.4}",
-        median(bitmap),
-        median(hash)
-    );
+fn gpu_chunks_without_an_accepted_block_have_no_first_block_time() {
+    use rubylight_protocol::pyrowave::PACKET_CONTIGUOUS;
+
+    let _ = nightjar_core::session::now_us();
+    let (flags, payload) = &host_packets(&bitstream(fixture(0).0))[0];
+    let mut records = Records::default();
+    for accept in [0, 1] {
+        records.begin_frame();
+        let mut first_block_us = 0;
+        let state = gpu::push_chunk(
+            &mut records,
+            *flags,
+            &payload[..16],
+            &mut first_block_us,
+            |_| panic!("a sequence header alone has no early blocks"),
+        );
+        assert!(state == Early::Active);
+        assert_eq!(first_block_us, 0);
+        let mut attempts = 0;
+        let state = gpu::push_chunk(
+            &mut records,
+            PACKET_CONTIGUOUS,
+            &payload[16..],
+            &mut first_block_us,
+            |_| {
+                attempts += 1;
+                attempts <= accept
+            },
+        );
+        assert!(state == Early::Failed);
+        assert_eq!(attempts, accept + 1, "stop at the first refused block");
+        assert_eq!(first_block_us > 0, accept > 0);
+    }
 }
 
 #[test]

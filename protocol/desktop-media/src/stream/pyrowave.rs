@@ -3,6 +3,7 @@
 //! Copyright (c) 2026 Hans-Kristian Arntzen; app/src/main/assets/pyrowave_notices.txt).
 //! Modified 2026-12-21 for chunk batching in RamazanKara's
 //! Rubylight (<https://github.com/RamazanKara/Rubylight>).
+//! Modified 2026-12-24 to finish early GPU frames without a second block index.
 
 use rubylight_protocol::pyrowave::Records;
 
@@ -25,7 +26,7 @@ use super::pyrowave_sdk::{GpuConfig, GpuDecoder};
 #[cfg(test)]
 use cpu::{decode_block, parse_dump_name};
 #[cfg(test)]
-use gpu::{BlockSet, submit_split};
+use gpu::submit_split;
 #[cfg(test)]
 use pack::half;
 #[cfg(all(test, target_arch = "x86_64"))]

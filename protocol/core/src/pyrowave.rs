@@ -339,7 +339,18 @@ impl Records {
 
     /// Completes the frame: checks it, pushes the sequence header and every record (received,
     /// then recovered from earlier frames) to `push`, and commits the recovery cache.
-    pub fn finish_frame(&mut self, mut push: impl FnMut(&[u8]) -> bool) -> bool {
+    pub fn finish_frame(&mut self, push: impl FnMut(&[u8]) -> bool) -> bool {
+        self.finish_inner(false, push)
+    }
+
+    /// Finish after the decoder accepted every record handed out by [`Self::drain_new`].
+    /// Only the header and recovered records remain to push. A caller whose decoder
+    /// refused any record must abandon the early push even if it drained the rest.
+    pub fn finish_after_drain(&mut self, push: impl FnMut(&[u8]) -> bool) -> bool {
+        self.finish_inner(true, push)
+    }
+
+    fn finish_inner(&mut self, drained: bool, mut push: impl FnMut(&[u8]) -> bool) -> bool {
         if !self.scan.active {
             return false;
         }
@@ -355,6 +366,10 @@ impl Records {
         if !self.scan_run(!ended) || self.scan.sequence == u32::MAX {
             return false;
         }
+        let received_count = self.incoming.records.len();
+        if drained && self.scan.reported != received_count {
+            return false;
+        }
         let sequence = self.scan.sequence;
         self.incoming
             .records
@@ -367,7 +382,6 @@ impl Records {
         {
             return false;
         }
-        let received_count = self.incoming.records.len();
         if !has_header {
             if !self.have_previous {
                 return false;
@@ -436,7 +450,9 @@ impl Records {
         if !push(&header) {
             return false;
         }
-        for record in &self.incoming.records {
+        // Recovery appends missing records after all received ones, even after sorting.
+        let start = if drained { received_count } else { 0 };
+        for record in &self.incoming.records[start..] {
             if !push(&self.incoming.bytes[record.offset..record.offset + record.size]) {
                 return false;
             }
