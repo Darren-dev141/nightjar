@@ -203,6 +203,76 @@ public class GameHostKeyboardTest {
         }
     }
 
+    // The PC tells of the field about 200 ms after the press: a finger that starts slowly is still
+    // where it pressed then.
+    @Test
+    public void aWindowBehindThatIsDraggedSlowlyOpensNoKeyboard() {
+        for (float to : new float[] {1400, 600}) {
+            Game game = game();
+            StreamView stream = stream(game);
+            List<String> log = new ArrayList<>();
+            Handler handler = logTo(log);
+            try {
+                long down = SystemClock.uptimeMillis();
+                tap(game, stream, 1000);
+                move(game, stream, down, 1001);
+                raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 43000, 65535, 60000);
+                assertFalse("before the drag, to " + to, imeShown(game));
+                assertFalse(log.toString(), log.contains("Keyboard stays closed: the field only moved"));
+                move(game, stream, down, to);
+                assertTrue(log.toString(), log.contains("Keyboard stays closed: the field only moved"));
+                lift(game, stream, down, to);
+                settle();
+                assertFalse(imeShown(game));
+            } finally {
+                Logger.getLogger(LimeLog.class.getName()).removeHandler(handler);
+            }
+        }
+    }
+
+    @Test
+    public void aTapBesideAFieldToldOfMeanwhileOpensTheKeyboardAsTheFingerLifts() {
+        Game game = game();
+        StreamView stream = stream(game);
+        long down = SystemClock.uptimeMillis();
+        tap(game, stream, 100);
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200));
+        raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
+        // The PC may name the same field twice, and once more at its place.
+        raiseWithRect(game, HostTextField.KIND_UPDATE, 11, 0, 49000, 65535, 54705);
+        assertFalse("it may still drag", imeShown(game));
+        lift(game, stream, down, 101);
+        assertTrue(imeShown(game));
+
+        // On the field itself nothing is in doubt.
+        game = game();
+        stream = stream(game);
+        tap(game, stream, 1900);
+        raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
+        assertTrue(imeShown(game));
+    }
+
+    @Test
+    public void aLongPressOrTwoFingersBesideAFieldToldOfMeanwhileOpenNoKeyboardLater() {
+        for (String gesture : new String[] {"long press", "two fingers", "two fingers first", "field gone", "stream over"}) {
+            Game game = game();
+            StreamView stream = stream(game);
+            long down = SystemClock.uptimeMillis();
+            tap(game, stream, 100);
+            if (gesture.equals("two fingers first")) second(game, stream, down, MotionEvent.ACTION_POINTER_DOWN);
+            raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
+            assertFalse(gesture, imeShown(game));
+            if (gesture.equals("long press")) ShadowSystemClock.advanceBy(Duration.ofMillis(HostKeyboard.TAP_MAX_MS + 1));
+            if (gesture.equals("two fingers")) second(game, stream, down, MotionEvent.ACTION_POINTER_DOWN);
+            if (gesture.startsWith("two fingers")) second(game, stream, down, MotionEvent.ACTION_POINTER_UP);
+            if (gesture.equals("field gone")) raise(game, HostTextField.KIND_LOWER);
+            if (gesture.equals("stream over")) ReflectionHelpers.callInstanceMethod(game.keyboardInput, "requestTextInput");
+            lift(game, stream, down, 100);
+            settle();
+            assertFalse(gesture, imeShown(game));
+        }
+    }
+
     // So short a flick that the host's word comes after the finger left.
     @Test
     public void aWindowBehindThatIsFlickedOpensNoKeyboard() {
@@ -532,6 +602,25 @@ public class GameHostKeyboardTest {
     private static void motion(Game game, StreamView stream, long down, int action, float y) {
         MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 500, y, 0);
         event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        ReflectionHelpers.callInstanceMethod(game.keyboardInput, "noteStreamPress",
+                ClassParameter.from(View.class, stream), ClassParameter.from(MotionEvent.class, event));
+        event.recycle();
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    // A second finger comes or goes beside the first.
+    private static void second(Game game, StreamView stream, long down, int action) {
+        MotionEvent.PointerProperties[] fingers = {new MotionEvent.PointerProperties(), new MotionEvent.PointerProperties()};
+        MotionEvent.PointerCoords[] at = {new MotionEvent.PointerCoords(), new MotionEvent.PointerCoords()};
+        for (int i = 0; i < 2; i++) {
+            fingers[i].id = i;
+            fingers[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+            at[i].x = 500 + 200 * i;
+            at[i].y = 100;
+        }
+        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(),
+                action | 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT, 2, fingers, at, 0, 0, 1, 1, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, 0);
         ReflectionHelpers.callInstanceMethod(game.keyboardInput, "noteStreamPress",
                 ClassParameter.from(View.class, stream), ClassParameter.from(MotionEvent.class, event));
         event.recycle();

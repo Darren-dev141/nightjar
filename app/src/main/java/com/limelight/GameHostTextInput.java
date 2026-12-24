@@ -43,6 +43,10 @@ final class GameHostTextInput {
     private float pressX, pressY;
     // That press is still down, and its finger has left it further than a tap goes.
     private boolean pressed, dragged;
+    // Where that press is on the PC's picture (NaN when it moves the PC's pointer instead), and that a
+    // field was told of under it which opens its keyboard only if the finger lifts without a drag.
+    private float pressPictureX, pressPictureY;
+    private boolean fieldWaits;
     // The field tapped last while its keyboard was closed (HostKeyboard.tapped), or 0.
     private long tappedField;
     // What the focused field types, also while the stream menu or another keyboard is open, or null.
@@ -138,6 +142,7 @@ final class GameHostTextInput {
         if (kind == HostTextField.KIND_LOWER) {
             LimeLog.info("Host text field lost focus");
             focusedField = null;
+            fieldWaits = false;
             game.streamView.setHostTextField(null);
             if (hostKeyboard.onLower()) hideSystemKeyboard();
             return;
@@ -161,12 +166,20 @@ final class GameHostTextInput {
         hostKeyboard.onFocus(element, fieldTop, fieldBottom, SystemClock.uptimeMillis());
         hostKeyboard.onFieldRect(left, top, right, bottom);
         focusedField = new HostTextField(inputType, flags);
+        boolean waited = fieldWaits;
+        fieldWaits = false;
         reportKeyboardLayout();
         if (!mayShowKeyboard()) return;
         boolean visible = hostKeyboard.visible() || isSystemKeyboardVisible();
         game.streamView.setHostTextField(focusedField);
         if (visible) {
             updateKeyboardPan();
+            return;
+        }
+        // The PC is quicker than a slow finger: this may still become a drag of the field's window.
+        if (pressed && !dragged && hostKeyboard.waitsForLift(pressPictureX, pressPictureY, waited)) {
+            LimeLog.info("Keyboard waits for the finger beside the field");
+            fieldWaits = true;
             return;
         }
         if (hostKeyboard.onlyMoved(SystemClock.uptimeMillis())) {
@@ -223,6 +236,9 @@ final class GameHostTextInput {
             dragged = false;
             pressX = event.getX();
             pressY = event.getY();
+            boolean points = pointsAtPicture(event);
+            pressPictureX = points ? pictureX(view, pressX) : Float.NaN;
+            pressPictureY = points ? pictureY(view, pressY) : Float.NaN;
         } else if (action == MotionEvent.ACTION_MOVE) {
             noteStreamDrag(view, event);
         } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
@@ -261,12 +277,29 @@ final class GameHostTextInput {
         dragged |= Math.hypot(event.getX() - pressX, event.getY() - pressY) >
                 ViewConfiguration.get(game).getScaledTouchSlop();
         if (!dragged) return;
+        if (fieldWaits) {
+            fieldWaits = false;
+            LimeLog.info("Keyboard stays closed: the field only moved");
+        }
         if (!pointsAtPicture(event)) {
             hostKeyboard.onDrag(Float.NaN, Float.NaN, Float.NaN, Float.NaN);
             return;
         }
         hostKeyboard.onDrag(pictureX(view, pressX), pictureY(view, pressY),
                 pictureX(view, event.getX()), pictureY(view, event.getY()));
+    }
+
+    // The finger lifted. If that was a tap, the field told of meanwhile opens its keyboard now; after
+    // a long press (the PC's right click) or a gesture of two fingers it stays closed.
+    private void openWaitingField(boolean tap) {
+        if (!fieldWaits) return;
+        fieldWaits = false;
+        if (!tap) {
+            LimeLog.info("Keyboard stays closed: no tap beside the field");
+        } else if (!game.isFinishing() && game.streamView != null && focusedField != null &&
+                !hostKeyboard.visible() && !isSystemKeyboardVisible() && mayShowKeyboard()) {
+            openForField();
+        }
     }
 
     // Where a point of view is on the PC's picture, as a fraction of its width or height.
@@ -302,6 +335,7 @@ final class GameHostTextInput {
                 Math.hypot(event.getX() - pressX, event.getY() - pressY) <=
                         ViewConfiguration.get(game).getScaledTouchSlop();
         mayTap = false;
+        openWaitingField(tap);
         if (!tap || game.streamView.getWidth() <= 0 || game.streamView.getHeight() <= 0) return;
         if (!pointsAtPicture(event)) {
             hostKeyboard.tapped(Float.NaN, Float.NaN, SystemClock.uptimeMillis());
@@ -315,6 +349,7 @@ final class GameHostTextInput {
     private void forgetTap() {
         mayTap = false;
         tappedField = 0;
+        fieldWaits = false;
         hostKeyboard.forgetTap();
         game.keyboardPanHandler.removeCallbacks(openTapped);
     }

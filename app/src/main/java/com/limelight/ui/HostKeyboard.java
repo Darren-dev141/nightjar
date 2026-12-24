@@ -9,7 +9,8 @@ package com.limelight.ui;
  * the focus already counts too, although the host has nothing new to say about it. When it only
  * says where that field is by now, as while its window is dragged, nothing but a tap on it counts.
  * A field heard of only in mid-drag (a window behind, taken by its title bar) stays closed too,
- * unless the drag is on the field itself, as when text is selected there.
+ * unless the drag is on the field itself, as when text is selected there. One heard of before the
+ * finger beside it has moved waits until that lifts, and opens only if it was a tap.
  *
  * A host from TextInputVersion 2 names the focused element with an id that stays the same while the
  * element lives, so a keyboard closed on one field stays closed for that field, also when the focus
@@ -223,6 +224,16 @@ public final class HostKeyboard {
         if (!again) return drag && !(isOnField(fromX, fromY) && isOnField(toX, toY));
         boolean tappedNow = tap && now - tapAt >= 0 && now - tapAt <= INPUT_WINDOW_MS;
         return !tappedNow || !Float.isNaN(tapX) && !isOnField(tapX, tapY);
+    }
+
+    /**
+     * Whether the field told of last must wait for the finger that is down and has not moved yet,
+     * pressed at these fractions of the PC's picture (NaN when it moves the PC's pointer instead):
+     * beside a field that did not have the focus before, it may yet drag that field's window.
+     * {@code waited}: the field told of before it was waiting too; the same one goes on waiting.
+     */
+    public boolean waitsForLift(float x, float y, boolean waited) {
+        return right > 0 && (again ? waited : !isOnField(x, y));
     }
 
     /** Whether the field of {@link #tapped} still has the focus. */

@@ -90,6 +90,21 @@ public class HostKeyboardTest {
         assertFalse("a key since the drag", keyboard.onlyMoved(3_100));
     }
 
+    @Test
+    public void onlyANewFieldBesideTheFingerWaitsForItToLift() {
+        heardOf(7);
+        assertTrue("on the title bar", keyboard.waitsForLift(0.3f, 0.15f, false));
+        assertFalse("on the field", keyboard.waitsForLift(0.3f, 0.25f, false));
+        assertTrue("on the trackpad", keyboard.waitsForLift(Float.NaN, Float.NaN, false));
+        heardOf(7);
+        assertFalse("it had the focus before", keyboard.waitsForLift(0.3f, 0.15f, false));
+        assertTrue("told of twice under one finger", keyboard.waitsForLift(0.3f, 0.15f, true));
+        heardOf(8);
+        assertFalse("another field, under the finger", keyboard.waitsForLift(0.3f, 0.25f, true));
+        keyboard.onFieldRect(-1, -1, -1, -1);
+        assertFalse("a host that sends no place", keyboard.waitsForLift(0.3f, 0.15f, false));
+    }
+
     private void heardOf(int element) {
         keyboard.onFocus(element);
         keyboard.onFieldRect(6554, 13107, 32768, 19661); // 0.1 to 0.5 across, 0.2 to 0.3 down
