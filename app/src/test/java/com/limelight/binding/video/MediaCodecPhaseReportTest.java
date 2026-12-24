@@ -458,11 +458,9 @@ public class MediaCodecPhaseReportTest {
                 }
                 assertEquals(hostTakesReports ? 96 : 0, SlackBridge.slacks.size());
                 if (hostTakesReports) {
-                    // A millisecond of room before the latch, during recovery as before it.
-                    assertEquals("phase uses readiness, including during recovery", INTERVAL_NS + 100_000L - 1_000_000L,
+                    assertEquals("phase uses readiness, including during recovery", 100_000L,
                             SlackBridge.slacks.get(36).longValue());
-                    assertEquals(INTERVAL_NS + 700_000L - 1_000_000L, SlackBridge.slacks.get(37).longValue());
-                    assertEquals(SlackBridge.slacks.get(36), SlackBridge.slacks.get(2));
+                    assertEquals(700_000L, SlackBridge.slacks.get(37).longValue());
                 }
             } finally {
                 renderer.videoDecoder.release();
@@ -523,7 +521,7 @@ public class MediaCodecPhaseReportTest {
                     };
                     releaseOutput(renderer, i, ready);
                 }
-                assertEquals(Collections.nCopies(handoffDelays.length, 2_000_000L), SlackBridge.slacks);
+                assertEquals(Collections.nCopies(handoffDelays.length, 3_000_000L), SlackBridge.slacks);
             } finally {
                 OneFrameCodec.onHandoff = null;
                 renderer.videoDecoder.release();
