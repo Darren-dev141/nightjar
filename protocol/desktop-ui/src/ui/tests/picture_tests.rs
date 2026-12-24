@@ -163,6 +163,8 @@ fn the_picture_chosen_before_comes_first_and_automatic_says_what_it_brings() {
     };
     f.hosts.list[0].chosen = chosen("0a0b0c0d-0000-8000-8000-000000000001");
     let mut f = opened(f);
+    // The covers change the dialog's height, and `focus_shows` needs two frames alike.
+    until(&mut f, |c| c.listing == Listing::Covers);
     assert!(focus_shows(&f, "Chosen picture"));
     // What Automatic would show is asked for beside it, at the version the PC has.
     let host = f.hosts.list[0].id;
@@ -178,12 +180,20 @@ fn the_picture_chosen_before_comes_first_and_automatic_says_what_it_brings() {
     assert!(shows(&f, "Nightjar’s tile"));
     assert!(picks(f.press(Key::Enter)).is_empty() && f.no_dialog());
 
-    // Nightjar's own tile, chosen: it has the focus, although Automatic is unknown again.
+    // Nightjar's own tile, chosen: it has the focus, although Automatic is unknown again, and keeps it
+    // when the covers come late.
+    let slow = found();
+    let answer = slow.hold();
+    f.l.covers = Some(slow.service());
     f.hosts.list[0].chosen = chosen("");
     f.hosts.automatic_art = None;
-    let f = opened(f);
+    let mut f = opened(f);
+    assert_eq!(choice(&f).listing, Listing::Searching);
     assert!(focus_shows(&f, "Nightjar’s tile"));
     assert!(!shows(&f, "Chosen picture"));
+    answer.send(()).unwrap();
+    until(&mut f, |c| c.listing == Listing::Covers);
+    assert!(focus_shows(&f, "Nightjar’s tile"));
 }
 
 /// Where Automatic shows Nightjar's own tile, that is no second choice, and an entry that is no game

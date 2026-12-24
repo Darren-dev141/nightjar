@@ -64,6 +64,13 @@ impl Fake {
         self.replies.lock().unwrap().push_back(reply);
     }
 
+    /// The next question gets its reply only once this says so, as on a slow line.
+    pub(crate) fn hold(&self) -> std::sync::mpsc::Sender<()> {
+        let (release, held) = std::sync::mpsc::channel();
+        *self.hold.lock().unwrap() = Some(held);
+        release
+    }
+
     /// Waits until no thread of the dialog has it any more: the test and the dialog are left.
     fn idle(self: &Arc<Self>) {
         while Arc::strong_count(self) > 2 {
