@@ -168,6 +168,7 @@ public class SplitSideStateTest {
     }
 
     @Test public void aSideThatReconnectsAsTheOtherEndsTakesTheWholeScreen() throws Exception {
+        side.getIntent().putExtra(Game.EXTRA_SYSTEM_KEYS, false);
         Intent retry = retry();
         drop();
         tell(SplitScreenService.MSG_ALONE, new Bundle());
@@ -176,6 +177,7 @@ public class SplitSideStateTest {
         assertTrue(side.getIntent().getBooleanExtra(SplitScreen.EXTRA_ALONE, false));
         assertFalse("its share", side.getIntent().hasExtra(GameRecovery.EXTRA_RECOVERY_MANUAL_BITRATE));
         assertFalse("its half", side.getIntent().hasExtra(GameRecovery.EXTRA_RECOVERY_QUALITY_STEP));
+        assertEquals("a reconnect keeps the system keys' choice", Boolean.FALSE, side.systemKeysToggled());
         PreferenceConfiguration config = new PreferenceConfiguration();
         config.fps = 60;
         SplitScreen.configureSide(config, side.getIntent());
@@ -194,6 +196,7 @@ public class SplitSideStateTest {
         side.getIntent().putExtra(GameRecovery.EXTRA_RECOVERY_QUALITY_STEP, new int[] {640, 720, 60});
         // The side came back from a trip to Home long ago: its minute to reconnect is over.
         side.getIntent().putExtra(Game.EXTRA_TRIP_RESUME_STARTED, 1L).putExtra("RecoveryAttempts", 1);
+        side.getIntent().putExtra(Game.EXTRA_SYSTEM_KEYS, false);
         com.limelight.computers.ComputerDatabaseManager database =
                 new com.limelight.computers.ComputerDatabaseManager(RuntimeEnvironment.getApplication());
         com.limelight.nvstream.http.ComputerDetails pc = new com.limelight.nvstream.http.ComputerDetails();
@@ -223,6 +226,7 @@ public class SplitSideStateTest {
         assertFalse(own.hasExtra(GameRecovery.EXTRA_RECOVERY_QUALITY_STEP));
         assertFalse("no trip resume", own.hasExtra(Game.EXTRA_TRIP_RESUME_STARTED));
         assertFalse(own.hasExtra("RecoveryAttempts"));
+        assertFalse("a stream of its own follows the setting", own.hasExtra(Game.EXTRA_SYSTEM_KEYS));
         assertTrue("muted stays muted", own.getBooleanExtra(Game.EXTRA_MICROPHONE_MUTED, false));
         assertTrue(side.isFinishing());
     }
@@ -244,7 +248,8 @@ public class SplitSideStateTest {
                 "rubylight.outputResumeOnly", "RecoveryAttempts", "RecoveryStarted", "RecoveryVideoShown", "Reconnect",
                 GameRecovery.EXTRA_RECOVERY_RELAUNCH, GameRecovery.EXTRA_RECOVERY_MANUAL_BITRATE,
                 GameRecovery.EXTRA_RECOVERY_AUTO_BITRATE, GameRecovery.EXTRA_RECOVERY_QUALITY_STEP,
-                GameRecovery.EXTRA_RECOVERY_PACKET_SIZE, GameRecovery.EXTRA_RECOVERY_PACKET_NETWORK);
+                GameRecovery.EXTRA_RECOVERY_PACKET_SIZE, GameRecovery.EXTRA_RECOVERY_PACKET_NETWORK,
+                Game.EXTRA_SYSTEM_KEYS);
         java.util.Map<String, String> extras = new java.util.TreeMap<>();
         for (Class<?> owner : new Class<?>[] {Game.class, GameRecovery.class}) {
             for (java.lang.reflect.Field field : owner.getDeclaredFields()) {

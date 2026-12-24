@@ -1295,3 +1295,41 @@ fn an_alt_release_waits_for_the_main_loop_while_system_keys_stay_here() {
     assert!(!alt(false, false));
     assert!(alt(true, true) && alt(true, false));
 }
+
+#[test]
+fn keys_wait_behind_an_alt_release_left_to_the_main_loop() {
+    let shared = test_shared(false);
+    lock(&shared.frozen).rules = Some(Rules {
+        keys: Some(KeyRules {
+            system_keys: false,
+            right_alt_as_meta: false,
+            swap_macos_modifiers: false,
+        }),
+        ..PRESENTING
+    });
+    let key = |scancode, down| {
+        let mut event = event(if down {
+            SDL_EVENT_KEY_DOWN
+        } else {
+            SDL_EVENT_KEY_UP
+        });
+        event.key.scancode = scancode;
+        event.key.down = down;
+        event
+    };
+    assert_eq!(through(&shared, &mut key(SDL_SCANCODE_LALT, true)), SENT);
+    let mut alt_up = key(SDL_SCANCODE_LALT, false);
+    assert_eq!(through(&shared, &mut alt_up), QUEUED);
+    for down in [true, false] {
+        let mut next = key(SDL_SCANCODE_A, down);
+        assert_eq!(through(&shared, &mut next), QUEUED, "not past the Alt");
+        release(&shared.ordered, &shared.queued, &shared.queued_pads, &next);
+    }
+    release(
+        &shared.ordered,
+        &shared.queued,
+        &shared.queued_pads,
+        &alt_up,
+    );
+    assert_eq!(through(&shared, &mut key(SDL_SCANCODE_A, true)), SENT);
+}

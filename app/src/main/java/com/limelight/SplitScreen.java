@@ -51,7 +51,9 @@ final class SplitScreen {
         return key.startsWith("nightjar.split.") || key.startsWith("Recovery") || key.startsWith("rubylight.recovery")
                 // A trip away ages: a minute later the new stream would give up without ever connecting.
                 || key.startsWith("rubylight.trip") || key.equals("rubylight.outputResumeOnly") || key.equals("Reconnect")
-                || key.equals(Game.EXTRA_REPLACED_APP_NAME) || key.equals(Game.EXTRA_STREAM_NETWORK);
+                || key.equals(Game.EXTRA_REPLACED_APP_NAME) || key.equals(Game.EXTRA_STREAM_NETWORK)
+                // The system keys' choice holds until its stream ends; a new one follows the setting again.
+                || key.equals(Game.EXTRA_SYSTEM_KEYS);
     }
 
     /**
