@@ -156,6 +156,21 @@ public class UnusedSettingTagsTest {
         assertNotNull("five times is past the hold's 4", reason(key));
     }
 
+    /** From Android 13 on it also keeps a slower game's rhythm on a screen up to about 60 Hz, but not when upscaling. */
+    @Test
+    @Config(sdk = 33)
+    public void fractionalVsyncIsUsedWhereASlowerGameKeepsItsRhythm() {
+        String key = SettingRules.FRACTIONAL_VSYNC;
+        prefs.edit().putString(PreferenceConfiguration.FPS_PREF_STRING, "60").commit();
+        screenAt(60f);
+        assertNull(reason(key));
+        screenAt(90f);
+        assertEquals("Not used at this screen’s 90 Hz: that isn’t 2 to 4 times the frame rate", reason(key));
+        screenAt(60f);
+        prefs.edit().putString("upscaling_mode", "fsr1").commit();
+        assertEquals("Not used at this screen’s 60 Hz: that isn’t 2 to 4 times the frame rate", reason(key));
+    }
+
     /** The stream takes its own mode: the highest refresh that is a whole multiple of the frame rate. */
     @Test
     public void fractionalVsyncNamesTheRefreshTheStreamSwitchesTo() {

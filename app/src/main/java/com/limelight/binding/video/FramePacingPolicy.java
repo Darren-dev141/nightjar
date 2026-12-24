@@ -179,6 +179,15 @@ public final class FramePacingPolicy {
         return NightjarPolicyJni.vsyncRefreshesPerFrame(refreshHz, fps, vrr, fractional);
     }
 
+    /**
+     * Whether Lowest latency can keep a slower game's rhythm on a screen with this refresh rate ({@link SourceBeat}): up to
+     * about 60 Hz, and from Android 13 on, which names each refresh's last moment.
+     */
+    public static boolean latencyKeepsRhythm(double refreshHz) {
+        return android.os.Build.VERSION.SDK_INT >= 33 && refreshHz > 0
+                && 1e9 / refreshHz >= MediaCodecVsyncPacer.BEAT_MIN_REFRESH_NS;
+    }
+
     static long heldTargetNs(long earliestNs, long lastTargetNs, long vsyncNs, long intervalNs, int refreshes) {
         return heldTargetNs(earliestNs, lastTargetNs, vsyncNs, intervalNs, refreshes, false);
     }
