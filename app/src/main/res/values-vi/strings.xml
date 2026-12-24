@@ -1095,10 +1095,11 @@
     <string name="summary_reset_vendor_key_hangs">Đã bỏ qua sau lần treo trước: %1$s. Chọn để xóa và thử lại trong stream tiếp theo.</string>
     <string name="toast_vendor_key_hangs_reset">Khóa độ trễ thấp của bộ giải mã sẽ được thử lại trong stream tiếp theo</string>
     <string name="title_mtk_low_latency_mode">Tinh chỉnh bộ giải mã MediaTek</string>
-    <string name="summary_mtk_low_latency_mode">“Tự động” dùng chế độ độ trễ thấp của Android với mức ưu tiên thời gian thực trên bộ giải mã MediaTek của TV và giữ cấu hình MediaTek tiêu chuẩn trên thiết bị di động. “Tăng cường” dùng thêm các khóa độ trễ thấp và mức ưu tiên 0, có thể giảm thêm độ trễ hoặc làm treo một số bộ giải mã; “Tắt” bỏ qua cấu hình này.</string>
+    <string name="summary_mtk_low_latency_mode">“Tự động” dùng chế độ độ trễ thấp của Android với mức ưu tiên thời gian thực trên bộ giải mã MediaTek của TV và giữ cấu hình MediaTek tiêu chuẩn trên thiết bị di động. “Tăng cường” dùng thêm các khóa độ trễ thấp và mức ưu tiên 0, có thể giảm thêm độ trễ hoặc làm treo một số bộ giải mã; “Tắt” bỏ qua cấu hình này. “Tốc độ khung hình đầy đủ” dành cho TV chỉ hiển thị một nửa số khung hình; có thể làm tăng độ trễ.</string>
     <string name="mtk_low_latency_auto">Tự động</string>
     <string name="mtk_low_latency_boost">Tăng cường</string>
     <string name="mtk_low_latency_off">Tắt</string>
+    <string name="mtk_low_latency_tv_full_rate">Tốc độ khung hình đầy đủ (TV)</string>
     <string name="title_low_latency_release_mode">Cách xuất khung hình độ trễ thấp nhất</string>
     <string name="summary_low_latency_release_mode">Áp dụng cho xuất trực tiếp ở chế độ Độ trễ thấp nhất (khi tắt VRR, Vulkan, PyroWave và nâng độ phân giải). Theo nhịp khung hình PC lập lịch theo đồng hồ máy chủ; V-Sync nhanh ổn định luồng 1:1; Xuất ngay bỏ qua mốc V-Sync khi không dùng bù trễ A/V Bluetooth.</string>
     <string name="low_latency_release_standard">Tiêu chuẩn (đề xuất)</string>

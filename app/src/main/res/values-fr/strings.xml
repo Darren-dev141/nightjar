@@ -1097,10 +1097,11 @@
     <string name="summary_reset_vendor_key_hangs">Ignorées après un blocage précédent : %1$s. Sélectionnez pour effacer et réessayer au prochain stream.</string>
     <string name="toast_vendor_key_hangs_reset">Les options à faible latence du décodeur seront réessayées au prochain stream</string>
     <string name="title_mtk_low_latency_mode">Réglage du décodeur MediaTek</string>
-    <string name="summary_mtk_low_latency_mode">Auto utilise le mode faible latence d’Android avec priorité temps réel sur les décodeurs MediaTek des TV et conserve le préréglage MediaTek standard sur mobile. Boost ajoute des options à faible latence et la priorité 0, ce qui peut réduire encore le délai ou bloquer certains décodeurs ; Désactivé ignore le préréglage.</string>
+    <string name="summary_mtk_low_latency_mode">Auto utilise le mode faible latence d’Android avec priorité temps réel sur les décodeurs MediaTek des TV et conserve le préréglage MediaTek standard sur mobile. Boost ajoute des options à faible latence et la priorité 0, ce qui peut réduire encore le délai ou bloquer certains décodeurs ; Désactivé ignore le préréglage. « Fréquence d’images complète » est destiné aux TV qui n’affichent que la moitié des images ; il peut augmenter le délai.</string>
     <string name="mtk_low_latency_auto">Auto</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Désactivé</string>
+    <string name="mtk_low_latency_tv_full_rate">Fréquence d’images complète (TV)</string>
     <string name="title_low_latency_release_mode">Méthode d\'affichage en latence minimale</string>
     <string name="summary_low_latency_release_mode">S’applique à la sortie directe en latence minimale (sans VRR, Vulkan, PyroWave ni mise à l’échelle). Suivre la cadence du PC planifie les images selon l’horloge de l’hôte ; V-Sync rapide cadence les streams 1:1 ; Immédiat ignore les horodatages V-Sync sans décalage A/V Bluetooth.</string>
     <string name="low_latency_release_standard">Standard (Recommandé)</string>

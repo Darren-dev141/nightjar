@@ -151,6 +151,7 @@ final class StreamSettingsRowBindings {
                 com.limelight.binding.video.VendorKeyHangs.hasRecords(activity));
         fragment.setShown(PreferenceConfiguration.MTK_LOW_LATENCY_MODE_PREF_STRING,
                 activity.hasMediaTekDecoder);
+        updateMtkTuningEntries(fragment);
         fragment.setShown(PreferenceConfiguration.AV1_LOW_LATENCY_MODE_PREF_STRING, activity.hasAv1Decoder);
         updateEmulatedControllerEntries(fragment, activity.anyGamepadOverridePc);
         return testsHidden != fragment.hidden.contains(StreamSettings.NETWORK_TESTS_KEY)
@@ -187,6 +188,18 @@ final class StreamSettingsRowBindings {
             }
         }
         return false;
+    }
+
+    /** Full frame rate is for TVs: other devices do not see that choice of MediaTek decoder tuning. */
+    private static void updateMtkTuningEntries(StreamSettingsFragment fragment) {
+        Preference pref = fragment.findPreference(PreferenceConfiguration.MTK_LOW_LATENCY_MODE_PREF_STRING);
+        Context context = fragment.getActivity();
+        if (!(pref instanceof ListPreference) || context == null || SettingDevices.of(context).television()) return;
+        ListPreference list = (ListPreference) pref;
+        CharSequence[] names = context.getResources().getTextArray(R.array.mtk_low_latency_mode_names);
+        CharSequence[] values = context.getResources().getTextArray(R.array.mtk_low_latency_mode_values);
+        list.setEntries(java.util.Arrays.copyOf(names, names.length - 1));
+        list.setEntryValues(java.util.Arrays.copyOf(values, values.length - 1));
     }
 
     /** Offers the 5 base choices on every host and adds extended models when a saved PC supports them or one is already chosen. */

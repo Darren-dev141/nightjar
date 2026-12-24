@@ -1101,10 +1101,11 @@
     <string name="summary_reset_vendor_key_hangs">Pominięte po wcześniejszym zawieszeniu: %1$s. Wybierz, aby wyczyścić i spróbować ponownie w następnym strumieniu.</string>
     <string name="toast_vendor_key_hangs_reset">Klucze niskiego opóźnienia dekodera zostaną ponownie wypróbowane w następnym strumieniu</string>
     <string name="title_mtk_low_latency_mode">Strojenie dekodera MediaTek</string>
-    <string name="summary_mtk_low_latency_mode">Auto używa trybu niskiego opóźnienia Android z priorytetem czasu rzeczywistego na dekoderach MediaTek TV i zachowuje standardowy profil MediaTek na urządzeniach mobilnych. Boost dodaje dodatkowe klucze niskiego opóźnienia i priorytet 0, co może zmniejszyć opóźnienie lub zawiesić część dekoderów; Wył. pomija profil.</string>
+    <string name="summary_mtk_low_latency_mode">Auto używa trybu niskiego opóźnienia Android z priorytetem czasu rzeczywistego na dekoderach MediaTek TV i zachowuje standardowy profil MediaTek na urządzeniach mobilnych. Boost dodaje dodatkowe klucze niskiego opóźnienia i priorytet 0, co może zmniejszyć opóźnienie lub zawiesić część dekoderów; Wył. pomija profil. „Pełna liczba klatek” jest dla telewizorów, które pokazują tylko połowę klatek; może zwiększyć opóźnienie.</string>
     <string name="mtk_low_latency_auto">Auto</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Wył.</string>
+    <string name="mtk_low_latency_tv_full_rate">Pełna liczba klatek (TV)</string>
     <string name="title_low_latency_release_mode">Metoda przekazywania klatek (najniższe opóźnienie)</string>
     <string name="summary_low_latency_release_mode">Dotyczy bezpośredniego wyjścia z najniższym opóźnieniem (bez VRR, Vulkan, PyroWave i skalowania). Zgodnie z taktowaniem PC planuje klatki według zegara hosta; Szybki V-Sync stabilizuje strumienie 1:1; Natychmiastowo pomija znaczniki V-Sync bez przesunięcia A/V Bluetooth.</string>
     <string name="low_latency_release_standard">Standardowa (Zalecana)</string>

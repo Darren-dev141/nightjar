@@ -1097,10 +1097,11 @@
     <string name="summary_reset_vendor_key_hangs">Omitido tras un bloqueo previo: %1$s. Selecciona para borrar y volver a probar en la próxima transmisión.</string>
     <string name="toast_vendor_key_hangs_reset">Las claves de baja latencia del decodificador se volverán a probar en la próxima transmisión</string>
     <string name="title_mtk_low_latency_mode">Ajuste del decodificador MediaTek</string>
-    <string name="summary_mtk_low_latency_mode">Automático usa el modo de baja latencia de Android con prioridad en tiempo real en decodificadores de TV MediaTek y mantiene el ajuste estándar de MediaTek en dispositivos móviles. Boost añade alias de baja latencia y prioridad 0, lo que puede reducir más el retraso o bloquear algunos decodificadores; Desactivado omite el ajuste.</string>
+    <string name="summary_mtk_low_latency_mode">Automático usa el modo de baja latencia de Android con prioridad en tiempo real en decodificadores de TV MediaTek y mantiene el ajuste estándar de MediaTek en dispositivos móviles. Boost añade alias de baja latencia y prioridad 0, lo que puede reducir más el retraso o bloquear algunos decodificadores; Desactivado omite el ajuste. «Todos los fotogramas» es para televisores que muestran solo la mitad de las imágenes; puede aumentar el retraso.</string>
     <string name="mtk_low_latency_auto">Automático</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Desactivado</string>
+    <string name="mtk_low_latency_tv_full_rate">Todos los fotogramas (TV)</string>
     <string name="title_low_latency_release_mode">Método de entrega en latencia mínima</string>
     <string name="summary_low_latency_release_mode">Se aplica a la salida directa con Mínima latencia (con VRR, Vulkan, PyroWave y escalado desactivados). «Seguir ritmo de fotogramas del PC» programa la entrega según el reloj del PC; «V-Sync rápido» acompasa transmisiones 1:1 en un bucle cooperativo; «Inmediato» omite las marcas de V-Sync si el ajuste A/V Bluetooth está desactivado.</string>
     <string name="low_latency_release_standard">Estándar (Recomendado)</string>

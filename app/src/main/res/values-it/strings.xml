@@ -1097,10 +1097,11 @@
     <string name="summary_reset_vendor_key_hangs">Saltato dopo un blocco precedente: %1$s. Seleziona per cancellare e riprovare al prossimo stream.</string>
     <string name="toast_vendor_key_hangs_reset">I parametri a bassa latenza del decoder verranno riprovati al prossimo stream</string>
     <string name="title_mtk_low_latency_mode">Ottimizzazione decoder MediaTek</string>
-    <string name="summary_mtk_low_latency_mode">Automatico usa la modalità a bassa latenza Android con priorità in tempo reale sui decoder TV MediaTek e mantiene il preset standard MediaTek sui dispositivi mobili. Boost aggiunge alias a bassa latenza e priorità 0, che possono ridurre ulteriormente il ritardo o bloccare alcuni decoder; Disattivato salta il preset.</string>
+    <string name="summary_mtk_low_latency_mode">Automatico usa la modalità a bassa latenza Android con priorità in tempo reale sui decoder TV MediaTek e mantiene il preset standard MediaTek sui dispositivi mobili. Boost aggiunge alias a bassa latenza e priorità 0, che possono ridurre ulteriormente il ritardo o bloccare alcuni decoder; Disattivato salta il preset. «Tutti i fotogrammi» è per i TV che mostrano solo metà delle immagini; può aumentare il ritardo.</string>
     <string name="mtk_low_latency_auto">Automatico</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Disattivato</string>
+    <string name="mtk_low_latency_tv_full_rate">Tutti i fotogrammi (TV)</string>
     <string name="title_low_latency_release_mode">Metodo di rilascio a latenza minima</string>
     <string name="summary_low_latency_release_mode">Si applica all’output diretto con Latenza minima (senza VRR, Vulkan, PyroWave e upscaling). «Segui i tempi dei fotogrammi del PC» pianifica i fotogrammi in base all’orologio dell’host; «V-Sync rapido» sincronizza gli stream 1:1; «Immediato» salta i timestamp V-Sync quando l’offset A/V Bluetooth è disattivato.</string>
     <string name="low_latency_release_standard">Standard (Consigliato)</string>

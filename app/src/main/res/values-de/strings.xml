@@ -1097,10 +1097,11 @@
     <string name="summary_reset_vendor_key_hangs">Nach früherem Hänger übersprungen: %1$s. Auswählen, um das zurückzusetzen und es im nächsten Stream erneut zu versuchen.</string>
     <string name="toast_vendor_key_hangs_reset">Low-Latency-Parameter des Decoders werden beim nächsten Stream erneut getestet</string>
     <string name="title_mtk_low_latency_mode">MediaTek-Decoder-Tuning</string>
-    <string name="summary_mtk_low_latency_mode">„Automatisch“ nutzt auf MediaTek-TV-Decodern den Low-Latency-Modus von Android mit Echtzeitpriorität und behält auf Mobilgeräten die normalen MediaTek-Einstellungen. „Boost“ fügt weitere Low-Latency-Parameter und Priorität 0 hinzu, was die Latenz weiter senken oder manche Decoder zum Stocken bringen kann; „Aus“ lässt die Einstellungen weg.</string>
+    <string name="summary_mtk_low_latency_mode">„Automatisch“ nutzt auf MediaTek-TV-Decodern den Low-Latency-Modus von Android mit Echtzeitpriorität und behält auf Mobilgeräten die normalen MediaTek-Einstellungen. „Boost“ fügt weitere Low-Latency-Parameter und Priorität 0 hinzu, was die Latenz weiter senken oder manche Decoder zum Stocken bringen kann; „Aus“ lässt die Einstellungen weg. „Volle Bildrate“ ist für Fernseher, die nur die Hälfte der Bilder zeigen; sie kann die Latenz erhöhen.</string>
     <string name="mtk_low_latency_auto">Automatisch</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Aus</string>
+    <string name="mtk_low_latency_tv_full_rate">Volle Bildrate (TV)</string>
     <string name="title_low_latency_release_mode">Ausgabemethode bei „Niedrigste Latenz“</string>
     <string name="summary_low_latency_release_mode">Gilt für die direkte Ausgabe mit „Niedrigste Latenz“ (ohne VRR, Vulkan, PyroWave und Hochskalierung). „PC-Frame-Timing folgen“ plant die Bilder nach der Uhr des Hosts ins Raster des Displays ein; „Schnelles V-Sync“ taktet 1:1-Streams in einer kooperativen Schleife; „Sofort“ lässt V-Sync-Zeitstempel weg, wenn kein Bluetooth-A/V-Versatz eingestellt ist.</string>
     <string name="low_latency_release_standard">Standard (Empfohlen)</string>

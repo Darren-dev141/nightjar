@@ -676,6 +676,29 @@ public class SettingsStructureTest {
     }
 
     @Test
+    public void fullFrameRateOfMediaTekTuningIsOfferedOnTvsOnly() {
+        touchscreen();
+        for (boolean tv : new boolean[] {false, true}) {
+            shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
+                    .setSystemFeature(PackageManager.FEATURE_LEANBACK, tv);
+            try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
+                StreamSettings.SettingsFragment fragment = open(controller.get(), "advanced");
+                controller.get().hasMediaTekDecoder = true;
+                StreamSettingsRowBindings.showKnownPcRows(fragment);
+                android.preference.ListPreference list = (android.preference.ListPreference)
+                        fragment.findPreference(PreferenceConfiguration.MTK_LOW_LATENCY_MODE_PREF_STRING);
+                List<CharSequence> values = java.util.Arrays.asList(list.getEntryValues());
+                assertEquals("tv " + tv, tv, values.contains("tv_full_rate"));
+                assertEquals(list.getEntries().length, values.size());
+                assertTrue(values.containsAll(java.util.Arrays.asList("auto", "boost", "off")));
+            } finally {
+                shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
+                        .setSystemFeature(PackageManager.FEATURE_LEANBACK, false);
+            }
+        }
+    }
+
+    @Test
     public void steamHapticsTargetIsHiddenOnTvAndDevicesWithoutAVibrator() {
         touchscreen();
         // Standard phone with vibrator: shown in Controller > Controllers.

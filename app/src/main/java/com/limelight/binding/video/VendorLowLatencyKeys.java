@@ -281,6 +281,26 @@ final class VendorLowLatencyKeys {
     }
 
     /**
+     * The TV Codec2 decoder's own game keys, only for the full frame rate choice of MediaTek decoder
+     * tuning: owners of TCL C6K TVs report the whole frame rate with them, in place of Android's
+     * low-latency key and with the stream's rate as the operating rate (moonlight-android 1406;
+     * Punktfunk's mtk-tv profile sends the same set). They stay out of Auto: on our MT9689 the
+     * game mode raised decode time to 47 to 66 ms.
+     */
+    static final Map<String, Integer> MEDIATEK_TV_GAME;
+    static {
+        Map<String, Integer> keys = new LinkedHashMap<>();
+        keys.put("vendor.mtk-codec2.game-mode", 1);
+        keys.put("vendor.mtk-codec2.low-latency-mode", 1);
+        MEDIATEK_TV_GAME = Collections.unmodifiableMap(keys);
+    }
+
+    /** A MediaTek Codec2 decoder. */
+    static boolean isMediaTekCodec2(String decoderName) {
+        return decoderName != null && decoderName.toLowerCase(Locale.ROOT).startsWith("c2.mtk.");
+    }
+
+    /**
      * Whether a MediaTek Codec2 decoder exposes the TV {@code vendor.mtk-codec2.*} parameter family
      * without any mobile {@code vendor.mtk.vdec.low-latency*} parameter. MediaTek Android TVs
      * (measured on MT9689 / Android 14) ignore the mobile {@code vendor.mtk.vdec.*} preset and

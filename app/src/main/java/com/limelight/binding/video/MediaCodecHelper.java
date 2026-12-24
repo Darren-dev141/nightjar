@@ -39,6 +39,7 @@ public class MediaCodecHelper {
     private static boolean isAdreno620 = false;
     // Amazon Fire TV (the amazon.hardware.fire_tv feature), set by initialize().
     private static boolean isFireTv = false;
+    private static boolean isTelevision = false;
     // Read by the settings screen's decoder probe thread and the renderer threads.
     private static volatile boolean initialized = false;
 
@@ -55,6 +56,15 @@ public class MediaCodecHelper {
 
     static void setFireTv(boolean fireTv) {
         isFireTv = fireTv;
+    }
+
+    /** A TV or TV box (FEATURE_LEANBACK), Fire TV included. */
+    static boolean isTelevision() {
+        return isTelevision;
+    }
+
+    static void setTelevision(boolean television) {
+        isTelevision = television;
     }
 
     static boolean isLowEndSnapdragon() {

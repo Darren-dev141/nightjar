@@ -1153,10 +1153,11 @@
     <string name="summary_reset_vendor_key_hangs">Skipped after an earlier hang: %1$s. Select to clear and try again on the next stream.</string>
     <string name="toast_vendor_key_hangs_reset">Decoder low-latency keys will be retried on the next stream</string>
     <string name="title_mtk_low_latency_mode">MediaTek decoder tuning</string>
-    <string name="summary_mtk_low_latency_mode">Auto uses Android low-latency mode with real-time priority on MediaTek TV decoders and keeps the standard MediaTek preset on mobile devices. Boost adds extra low-latency aliases and priority 0, which may cut delay further or stall some decoders; Off skips the preset.</string>
+    <string name="summary_mtk_low_latency_mode">Auto uses Android low-latency mode with real-time priority on MediaTek TV decoders and keeps the standard MediaTek preset on mobile devices. Boost adds extra low-latency aliases and priority 0, which may cut delay further or stall some decoders; Off skips the preset. Full frame rate is for TVs that show only half of the pictures; it can add delay.</string>
     <string name="mtk_low_latency_auto">Auto</string>
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Off</string>
+    <string name="mtk_low_latency_tv_full_rate">Full frame rate (TV)</string>
     <string name="title_low_latency_release_mode">Lowest-latency release method</string>
     <string name="summary_low_latency_release_mode">Applies to Lowest latency direct output (VRR, Vulkan, PyroWave, and upscaling off). Follow PC frame timing schedules frames from the host clock onto the display grid; Fast V-Sync paces 1:1 streams in a cooperative loop; Immediate skips vsync timestamps when Bluetooth A/V sync offset is off.</string>
     <string name="low_latency_release_standard">Standard (Recommended)</string>

@@ -1101,10 +1101,11 @@
     <string name="summary_reset_vendor_key_hangs">Пропущено через попереднє зависання: %1$s. Виберіть, щоб скинути й спробувати знову в наступній трансляції.</string>
     <string name="toast_vendor_key_hangs_reset">Ключі низької затримки декодера буде випробувано знову в наступній трансляції</string>
     <string name="title_mtk_low_latency_mode">Налаштування декодера MediaTek</string>
-    <string name="summary_mtk_low_latency_mode">Авто використовує режим низької затримки Android із пріоритетом реального часу на ТВ-декодерах MediaTek та стандартний профіль MediaTek на мобільних пристроях. Підсилення додає додаткові ключі низької затримки та пріоритет 0, що може зменшити затримку або підвісити деякі декодери; Вимк. пропускає профіль.</string>
+    <string name="summary_mtk_low_latency_mode">Авто використовує режим низької затримки Android із пріоритетом реального часу на ТВ-декодерах MediaTek та стандартний профіль MediaTek на мобільних пристроях. Підсилення додає додаткові ключі низької затримки та пріоритет 0, що може зменшити затримку або підвісити деякі декодери; Вимк. пропускає профіль. «Повна частота кадрів» — для телевізорів, які показують лише половину кадрів; затримка може зрости.</string>
     <string name="mtk_low_latency_auto">Авто</string>
     <string name="mtk_low_latency_boost">Підсилення</string>
     <string name="mtk_low_latency_off">Вимкнено</string>
+    <string name="mtk_low_latency_tv_full_rate">Повна частота кадрів (ТВ)</string>
     <string name="title_low_latency_release_mode">Спосіб виводу за найменшої затримки</string>
     <string name="summary_low_latency_release_mode">Застосовується до прямого виводу з мінімальною затримкою (без VRR, Vulkan, PyroWave і масштабування). За таймінгами ПК планує кадри за годинником хоста; Швидкий V-Sync стабілізує потоки 1:1; Негайно пропускає мітки V-Sync без зміщення A/V Bluetooth.</string>
     <string name="low_latency_release_standard">Стандартний (Рекомендовано)</string>

@@ -242,6 +242,10 @@ final class MediaCodecReconfigure {
         if (cancelled != null) pendingResize.compareAndSet(cancelled, cancelled.replaced);
     }
 
+    static boolean streamRateIsOperatingRate(MediaFormat format) {
+        return format.containsKey("vendor.mtk-codec2.game-mode") && format.containsKey(MediaFormat.KEY_OPERATING_RATE);
+    }
+
     // On the input thread at a frame's first unit: the size and frame rate the UI asked for, under
     // the monitor that a recovery holds while it touches the codec. True when the size asks for a
     // restart, which the caller runs before it keeps that frame's parameter sets.
@@ -254,6 +258,10 @@ final class MediaCodecReconfigure {
             if (r.stopping || r.configuredFormat == null) return false;
             if (resize != null) restart = applyResize(resize);
             if (frameRate) {
+                // An operating rate that is the stream's own (MediaTek TVs, full frame rate) follows it.
+                if (streamRateIsOperatingRate(r.configuredFormat)) {
+                    r.configuredFormat.setInteger(MediaFormat.KEY_OPERATING_RATE, r.refreshRate);
+                }
                 r.configuredFormat.setInteger(MediaFormat.KEY_FRAME_RATE, r.refreshRate);
                 syncVulkanFrameRate();
                 Display display = r.outputDisplay;

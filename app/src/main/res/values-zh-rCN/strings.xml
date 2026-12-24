@@ -1095,10 +1095,11 @@
     <string name="summary_reset_vendor_key_hangs">此前卡死后已跳过：%1$s。选择以清除并在下次串流时重试。</string>
     <string name="toast_vendor_key_hangs_reset">将在下次串流时重试解码器低延迟参数</string>
     <string name="title_mtk_low_latency_mode">MediaTek 解码器调优</string>
-    <string name="summary_mtk_low_latency_mode">自动在 MediaTek 电视解码器上使用带实时优先级的 Android 低延迟模式，在移动设备上保持标准 MediaTek 预设。增强会添加额外低延迟参数和优先级 0，可能进一步降低延迟，但也可能导致部分解码器卡死；关闭会跳过该预设。</string>
+    <string name="summary_mtk_low_latency_mode">自动在 MediaTek 电视解码器上使用带实时优先级的 Android 低延迟模式，在移动设备上保持标准 MediaTek 预设。增强会添加额外低延迟参数和优先级 0，可能进一步降低延迟，但也可能导致部分解码器卡死；关闭会跳过该预设。“完整帧率”适用于只显示一半画面帧的电视，可能会增加延迟。</string>
     <string name="mtk_low_latency_auto">自动</string>
     <string name="mtk_low_latency_boost">增强</string>
     <string name="mtk_low_latency_off">关闭</string>
+    <string name="mtk_low_latency_tv_full_rate">完整帧率（电视）</string>
     <string name="title_low_latency_release_mode">最低延迟输出方式</string>
     <string name="summary_low_latency_release_mode">适用于“最低延迟”的直接输出（VRR、Vulkan、PyroWave 和画面放大均关闭时）。“跟随电脑帧时序”按主机时钟将帧排到屏幕刷新时刻；“快速 V-Sync”以协作循环为 1:1 串流稳定节奏；“即时输出”在未设置蓝牙音画同步偏移时跳过 V-Sync 时间戳。</string>
     <string name="low_latency_release_standard">标准（推荐）</string>

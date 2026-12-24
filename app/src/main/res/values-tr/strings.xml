@@ -1097,10 +1097,11 @@
     <string name="summary_reset_vendor_key_hangs">Önceki donmadan sonra atlandı: %1$s. Temizleyip sonraki yayında yeniden denemek için seçin.</string>
     <string name="toast_vendor_key_hangs_reset">Kod çözücü düşük gecikme anahtarları sonraki yayında yeniden denenecek</string>
     <string name="title_mtk_low_latency_mode">MediaTek kod çözücü ayarı</string>
-    <string name="summary_mtk_low_latency_mode">Otomatik, MediaTek TV kod çözücülerinde gerçek zamanlı öncelikle Android düşük gecikme modunu kullanır, mobil cihazlarda standart MediaTek ayarını korur. “Artırılmış”, ek düşük gecikme anahtarları ve öncelik 0 ekler; bu, gecikmeyi daha da azaltabilir veya bazı kod çözücüleri kilitleyebilir. “Kapalı”, bu hazır ayarı atlar.</string>
+    <string name="summary_mtk_low_latency_mode">Otomatik, MediaTek TV kod çözücülerinde gerçek zamanlı öncelikle Android düşük gecikme modunu kullanır, mobil cihazlarda standart MediaTek ayarını korur. “Artırılmış”, ek düşük gecikme anahtarları ve öncelik 0 ekler; bu, gecikmeyi daha da azaltabilir veya bazı kod çözücüleri kilitleyebilir. “Kapalı”, bu hazır ayarı atlar. “Tam kare hızı”, karelerin yalnızca yarısını gösteren TV’ler içindir; gecikmeyi artırabilir.</string>
     <string name="mtk_low_latency_auto">Otomatik</string>
     <string name="mtk_low_latency_boost">Artırılmış</string>
     <string name="mtk_low_latency_off">Kapalı</string>
+    <string name="mtk_low_latency_tv_full_rate">Tam kare hızı (TV)</string>
     <string name="title_low_latency_release_mode">En düşük gecikmede kare gösterme yöntemi</string>
     <string name="summary_low_latency_release_mode">“En düşük gecikme” doğrudan çıkışı için geçerlidir (VRR, Vulkan, PyroWave ve ölçeklendirme kapalıyken). “Bilgisayar kare zamanlamasını izle”, kareleri ana bilgisayar saatinden ekranın yenileme anlarına yerleştirir; “Hızlı V-Sync” 1:1 yayınları ortak bir döngüde zamanlar; “Anında”, Bluetooth ses/görüntü eşitleme kaydırması kapalıyken V-Sync zaman damgalarını atlar.</string>
     <string name="low_latency_release_standard">Standart (Önerilen)</string>

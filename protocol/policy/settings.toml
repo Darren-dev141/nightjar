@@ -4421,7 +4421,7 @@ tier = "more"
 kind = "list"
 xml_default = "auto"
 scope = "global"
-advice = "Shown only on devices with MediaTek decoders. Auto uses Android low-latency mode with real-time priority on MediaTek TV Codec2 decoders and keeps the standard MediaTek preset on mobile decoders; Boost adds ultra-low-latency, generic low-latency aliases, try-1 vdec-lowlatency, and priority 0 (which may crash or stall some decoders, falling back without operating-rate if rejected); Off skips the MediaTek preset. Applies to the next stream."
+advice = "Shown only on devices with MediaTek decoders. Auto uses Android low-latency mode with real-time priority on MediaTek TV Codec2 decoders and keeps the standard MediaTek preset on mobile decoders; Boost adds ultra-low-latency, generic low-latency aliases, try-1 vdec-lowlatency, and priority 0 (which may crash or stall some decoders, falling back without operating-rate if rejected); Off skips the MediaTek preset. Full frame rate (offered on TVs) is for a MediaTek TV that shows only half of the pictures: it sends the TV decoder's game keys and the stream's frame rate instead of Android low-latency mode, which can add delay. Applies to the next stream."
 
 [[android_setting]]
 key = "list_low_latency_release_mode"

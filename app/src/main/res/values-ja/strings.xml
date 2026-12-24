@@ -1095,10 +1095,11 @@
     <string name="summary_reset_vendor_key_hangs">以前のハング後に省略: %1$s。選択するとクリアされ、次のストリームで再試行します。</string>
     <string name="toast_vendor_key_hangs_reset">次のストリームでデコーダーの低遅延キーを再試行します</string>
     <string name="title_mtk_low_latency_mode">MediaTek デコーダー調整</string>
-    <string name="summary_mtk_low_latency_mode">「自動」は、MediaTek の TV 用デコーダーでは Android の低遅延モードとリアルタイム優先度を使い、モバイルデバイスでは標準の MediaTek プリセットを維持します。「ブースト」は追加の低遅延キーと優先度 0 を使います。遅延がさらに減ることもありますが、一部のデコーダーは停止する場合があります。「オフ」はプリセットを使いません。</string>
+    <string name="summary_mtk_low_latency_mode">「自動」は、MediaTek の TV 用デコーダーでは Android の低遅延モードとリアルタイム優先度を使い、モバイルデバイスでは標準の MediaTek プリセットを維持します。「ブースト」は追加の低遅延キーと優先度 0 を使います。遅延がさらに減ることもありますが、一部のデコーダーは停止する場合があります。「オフ」はプリセットを使いません。「フルフレームレート」は、フレームが半分しか表示されない TV 用です。遅延が増えることがあります。</string>
     <string name="mtk_low_latency_auto">自動</string>
     <string name="mtk_low_latency_boost">ブースト</string>
     <string name="mtk_low_latency_off">オフ</string>
+    <string name="mtk_low_latency_tv_full_rate">フルフレームレート (TV)</string>
     <string name="title_low_latency_release_mode">「最小遅延」の出力方式</string>
     <string name="summary_low_latency_release_mode">VRR・Vulkan・PyroWave・アップスケール無効時の最低遅延ダイレクト出力に適用されます。「PCのフレームタイミングに従う」はホスト基準で表示グリッドに配置し、「高速 V-Sync」は1:1ストリームを協調ループで制御し、「即時」はBluetooth A/Vオフセット無効時にV-Sync時刻を省略します。</string>
     <string name="low_latency_release_standard">標準（おすすめ）</string>

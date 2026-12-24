@@ -1095,10 +1095,11 @@
     <string name="summary_reset_vendor_key_hangs">이전 멈춤 후 건너뜀: %1$s. 선택하여 지우고 다음 스트림에서 다시 시도합니다.</string>
     <string name="toast_vendor_key_hangs_reset">다음 스트림에서 디코더 저지연 키를 다시 시도합니다</string>
     <string name="title_mtk_low_latency_mode">MediaTek 디코더 튜닝</string>
-    <string name="summary_mtk_low_latency_mode">‘자동’은 MediaTek TV 디코더에서 실시간 우선순위의 Android 저지연 모드를 사용하고 모바일 기기에서는 기본 MediaTek 프리셋을 유지합니다. ‘부스트’는 추가 저지연 별칭과 우선순위 0을 더해 지연을 더 줄일 수 있지만 일부 디코더가 멈출 수 있으며, ‘사용 안함’은 프리셋을 건너뜁니다.</string>
+    <string name="summary_mtk_low_latency_mode">‘자동’은 MediaTek TV 디코더에서 실시간 우선순위의 Android 저지연 모드를 사용하고 모바일 기기에서는 기본 MediaTek 프리셋을 유지합니다. ‘부스트’는 추가 저지연 별칭과 우선순위 0을 더해 지연을 더 줄일 수 있지만 일부 디코더가 멈출 수 있으며, ‘사용 안함’은 프리셋을 건너뜁니다. ‘전체 프레임 속도’는 프레임이 절반만 표시되는 TV용이며 지연이 늘어날 수 있습니다.</string>
     <string name="mtk_low_latency_auto">자동</string>
     <string name="mtk_low_latency_boost">부스트</string>
     <string name="mtk_low_latency_off">사용 안함</string>
+    <string name="mtk_low_latency_tv_full_rate">전체 프레임 속도(TV)</string>
     <string name="title_low_latency_release_mode">최소 지연 출력 방식</string>
     <string name="summary_low_latency_release_mode">‘최저 지연 시간’의 직접 출력에 적용됩니다(VRR, Vulkan, PyroWave, 업스케일링 꺼짐). ‘PC 프레임 타이밍 따르기’는 호스트 시계를 기준으로 프레임을 화면 주기에 맞추고, ‘빠른 V-Sync’는 1:1 스트림을 협력 루프로 제어하며, ‘즉시’는 Bluetooth A/V 동기화 오프셋이 꺼져 있을 때 V-Sync 타임스탬프를 생략합니다.</string>
     <string name="low_latency_release_standard">표준(추천)</string>

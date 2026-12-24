@@ -294,11 +294,13 @@
         <item>@string/mtk_low_latency_auto</item>
         <item>@string/mtk_low_latency_boost</item>
         <item>@string/mtk_low_latency_off</item>
+        <item>@string/mtk_low_latency_tv_full_rate</item>
     </string-array>
     <string-array name="mtk_low_latency_mode_values" translatable="false">
         <item>auto</item>
         <item>boost</item>
         <item>off</item>
+        <item>tv_full_rate</item>
     </string-array>
     <string-array name="low_latency_release_mode_names">
         <item>@string/low_latency_release_standard</item>

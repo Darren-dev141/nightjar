@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.pm.ConfigurationInfo;
+import android.content.pm.PackageManager;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecInfo.CodecCapabilities;
 import android.media.MediaFormat;
@@ -263,8 +264,16 @@ final class MediaCodecCapabilities {
         return list;
     }
 
+    private static boolean mediaTekHevcRfiHangs;
+
     private static boolean isPowerVR(String glRenderer) {
         return glRenderer != null && glRenderer.toLowerCase(java.util.Locale.ROOT).contains("powervr");
+    }
+
+    /** The PowerVR GPUs of the MediaTek chips whose HEVC decoder hangs on reference frame invalidation. */
+    static boolean isPowerVrGe8(String glRenderer) {
+        return isPowerVR(glRenderer) && (glRenderer.contains("GE8100") || glRenderer.contains("GE8300") ||
+                glRenderer.contains("GE8320"));
     }
 
     private static String getAdrenoVersionString(String glRenderer) {
@@ -349,6 +358,10 @@ final class MediaCodecCapabilities {
         // We still have to check Build.MANUFACTURER to catch Amazon Fire tablets.
         boolean fireTv = context.getPackageManager().hasSystemFeature("amazon.hardware.fire_tv");
         MediaCodecHelper.setFireTv(fireTv);
+        MediaCodecHelper.setTelevision(fireTv ||
+                context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK));
+        // Amazon's PowerVR devices are confirmed below; elsewhere HEVC RFI hangs these MediaTek decoders.
+        mediaTekHevcRfiHangs = !fireTv && !Build.MANUFACTURER.equalsIgnoreCase("Amazon") && isPowerVrGe8(glRenderer);
         if (fireTv ||
                 Build.MANUFACTURER.equalsIgnoreCase("Amazon")) {
             // HEVC and RFI have been confirmed working on Fire TV 2, Fire TV Stick 2, Fire TV 4K Max,
@@ -733,6 +746,8 @@ final class MediaCodecCapabilities {
         // latency check, which would otherwise enable RFI on these decoders from Android 11.
         // Amlogic on other devices has shown no such hang and keeps the rule below.
         if (MediaCodecHelper.isFireTv() && MediaCodecHelper.isDecoderInList(amlogicDecoderPrefixes, decoderInfo.getName())) return false;
+        // The GE8xxx exclusion of initializeDeviceRules holds for a decoder that lists low latency too.
+        if (mediaTekHevcRfiHangs && isMediaTekDecoder(decoderInfo.getName())) return false;
         // HEVC decoders seem to universally support RFI, but it can have huge latency penalties
         // for some decoders due to the number of references frames being > 1. Old Amlogic
         // decoders are known to have this problem.

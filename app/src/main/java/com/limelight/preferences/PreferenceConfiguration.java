@@ -276,6 +276,8 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public static final int MTK_LOW_LATENCY_AUTO = 0;
     public static final int MTK_LOW_LATENCY_BOOST = 1;
     public static final int MTK_LOW_LATENCY_OFF = 2;
+    /** Full frame rate on MediaTek TVs that show every second picture; Auto on every other device. */
+    public static final int MTK_LOW_LATENCY_TV_FULL_RATE = 3;
     /** The low-latency flags of AV1 decoders ({@code list_av1_low_latency_mode}). */
     public static final String AV1_LOW_LATENCY_MODE_PREF_STRING = "list_av1_low_latency_mode";
     /** Sent, except to a decoder that hung with them ({@link com.limelight.binding.video.VendorKeyHangs}). */
@@ -294,7 +296,7 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public int hevcLowLatencyMode;
     /** {@link #AV1_LOW_LATENCY_AUTO}, ON or OFF. */
     public int av1LowLatencyMode;
-    /** MediaTek tuning profile ({@link #MTK_LOW_LATENCY_AUTO}, BOOST, or OFF). */
+    /** MediaTek tuning profile ({@link #MTK_LOW_LATENCY_AUTO}, BOOST, OFF or TV_FULL_RATE). */
     public int mtkLowLatencyMode;
     /** Lowest-latency direct output release method ({@link #LOW_LATENCY_RELEASE_STANDARD} by default). */
     public int lowLatencyReleaseMode = LOW_LATENCY_RELEASE_STANDARD;
@@ -682,11 +684,12 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
         return AV1_LOW_LATENCY_AUTO;
     }
 
-    /** The MediaTek low-latency tuning mode: Auto by default, Boost or Off when opted in. */
+    /** The MediaTek low-latency tuning mode: Auto by default, the others when opted in. */
     public static int readMtkLowLatencyMode(SharedPreferences prefs) {
         String value = prefs.getString(MTK_LOW_LATENCY_MODE_PREF_STRING, "auto");
         if ("boost".equals(value)) return MTK_LOW_LATENCY_BOOST;
         if ("off".equals(value)) return MTK_LOW_LATENCY_OFF;
+        if ("tv_full_rate".equals(value)) return MTK_LOW_LATENCY_TV_FULL_RATE;
         return MTK_LOW_LATENCY_AUTO;
     }
 

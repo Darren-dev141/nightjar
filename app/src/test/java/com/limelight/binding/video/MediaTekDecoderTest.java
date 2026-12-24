@@ -1,0 +1,269 @@
+package com.limelight.binding.video;
+
+import android.app.Application;
+import android.graphics.SurfaceTexture;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecInfo.CodecCapabilities;
+import android.media.MediaCodecInfo.CodecProfileLevel;
+import android.media.MediaCrypto;
+import android.media.MediaFormat;
+import android.view.Surface;
+
+import com.limelight.preferences.PreferenceConfiguration;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
+import org.robolectric.shadows.MediaCodecInfoBuilder;
+import org.robolectric.shadows.MediaCodecInfoBuilder.CodecCapabilitiesBuilder;
+import org.robolectric.shadows.ShadowMediaCodec;
+import org.robolectric.util.ReflectionHelpers;
+
+import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.Assert.*;
+
+/** What only MediaTek decoders get: the keys of TVs, the RFI exclusion and the benchmark's own rounds. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34, application = Application.class, shadows = MediaTekDecoderTest.FakeCodec.class)
+public class MediaTekDecoderTest {
+    private static final String HEVC = "video/hevc";
+    private static final String C2 = "c2.mtk.hevc.decoder";
+    private static final String GAME_MODE = "vendor.mtk-codec2.game-mode";
+    private static final String TV_LOW_LATENCY = "vendor.mtk-codec2.low-latency-mode";
+    private static final int AUTO = PreferenceConfiguration.MTK_LOW_LATENCY_AUTO;
+    private static final int BOOST = PreferenceConfiguration.MTK_LOW_LATENCY_BOOST;
+    private static final int FULL_RATE = PreferenceConfiguration.MTK_LOW_LATENCY_TV_FULL_RATE;
+
+    /** Gives each picture back at once, until a flush breaks it like a c2.mtk decoder on a SurfaceTexture. */
+    @Implements(MediaCodec.class)
+    public static class FakeCodec extends ShadowMediaCodec {
+        static final List<MediaFormat> configured = new ArrayList<>();
+        static String[] refused = {};
+        static boolean flushBreaks;
+        static boolean silent;
+        static int released;
+        static final List<Long> waits = new ArrayList<>();
+        private final Deque<Long> decoded = new ArrayDeque<>();
+        private boolean broken;
+
+        static void reset() {
+            configured.clear();
+            waits.clear();
+            refused = new String[0];
+            flushBreaks = false;
+            silent = false;
+            released = 0;
+        }
+
+        @Implementation public void configure(MediaFormat format, Surface surface, MediaCrypto crypto, int flags) {
+            configured.add(format);
+            for (String key : refused) {
+                if (format.containsKey(key)) throw new IllegalArgumentException(key);
+            }
+        }
+        @Implementation public void start() {}
+        @Implementation public void stop() {}
+        @Implementation public void release() {
+            released++;
+        }
+        @Implementation public void flush() {
+            broken = flushBreaks;
+        }
+        @Implementation public int dequeueInputBuffer(long timeoutUs) {
+            return 0;
+        }
+        @Implementation public ByteBuffer getInputBuffer(int index) {
+            return ByteBuffer.allocate(64);
+        }
+        @Implementation public void queueInputBuffer(int index, int offset, int size, long timeUs, int flags) {
+            decoded.addLast(timeUs);
+        }
+        @Implementation public int dequeueOutputBuffer(MediaCodec.BufferInfo info, long timeoutUs) {
+            waits.add(timeoutUs);
+            if (broken || silent || decoded.isEmpty()) return MediaCodec.INFO_TRY_AGAIN_LATER;
+            info.set(0, 1, decoded.removeFirst(), 0);
+            return 0;
+        }
+        @Implementation public void releaseOutputBuffer(int index, boolean render) {}
+    }
+
+    private final SurfaceTexture texture = new SurfaceTexture(0);
+    private final Surface surface = new Surface(texture);
+
+    @Before
+    public void setUp() {
+        ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
+        FakeCodec.reset();
+        MediaCodecHelper.setTelevision(true);
+    }
+
+    @After
+    public void tearDown() {
+        MediaCodecHelper.setTelevision(false);
+        ReflectionHelpers.setStaticField(MediaCodecCapabilities.class, "mediaTekHevcRfiHangs", false);
+        surface.release();
+        texture.release();
+    }
+
+    @Test
+    public void aTvDecoderGetsRealTimePriorityInPlaceOfTheTopRate() {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            MediaFormat format = tune(C2, attempt, AUTO);
+            assertFalse("try " + attempt, format.containsKey(MediaFormat.KEY_OPERATING_RATE));
+            assertEquals("try " + attempt, 0, format.getInteger(MediaFormat.KEY_PRIORITY));
+        }
+        // What it lists decides about the other keys, as before.
+        assertTrue(tune(C2, 0, AUTO).containsKey("vendor.mtk.vdec.low-latency.mode"));
+        assertFalse(tune(C2, 0, AUTO, TV_LOW_LATENCY).containsKey("vendor.mtk.vdec.low-latency.mode"));
+    }
+
+    @Test
+    public void otherDevicesAndDecodersKeepTheirRate() {
+        MediaFormat omx = tune("OMX.MTK.VIDEO.DECODER.HEVC", 0, AUTO);
+        assertEquals(Short.MAX_VALUE, omx.getInteger(MediaFormat.KEY_OPERATING_RATE));
+        assertFalse(omx.containsKey(MediaFormat.KEY_PRIORITY));
+        assertEquals(Short.MAX_VALUE, tune(C2, 0, BOOST).getInteger(MediaFormat.KEY_OPERATING_RATE));
+
+        for (String name : new String[] {"c2.qti.hevc.decoder", "c2.exynos.hevc.decoder", "c2.google.hevc.decoder",
+                "c2.amlogic.hevc.decoder", "OMX.Nvidia.h265.decode"}) {
+            for (int mode : new int[] {AUTO, FULL_RATE}) {
+                MediaCodecHelper.setTelevision(true);
+                List<String> tv = keys(tune(name, 0, mode));
+                MediaCodecHelper.setTelevision(false);
+                assertEquals(name, keys(tune(name, 0, AUTO)), tv);
+            }
+        }
+        MediaCodecHelper.setTelevision(false);
+        MediaFormat phone = tune(C2, 0, AUTO);
+        assertEquals(Short.MAX_VALUE, phone.getInteger(MediaFormat.KEY_OPERATING_RATE));
+        assertFalse(phone.containsKey(MediaFormat.KEY_PRIORITY));
+        assertEquals("a phone treats the TV choice as Auto", keys(phone), keys(tune(C2, 0, FULL_RATE)));
+    }
+
+    @Test
+    public void fullFrameRateSendsTheGameKeysAndTheStreamsRateOnlyWhenChosen() {
+        MediaFormat format = tune(C2, 0, FULL_RATE);
+        assertEquals(Arrays.asList(TV_LOW_LATENCY + "=1", GAME_MODE + "=1", "operating-rate=60", "priority=0"), keys(format));
+        assertEquals(Arrays.asList(TV_LOW_LATENCY + "=1", GAME_MODE + "=1", "priority=0"), keys(tune(C2, 1, FULL_RATE)));
+        assertEquals(Collections.singletonList("priority=0"), keys(tune(C2, 2, FULL_RATE)));
+        assertEquals(Collections.emptyList(), keys(tune(C2, 3, FULL_RATE)));
+        for (int mode : new int[] {AUTO, BOOST, PreferenceConfiguration.MTK_LOW_LATENCY_OFF}) {
+            assertFalse(tune(C2, 0, mode, TV_LOW_LATENCY, GAME_MODE).containsKey(GAME_MODE));
+        }
+        assertTrue(MediaCodecReconfigure.streamRateIsOperatingRate(format));
+        assertFalse(MediaCodecReconfigure.streamRateIsOperatingRate(tune(C2, 0, BOOST)));
+    }
+
+    @Test
+    public void aTvDecoderThatRefusesTheGameKeysStillStarts() throws Exception {
+        FakeCodec.refused = new String[] {GAME_MODE};
+        MediaCodec codec = DecoderBenchmark.open(format(), decoder(C2), surface,
+                PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO, FULL_RATE, true, true);
+        assertNotNull(codec);
+        assertEquals(3, FakeCodec.configured.size());
+        assertEquals(Collections.singletonList("priority=0"), keys(FakeCodec.configured.get(2)));
+        assertEquals("each refused decoder is released", 2, FakeCodec.released);
+        codec.release();
+    }
+
+    @Test
+    public void hevcReferenceInvalidationStaysOffWhereItHangsMediaTekDecoders() {
+        for (String gpu : new String[] {"PowerVR Rogue GE8100", "PowerVR Rogue GE8300", "PowerVR Rogue GE8320"}) {
+            assertTrue(gpu, MediaCodecCapabilities.isPowerVrGe8(gpu));
+        }
+        for (String gpu : new String[] {null, "Mali-G57", "PowerVR Rogue GX6250", "PowerVR Rogue GE9215", "Adreno (TM) 740"}) {
+            assertFalse("" + gpu, MediaCodecCapabilities.isPowerVrGe8(gpu));
+        }
+        // A listed low-latency switch otherwise turns it on.
+        MediaCodecInfo mediaTek = decoder(C2, "vendor.mtk.vdec.low-latency.mode");
+        assertTrue(MediaCodecHelper.decoderSupportsRefFrameInvalidationHevc(mediaTek, true, true, false));
+        ReflectionHelpers.setStaticField(MediaCodecCapabilities.class, "mediaTekHevcRfiHangs", true);
+        assertFalse(MediaCodecHelper.decoderSupportsRefFrameInvalidationHevc(mediaTek, true, true, false));
+        assertTrue(MediaCodecHelper.decoderSupportsRefFrameInvalidationHevc(
+                decoder("c2.qti.hevc.decoder", "vendor.qti-ext-dec-low-latency.enable"), true, true, false));
+    }
+
+    @Test
+    public void aDecoderBrokenByAFlushIsTimedWithANewOnePerRound() throws Exception {
+        FakeCodec.flushBreaks = true;
+        assertArrayEquals(new long[2], rounds(false));
+        assertEquals(1, FakeCodec.released);
+
+        FakeCodec.reset();
+        FakeCodec.flushBreaks = true;
+        long[] times = rounds(true);
+        assertTrue("timed", times[0] > 0);
+        assertEquals("a texture can't say when a picture was written", 0, times[1]);
+        assertEquals("three rounds, three decoders", 3, FakeCodec.released);
+        // Only the first picture of a new decoder may take longer.
+        assertEquals(Arrays.asList(1_000_000L, 200_000L, 200_000L), FakeCodec.waits.subList(0, 3));
+    }
+
+    @Test
+    public void aDecoderWithoutPicturesIsGivenUpAfterTheFirst() throws Exception {
+        FakeCodec.silent = true;
+        assertArrayEquals(new long[2], rounds(true));
+        assertEquals(1, FakeCodec.waits.size());
+        assertEquals(1, FakeCodec.released);
+    }
+
+    private static long[] rounds(boolean newCodecs) throws Exception {
+        List<ByteBuffer> frames = new ArrayList<>();
+        for (int i = 0; i < 3; i++) frames.add(ByteBuffer.wrap(new byte[] {0, 0, 0, 1, 2}));
+        return DecoderBenchmark.timeRounds(() -> new DecoderBenchmark.Pictures(1920, 1080, false), output -> {
+            MediaCodec codec = MediaCodec.createByCodecName(C2);
+            codec.configure(format(), output, null, 0);
+            codec.start();
+            return codec;
+        }, frames, newCodecs, "test");
+    }
+
+    private static List<String> keys(MediaFormat format) {
+        List<String> keys = new ArrayList<>(MediaCodecHelper.requestedTuningKeys(format, null));
+        Collections.sort(keys, Collections.reverseOrder());
+        // The TV keys first, then the plain ones in order.
+        List<String> vendor = new ArrayList<>(), plain = new ArrayList<>();
+        for (String key : keys) (key.startsWith("vendor.") ? vendor : plain).add(key);
+        Collections.reverse(plain);
+        vendor.addAll(plain);
+        return vendor;
+    }
+
+    private static MediaFormat format() {
+        MediaFormat format = MediaFormat.createVideoFormat(HEVC, 1920, 1080);
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, 60);
+        return format;
+    }
+
+    private static MediaFormat tune(String name, int attempt, int mode, String... declared) {
+        MediaFormat format = format();
+        MediaCodecHelper.setDecoderLowLatencyOptions(format, decoder(name, declared), attempt, true, true, true,
+                PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO, mode);
+        return format;
+    }
+
+    private static MediaCodecInfo decoder(String name, String... declared) {
+        Map<String, List<String>> parameters = ReflectionHelpers.getStaticField(
+                MediaCodecHelper.class, "vendorParameterCache");
+        parameters.put(name, Arrays.asList(declared));
+        return MediaCodecInfoBuilder.newBuilder().setName(name).setIsHardwareAccelerated(true).setIsSoftwareOnly(false)
+                .setCapabilities(CodecCapabilitiesBuilder.newBuilder()
+                        .setMediaFormat(MediaFormat.createVideoFormat(HEVC, 1920, 1080))
+                        .setProfileLevels(new CodecProfileLevel[0])
+                        .setColorFormats(new int[] {CodecCapabilities.COLOR_FormatYUV420Flexible}).build()).build();
+    }
+}

@@ -1095,10 +1095,11 @@
     <string name="summary_reset_vendor_key_hangs">先前停止回應後已略過：%1$s。選取即可清除，並在下次串流時重試。</string>
     <string name="toast_vendor_key_hangs_reset">將在下次串流時重試解碼器低延遲參數</string>
     <string name="title_mtk_low_latency_mode">MediaTek 解碼器調校</string>
-    <string name="summary_mtk_low_latency_mode">「自動」在 MediaTek 電視解碼器上使用即時優先順序的 Android 低延遲模式，在行動裝置上保留標準 MediaTek 預設組合。「增強」會加入額外的低延遲參數與優先順序 0，可能進一步降低延遲，但也可能使部分解碼器停住；「關閉」會略過此預設組合。</string>
+    <string name="summary_mtk_low_latency_mode">「自動」在 MediaTek 電視解碼器上使用即時優先順序的 Android 低延遲模式，在行動裝置上保留標準 MediaTek 預設組合。「增強」會加入額外的低延遲參數與優先順序 0，可能進一步降低延遲，但也可能使部分解碼器停住；「關閉」會略過此預設組合。「完整影格率」適用於只顯示一半影格的電視，可能會增加延遲。</string>
     <string name="mtk_low_latency_auto">自動</string>
     <string name="mtk_low_latency_boost">增強</string>
     <string name="mtk_low_latency_off">關閉</string>
+    <string name="mtk_low_latency_tv_full_rate">完整影格率（電視）</string>
     <string name="title_low_latency_release_mode">最低延遲輸出方式</string>
     <string name="summary_low_latency_release_mode">適用於「最低延遲」的直接輸出（關閉 VRR、Vulkan、PyroWave 與升頻時）。「跟隨電腦影格時序」依主機時鐘將影格排入顯示時點；「快速 V-Sync」以協作迴圈控制 1:1 串流的節奏；「立即」在藍牙影音同步偏移關閉時略過 V-Sync 時間戳記。</string>
     <string name="low_latency_release_standard">標準（推薦）</string>

@@ -153,7 +153,7 @@ final class MediaCodecLowLatencyOptions {
                 performanceHints, hevcLowLatencyMode, PreferenceConfiguration.MTK_LOW_LATENCY_AUTO, logOverrides);
     }
 
-    /** As above with explicit MediaTek tuning mode ({@link PreferenceConfiguration#MTK_LOW_LATENCY_AUTO}..OFF). */
+    /** As above with explicit MediaTek tuning mode ({@link PreferenceConfiguration#MTK_LOW_LATENCY_AUTO} and the others). */
     static boolean setDecoderLowLatencyOptions(MediaFormat videoFormat, MediaCodecInfo decoderInfo, int tryNumber,
                                                boolean lowLatency, boolean vendorLowLatency, boolean performanceHints,
                                                int hevcLowLatencyMode, int mtkLowLatencyMode, boolean logOverrides) {
@@ -183,14 +183,23 @@ final class MediaCodecLowLatencyOptions {
                 || (mtkPreset.isEmpty() && mtkLowLatencyMode == PreferenceConfiguration.MTK_LOW_LATENCY_OFF));
         boolean useVendorOptions = vendorLowLatency && !disableLowLatency && !mtkPresetOff;
         List<String> vendorParams = useVendorOptions ? MediaCodecHelper.getIntegerVendorParameters(decoderInfo.getName()) : null;
+        // The full frame rate choice, for TVs that show every second picture: the TV decoder's game
+        // keys and the stream's rate replace KEY_LOW_LATENCY. Try 1 drops the rate, try 2 the keys.
+        boolean mtkCodec2Tv = VendorLowLatencyKeys.isMediaTekCodec2(decoderInfo.getName()) && MediaCodecHelper.isTelevision();
+        boolean mtkTvFullRate = mtkCodec2Tv && useVendorOptions && mtkPreset.isEmpty()
+                && mtkLowLatencyMode == PreferenceConfiguration.MTK_LOW_LATENCY_TV_FULL_RATE;
         // MediaTek TV Codec2 stacks declare vendor.mtk-codec2.* (not mobile vendor.mtk.vdec.*).
         // In Auto mode without an explicit preset override, skip the ignored mobile preset,
         // vdec-lowlatency, operating-rate=32767 and declared vendor keys so the decoder runs with
         // KEY_LOW_LATENCY=1 + KEY_PRIORITY=0 (exploratory debug-APK sweeps on TCL C6K MT9689; see
         // client/docs/measurements.md). Boost and debug.nightjar.mtk_preset still apply the mobile
         // preset explicitly.
-        boolean mtkTvAutoClean = isMediaTek && useVendorOptions && !mtkBoost && mtkPreset.isEmpty()
+        boolean mtkTvAutoClean = mtkTvFullRate || isMediaTek && useVendorOptions && !mtkBoost && mtkPreset.isEmpty()
                 && VendorLowLatencyKeys.isMediaTekTvCodec2(vendorParams);
+        // A TV decoder that does not list its keys (Android 11, or another family) still goes without
+        // the top operating rate: a Hisense U7Q's c2.mtk.hevc.decoder fell 3 to 5 s behind with it and
+        // kept up without (Moonlight V+ issue 299). It gets the real-time priority instead.
+        boolean mtkTvPriority = mtkCodec2Tv && !mtkBoost && mtkPreset.isEmpty();
         if (logOverrides && tryNumber == 0 && isMediaTek && !mtkPreset.isEmpty()) {
             LimeLog.info("debug.nightjar.mtk_preset=" + mtkPreset + " on " + decoderInfo.getName());
         }
@@ -200,7 +209,7 @@ final class MediaCodecLowLatencyOptions {
                 (useVendorOptions && HdrFormatPolicy.MIME_DOLBY_VISION.equals(mime) &&
                         isQualcommDolbyVision(decoderInfo.getName()));
         int lowLatencyMaxTry = (mtkBoost && useVendorOptions) ? 2 : 1;
-        if (lowLatency && !disableLowLatency && tryNumber < lowLatencyMaxTry) {
+        if (lowLatency && !disableLowLatency && !mtkTvFullRate && tryNumber < lowLatencyMaxTry) {
             // Official Android 11+ low latency option (KEY_LOW_LATENCY). Many decoders honour it
             // without advertising FEATURE_LowLatency, and decoders that don't know it ignore it.
             // Artemis (ClassicOldSong) sends it on every Android version, because some vendor
@@ -256,7 +265,7 @@ final class MediaCodecLowLatencyOptions {
             // priority=0 so fallback stays fast.
             boolean tegraRateOnly = useVendorOptions &&
                     MediaCodecHelper.isDecoderInList(MediaCodecCapabilities.tegraDecoderPrefixes, decoderInfo.getName());
-            if (isMediaTek && useVendorOptions && !mtkTvAutoClean) {
+            if (isMediaTek && useVendorOptions && !mtkTvAutoClean && !mtkTvPriority) {
                 boolean sendRate = !mtkBoost || tryNumber == 0;
                 boolean sendPriority = MediaCodecHelper.debugSwitch("mtk_priority", mtkBoost);
                 if (sendRate) {
@@ -335,6 +344,16 @@ final class MediaCodecLowLatencyOptions {
             if (tryNumber == 0 && MediaCodecHelper.debugSwitch("mtk_generic_ll", mtkBoost)) {
                 videoFormat.setInteger("media.low-latency.enable", 1);
                 videoFormat.setInteger("vendor.low-latency.enable", 1);
+            }
+            setNewOption = true;
+        }
+
+        if (mtkTvFullRate && tryNumber < 2 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            for (Map.Entry<String, Integer> key : VendorLowLatencyKeys.MEDIATEK_TV_GAME.entrySet()) {
+                videoFormat.setInteger(key.getKey(), key.getValue());
+            }
+            if (tryNumber == 0 && performanceHints && videoFormat.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+                videoFormat.setInteger(MediaFormat.KEY_OPERATING_RATE, videoFormat.getInteger(MediaFormat.KEY_FRAME_RATE));
             }
             setNewOption = true;
         }
@@ -551,6 +570,11 @@ final class MediaCodecLowLatencyOptions {
             }
         }
         for (String key : VendorLowLatencyKeys.MEDIATEK_ULL.keySet()) {
+            if (!keys.contains(key)) {
+                keys.add(key);
+            }
+        }
+        for (String key : VendorLowLatencyKeys.MEDIATEK_TV_GAME.keySet()) {
             if (!keys.contains(key)) {
                 keys.add(key);
             }
