@@ -133,7 +133,7 @@ pub(super) fn pipeline_rates_line(report: &PipelineRatesReport) -> String {
 }
 
 /// How long the PC's graphics card still drew a picture after the stream took it: a wait inside
-/// the encode time that is long beside a game that fills the card. `None` where the host does not
+/// the encode time that is long while the card is full. `None` where the host does not
 /// time it.
 pub(super) fn drawing_wait_line(report: &PipelineRatesReport) -> Option<String> {
     let ms = |us: u32| (us != UNKNOWN).then(|| format!("{:.1}", f64::from(us) / 1000.0));
