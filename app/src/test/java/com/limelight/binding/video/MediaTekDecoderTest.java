@@ -2,7 +2,6 @@ package com.limelight.binding.video;
 
 import android.app.Activity;
 import android.app.Application;
-import android.graphics.SurfaceTexture;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecInfo.CodecCapabilities;
@@ -32,18 +31,15 @@ import org.robolectric.shadows.MediaCodecInfoBuilder.CodecCapabilitiesBuilder;
 import org.robolectric.shadows.ShadowMediaCodec;
 import org.robolectric.util.ReflectionHelpers;
 
-import java.nio.ByteBuffer;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.Assert.*;
 
-/** What only MediaTek decoders get: the keys of TVs, the RFI exclusion and the benchmark's own rounds. */
+/** What only MediaTek decoders get: the keys of TVs and the RFI exclusion. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, application = Application.class,
         shadows = {com.limelight.PcViewLifecycleTest.NoNativeMoonBridge.class, MediaTekDecoderTest.FakeCodec.class},
@@ -57,28 +53,20 @@ public class MediaTekDecoderTest {
     private static final int BOOST = PreferenceConfiguration.MTK_LOW_LATENCY_BOOST;
     private static final int FULL_RATE = PreferenceConfiguration.MTK_LOW_LATENCY_TV_FULL_RATE;
 
-    /** Gives each picture back at once, until a flush breaks it like a c2.mtk decoder on a SurfaceTexture. */
+    /** Notes what it is configured with and refuses the keys a test names. */
     @Implements(MediaCodec.class)
     public static class FakeCodec extends ShadowMediaCodec {
         static final List<MediaFormat> configured = new ArrayList<>();
         static String[] refused = {};
-        static boolean flushBreaks;
-        static boolean silent;
         static int released;
         static boolean refusesParameters;
         static final List<Bundle> parameters = new ArrayList<>();
-        static final List<Long> waits = new ArrayList<>();
-        private final Deque<Long> decoded = new ArrayDeque<>();
-        private boolean broken;
 
         static void reset() {
             configured.clear();
-            waits.clear();
             parameters.clear();
             refusesParameters = false;
             refused = new String[0];
-            flushBreaks = false;
-            silent = false;
             released = 0;
         }
 
@@ -106,29 +94,7 @@ public class MediaTekDecoderTest {
         @Implementation public void release() {
             released++;
         }
-        @Implementation public void flush() {
-            broken = flushBreaks;
-        }
-        @Implementation public int dequeueInputBuffer(long timeoutUs) {
-            return 0;
-        }
-        @Implementation public ByteBuffer getInputBuffer(int index) {
-            return ByteBuffer.allocate(64);
-        }
-        @Implementation public void queueInputBuffer(int index, int offset, int size, long timeUs, int flags) {
-            decoded.addLast(timeUs);
-        }
-        @Implementation public int dequeueOutputBuffer(MediaCodec.BufferInfo info, long timeoutUs) {
-            waits.add(timeoutUs);
-            if (broken || silent || decoded.isEmpty()) return MediaCodec.INFO_TRY_AGAIN_LATER;
-            info.set(0, 1, decoded.removeFirst(), 0);
-            return 0;
-        }
-        @Implementation public void releaseOutputBuffer(int index, boolean render) {}
     }
-
-    private final SurfaceTexture texture = new SurfaceTexture(0);
-    private final Surface surface = new Surface(texture);
 
     @Before
     public void setUp() {
@@ -141,8 +107,6 @@ public class MediaTekDecoderTest {
     public void tearDown() {
         MediaCodecHelper.setTelevision(false);
         ReflectionHelpers.setStaticField(MediaCodecCapabilities.class, "mediaTekHevcRfiHangs", false);
-        surface.release();
-        texture.release();
     }
 
     @Test
@@ -192,18 +156,6 @@ public class MediaTekDecoderTest {
         }
         assertTrue(MediaCodecReconfigure.streamRateIsOperatingRate(format));
         assertFalse(MediaCodecReconfigure.streamRateIsOperatingRate(tune(C2, 0, BOOST)));
-    }
-
-    @Test
-    public void aTvDecoderThatRefusesTheGameKeysStillStarts() throws Exception {
-        FakeCodec.refused = new String[] {GAME_MODE};
-        MediaCodec codec = DecoderBenchmark.open(format(), decoder(C2), surface,
-                PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO, FULL_RATE, true, true);
-        assertNotNull(codec);
-        assertEquals(3, FakeCodec.configured.size());
-        assertEquals(Collections.singletonList("priority=0"), keys(FakeCodec.configured.get(2)));
-        assertEquals("each refused decoder is released", 2, FakeCodec.released);
-        codec.release();
     }
 
     @Test
@@ -294,41 +246,6 @@ public class MediaTekDecoderTest {
         assertFalse(MediaCodecHelper.decoderSupportsRefFrameInvalidationHevc(mediaTek, true, true, false));
         assertTrue(MediaCodecHelper.decoderSupportsRefFrameInvalidationHevc(
                 decoder("c2.qti.hevc.decoder", "vendor.qti-ext-dec-low-latency.enable"), true, true, false));
-    }
-
-    @Test
-    public void aDecoderBrokenByAFlushIsTimedWithANewOnePerRound() throws Exception {
-        FakeCodec.flushBreaks = true;
-        assertArrayEquals(new long[2], rounds(false));
-        assertEquals(1, FakeCodec.released);
-
-        FakeCodec.reset();
-        FakeCodec.flushBreaks = true;
-        long[] times = rounds(true);
-        assertTrue("timed", times[0] > 0);
-        assertEquals("a texture can't say when a picture was written", 0, times[1]);
-        assertEquals("three rounds, three decoders", 3, FakeCodec.released);
-        // Only the first picture of a new decoder may take longer.
-        assertEquals(Arrays.asList(1_000_000L, 200_000L, 200_000L), FakeCodec.waits.subList(0, 3));
-    }
-
-    @Test
-    public void aDecoderWithoutPicturesIsGivenUpAfterTheFirst() throws Exception {
-        FakeCodec.silent = true;
-        assertArrayEquals(new long[2], rounds(true));
-        assertEquals(1, FakeCodec.waits.size());
-        assertEquals(1, FakeCodec.released);
-    }
-
-    private static long[] rounds(boolean newCodecs) throws Exception {
-        List<ByteBuffer> frames = new ArrayList<>();
-        for (int i = 0; i < 3; i++) frames.add(ByteBuffer.wrap(new byte[] {0, 0, 0, 1, 2}));
-        return DecoderBenchmark.timeRounds(() -> new DecoderBenchmark.Pictures(1920, 1080, false), output -> {
-            MediaCodec codec = MediaCodec.createByCodecName(C2);
-            codec.configure(format(), output, null, 0);
-            codec.start();
-            return codec;
-        }, frames, newCodecs, "test");
     }
 
     private static List<String> keys(MediaFormat format) {
