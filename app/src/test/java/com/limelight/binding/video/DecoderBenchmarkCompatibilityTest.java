@@ -60,24 +60,13 @@ public class DecoderBenchmarkCompatibilityTest {
         assertEquals(0, stale.decoders.size());
     }
 
-    /** HEVC gives its pictures out first and has them written last: Automatic goes by the second. */
+    /** HEVC gives its pictures out first and has them written last: up to Android 12 Automatic goes by the second. */
     @Test
-    @Config(shadows = com.limelight.PcViewLifecycleTest.NoNativeMoonBridge.class,
+    @Config(sdk = 32, shadows = com.limelight.PcViewLifecycleTest.NoNativeMoonBridge.class,
             instrumentedPackages = "com.limelight.nvstream.jni")
     public void automaticGoesByTheTimeUntilAPictureIsWritten() throws Exception {
-        ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
-        MediaCodecHelper.forgetCodecList();
-        android.media.MediaCodecInfo avc = decoder("c2.acme.avc.decoder", "video/avc");
-        android.media.MediaCodecInfo hevc = decoder("c2.acme.hevc.decoder", "video/hevc");
-        org.robolectric.shadows.ShadowMediaCodecList.addCodec(avc);
-        org.robolectric.shadows.ShadowMediaCodecList.addCodec(hevc);
         Application app = RuntimeEnvironment.getApplication();
-        android.content.SharedPreferences stored = app.getSharedPreferences("decoder_benchmark", Context.MODE_PRIVATE);
-        stored.edit().clear().putString("key", key(PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO))
-                .putLong("c2.acme.avc.decoder|video/avc", 2500L)
-                .putLong("c2.acme.hevc.decoder|video/hevc", 2000L)
-                .putLong(DecoderBenchmark.WRITTEN_PREFIX + "video/avc|c2.acme.avc.decoder", 2800L)
-                .putLong(DecoderBenchmark.WRITTEN_PREFIX + "video/hevc|c2.acme.hevc.decoder", 6000L).commit();
+        android.content.SharedPreferences stored = writtenLateByHevc(app);
         try (org.robolectric.android.controller.ActivityController<android.app.Activity> activity =
                      org.robolectric.Robolectric.buildActivity(android.app.Activity.class).create()) {
             assertNull("HEVC is left out", stream(activity.get()).hevcDecoder);
@@ -114,6 +103,36 @@ public class DecoderBenchmarkCompatibilityTest {
         } finally {
             MediaCodecHelper.forgetCodecList();
         }
+    }
+
+    /** From Android 13 on the screen takes a picture that is still being written: HEVC isn't given up for it. */
+    @Test
+    @Config(shadows = com.limelight.PcViewLifecycleTest.NoNativeMoonBridge.class,
+            instrumentedPackages = "com.limelight.nvstream.jni")
+    public void whereAnOpenPictureIsShownAutomaticGoesByWhenItIsGivenOut() {
+        writtenLateByHevc(RuntimeEnvironment.getApplication());
+        try (org.robolectric.android.controller.ActivityController<android.app.Activity> activity =
+                     org.robolectric.Robolectric.buildActivity(android.app.Activity.class).create()) {
+            assertNotNull(stream(activity.get()).hevcDecoder);
+        } finally {
+            MediaCodecHelper.forgetCodecList();
+        }
+    }
+
+    private static android.content.SharedPreferences writtenLateByHevc(Application app) {
+        ReflectionHelpers.setStaticField(MediaCodecHelper.class, "initialized", true);
+        MediaCodecHelper.forgetCodecList();
+        android.media.MediaCodecInfo avc = decoder("c2.acme.avc.decoder", "video/avc");
+        android.media.MediaCodecInfo hevc = decoder("c2.acme.hevc.decoder", "video/hevc");
+        org.robolectric.shadows.ShadowMediaCodecList.addCodec(avc);
+        org.robolectric.shadows.ShadowMediaCodecList.addCodec(hevc);
+        android.content.SharedPreferences stored = app.getSharedPreferences("decoder_benchmark", Context.MODE_PRIVATE);
+        stored.edit().clear().putString("key", key(PreferenceConfiguration.HEVC_LOW_LATENCY_AUTO))
+                .putLong("c2.acme.avc.decoder|video/avc", 2500L)
+                .putLong("c2.acme.hevc.decoder|video/hevc", 2000L)
+                .putLong(DecoderBenchmark.WRITTEN_PREFIX + "video/avc|c2.acme.avc.decoder", 2800L)
+                .putLong(DecoderBenchmark.WRITTEN_PREFIX + "video/hevc|c2.acme.hevc.decoder", 6000L).commit();
+        return stored;
     }
 
     private static MediaCodecDecoderRenderer stream(android.app.Activity activity) {

@@ -114,7 +114,7 @@ For H.264, HEVC and AV1 on the local display, Android 13 and newer supply each v
 
 **When a picture is really written.** With its output fence on ([decoder flags](decoder-flags.md)) a Snapdragon decoder gives a picture out while the hardware still writes it. Decode times in the overlay and the CSV end when the picture comes out. Nightjar also finds out when it was written:
 
-- The decoder test Nightjar runs once per version takes both times, and the automatic codec choice goes by the second one.
+- The decoder test Nightjar runs once per version takes both times. The automatic codec choice goes by the second one up to Android 12, where a picture that isn't written yet costs a refresh, and by the first from Android 13 on.
 - On Android 14 and newer, with the picture going straight from the decoder to the screen, a running stream asks the system about a few pictures a second at first and one a second later. Where that isn't possible the decoder test's figure stands, if this stream's decoder was set up with its output fence. Without the fence a picture is written when it comes out.
 - Up to Android 12 the system leaves a picture that is still being written for the next refresh. With the output fence on Nightjar therefore plans it, and asks the PC for it, that much earlier. From Android 13 on the system usually takes it as it is, so it only has to be written by the refresh itself, and nothing changes unless that is too short.
 

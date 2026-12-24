@@ -39,7 +39,7 @@ import java.util.concurrent.locks.LockSupport;
  * settings a stream uses, once per phone and app version, so Automatic can skip codecs that
  * decode measurably slower here than another. Two times each: until the decoder gave the picture
  * out, which the settings and the export show, and until it was written ({@link WrittenTimes}),
- * which Automatic goes by.
+ * which Automatic goes by up to Android 12.
  */
 public final class DecoderBenchmark {
     static final String[] MIMES = {"video/avc", "video/hevc", "video/av01"};
@@ -215,11 +215,13 @@ public final class DecoderBenchmark {
 
     /**
      * What Automatic compares, for these decoders in the order of MIMES, 0 for unmeasured ones: the median time until
-     * a picture was written where that is known of every measured one, else until the decoder gave it out.
+     * the decoder gave a picture out. Up to Android 12 a picture that is still being written waits for the next refresh
+     * ({@link WrittenTimes#leadNs}), so there it is the time until it was written, where that is known of every measured
+     * one. From Android 13 on that would drop a codec for a difference nobody sees.
      */
     static long[] times(Context context, MediaCodecInfo... decoders) {
         long[] givenOut = new long[decoders.length], written = new long[decoders.length];
-        boolean allWritten = true;
+        boolean allWritten = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU;
         for (int i = 0; i < decoders.length; i++) {
             givenOut[i] = result(context, decoders[i], MIMES[i]);
             if (givenOut[i] == 0) continue;
