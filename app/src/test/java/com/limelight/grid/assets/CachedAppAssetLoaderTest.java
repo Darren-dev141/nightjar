@@ -285,9 +285,14 @@ public class CachedAppAssetLoaderTest {
             return null;
         });
         try {
-            loader.populateImageView(app, new ImageView(context), new TextView(context));
+            // Used below as well: the loader keeps its views weakly, and asks nobody for ones that are gone.
+            ImageView image = new ImageView(context);
+            TextView name = new TextView(context);
+            loader.populateImageView(app, image, name);
             drain(loader);
             assertTrue("Automatic asks the PC again", asked.get() > 0);
+            assertFalse(CachedAppAssetLoader.hasArtwork(image));
+            assertEquals(android.view.View.VISIBLE, name.getVisibility());
         } finally {
             close(loader);
         }
