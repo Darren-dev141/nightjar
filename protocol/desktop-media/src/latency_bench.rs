@@ -8,7 +8,9 @@
 //!   (DXGI frame statistics or DWM on Windows, GLX OML sync on X11: `stream::phase::timing`), else
 //!   the moment the previous present returned; its callback is when the main loop starts the next
 //!   frame. Android's are Choreographer's vsync time and its callback.
-//! - Input dispatch age: an SDL input event's timestamp to the moment the main loop handles it.
+//! - Input dispatch age: an SDL input event's timestamp to the moment the main loop handles it,
+//!   without how far their clocks ran apart (`stream::late_input`). Up to 8.1.1 it held that too on
+//!   Linux, 0.12 s an hour on one PC, so an older figure from a long session is too high.
 //! - Timer wakeup delay: how late a thread asleep for 100 ms wakes. Android times a main-looper
 //!   message; the desktop's main loop blocks in V-Sync while the test runs, so its own timer would
 //!   only measure the frame.
@@ -273,15 +275,10 @@ impl Bench {
         }
     }
 
-    /// An SDL event of the type `kind`, stamped `at_ns`, was handled at `now_ns`: input counts,
-    /// without how far the clock it was stamped with has drifted from SDL's.
-    pub fn input_event(
-        &mut self,
-        kind: sdl3_sys::everything::SDL_EventType,
-        at_ns: u64,
-        now_ns: u64,
-    ) {
-        if let Some((_, waited)) = self.lateness.waited(kind, at_ns, now_ns) {
+    /// An SDL event was handled at `now_ns`: input counts, without how far the clock it was
+    /// stamped with has drifted from SDL's.
+    pub fn input_event(&mut self, event: &sdl3_sys::everything::SDL_Event, now_ns: u64) {
+        if let Some((_, waited)) = self.lateness.waited(event, now_ns) {
             self.input(i64::try_from(waited.as_nanos()).unwrap_or(i64::MAX));
         }
     }

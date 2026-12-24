@@ -1,24 +1,13 @@
 //! How long input waited before Nightjar took it, for the log a problem report carries and for
-//! the latency benchmark. An event's age is read against the clock it was stamped with, which is
-//! not SDL's: Linux stamps input with the clock NTP corrects (`CLOCK_MONOTONIC`) and SDL counts in
-//! the uncorrected one, so the two drift apart, 33 millionths on the PC whose log called every
-//! controller event late after 25 minutes. What all events of a kind have in common over a while
-//! is that drift, not waiting.
+//! the latency benchmark. On Linux an event's time comes from a clock that NTP corrects, while SDL
+//! counts in the uncorrected one (`CLOCK_MONOTONIC_RAW`): the two drift apart, 33 millionths on the
+//! PC whose log called every controller event late after 25 minutes. That drift is measured here
+//! and taken off an event's age. Elsewhere one hardware counter does both.
 
 use std::time::Duration;
 
 use nightjar_core::input::queue::{InputKind, LATE_INPUT};
 use sdl3_sys::everything::*;
-
-/// The age all events of a kind share for this long, once or twice, is their clock's drift.
-const WINDOW_NS: u64 = 30_000_000_000;
-
-/// The most the clocks drift, in millionths: a kernel corrects its own by no more.
-const MOST_PPM: u64 = 500;
-
-/// What they are taken to drift while no event tells, in millionths: more than ordinary hardware
-/// does, and little enough that a delay after a pause still shows.
-const UNSEEN_PPM: u64 = 100;
 
 /// What a player did with an event; None for an event that is no input of theirs.
 fn input_kind(kind: SDL_EventType) -> Option<InputKind> {
@@ -55,86 +44,113 @@ pub(super) fn waited_for_the_pc(
         }
 }
 
-/// How far one kind's clock is behind SDL's, in nanoseconds.
-struct Clock {
-    kind: InputKind,
-    /// The smallest age in the window that began at `since`, and in the whole one before it.
-    since: u64,
-    least: Option<u64>,
-    before: Option<u64>,
-    /// The drift last seen, and when.
-    drift: (u64, u64),
+/// How far the clock that stamps input of this kind has fallen behind SDL's since Nightjar first
+/// looked, in nanoseconds; less than nothing where it ran ahead. SDL lines the two up with the
+/// first event, and again whenever an event would come from the future.
+#[cfg(target_os = "linux")]
+fn behind(kind: InputKind) -> i64 {
+    use std::sync::OnceLock;
+    static PADS: OnceLock<i64> = OnceLock::new();
+    static OTHERS: OnceLock<i64> = OnceLock::new();
+    let read = |clock| {
+        let mut time = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: `time` is a live timespec; a clock that can't be read leaves it at 0.
+        unsafe { libc::clock_gettime(clock, &mut time) };
+        #[allow(clippy::unnecessary_cast)] // 32 bits on 32-bit TVs.
+        let (seconds, rest) = (time.tv_sec as i64, time.tv_nsec as i64);
+        seconds * 1_000_000_000 + rest
+    };
+    // The kernel stamps a controller's events with the time of day unless asked for another
+    // clock, and SDL doesn't ask. A compositor stamps with the monotonic one.
+    let (first, clock) = match kind {
+        InputKind::Controller => (&PADS, libc::CLOCK_REALTIME),
+        _ => (&OTHERS, libc::CLOCK_MONOTONIC),
+    };
+    let apart = read(libc::CLOCK_MONOTONIC_RAW) - read(clock);
+    apart - first.get_or_init(|| apart)
 }
 
-impl Clock {
-    fn new(kind: InputKind) -> Self {
-        Self {
-            kind,
-            since: 0,
-            least: None,
-            before: None,
-            // SDL counts from its start and lines the other clock up with the first event.
-            drift: (0, 0),
-        }
-    }
+#[cfg(not(target_os = "linux"))]
+fn behind(_kind: InputKind) -> i64 {
+    0
+}
 
-    /// What is left of an event's `age` at `now` without the drift.
-    fn waited(&mut self, age: u64, now: u64) -> u64 {
-        let window = now.saturating_sub(self.since);
-        if window >= WINDOW_NS {
-            self.before = self.least.take().filter(|_| window < 2 * WINDOW_NS);
-            self.since = now;
+/// Which device an event is from: its number for a controller, whose drivers stamp by different
+/// clocks (SDL's own drivers by SDL's), 0 for the others.
+fn device(event: &SDL_Event) -> u32 {
+    // SAFETY: union members read by event type.
+    unsafe {
+        match SDL_EventType(event.r#type) {
+            SDL_EVENT_GAMEPAD_AXIS_MOTION => event.gaxis.which.0,
+            SDL_EVENT_GAMEPAD_BUTTON_DOWN | SDL_EVENT_GAMEPAD_BUTTON_UP => event.gbutton.which.0,
+            _ => 0,
         }
-        let least = self.least.unwrap_or(u64::MAX);
-        let ppm = |ns: u64, millionths: u64| ns / 1_000_000 * millionths;
-        let shared = match self.before {
-            Some(before) => before.min(least).min(ppm(now, MOST_PPM)),
-            // At the start and after a pause: as far as it had come, and what it may have since.
-            None => {
-                let (drift, seen) = self.drift;
-                least.min(drift + ppm(now.saturating_sub(seen), UNSEEN_PPM))
-            }
-        };
-        let drift = shared.min(age);
-        self.least = Some(least.min(age));
-        self.drift = (drift, now);
-        age - drift
     }
+}
+
+/// One source of input, and how much of what its clock may be behind it is not, in nanoseconds:
+/// all of it where SDL stamps the events itself.
+struct Source {
+    kind: InputKind,
+    device: u32,
+    not_behind: i64,
 }
 
 /// Tells input that waited from input whose clock only runs apart from SDL's.
-#[derive(Default)]
 pub struct Lateness {
-    clocks: Vec<Clock>,
+    sources: Vec<Source>,
+}
+
+impl Default for Lateness {
+    fn default() -> Self {
+        // The clocks are compared from here on, before the first event.
+        behind(InputKind::Controller);
+        behind(InputKind::Key);
+        Self {
+            sources: Vec::new(),
+        }
+    }
 }
 
 impl Lateness {
-    /// What a player did with an event of the type `kind`, stamped `at_ns` and taken at `now_ns`
-    /// on SDL's clock, and how long it waited. An event without a time of its own has none.
-    pub fn waited(
-        &mut self,
-        kind: SDL_EventType,
-        at_ns: u64,
-        now_ns: u64,
-    ) -> Option<(InputKind, Duration)> {
-        let kind = input_kind(kind).filter(|_| at_ns != 0)?;
-        let index = self.clocks.iter().position(|clock| clock.kind == kind);
-        let index = index.unwrap_or_else(|| {
-            self.clocks.push(Clock::new(kind));
-            self.clocks.len() - 1
+    /// How long an event of `age` waited while its kind's clock was `behind`. An event is at least
+    /// as old as its clock is behind, so one that is younger shows how much of that is wrong.
+    fn without_drift(&mut self, kind: InputKind, device: u32, age: u64, behind: i64) -> Duration {
+        let age = i64::try_from(age).unwrap_or(i64::MAX);
+        let of = |source: &Source| (source.kind, source.device) == (kind, device);
+        let index = self.sources.iter().position(of).unwrap_or_else(|| {
+            self.sources.push(Source {
+                kind,
+                device,
+                not_behind: 0,
+            });
+            self.sources.len() - 1
         });
-        let waited = self.clocks[index].waited(now_ns.saturating_sub(at_ns), now_ns);
-        Some((kind, Duration::from_nanos(waited)))
+        let not_behind = &mut self.sources[index].not_behind;
+        *not_behind = (*not_behind).min(behind).max(behind.saturating_sub(age));
+        let waited = age - (behind - *not_behind);
+        Duration::from_nanos(u64::try_from(waited).unwrap_or(0))
+    }
+
+    /// What a player did with an event taken at `now_ns` on SDL's clock, and how long it waited
+    /// until then. An event without a time of its own has none.
+    pub fn waited(&mut self, event: &SDL_Event, now_ns: u64) -> Option<(InputKind, Duration)> {
+        // SAFETY: every event starts with its type and timestamp.
+        let (kind, at) = unsafe { (SDL_EventType(event.r#type), event.common.timestamp) };
+        let kind = input_kind(kind).filter(|_| at != 0)?;
+        let age = now_ns.saturating_sub(at);
+        Some((
+            kind,
+            self.without_drift(kind, device(event), age, behind(kind)),
+        ))
     }
 
     /// [`Self::waited`] for an event that waited long enough to be felt.
-    pub(super) fn late(
-        &mut self,
-        kind: SDL_EventType,
-        at_ns: u64,
-        now_ns: u64,
-    ) -> Option<(InputKind, Duration)> {
-        self.waited(kind, at_ns, now_ns)
+    pub(super) fn late(&mut self, event: &SDL_Event, now: u64) -> Option<(InputKind, Duration)> {
+        self.waited(event, now)
             .filter(|(_, waited)| *waited >= LATE_INPUT)
     }
 }
@@ -147,96 +163,107 @@ mod tests {
     const SECOND: u64 = 1000 * MS;
     const PAD: SDL_EventType = SDL_EVENT_GAMEPAD_AXIS_MOTION;
 
-    /// A clock 33 millionths behind SDL's: the stamp of an event made `ago` before `now`.
-    fn drifting(now: u64, ago: u64) -> u64 {
-        now - ago - now / 1_000_000 * 33
+    /// How far a clock 33 millionths slower than SDL's is behind after `at` nanoseconds.
+    fn drift(at: u64) -> i64 {
+        (at / 1_000_000 * 33) as i64
     }
 
-    fn assert_waited(told: Option<(InputKind, Duration)>, ms: u64) {
-        let (kind, waited) = told.expect("late");
-        assert_eq!(kind, InputKind::Controller);
-        let off = waited.abs_diff(Duration::from_millis(ms));
-        assert!(off < Duration::from_millis(8), "{waited:?} and not {ms} ms");
+    /// How long an event of controller `pad` made `ago` before `at` is said to have waited.
+    fn told(late: &mut Lateness, pad: u32, at: u64, ago: u64) -> u64 {
+        let age = ago + drift(at) as u64;
+        let waited = late.without_drift(InputKind::Controller, pad, age, drift(at));
+        waited.as_nanos() as u64
+    }
+
+    fn event(kind: SDL_EventType, at: u64) -> SDL_Event {
+        SDL_Event {
+            common: SDL_CommonEvent {
+                r#type: kind.0,
+                timestamp: at,
+                ..Default::default()
+            },
+        }
     }
 
     /// nightjar#346: input that waited for a busy window is told by its kind and age.
     #[test]
     fn an_event_that_waited_for_the_window_is_late() {
         let mut late = Lateness::default();
-        assert_eq!(
-            late.late(SDL_EVENT_GAMEPAD_BUTTON_DOWN, 100 * MS, 190 * MS),
-            Some((InputKind::Controller, Duration::from_micros(89_981)))
-        );
-        assert_eq!(late.late(SDL_EVENT_KEY_DOWN, 100 * MS, 116 * MS), None);
-        assert_eq!(late.late(SDL_EVENT_KEY_DOWN, 0, 5000 * MS), None);
-        assert_eq!(late.late(SDL_EVENT_WINDOW_EXPOSED, MS, 900 * MS), None);
+        let mut late = |kind, at, now| late.late(&event(kind, at), now);
+        let (kind, waited) = late(SDL_EVENT_KEY_DOWN, 100 * MS, 190 * MS).expect("late");
+        assert_eq!(kind, InputKind::Key);
+        assert!(waited.abs_diff(Duration::from_millis(90)) < Duration::from_millis(5));
+        assert_eq!(late(SDL_EVENT_KEY_DOWN, 100 * MS, 116 * MS), None);
+        assert_eq!(late(SDL_EVENT_KEY_DOWN, 0, 5000 * MS), None);
+        assert_eq!(late(SDL_EVENT_WINDOW_EXPOSED, MS, 900 * MS), None);
     }
 
-    /// Two hours at 33 millionths, 238 ms at the end: no line for that, one for each real delay.
+    /// Two hours at 33 millionths, 238 ms at the end: that is no waiting, and a real delay keeps
+    /// its full length, also one that every event has.
     #[test]
     fn a_clock_that_drifts_is_not_late_and_waiting_still_is() {
         let mut late = Lateness::default();
-        let delays = [
-            (600, 200),
-            (3600, 60),
-            (3605, 200),
-            (7000, 544),
-            (7190, 200),
-        ];
-        let mut told = Vec::new();
         for tick in 1..7200 * 50u64 {
-            let now = tick * SECOND / 50;
-            let delay = delays
-                .iter()
-                .find(|(at, _)| at * SECOND == now)
-                .map_or(2, |(_, ms)| *ms);
-            if let Some((_, waited)) = late.late(PAD, drifting(now, delay * MS), now) {
-                told.push((now / SECOND, waited.as_millis() as u64));
-            }
-        }
-        assert_eq!(told.len(), delays.len(), "{told:?}");
-        for ((at, waited), (when, ms)) in told.into_iter().zip(delays) {
-            assert_eq!(at, when);
-            assert!(waited.abs_diff(ms - 2) <= 2, "{waited} and not {ms} ms");
+            let at = tick * SECOND / 50;
+            let delay = match at / SECOND {
+                600 | 7190 => 200 * MS,
+                3600..4200 => 60 * MS,
+                _ => 2 * MS,
+            };
+            assert_eq!(told(&mut late, 0, at, delay), delay, "at {} s", at / SECOND);
         }
     }
 
-    /// The first input after the launcher stood open for hours, and after a pause: the drift since
-    /// is not taken for waiting, and a delay is still told.
+    /// The first input after the launcher stood open for hours, in a stream that has just begun.
     #[test]
-    fn a_pause_neither_makes_input_late_nor_hides_a_delay() {
+    fn the_first_event_after_hours_hides_no_delay() {
+        let hours = 3 * 3600 * SECOND;
+        assert_eq!(told(&mut Lateness::default(), 0, hours, 90 * MS), 90 * MS);
+        assert_eq!(told(&mut Lateness::default(), 0, hours, 2 * MS), 2 * MS);
+    }
+
+    /// SDL's own drivers stamp by SDL's clock, beside a controller whose events the kernel stamps.
+    #[test]
+    fn a_controller_stamped_by_sdl_does_not_tell_another_ones_drift() {
         let mut late = Lateness::default();
-        let start = 3 * 3600 * SECOND;
-        for i in 0..500 {
-            let now = start + i * 20 * MS;
-            assert_eq!(late.late(PAD, drifting(now, 2 * MS), now), None);
-        }
-        let after = start + 600 * SECOND;
-        assert_waited(late.late(PAD, drifting(after, 250 * MS), after), 210);
-        for i in 1..5000 {
-            let now = after + i * 20 * MS;
-            assert_eq!(late.late(PAD, drifting(now, 2 * MS), now), None);
+        for i in 0..5000u64 {
+            let at = 7200 * SECOND + i * 20 * MS;
+            let own = if i == 4000 { 80 * MS } else { MS };
+            let waited = late.without_drift(InputKind::Controller, 1, own, drift(at));
+            let off = waited.abs_diff(Duration::from_nanos(own));
+            assert!(off <= Duration::from_millis(2), "{waited:?}");
+            assert_eq!(told(&mut late, 2, at, 2 * MS), 2 * MS);
         }
     }
 
-    /// Input that stays late is more than clocks can make early in a stream, and later is told for
-    /// as long as the time before it is remembered.
+    /// The time of day is set, a second at once: SDL lines a clock that ran ahead up again, and
+    /// goes on with one that was put back.
     #[test]
-    fn a_delay_that_stays_is_told() {
+    fn setting_the_time_of_day_makes_nothing_late() {
         let mut late = Lateness::default();
-        let lines = |late: &mut Lateness, from: u64, seconds: u64, delay: u64| {
-            (0..seconds * 50)
-                .filter(|i| {
-                    let now = from + i * 20 * MS;
-                    late.late(PAD, drifting(now, delay * MS), now).is_some()
-                })
-                .count() as u64
+        let mut pad = |age: u64, behind: i64| {
+            let waited = late.without_drift(InputKind::Controller, 0, age, behind);
+            waited.as_nanos() as u64
         };
-        assert_eq!(lines(&mut late, 60 * SECOND, 100, 300), 5000);
-        let mut late = Lateness::default();
-        assert_eq!(lines(&mut late, 3600 * SECOND, 100, 2), 0);
-        let told = lines(&mut late, 3700 * SECOND, 100, 300);
-        assert!((30 * 50..=60 * 50).contains(&told), "{told}");
+        let second = SECOND as i64;
+        assert_eq!(pad(2 * MS, 0), 2 * MS);
+        assert_eq!(pad(SECOND + 2 * MS, second), 2 * MS, "put back");
+        assert_eq!(pad(0, -second), 0, "put forward");
+        assert_eq!(pad(90 * MS, -second), 90 * MS);
+        assert_eq!(pad(SECOND + 3 * MS, 0), 3 * MS, "put back again");
+    }
+
+    /// What the clocks of this computer say, which run apart by far less than this in a test.
+    #[test]
+    fn this_computers_clocks_are_compared_from_the_start() {
+        let _ = Lateness::default();
+        for kind in [InputKind::Controller, InputKind::MouseMove, InputKind::Key] {
+            assert!(behind(kind).unsigned_abs() < SECOND, "{}", behind(kind));
+        }
+        let mut pad = event(PAD, 1);
+        pad.gaxis.which = SDL_JoystickID(7);
+        assert_eq!(device(&pad), 7);
+        assert_eq!(device(&event(SDL_EVENT_MOUSE_MOTION, 1)), 0);
     }
 
     #[test]
@@ -251,17 +278,5 @@ mod tests {
         );
         assert!(!told(SDL_EVENT_MOUSE_MOTION, false, false, true));
         assert!(!told(SDL_EVENT_WINDOW_EXPOSED, false, true, true));
-    }
-
-    /// Text has no time of its own and is as old as SDL's own clock says: that is nothing about
-    /// the controllers'.
-    #[test]
-    fn a_kind_does_not_tell_another_ones_drift() {
-        let mut late = Lateness::default();
-        for i in 0..5000u64 {
-            let now = 7200 * SECOND + i * 20 * MS;
-            assert_eq!(late.late(SDL_EVENT_TEXT_INPUT, now, now), None);
-            assert_eq!(late.late(PAD, drifting(now, 2 * MS), now), None);
-        }
     }
 }

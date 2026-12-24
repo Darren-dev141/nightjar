@@ -273,9 +273,14 @@ final class GameTouchInput {
         if (game.trackpadPointer != null) game.trackpadPointer.noteOtherPointer();
     }
 
-    /** UI thread: the picture's shorter side, or 0 while a game holds the PC's cursor. */
+    /** UI thread: the controller mouse sent a relative move. */
+    void onControllerMouseMove(int dx, int dy) {
+        if (game.trackpadPointer != null) game.trackpadPointer.noteStickMove(dx, dy);
+    }
+
+    /** UI thread: the picture's shorter side where the stick is known to move a desktop's pointer, else 0. */
     int controllerMouseLines() {
-        if (game.trackpadPointer != null && game.trackpadPointer.hostHoldsCursor()) return 0;
+        if (game.trackpadPointer == null || !game.trackpadPointer.stickMovesDesktop()) return 0;
         return Math.min(game.prefConfig.width, game.prefConfig.height);
     }
 

@@ -2,7 +2,8 @@
 //! it here at once and it goes to the PC as a position, as the physical mouse does, instead of
 //! waiting for the PC to report where a relative move put its cursor. Pure: the caller sends the
 //! positions, puts the device's pointer where [`StickPointer::take_moved`] says and tells
-//! `cursor_mode::AutomaticMouse` which positions went out.
+//! `cursor_mode::AutomaticMouse` which positions went out; that says when a stick may do so
+//! (`stick_may_point`).
 
 use crate::cursor_mode::{ECHO_HISTORY, to_pixels};
 
@@ -22,6 +23,17 @@ pub struct StickPointer {
     sent: Vec<(u16, u16)>,
     /// It moved since [`Self::take_moved`].
     moved: bool,
+}
+
+/// The place `at` (normalized like the wire) on a picture of this size, to send.
+pub fn position_at(picture: (u32, u32), at: (u16, u16)) -> SentPosition {
+    let axis = |at: u16, extent: u32| {
+        let extent = extent.clamp(1, 32767);
+        (to_pixels(at, extent) as i16, extent as i16)
+    };
+    let (x, w) = axis(at.0, picture.0);
+    let (y, h) = axis(at.1, picture.1);
+    (x, y, w, h)
 }
 
 fn norm(at: f64, extent: u32) -> u16 {
@@ -188,5 +200,20 @@ mod tests {
         let mut pointer = StickPointer::new((0, 0), MIDDLE);
         assert_eq!(pointer.step(5.0, 5.0), Some((0, 0, 1, 1)));
         assert_eq!(pointer.at(), (0, 0));
+    }
+
+    /// The place the host put its cursor, said back to it: the same pixel.
+    #[test]
+    fn a_place_to_send_is_the_pixel_it_names() {
+        for (picture, at, sent) in [
+            ((3840, 2160), (0, 65535), (0, 2159, 3840, 2160)),
+            ((1920, 1080), (65535, 0), (1919, 0, 1920, 1080)),
+            ((1, 1), (400, 400), (0, 0, 1, 1)),
+        ] {
+            assert_eq!(position_at(picture, at), sent);
+        }
+        let mut pointer = StickPointer::new((3840, 2160), (12_345, 54_321));
+        let there = position_at((3840, 2160), (12_345, 54_321));
+        assert_eq!(pointer.step(0.0, 0.0), Some(there));
     }
 }

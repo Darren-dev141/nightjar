@@ -252,7 +252,7 @@ impl Gamepads {
         self.update_mouse_at(std::time::Instant::now(), pointer, queue)
     }
 
-    /// The picture's lines from now on, 0 while a game holds the PC's cursor
+    /// The picture's lines from now on, 0 where a stick may turn a game's view
     /// (`nightjar_policy::controller::state_machine::mouse_picture_speed`).
     pub fn set_mouse_lines(&mut self, lines: i32) {
         self.mouse_lines = lines;
@@ -280,6 +280,15 @@ impl Gamepads {
                 .tick(pad.report(), rules, pointer.as_deref_mut(), now, queue);
         }
         active
+    }
+
+    /// The relative moves the controller mouse sent since the last call, added up, from the main
+    /// loop's ticks and from those it lent the controllers for.
+    pub fn take_mouse_moves(&mut self) -> (i32, i32) {
+        self.pads.iter_mut().fold((0, 0), |sum, pad| {
+            let (x, y) = std::mem::take(&mut pad.mouse.moved);
+            (sum.0 + x, sum.1 + y)
+        })
     }
 
     /// Remaining time until the next 250 Hz controller-mouse tick, or `None` when inactive.

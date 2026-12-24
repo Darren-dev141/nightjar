@@ -308,61 +308,6 @@ fn a_clip_maps_to_a_window_rect_inside_the_picture() {
     assert_eq!(hidpi.confinement([0, 0, 65535, 65535]), (0, 60, 1920, 1080));
 }
 
-/// A game that shows its cursor and keeps putting it back on one spot turns its view with it: the
-/// stick must not take the pointer, lose it and take it again. It has it once more after the game.
-#[test]
-fn a_stick_leaves_a_cursor_that_a_game_keeps_putting_back() {
-    let mut auto = AutoMouse::new((1920, 1080), None);
-    let at = |x_norm, visible| HostState {
-        visible,
-        x_norm,
-        y_norm: 32768,
-        ..Default::default()
-    };
-    auto.policy.on_state(0, at(32768, true), None, (100, 100));
-    auto.note_recentring(0, true);
-    assert!(auto.stick_may_point(0) && !auto.pc_holds_cursor(0));
-    for i in 0..3u16 {
-        let (now, local) = (100 + u64::from(i) * 20, (40000 + i * 1000, 32768));
-        let state = at(32768, true);
-        auto.policy
-            .on_stick_state(now, state, local, (100, 100), true);
-        auto.note_recentring(now, true);
-    }
-    assert!(!auto.stick_may_point(140) && auto.pc_holds_cursor(140));
-    // Relative moves from now on: nothing says it goes on, and the stick still stays away.
-    auto.policy.update(5000);
-    auto.note_recentring(5000, true);
-    assert!(!auto.stick_may_point(5000));
-    // The menu of the game hides that cursor and shows it: the stick may point again.
-    for (now, visible) in [(6000, false), (6100, true)] {
-        auto.policy
-            .on_controller_mouse_state(now, at(9000, visible), None, (100, 100), (10, 10));
-        auto.note_recentring(now, true);
-        assert_eq!(auto.stick_may_point(now), visible);
-    }
-}
-
-/// Relative moves that were on their way when the stick took the pointer move the PC's cursor on:
-/// no re-centring, however often the PC reports it.
-#[test]
-fn moves_still_on_their_way_are_no_recentring() {
-    let mut auto = AutoMouse::new((1920, 1080), None);
-    let state = HostState {
-        visible: true,
-        x_norm: 32768,
-        y_norm: 32768,
-        ..Default::default()
-    };
-    auto.policy.on_state(0, state, None, (100, 100));
-    for now in [10, 20, 30, 40] {
-        auto.policy
-            .on_stick_state(now, state, (50000, 32768), (100, 100), false);
-        auto.note_recentring(now, true);
-    }
-    assert!(auto.stick_may_point(40));
-}
-
 #[test]
 fn a_stick_puts_the_pointer_on_every_pixel_of_the_display() {
     let map = letterboxed_hidpi();

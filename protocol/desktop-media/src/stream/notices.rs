@@ -462,6 +462,8 @@ impl Streaming {
             let now = Instant::now();
             self.controller_mouse_next_tick = pads.mouse_next_tick_in(now).map(|due| now + due);
         }
+        let moved = pads.take_mouse_moves();
+        self.note_stick_moves(self.controller_mouse_active.then_some(moved));
     }
 
     pub(super) fn control_event(&mut self, event: ControlEvent, pads: &mut Gamepads) {

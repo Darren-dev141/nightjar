@@ -507,15 +507,9 @@ impl App {
         if !self.latency_bench.timing() {
             return;
         }
-        // SAFETY: every event starts with its type and timestamp; SDL is up.
-        let (kind, at, now) = unsafe {
-            (
-                SDL_EventType(event.r#type),
-                event.common.timestamp,
-                SDL_GetTicksNS(),
-            )
-        };
-        self.latency_bench.input_event(kind, at, now);
+        // SAFETY: SDL is up.
+        self.latency_bench
+            .input_event(event, unsafe { SDL_GetTicksNS() });
     }
 
     pub(super) fn drain_screenshot_results(&mut self) -> bool {

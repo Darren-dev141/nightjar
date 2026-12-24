@@ -414,7 +414,9 @@ public final class NightjarInputJni {
 
     public static native int cursorModeDecision(long handle);
 
-    public static native boolean cursorModeHostHoldsCursor(long handle, long nowMs);
+    public static native void cursorModeStickMoved(long handle, long nowMs, int dx, int dy);
+
+    public static native boolean cursorModeStickMovesDesktop(long handle, long nowMs);
 
     public static native long cursorModeNextUpdate(long handle);
 

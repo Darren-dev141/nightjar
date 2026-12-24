@@ -304,11 +304,6 @@ pub(super) struct AutoMouse {
     /// States from the PC not applied yet: `Streaming::follow_mouse` applies them, in order, with
     /// the window at hand, once a pass right after the notices.
     pub pending: Vec<CursorState>,
-    /// When a controller's stick last took over the pointer (`recovery::now_ms`).
-    pub stick_since: u64,
-    /// The PC keeps putting its visible cursor back while a stick moves it (a game that turns its
-    /// view with it): the stick sends relative moves until the PC hides its cursor.
-    pub recentred: bool,
     /// The confinement set on the window, `(x, y, w, h)` in window units; None for none.
     pub confined: Option<(i32, i32, i32, i32)>,
     /// What kept the automatic request off when it was last asked, for the overlay.
@@ -332,8 +327,6 @@ impl AutoMouse {
             policy,
             picture,
             pending: Vec::new(),
-            stick_since: 0,
-            recentred: false,
             confined: None,
             blocked: None,
             resume: None,
@@ -347,27 +340,6 @@ impl AutoMouse {
             self.pending.remove(0);
         }
         self.pending.push(state);
-    }
-
-    /// After the PC's states of a pass: whether a game keeps putting its visible cursor back.
-    /// Relative moves tell nothing about that (`on_controller_mouse_state`), so it holds until
-    /// the cursor is hidden, input is relative or the controller mouse is off. Otherwise the
-    /// stick would take the pointer and lose it again in turn.
-    pub fn note_recentring(&mut self, now: u64, controller_mouse: bool) {
-        self.recentred = controller_mouse
-            && self.policy.draws_local_cursor()
-            && (self.recentred || self.policy.host_recentres(now));
-    }
-
-    /// Whether a stick may move the local cursor: this device draws the PC's as its own, and no
-    /// game holds it.
-    pub fn stick_may_point(&self, now: u64) -> bool {
-        self.policy.draws_local_cursor() && !self.pc_holds_cursor(now)
-    }
-
-    /// Whether a game holds the PC's cursor: hidden, locked or put back again and again.
-    pub fn pc_holds_cursor(&self, now: u64) -> bool {
-        self.recentred || self.policy.host_holds_cursor(now)
     }
 
     /// The motion to send once the click or wheel turn stamped `at` has gone: what was queued

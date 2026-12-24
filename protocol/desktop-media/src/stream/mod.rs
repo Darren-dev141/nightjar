@@ -31,6 +31,7 @@ pub mod present;
 mod quality;
 mod rate_change;
 pub(crate) mod recovery;
+mod stick_mouse;
 mod system_keys;
 pub mod tips;
 mod tone_map;

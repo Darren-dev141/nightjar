@@ -162,16 +162,20 @@ public class ControllerMouseEmulationTest {
         }
     }
 
-    /** The same stick crosses a 4K picture in the time it crosses a 1080p one, and turns a game's view as before. */
+    /**
+     * The same stick crosses a 4K picture in the time it crosses a 1080p one, and is as fast as ever (0 lines) where
+     * it may turn a game's view. What it sends is told, which is how the difference is known.
+     */
     @Test
-    public void theSpeedFollowsThePicturesLinesUnlessAGameHoldsTheCursor() {
+    public void theSpeedFollowsThePicturesLinesWhereTheyAreKnownToMatter() {
         try (ActivityController<ControllerInputReleaseTest.MenuGame> activity =
                      Robolectric.buildActivity(ControllerInputReleaseTest.MenuGame.class).create()) {
             MouseRecordingConnection conn = new MouseRecordingConnection();
             final int[] lines = { 1080 };
+            final int[] told = { 0 };
             GameGestures picture = new GameGestures() {
                 @Override public void toggleKeyboard() {}
-                @Override public void onControllerMouseMove() {}
+                @Override public void onControllerMouseMove(int dx, int dy) { told[0] += dx; }
                 @Override public int controllerMouseLines() { return lines[0]; }
             };
             PreferenceConfiguration prefs = new PreferenceConfiguration();
@@ -189,6 +193,7 @@ public class ControllerMouseEmulationTest {
                 for (int i = 0; i < wanted.length; i += 2) {
                     lines[0] = wanted[i];
                     int before = conn.moves.size();
+                    told[0] = 0;
                     for (int tick = 0; tick < 10; tick++) {
                         nowNs[0] += 10_000_000L;
                         context.mouseEmulationRunnable.run();
@@ -196,6 +201,7 @@ public class ControllerMouseEmulationTest {
                     int moved = 0;
                     for (int[] move : conn.moves.subList(before, conn.moves.size())) moved += move[0];
                     assertEquals(lines[0] + " lines, 100 ms", wanted[i + 1], moved, 1);
+                    assertEquals("all of it told", moved, told[0]);
                 }
             } finally {
                 handler.destroy();

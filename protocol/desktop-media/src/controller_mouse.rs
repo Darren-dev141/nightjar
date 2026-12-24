@@ -89,7 +89,7 @@ pub struct TickRules {
     pub precision: bool,
     /// 0 is the default speed.
     pub sensitivity_percent: u32,
-    /// The picture's shorter side; 0 while a game holds the PC's cursor
+    /// The picture's shorter side; 0 where a stick may turn a game's view
     /// (`nightjar_policy::controller::state_machine::mouse_picture_speed`).
     pub lines: i32,
 }
@@ -107,6 +107,8 @@ pub struct Mouse {
     scroll_accum_h: DeltaAccumulator,
     buttons: u32,
     step: u8,
+    /// The relative moves sent, added up until they are taken (`Gamepads::take_mouse_moves`).
+    pub moved: (i32, i32),
 }
 
 impl Mouse {
@@ -292,8 +294,9 @@ impl Mouse {
             }
             let dx = self.move_accum_x.scale(x, dt_scale);
             let dy = self.move_accum_y.scale(y, dt_scale);
-            if dx != 0 || dy != 0 {
-                let _ = queue.send_mouse_move(dx, dy);
+            if (dx != 0 || dy != 0) && queue.send_mouse_move(dx, dy).is_ok() {
+                self.moved.0 = self.moved.0.saturating_add(i32::from(dx));
+                self.moved.1 = self.moved.1.saturating_add(i32::from(dy));
             }
         }
         if plan.has_scroll {

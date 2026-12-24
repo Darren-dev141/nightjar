@@ -161,9 +161,15 @@ public final class AutomaticMouse implements AutoCloseable {
         return NightjarInputJni.cursorModeDecision(handle);
     }
 
-    /** Whether a game holds the PC's cursor: hidden, locked or put back again and again. */
-    public boolean hostHoldsCursor(long nowMs) {
-        return !closed && NightjarInputJni.cursorModeHostHoldsCursor(handle, nowMs);
+    /** The controller mouse sent a relative move. */
+    public void stickMoved(long nowMs, int dx, int dy) {
+        if (closed) return;
+        NightjarInputJni.cursorModeStickMoved(handle, nowMs, dx, dy);
+    }
+
+    /** Whether the PC's cursor goes along with the controller mouse, and no game holds it or puts it back. */
+    public boolean stickMovesDesktop(long nowMs) {
+        return !closed && NightjarInputJni.cursorModeStickMovesDesktop(handle, nowMs);
     }
 
     /** When {@link #update} must run again without input (uptime ms), or -1. */

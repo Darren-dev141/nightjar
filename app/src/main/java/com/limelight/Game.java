@@ -777,7 +777,7 @@ public class Game extends Activity implements SurfaceHolder.Callback, TextureVie
     }
     @Override public boolean handleTextInput(CharSequence text) { return keyboardInput.handleTextInput(text); }
     @Override public void toggleKeyboard() { keyboardInput.toggleKeyboard(); }
-    @Override public void onControllerMouseMove() { touchInput.noteOtherPointer(); }
+    @Override public void onControllerMouseMove(int dx, int dy) { touchInput.onControllerMouseMove(dx, dy); }
     @Override public int controllerMouseLines() { return touchInput.controllerMouseLines(); }
     @Override public boolean onGenericMotionEvent(MotionEvent event) { return touchInput.handleMotionEvent(null, event) || super.onGenericMotionEvent(event); }
     @Override public boolean onGenericMotion(View view, MotionEvent event) { return touchInput.handleMotionEvent(view, event); }

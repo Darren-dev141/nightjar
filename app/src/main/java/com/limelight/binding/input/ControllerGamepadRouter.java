@@ -874,7 +874,7 @@ final class ControllerGamepadRouter {
 
     private void sendMouseMove(short dx, short dy) {
         handler.conn.sendMouseMove(dx, dy);
-        if (handler.gestures != null) handler.gestures.onControllerMouseMove();
+        if (handler.gestures != null) handler.gestures.onControllerMouseMove(dx, dy);
     }
 
     void toggleMouseEmulation(ControllerHandler.GenericControllerContext context) {

@@ -24,7 +24,9 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowSystemClock;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -91,16 +93,36 @@ public class TrackpadPointerAutomaticMouseTest {
         return TrackpadPointer.toPixels(norm, extent);
     }
 
-    /** What the controller mouse's speed goes by: a pointer over a picture, or a view that a game turns. */
+    /** Pushes the stick to the right for 0.4 s; the PC's cursor is at {@code x + step * n} after each of its moves. */
+    private void push(int x, int step) {
+        for (int n = 1; n <= 40; n++) {
+            pointer.noteStickMove(8, 0);
+            ShadowSystemClock.advanceBy(Duration.ofMillis(10));
+            state(VISIBLE, x + step * n, 16384);
+        }
+    }
+
+    /**
+     * What the controller mouse's speed goes by: only a cursor that was seen to go along with the stick is a
+     * desktop's, not one that a game hides or keeps putting back while it turns its view.
+     */
     @Test
-    public void aGameHoldsTheCursorItHides() {
-        assertFalse("nothing known yet", pointer.hostHoldsCursor());
-        state(VISIBLE, 32768, 16384);
-        assertFalse(pointer.hostHoldsCursor());
-        state(0, 32768, 16384);
-        assertTrue(pointer.hostHoldsCursor());
-        state(VISIBLE, 32768, 16384);
-        assertFalse(pointer.hostHoldsCursor());
+    public void aStickMovesADesktopOnlyOnceTheCursorGoesAlong() {
+        assertFalse("nothing known yet", pointer.stickMovesDesktop());
+        state(VISIBLE, 10000, 16384);
+        assertFalse("nor by a visible cursor alone", pointer.stickMovesDesktop());
+        push(10000, 0);
+        assertFalse("a game puts it back", pointer.stickMovesDesktop());
+        push(10000, 273);
+        assertTrue(pointer.stickMovesDesktop());
+        state(0, 30000, 16384);
+        assertFalse("hidden", pointer.stickMovesDesktop());
+        state(VISIBLE, 30000, 16384);
+        assertFalse("shown again: it has to be seen again", pointer.stickMovesDesktop());
+        push(30000, 273);
+        assertTrue(pointer.stickMovesDesktop());
+        pointer.setAutomaticMouse(null, null);
+        assertFalse("nothing is reported any more", pointer.stickMovesDesktop());
     }
 
     @Test

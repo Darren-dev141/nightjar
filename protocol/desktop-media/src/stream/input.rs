@@ -322,20 +322,14 @@ impl Streaming {
         renderer: *mut SDL_Renderer,
         pads: &mut Gamepads,
     ) {
-        // SAFETY: every event starts with its type and timestamp, on SDL's clock.
-        let (kind, at, now) = unsafe {
-            (
-                SDL_EventType(event.r#type),
-                event.common.timestamp,
-                SDL_GetTicksNS(),
-            )
-        };
+        // SAFETY: every event starts with its type; SDL is up.
+        let (kind, now) = unsafe { (SDL_EventType(event.r#type), SDL_GetTicksNS()) };
         let pointer = pointer_goes_out(self.captured, self.focused) && !self.menu_visible;
         let pads_out = !self.menu_visible
             && (self.pads_focused() || self.settings.background_controllers)
             && self.sends_controllers();
         if late_input::waited_for_the_pc(kind, direct_motion::sent(event), pointer, pads_out)
-            && let Some((kind, waited)) = self.lateness.late(kind, at, now)
+            && let Some((kind, waited)) = self.lateness.late(event, now)
         {
             self.session.input(|q| q.note_arrival(kind, waited));
         }
@@ -1182,7 +1176,7 @@ impl Streaming {
         });
     }
 
-    fn send_absolute_position(&mut self, sent: (i16, i16, i16, i16)) {
+    pub(super) fn send_absolute_position(&mut self, sent: (i16, i16, i16, i16)) {
         self.note_filter_positions();
         let (rx, ry, sw, sh) = sent;
         let queued = self

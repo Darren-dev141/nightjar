@@ -33,6 +33,7 @@ pub mod game_info;
 pub mod gamepad_constants;
 pub mod games_outside;
 pub mod glass_probe;
+pub mod goes_along;
 pub mod hdr_calibration;
 pub mod health;
 pub mod hosts;

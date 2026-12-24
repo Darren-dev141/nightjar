@@ -2970,7 +2970,7 @@ xml_default = "100"
 scope = "global"
 desktop_key = "mouse_emulation_sensitivity"
 shown_while = { parent = "checkbox_mouse_emulation", on = true }
-advice = "Adjust how fast the sticks move the pointer in controller mouse mode; 100% is default sensitivity. The speed follows the stream's resolution by itself."
+advice = "Adjust how fast the sticks move the pointer in controller mouse mode; 100% is default sensitivity."
 
 [[android_setting]]
 key = "checkbox_gamepad_touchpad_as_mouse"
