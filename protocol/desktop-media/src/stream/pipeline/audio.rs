@@ -423,19 +423,46 @@ pub fn audio_renderer(
 /// The period the stream's own output asks for at 48 kHz, 5 ms, where the system's default costs
 /// more: WASAPI takes its 10 ms period up to twice, and SDL queues 30 ms of 480-frame buffers
 /// ahead of CoreAudio, 25 of these. A driver with a longer shortest period keeps that one.
-#[cfg(any(windows, target_vendor = "apple"))]
-const SHORT_PERIOD: Option<&std::ffi::CStr> = Some(c"240");
-#[cfg(not(any(windows, target_vendor = "apple")))]
-const SHORT_PERIOD: Option<&std::ffi::CStr> = None;
+const SHORT_PERIOD: &std::ffi::CStr = c"240";
+
+/// `NIGHTJAR_AUDIO_LOW_PERIOD=0` keeps 10 ms on Linux, for a computer whose sound crackles.
+#[cfg(target_os = "linux")]
+const LOW_PERIOD_ENV: &str = "NIGHTJAR_AUDIO_LOW_PERIOD";
+
+/// Whether SDL's Linux audio `driver` gets the short period: PipeWire only, which mixes on a
+/// real-time thread and asks Nightjar in time. On ALSA Nightjar's own thread refills the card, and
+/// for PulseAudio SDL makes the period the whole buffer, 5 ms with nothing behind it.
+#[cfg(any(target_os = "linux", test))]
+fn server_takes_short_period(driver: &str, set: Option<&str>) -> bool {
+    driver == "pipewire" && set.is_none_or(|value| value.trim() != "0")
+}
 
 /// [`SHORT_PERIOD`] for a stream at `rate`, unless the player turned it off. Hi-Res rates do
 /// without: 480 frames are 5 ms or less there.
 fn short_period(rate: u32) -> Option<&'static std::ffi::CStr> {
     #[cfg(windows)]
     let allowed = super::super::wasapi::low_period_enabled();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    let allowed = server_takes_short_period(
+        &sdl_audio_driver(),
+        std::env::var(LOW_PERIOD_ENV).ok().as_deref(),
+    );
+    #[cfg(not(any(windows, target_os = "linux")))]
     let allowed = true;
-    SHORT_PERIOD.filter(|_| allowed && rate <= 48_000)
+    (allowed && rate <= 48_000).then_some(SHORT_PERIOD)
+}
+
+/// The name SDL has for the system's sound it plays through.
+fn sdl_audio_driver() -> String {
+    // SAFETY: SDL's string is static, null without an audio driver.
+    let driver = unsafe { SDL_GetCurrentAudioDriver() };
+    if driver.is_null() {
+        return "unknown".into();
+    }
+    // SAFETY: checked above.
+    unsafe { std::ffi::CStr::from_ptr(driver) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Opens the stream's playback on `device`, at [`SHORT_PERIOD`] where there is one. SDL reads the
@@ -615,12 +642,6 @@ unsafe fn log_sdl_audio_device(
         if !SDL_GetAudioDeviceFormat(devid, &mut device, &mut device_frames) {
             return;
         }
-        let driver_ptr = SDL_GetCurrentAudioDriver();
-        let driver = if driver_ptr.is_null() {
-            "unknown".into()
-        } else {
-            std::ffi::CStr::from_ptr(driver_ptr).to_string_lossy()
-        };
         let mut count = 0;
         let map_ptr = SDL_GetAudioDeviceChannelMap(devid, &mut count);
         let channel_map = if !map_ptr.is_null() && count > 0 {
@@ -636,7 +657,7 @@ unsafe fn log_sdl_audio_device(
         eprintln!(
             "{}",
             describe_sdl_audio_device(
-                &driver,
+                &sdl_audio_driver(),
                 stream_channels,
                 stream_rate,
                 device.channels,
@@ -1715,6 +1736,25 @@ mod direct_output_tests {
 #[cfg(test)]
 mod drop_tests {
     use super::*;
+
+    #[test]
+    fn pipewire_gets_5_ms_periods_and_the_others_keep_10() {
+        for (driver, set, short) in [
+            ("pipewire", None, true),
+            ("pipewire", Some(" 0 "), false),
+            ("pulseaudio", None, false),
+            ("pipewire", Some("1"), true),
+            ("alsa", None, false),
+            ("alsa", Some("1"), false),
+            ("unknown", None, false),
+        ] {
+            assert_eq!(
+                server_takes_short_period(driver, set),
+                short,
+                "{driver} {set:?}"
+            );
+        }
+    }
 
     #[test]
     fn drop_reclaims_leaked_callback_playout_when_cleanup_was_never_called() {

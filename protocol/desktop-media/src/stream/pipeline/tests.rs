@@ -1220,3 +1220,73 @@ fn vt_direct_fallback_with_cached_ffmpeg_decoder_does_not_fire_after_frame_befor
         "skip_after_frame was one-shot and cleared on the next submit"
     );
 }
+
+/// How many gaps the stream's sound has on a real output, and how much waits for it. Packets of
+/// silence come every 5 ms, as late as the owner's own Wi-Fi brought them: half within 1.5 ms, 95 %
+/// within 5.5 ms, none later than 8.5 ms. `NIGHTJAR_TEST_OUTPUT` names the output, a null sink so
+/// that nobody hears it, `NIGHTJAR_TEST_SECONDS` the time (60).
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "plays to a real output for a minute: run by hand with NIGHTJAR_TEST_OUTPUT set"]
+fn sound_plays_without_gaps_on_a_real_output() {
+    use nightjar_core::session::AudioRenderer;
+    use sdl3_sys::everything::*;
+    use std::time::{Duration, Instant};
+    let output = std::env::var("NIGHTJAR_TEST_OUTPUT").expect("NIGHTJAR_TEST_OUTPUT");
+    let seconds: u64 = std::env::var("NIGHTJAR_TEST_SECONDS").map_or(60, |s| s.parse().unwrap());
+    let _sdl = crate::sdl::TEST_LOCK.lock().unwrap();
+    // SAFETY: this test alone has SDL while it holds the lock.
+    unsafe { assert!(SDL_InitSubSystem(SDL_INIT_AUDIO), "{}", crate::sdl::error()) };
+    crate::sdl::set_hint(
+        SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES,
+        crate::sdl::AUDIO_FRAMES,
+    );
+    let names = playback_device_names();
+    assert!(names.contains(&output), "no output {output:?} in {names:?}");
+    let shared = Shared::new(Arc::new(|| {}), 8);
+    let mut audio = Audio::new(shared.clone(), 0, output);
+    let codec = rubylight_protocol::audio_ext::CODEC_PCM;
+    audio.init(&audio_setup(codec)).unwrap();
+    // 5 ms of 16-bit stereo at 48 kHz.
+    let silence = [0_u8; 240 * 4];
+    let counters = &shared.counters;
+    let (mut state, mut queued) = (0x2545_f491_4f6c_dd1d_u64, Vec::new());
+    let (mut settled, mut concealed) = (0, 0);
+    let begun = Instant::now();
+    let packets = seconds * 200;
+    for n in 0..packets {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let share = (state >> 11) as f64 / (1_u64 << 53) as f64;
+        let late_ms = match share {
+            s if s < 0.5 => 3.0 * s,
+            s if s < 0.95 => 1.5 + (s - 0.5) / 0.45 * 4.0,
+            s => 5.5 + (s - 0.95) / 0.05 * 3.0,
+        };
+        let at = Duration::from_millis(n * 5) + Duration::from_secs_f64(late_ms / 1000.0);
+        std::thread::sleep(at.saturating_sub(begun.elapsed()));
+        audio.play(Some(&silence[..]));
+        if n == packets / 10 {
+            // The reserve has learned the packets' lateness by then.
+            settled = counters.audio_underruns.load(Ordering::Relaxed);
+            concealed = counters.audio_concealed.load(Ordering::Relaxed);
+        } else if n > packets / 10 {
+            queued.push(counters.audio_queued_us.load(Ordering::Relaxed));
+        }
+    }
+    let gaps = counters.audio_underruns.load(Ordering::Relaxed) - settled;
+    let concealed = counters.audio_concealed.load(Ordering::Relaxed) - concealed;
+    let mean = queued.iter().sum::<u64>() as f64 / queued.len() as f64 / 1000.0;
+    queued.sort_unstable();
+    let [low, high] = [5, 95].map(|share| queued[queued.len() * share / 100] as f64 / 1000.0);
+    println!(
+        "SOUND gaps {gaps}, concealed {concealed}, dropped {}, waiting in SDL {mean:.2} ms ({low:.2} to {high:.2}), {} packets",
+        counters.audio_dropped.load(Ordering::Relaxed),
+        queued.len()
+    );
+    audio.cleanup();
+    drop(audio);
+    // SAFETY: as above; every stream is closed.
+    unsafe { SDL_QuitSubSystem(SDL_INIT_AUDIO) };
+}
