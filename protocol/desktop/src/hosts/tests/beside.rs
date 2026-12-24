@@ -59,6 +59,22 @@ fn run(hosts: &mut Hosts, for_how_long: Duration) {
     }
 }
 
+/// Runs until `done`, then a moment longer in which nothing more may come. Windows takes about
+/// two seconds to say that nobody listens on a port, Linux no time at all.
+fn run_until(hosts: &mut Hosts, done: impl Fn(&Hosts) -> bool) {
+    let began = Instant::now();
+    while !done(hosts) && began.elapsed() < Duration::from_secs(10) {
+        run(hosts, Duration::from_millis(10));
+    }
+    assert!(done(hosts), "still not so after ten seconds");
+    run(hosts, Duration::from_millis(300));
+}
+
+/// Whether the usual port of the card `id` gave up and the time for the others is over.
+fn given_up(hosts: &Hosts, id: u64) -> bool {
+    hosts.get(id).is_some_and(|h| h.reach == Reach::Offline) && !hosts.beside_waiting(id)
+}
+
 /// The listed PCs as port and whether they answered.
 fn listed(hosts: &Hosts) -> Vec<(u16, bool)> {
     let mut all: Vec<(u16, bool)> = hosts
@@ -100,7 +116,7 @@ fn only_the_side_port_answering_takes_the_cards_place() {
     let usual = fake(None, "", Duration::ZERO);
     let side = fake(Some(true), "rubylight", Duration::from_millis(200));
     let id = type_address(&mut hosts, usual, &[side]);
-    run(&mut hosts, SOON);
+    run_until(&mut hosts, |h| listed(h) == [(side, true)]);
     assert_eq!(listed(&hosts), [(side, true)]);
     let now = hosts.canonical_id(id);
     assert_eq!(hosts.get(now).unwrap().record.http_port, side);
@@ -112,12 +128,12 @@ fn typing_the_address_again_replaces_the_card_that_never_answered() {
     let usual = fake(None, "", Duration::ZERO);
     let off = fake(None, "", Duration::ZERO);
     let first = type_address(&mut hosts, usual, &[off]);
-    run(&mut hosts, SOON);
+    run_until(&mut hosts, |h| given_up(h, first));
     assert_eq!(listed(&hosts), [(usual, false)]);
     let side = fake(Some(true), "rubylight", Duration::ZERO);
     let again = type_address(&mut hosts, usual, &[side]);
     assert_eq!(again, first);
-    run(&mut hosts, SOON);
+    run_until(&mut hosts, |h| listed(h) == [(side, true)]);
     assert_eq!(listed(&hosts), [(side, true)]);
     let now = hosts.canonical_id(again);
     assert_eq!(hosts.get(now).unwrap().record.http_port, side);
@@ -137,7 +153,7 @@ fn with_a_listed_pc_off_at_that_address_pairing_goes_to_the_side_port() {
     let mut hosts = Hosts::without_discovery(vec![record], Arc::new(|| {}));
     hosts.set_identity(Arc::new(ClientIdentity::generate().unwrap()));
     let id = type_address(&mut hosts, usual, &[side]);
-    run(&mut hosts, SOON);
+    run_until(&mut hosts, |h| listed(h).contains(&(side, true)));
     assert_eq!(listed(&hosts).len(), 2);
     let now = hosts.canonical_id(id);
     assert_eq!(hosts.get(now).unwrap().record.http_port, side);
@@ -156,7 +172,7 @@ fn nobody_and_another_program_beside_change_nothing() {
         let mut hosts = self::hosts();
         let silent = fake(None, "", Duration::ZERO);
         let id = type_address(&mut hosts, silent, &[side]);
-        run(&mut hosts, SOON);
+        run_until(&mut hosts, |h| given_up(h, id));
         assert_eq!(listed(&hosts), [(silent, false)]);
         assert!(!hosts.beside_waiting(id));
     }
@@ -166,16 +182,24 @@ fn nobody_and_another_program_beside_change_nothing() {
 fn a_slow_side_port_comes_too_late() {
     let mut hosts = hosts();
     let usual = fake(None, "", Duration::ZERO);
-    let slow = fake(Some(true), "rubylight", Duration::from_millis(2000));
-    let id = type_address(&mut hosts, usual, &[slow]);
+    let late = Duration::from_secs(5);
+    let slow = fake(Some(true), "rubylight", late);
     let began = Instant::now();
-    while !hosts.beside_waiting(id) && began.elapsed() < SOON {
+    let id = type_address(&mut hosts, usual, &[slow]);
+    while !hosts.beside_waiting(id) && began.elapsed() < late {
         run(&mut hosts, Duration::from_millis(10));
     }
     assert!(hosts.beside_waiting(id), "nothing is said for a moment");
     run(&mut hosts, Duration::from_millis(1100));
     assert!(!hosts.beside_waiting(id), "and then it is");
-    run(&mut hosts, Duration::from_millis(1400));
+    assert!(
+        began.elapsed() < late,
+        "the slow port has not answered so far"
+    );
+    run(
+        &mut hosts,
+        (late + Duration::from_millis(500)).saturating_sub(began.elapsed()),
+    );
     assert_eq!(listed(&hosts), [(usual, false)]);
 }
 
