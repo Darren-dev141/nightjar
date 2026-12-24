@@ -223,6 +223,25 @@ public class SplitSideStateTest {
         assertTrue(side.isFinishing());
     }
 
+    /** The side's own stream is the same stream coming back: it asks for no PIN, as a reconnect by itself does not. */
+    @Test public void theStreamOfItsOwnAsksNoPinAsAReconnectDoesNot() throws Exception {
+        com.limelight.pin.PinGate.resetForTests();
+        com.limelight.pin.PinStore store = new com.limelight.pin.PinStore(RuntimeEnvironment.getApplication());
+        store.setPin("2468".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        store.setMode(com.limelight.pin.PinStore.Mode.STREAMS);
+        try {
+            side.getIntent().putExtra(SplitScreen.EXTRA_ALONE, true).putExtra(Game.EXTRA_PC_UUID, "this-pc");
+            side.split = new SplitSide(side);
+            assertTrue("a new start on this PC would ask", com.limelight.pin.PinGate.streamLocked(side, "this-pc"));
+            new GameMenuActions(side).showSplitScreen();
+            assertEquals(Game.class.getName(), shadowOf(side).getNextStartedActivity().getComponent().getClassName());
+        } finally {
+            store.setMode(com.limelight.pin.PinStore.Mode.OFF);
+            com.limelight.pin.PinGate.resetForTests();
+            com.limelight.pin.PinStore.clearForTests(RuntimeEnvironment.getApplication());
+        }
+    }
+
     /** A stream that ends for split screen says so to the sides that start in its place. */
     @Test public void leavingForSplitScreenKeepsTheMicrophoneMuted() {
         side.conn.setMicrophoneMuted(true);

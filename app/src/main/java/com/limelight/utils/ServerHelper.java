@@ -190,6 +190,15 @@ public class ServerHelper {
         parent.startActivity(pin ? PinLockActivity.forStream(parent, first, pcs[0], apps[0]) : first);
     }
 
+    /**
+     * The stream of the side left of a split screen, as a stream of its own ({@code own}, see
+     * {@code SplitScreen.ownStream}). It is the stream the person is in, coming back: as one that reconnects by itself
+     * ({@code GameRecovery}), it asks for no PIN, which split screen's start asked for.
+     */
+    public static void startOwnStream(Activity parent, Intent own) {
+        parent.startActivity(own.setClass(parent, Game.class));
+    }
+
     /** The same with this device's unique ID as the PCs know it. */
     private static Intent createStartIntent(Activity parent, NvApp app, ComputerDetails computer, String uniqueId,
                                             boolean record, String source) {

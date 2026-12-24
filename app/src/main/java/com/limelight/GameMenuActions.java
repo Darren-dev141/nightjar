@@ -1059,10 +1059,10 @@ final class GameMenuActions {
      */
     private void startAsItsOwnStream() {
         game.streamRecovery.rememberMicrophoneMute();
-        android.content.Intent own = SplitScreen.ownStream(game, game.getIntent());
+        android.content.Intent own = SplitScreen.ownStream(game.getIntent());
         if (game.connected && game.conn != null) game.conn.announceDisconnect();
         game.finish();
-        game.startActivity(own);
+        com.limelight.utils.ServerHelper.startOwnStream(game, own);
     }
 
     /**

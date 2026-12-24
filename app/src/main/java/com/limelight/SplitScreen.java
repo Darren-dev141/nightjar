@@ -46,9 +46,12 @@ final class SplitScreen {
     /** A plain stream that opens split screen's setup once it plays. */
     static final String EXTRA_OPEN_SETUP = "nightjar.openSplitSetup";
 
-    /** {@code side}'s game as a stream of its own, which joins it where it runs and then opens the setup. */
-    static android.content.Intent ownStream(android.content.Context context, android.content.Intent side) {
-        android.content.Intent own = new android.content.Intent(side).setClass(context, Game.class)
+    /**
+     * {@code side}'s start without what split screen gave it: a stream of its own, which joins the game where it runs and
+     * then opens the setup. {@code ServerHelper} starts it.
+     */
+    static android.content.Intent ownStream(android.content.Intent side) {
+        android.content.Intent own = new android.content.Intent(side)
                 .setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
         for (String key : side.getExtras().keySet()) {
             if (key.startsWith("nightjar.split.") || key.startsWith("Recovery") || key.startsWith("rubylight.recovery")) own.removeExtra(key);
