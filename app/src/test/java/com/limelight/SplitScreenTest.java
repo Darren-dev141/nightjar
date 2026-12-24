@@ -296,6 +296,124 @@ public class SplitScreenTest {
         }
     }
 
+    /** The setup beside a stream with one other PC, which answers as {@link #there} says and can be woken. */
+    private static final class Sleeper implements AutoCloseable {
+        final org.robolectric.android.controller.ActivityController<com.limelight.ui.ToolbarIconTintTest.Screen> controller =
+                org.robolectric.Robolectric.buildActivity(com.limelight.ui.ToolbarIconTintTest.Screen.class).setup().visible();
+        final android.app.Activity screen = controller.get();
+        volatile ComputerDetails.State there = ComputerDetails.State.OFFLINE;
+        final java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        int closed;
+        final android.view.View sheet;
+
+        Sleeper(boolean wakeable) throws Exception {
+            if (wakeable) {
+                new com.limelight.nvstream.wol.WakeTargets(screen).store("asleep",
+                        com.limelight.nativeapi.NativeApiFixtures.wake("02:e0:4c:68:00:01"));
+            }
+            com.limelight.computers.ComputerManagerService service = new com.limelight.computers.ComputerManagerService();
+            com.limelight.computers.ComputerManagerService.ComputerManagerBinder manager = service.new ComputerManagerBinder() {
+                @Override public void invalidateStateForComputer(String uuid) {}
+                @Override public ComputerDetails pollComputerNow(String uuid) {
+                    try {
+                        ComputerDetails answer = saved(uuid, null);
+                        answer.state = there;
+                        asked.incrementAndGet();
+                        return answer;
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+            };
+            com.limelight.nvstream.http.PairingManager.PairState paired = com.limelight.nvstream.http.PairingManager.PairState.PAIRED;
+            ComputerDetails here = saved("this-pc", paired);
+            SplitScreenSetup.beside(screen, java.util.Arrays.asList(here, saved("asleep", paired)), "client", manager,
+                    SplitScreenSetup.streaming(here, "192.0.2.7", 47989, 47984), new NvApp("Racing"), () -> {},
+                    packet -> {}, () -> closed++);
+            sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
+        }
+
+        String text(int id) {
+            return screen.getString(id);
+        }
+
+        /** The second side's PC, or one in the open list of PCs. */
+        com.limelight.ui.MenuRow find(String label, int at) {
+            return rows(sheet).stream().filter(row -> label.contentEquals(row.getText())).skip(at).findFirst()
+                    .orElseThrow(() -> new AssertionError("no row " + label));
+        }
+
+        /** Runs the screen for {@code seconds}, with the threads that ask the PC given time to answer. */
+        void pass(int seconds) throws Exception {
+            for (int i = 0; i < seconds; i++) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+                Thread.sleep(50);
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            }
+        }
+
+        /** Picks the PC that sleeps for the second side; the dialog on top then. */
+        android.app.Dialog pickIt() throws Exception {
+            pass(2);
+            find(text(R.string.host_details_host), 1).performClick();
+            find("asleep", 0).performClick();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            return org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        }
+
+        @Override public void close() {
+            controller.close();
+        }
+    }
+
+    @Test
+    public void pickingASleepingPcWakesItAndShowsItOnceItAnswers() throws Exception {
+        try (Sleeper setup = new Sleeper(true)) {
+            setup.pass(2);
+            setup.find(setup.text(R.string.host_details_host), 1).performClick();
+            assertEquals(setup.screen.getString(R.string.settings_joined, setup.text(R.string.pc_offline),
+                    setup.text(R.string.pc_action_wake)), String.valueOf(setup.find("asleep", 0).value()));
+            setup.find("asleep", 0).performClick();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            android.app.Dialog waking = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertTrue("the wait shows", waking.isShowing() && waking.getWindow().getDecorView() != setup.sheet);
+            assertTrue("Start wakes it", primary(setup.sheet, setup.text(R.string.split_screen_start)).isEnabled());
+
+            setup.there = ComputerDetails.State.ONLINE;
+            setup.pass(3);
+            assertFalse("it answered", waking.isShowing());
+            assertEquals("asleep", String.valueOf(setup.find(setup.text(R.string.host_details_host), 1).value()));
+        }
+    }
+
+    /** A stream that ends takes its screen away without dismissing its sheets. */
+    @Test
+    public void theWaitForASleepingPcEndsWithTheScreen() throws Exception {
+        try (Sleeper setup = new Sleeper(true)) {
+            android.app.Dialog waking = setup.pickIt();
+            assertTrue(waking.isShowing());
+            setup.controller.pause().stop().destroy();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertFalse(waking.isShowing());
+            assertEquals(1, setup.closed);
+            int asked = setup.asked.get();
+            setup.pass(12);
+            assertEquals("nothing asks it any more", asked, setup.asked.get());
+        }
+    }
+
+    @Test
+    public void anOfflinePcIsAskedAgainWhileTheSetupIsOpen() throws Exception {
+        try (Sleeper setup = new Sleeper(false)) {
+            setup.pickIt();
+            assertFalse(primary(setup.sheet, setup.text(R.string.split_screen_start)).isEnabled());
+            setup.there = ComputerDetails.State.ONLINE;
+            setup.pass(7);
+            assertEquals("asleep", String.valueOf(setup.find(setup.text(R.string.host_details_host), 1).value()));
+            assertTrue(primary(setup.sheet, setup.text(R.string.split_screen_start)).isEnabled());
+        }
+    }
+
     private static android.view.View primary(android.view.View view, String label) {
         if (view instanceof com.google.android.material.button.MaterialButton
                 && label.contentEquals(((com.google.android.material.button.MaterialButton) view).getText())) return view;
