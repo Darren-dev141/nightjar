@@ -361,7 +361,11 @@ final class GameVideoRefresh {
         noteScreenRate(nowMs, display);
         if (userLimit() > 0f) keepUserLimit(userLimitProof.limitHz(), display);
         Float voteHz = game.surfaceCreated && !game.useArr ? game.appSurfaceFrameRateVote : null;
-        if (voteHz != null && voteHz > 0f && display != null) refusedRate.look(nowMs, voteHz, display);
+        if (voteHz != null && voteHz > 0f && display != null &&
+                refusedRate.look(nowMs, voteHz, game.prefConfig.fps, display)) {
+            refreshSurfaceFrameRateVote();
+            voteHz = game.appSurfaceFrameRateVote;
+        }
         String text = refreshSwitchMonitor.poll(nowMs, display, voteHz, output.appSurfaceSeamlessOnly, userLimitProof.limitHz());
         RefreshSwitchDiagnosis.Result settled = refreshSwitchMonitor.lastSettled();
         if (text == null && voteHz != null && userLimit() > 0f && Math.abs(voteHz - baseSurfaceFrameRate()) < 0.01f) {

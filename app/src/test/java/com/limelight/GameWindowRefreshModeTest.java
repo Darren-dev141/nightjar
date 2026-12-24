@@ -1029,8 +1029,89 @@ public class GameWindowRefreshModeTest {
             assertAsks(fx, 60f, 1, "the side that refuses 120 Hz");
             Display.Mode cover60 = RefreshSwitchMonitorTest.mode(1, 904, 2316, 60f), cover120 = RefreshSwitchMonitorTest.mode(3, 904, 2316, 120f);
             RefreshSwitchMonitorTest.FakePanel.set(cover60, cover60, cover120);
-            fx.vote();
+            // Android's word of the fold, without the check for another picture size, then the next look.
+            ReflectionHelpers.setField(fx.activity, "connected", false);
+            ReflectionHelpers.callInstanceMethod(fx.activity.videoOutput, "onDisplayModesChanged");
+            ReflectionHelpers.setField(fx.activity, "connected", true);
+            assertEquals("the window", 3, fx.activity.getWindow().getAttributes().preferredDisplayModeId);
+            lookAgain(fx);
             assertVotes(fx, 120.00001f, "the other side has refused nothing");
+            assertEquals("the window still", 3, fx.activity.getWindow().getAttributes().preferredDisplayModeId);
+        }
+    }
+
+    @Test
+    @Config(sdk = 35, shadows = {GameFrameRateTest.FrameRateSurface.class, RefreshSwitchMonitorTest.FakePanel.class})
+    public void aStreamThatBecomesFasterThanTheRateTakenStartsAnew() {
+        Display.Mode[] modes = modesAt(TABLET);
+        try (PanelFixture fx = PanelFixture.openForRecovery(60, 120f, modes[2], modes); RatesTaken taken = new RatesTaken()) {
+            begin(fx);
+            RefreshSwitchMonitorTest.FakePanel.set(modes[1], modes);
+            tryInVain(fx);
+            tryInVain(fx);
+            assertAsks(fx, 60f, 1, "60 fps");
+            lookAgain(fx);
+            streamRate(fx, 120);
+            for (int i = 0; i < 4; i++) {
+                assertAsks(fx, 120.00001f, 3, "120 fps after " + i + " tries");
+                tryInVain(fx);
+            }
+            assertEquals("no word of a rate that wasn't taken", 1, taken.lines);
+            // 90 fps: its first try counts as the first one, whatever failed before.
+            streamRate(fx, 60);
+            assertAsks(fx, 60f, 1, "60 fps again");
+            lookAgain(fx);
+            streamRate(fx, 90);
+            for (int i = 0; i < 3; i++) lookAgain(fx);
+            RefreshSwitchMonitorTest.FakePanel.set(modes[0], modes);
+            tryInVain(fx);
+            assertAsks(fx, 120.00001f, 3, "90 fps after the first try");
+            tryInVain(fx);
+            assertAsks(fx, 90f, 2, "90 fps after the second one");
+            assertEquals(2, taken.lines);
+            assertAsksForNothingMore(fx, modes, 1, 2, 1);
+        }
+    }
+
+    /** What a change of the stream's frame rate does to the vote. */
+    private static void streamRate(PanelFixture fx, int fps) {
+        fx.activity.prefConfig.fps = fps;
+        fx.activity.videoOutput.refresh.refreshSurfaceFrameRateVote();
+    }
+
+    /** The log's lines about a rate the stream has taken, from here on. */
+    private static final class RatesTaken extends java.util.logging.Handler implements AutoCloseable {
+        private final java.util.logging.Logger logger = java.util.logging.Logger.getLogger(LimeLog.class.getName());
+        int lines;
+
+        RatesTaken() {
+            logger.addHandler(this);
+        }
+
+        @Override public void publish(java.util.logging.LogRecord record) {
+            if (record.getMessage().contains("Hz until the stream ends")) lines++;
+        }
+
+        @Override public void flush() {}
+
+        @Override public void close() {
+            logger.removeHandler(this);
+        }
+    }
+
+    @Test
+    @Config(sdk = 35, shadows = {GameFrameRateTest.FrameRateSurface.class, RefreshSwitchMonitorTest.FakePanel.class})
+    public void aRateAboveTheVoteIsNoneTheScreenSettledFor() {
+        Display.Mode[] modes = modesAt(60f, 90f, 120.00001f, 144f);
+        try (PanelFixture fx = PanelFixture.openForRecovery(60, 144f, modes[2], modes)) {
+            begin(fx);
+            assertAsks(fx, 120.00001f, 3, "144 Hz would be uneven");
+            RefreshSwitchMonitorTest.FakePanel.set(modes[3], modes);
+            lookAgain(fx);
+            RefreshSwitchMonitorTest.FakePanel.set(modes[1], modes);
+            tryInVain(fx);
+            tryInVain(fx);
+            assertAsks(fx, 60f, 1, "the screen ran at 144 too");
         }
     }
 

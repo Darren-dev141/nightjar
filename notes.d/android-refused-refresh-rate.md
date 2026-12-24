@@ -1,2 +1,2 @@
 ## en
-- When a screen keeps leaving the refresh rate Nightjar asks for, the stream now takes a lower one that still fits it, for example 60 Hz for 60 fps, and stays with it. Before, Nightjar asked again and again, and the picture could stutter.
+- When a screen keeps leaving the refresh rate it was asked for, Nightjar on Android now asks for a lower rate that still fits the stream, until the stream ends. Before, it asked for the same rate again and again.

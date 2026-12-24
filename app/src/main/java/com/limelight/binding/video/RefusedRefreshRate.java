@@ -17,24 +17,33 @@ public final class RefusedRefreshRate {
     private int failedTries;
     private boolean there;
     private long thereSinceMs;
-    /** The fastest rate the screen ran at instead. */
+    /** The fastest rate below the vote that the screen ran at instead. */
     private float ranAtHz;
     private float takenHz;
     private int displayId = Display.INVALID_DISPLAY;
     private int width;
     private int height;
 
-    /** Call with every look at the screen while the stream asks for {@code voteHz}. */
-    public void look(long nowMs, float voteHz, Display display) {
+    /**
+     * Call with every look at the screen while the stream asks for {@code voteHz}. True when the stream has to ask
+     * anew, because the rate it had taken belonged to another screen.
+     */
+    public boolean look(long nowMs, float voteHz, int streamFps, Display display) {
         Display.Mode mode = display.getMode();
+        boolean askAnew = false;
         if (!isScreen(display)) {
             // Another screen, or the other side of a foldable, has shown nothing yet.
             displayId = display.getDisplayId();
             width = mode.getPhysicalWidth();
             height = mode.getPhysicalHeight();
+            askAnew = takenHz > 0f;
             askedHz = takenHz = 0f;
         }
-        if (takenHz > 0f) return;
+        if (takenHz(streamFps, display) > 0f) {
+            // Should the stream become faster than this rate, the tries count from the first again.
+            askedHz = 0f;
+            return false;
+        }
         if (Math.abs(voteHz - askedHz) > 0.01f) {
             askedHz = voteHz;
             failedTries = 0;
@@ -43,7 +52,7 @@ public final class RefusedRefreshRate {
         }
         if (!RefreshSwitchDiagnosis.holds(voteHz, mode.getRefreshRate())) {
             there = false;
-            ranAtHz = Math.max(ranAtHz, mode.getRefreshRate());
+            if (mode.getRefreshRate() < voteHz) ranAtHz = Math.max(ranAtHz, mode.getRefreshRate());
         } else if (!there) {
             there = true;
             thereSinceMs = nowMs;
@@ -51,6 +60,7 @@ public final class RefusedRefreshRate {
             failedTries = 0;
             ranAtHz = 0f;
         }
+        return askAnew;
     }
 
     /**
@@ -61,8 +71,9 @@ public final class RefusedRefreshRate {
     public float tryFailed(float voteHz, int streamFps, Display display) {
         if (++failedTries < TRIES || !isScreen(display)) return 0f;
         float lower = DisplayFrameRatePolicy.withinUserLimit(voteHz, ranAtHz, streamFps, display);
-        if (lower < voteHz && fitsStream(lower, streamFps)) takenHz = lower;
-        return takenHz;
+        if (lower >= voteHz || !fitsStream(lower, streamFps)) return 0f;
+        takenHz = lower;
+        return lower;
     }
 
     /** The rate taken for this screen, 0 without one or when the stream has become faster than that. */
