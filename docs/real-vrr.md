@@ -174,8 +174,11 @@ goes by:
 
 - **The scan line,** on a VRR screen that Nightjar has seen follow its frames: the first time the screen
   started drawing after a frame was handed over. The line also counts the frames for which it never
-  started before the next one came.
-- **DXGI's statistics,** with V-Sync: the refresh Windows counted for the frame.
+  started before the next one came. A torn frame was seen earlier than that, in the part of the screen
+  still being drawn when it came. So **Fastest**, which lets frames tear, looks less even in these
+  figures than it was.
+- **DXGI's statistics,** with V-Sync at about the screen's own frame rate, where Nightjar reads them
+  anyway: the refresh Windows counted for the frame.
 - **The present calls** in every other case, for example while another window has the focus. The line then
   begins with "Windows did not tell when the screen showed the pictures": the figures say how evenly
   Nightjar handed the frames over, not how evenly they appeared.

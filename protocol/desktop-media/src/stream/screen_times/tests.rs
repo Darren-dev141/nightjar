@@ -129,6 +129,37 @@ fn a_picture_the_display_never_scanned_is_counted() {
 }
 
 #[test]
+fn a_screen_that_shows_few_of_the_pictures_is_not_called_unknown() {
+    // Three presents in four never reach it, and it waits for the fourth without a repeat of its own:
+    // fewer than half of the intervals have times, but Windows did tell, and this is the worst it can
+    // say.
+    let times = vrr(
+        game(1_001).map(|pc_us| (pc_us, pc_us + 9_000)),
+        60_000,
+        |number| number % 4 == 0,
+    );
+    assert_eq!((times.by_scan, times.never), (250, 750));
+    let line = times.line().unwrap();
+    assert!(
+        line.contains("the scan line (250 pictures, 750 more had no refresh of their own"),
+        "{line}"
+    );
+    assert!(!line.contains("did not tell"), "{line}");
+    // Not one of them: no figures of nothing, which would read as perfectly even.
+    let line = vrr(
+        game(101).map(|pc_us| (pc_us, pc_us + 9_000)),
+        10_000_000,
+        |_| false,
+    )
+    .line()
+    .unwrap();
+    assert!(
+        line.starts_with("100 of 100 pictures had no refresh of their own"),
+        "{line}"
+    );
+}
+
+#[test]
 fn a_display_that_repeats_a_picture_by_itself_tells_when_it_never_stopped() {
     // The second scan follows the first without a gap: the first began a scan before it.
     assert_eq!(scanned(0, SCAN_US + 400, SCAN_US), Scanned::At(400));

@@ -209,11 +209,21 @@ impl ScreenTimes {
             return None;
         }
         let (since, own) = (self.even.since(), self.even.pcs_own(None));
-        if known * 2 < all {
+        // A picture without a refresh of its own was told of too: many of them are the worst there is
+        // to say, and must not read as "not told".
+        let told = known + self.never as usize;
+        if told * 2 < all {
             return Some(format!(
-                "{since}Windows did not tell when the screen showed the pictures ({known} of {all} intervals), so this is no time on \
+                "{since}Windows did not tell when the screen showed the pictures ({told} of {all} intervals), so this is no time on \
                  the screen: from picture to picture the present calls were off the PC's timing by {}; {own}",
                 self.calls.figures()
+            ));
+        }
+        if known == 0 {
+            return Some(format!(
+                "{since}{} of {all} pictures had no refresh of their own before the next one came, so there is no rhythm on the \
+                 screen to give; {own}",
+                self.never
             ));
         }
         let mut from = Vec::new();
