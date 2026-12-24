@@ -13,6 +13,12 @@ use std::time::{Duration, Instant};
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(15);
 const RETRY_DELAY: Duration = Duration::from_millis(500);
+/// The most payload a TCP segment carries, for IPv4 and IPv6: what fits the smallest packet every
+/// route takes. Some networks lose larger packets without a word, so that the start hangs in the
+/// first long message. The PC keeps to it too, as TCP tells it when connecting. The stream itself
+/// does not run over this connection.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const SEGMENT: [u32; 2] = [536, 1220];
 const INTERRUPT_SLICE: Duration = Duration::from_millis(50);
 const MAX_RESPONSE_SIZE: usize = 1024 * 1024;
 
@@ -174,7 +180,7 @@ fn poll_writable(socket: &Socket, timeout: Duration) -> io::Result<bool> {
     #[cfg(windows)]
     {
         use std::os::windows::io::AsRawSocket;
-        use windows_sys::Win32::Networking::WinSock::{POLLWRNORM, WSAPOLLFD, WSAPoll};
+        use windows_sys::Win32::Networking::WinSock::{WSAPoll, POLLWRNORM, WSAPOLLFD};
         let mut fd = WSAPOLLFD {
             fd: socket.as_raw_socket() as _,
             events: POLLWRNORM,
@@ -234,6 +240,9 @@ fn connect_interruptible(
         Type::STREAM,
         Some(Protocol::TCP),
     )?;
+    // A system that refuses it connects with its own size.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let _ = socket.set_tcp_mss(SEGMENT[usize::from(address.is_ipv6())]);
     socket.set_nonblocking(true)?;
     match socket.connect(&address.into()) {
         Ok(()) => {}
@@ -363,6 +372,33 @@ pub fn transact(
                     ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
                 ) => {}
             Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "android")))]
+mod tests {
+    use super::*;
+
+    /// Some networks lose large packets without a word: neither side of the connection sends one.
+    #[test]
+    fn both_sides_send_small_segments() {
+        for (listen, most) in [("127.0.0.1:0", 536), ("[::1]:0", 1220)] {
+            let Ok(listener) = std::net::TcpListener::bind(listen) else {
+                eprintln!("skipped: no {listen}");
+                continue;
+            };
+            let ours = connect_interruptible(
+                listener.local_addr().unwrap(),
+                CONNECT_TIMEOUT,
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            let (theirs, _) = listener.accept().unwrap();
+            for (side, stream) in [("Nightjar", ours), ("the PC", theirs)] {
+                let size = Socket::from(stream).tcp_mss().unwrap();
+                assert!(size <= most, "{side} sends {size} bytes at once ({listen})");
+            }
         }
     }
 }
