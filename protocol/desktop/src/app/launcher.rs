@@ -2085,6 +2085,8 @@ impl App {
         ui::safe_area::set_mobile_context(&self.gui.ctx, mobile);
         ui::feedback_hook::set_sounds_enabled(&self.gui.ctx, launcher.settings.ui_sounds);
         self.gui.apply_launcher_nav(launcher);
+        // The same as the gate above, which drops the frames a fade would ask for.
+        nightjar_desktop_ui::gui::set_unseen(&self.gui.ctx, !animations_seen_now);
         let output = self.gui.run(self.window, ui_renderer, |ui| {
             #[cfg(feature = "demo-library")]
             if demo_scrolling {

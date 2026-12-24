@@ -81,6 +81,21 @@ pub fn follow_focus_under(
 #[derive(Clone, Copy, Default)]
 pub struct AutoZoom(pub bool);
 
+#[derive(Clone, Copy, Default)]
+struct Unseen(bool);
+
+/// Says whether nobody sees the launcher move: another window has the focus or covers this one. It then draws
+/// no further frames for what only moves, so a picture that comes in has to be whole at once or stays pale.
+pub fn set_unseen(ctx: &egui::Context, unseen: bool) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::NULL, Unseen(unseen)));
+}
+
+/// What [`set_unseen`] said last.
+pub fn unseen(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<Unseen>(egui::Id::NULL))
+        .is_some_and(|u| u.0)
+}
+
 /// The arrows on a TV, as a TV's focus engine moves them: Left and Right go along the row only;
 /// Up and Down take the column first, the nearest of it, else the nearest anything that way, with
 /// no cone to fall outside of. egui's own move takes the nearest in a 90° cone, so a near item up and to

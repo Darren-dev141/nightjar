@@ -1050,6 +1050,81 @@ fn home_at_rest_asks_for_no_more_frames() {
     );
 }
 
+/// Behind another window the launcher draws no frame for what only moves, so a picture that comes in there
+/// is whole in the frame that brings it: a card's cover and a stage's picture. One that was still fading
+/// when the window lost the focus is whole in the frame that says so.
+#[test]
+fn a_picture_that_comes_in_behind_another_window_is_whole_at_once() {
+    // Every cover and stage picture drawn, with how strong each of its corners is.
+    let pictures = |f: &Frames, own: &[egui::TextureId]| -> Vec<(egui::TextureId, Vec<Color32>)> {
+        let drawn = meshes_drawn(f).into_iter().map(|(mesh, _)| mesh);
+        drawn
+            .filter(|mesh| own.contains(&mesh.texture_id))
+            .map(|m| (m.texture_id, m.vertices.iter().map(|v| v.color).collect()))
+            .collect()
+    };
+    let mut wrong = Vec::new();
+    for page in ["All games", "a game's page"] {
+        for behind_from_the_start in [true, false] {
+            let mut f = demo_frames(vec2(1280.0, 800.0));
+            let pc = f.hosts.list[0].id;
+            f.l.go(match page {
+                "All games" => Screen::AllGames,
+                _ => Screen::Game {
+                    host: pc,
+                    app: 1001,
+                },
+            });
+            let ready = {
+                let pc = &mut f.hosts.list[0];
+                let ready = (pc.art.clone(), pc.hero_art.clone());
+                for art in [&mut pc.art, &mut pc.hero_art] {
+                    let on_its_way = |art: &mut Art| *art = Art::Loading;
+                    Arc::make_mut(art).values_mut().for_each(on_its_way);
+                }
+                ready
+            };
+            let own: Vec<egui::TextureId> = ready
+                .0
+                .values()
+                .chain(ready.1.values())
+                .filter_map(|art| match art {
+                    Art::Ready(texture) => Some(texture.id()),
+                    _ => None,
+                })
+                .collect();
+            (0..12).for_each(|_| drop(f.settle()));
+            assert!(pictures(&f, &own).is_empty(), "{page}: nothing came in yet");
+
+            crate::gui::set_unseen(&f.ctx, behind_from_the_start);
+            (f.hosts.list[0].art, f.hosts.list[0].hero_art) = ready;
+            f.frame(Vec::new());
+            let mut seen = pictures(&f, &own);
+            if !behind_from_the_start {
+                crate::gui::set_unseen(&f.ctx, true);
+                f.frame(Vec::new());
+                assert_ne!(
+                    seen,
+                    pictures(&f, &own),
+                    "{page}: it fades in while in front"
+                );
+                seen = pictures(&f, &own);
+            }
+            (0..12).for_each(|_| drop(f.settle()));
+            assert!(
+                !pictures(&f, &own).is_empty(),
+                "{page}: the pictures are there"
+            );
+            if seen != pictures(&f, &own) {
+                wrong.push(format!(
+                    "{page}, behind from the start: {behind_from_the_start}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "pale: {wrong:?}");
+}
+
 /// The launcher wakes for workers and timers with nothing new to show: the frame comes out the same,
 /// so nothing is presented. Whatever does change it, a hover here, is a different frame.
 #[test]

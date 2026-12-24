@@ -349,6 +349,7 @@ impl Fade {
         let frame = ctx.cumulative_frame_nr();
         let seconds = f64::from(glass::ambient_ms(ctx).max(1)) / 1000.0;
         let seen_id = id.with("seen");
+        let unseen = crate::gui::unseen(ctx);
         let fade = ctx.data_mut(|d| {
             let seen = d.get_temp::<u64>(seen_id);
             d.insert_temp(seen_id, frame);
@@ -365,6 +366,10 @@ impl Fade {
             let was = std::mem::replace(&mut fade.now, picture);
             if fade.key != key || !fade.now.fills_as(&was) {
                 (fade.key, fade.since, fade.was) = (key, time, Some(was));
+            }
+            if unseen {
+                // Whole for good: a later look does not take the fade up again.
+                fade.since = time - seconds;
             }
             fade.along = ((time - fade.since) / seconds).clamp(0.0, 1.0) as f32;
             if fade.along >= 1.0 {

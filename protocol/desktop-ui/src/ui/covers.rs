@@ -272,7 +272,7 @@ pub(super) fn cover_art(
         Some(Art::Ready(texture)) => {
             // Over its placeholder when it arrives while the cover is on screen; a cover that was
             // ready when it first showed is there at once.
-            let seconds = if ui.style().animation_time > 0.0 {
+            let seconds = if ui.style().animation_time > 0.0 && !crate::gui::unseen(ctx) {
                 t::MOTION_COVER_IN_MS as f32 / 1000.0
             } else {
                 0.0
