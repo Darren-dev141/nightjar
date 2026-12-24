@@ -226,7 +226,10 @@ final class KishiFrameHapticsSink implements UsbWaveformSink, UsbRumbleSink {
         return sound ? KishiFrames.report(FRAME_MS, strength[0], frequency[0], strength[1], frequency[1]) : null;
     }
 
-    /** The frame's frequency number for {@code hz}, by the curve measured on a Kishi V3 Pro XL: 29.49 Hz + 2.912 Hz each. */
+    /**
+     * The frame's frequency number for {@code hz}, by the curve measured on a Kishi V3 Pro XL: 29.49 Hz + 2.912 Hz each.
+     * Adapted from DELOS, {@code RazerHaptics.java} (GPL-3.0, commit 7f6028b).
+     */
     static int frequencyIndex(double hz) {
         return (int) Math.max(0, Math.min(127, Math.round((hz - 29.49) / 2.912)));
     }

@@ -8,9 +8,9 @@ package com.limelight.binding.input.haptics;
  * strength (6 bits) and frequency (7 bits), and two zeros: no second band, no short hits. The controller answers every
  * frame it takes with input report 1 and the same command.
  *
- * <p>Written for Nightjar from what others found out and published, no code was copied: the bytes and the answer come from
- * {@code Mokomis/rumblebridge} (MIT, Kishi V3 Pro), and that a Kishi Ultra wants these 20 bytes and drops a report filled up
- * to 64 from {@code peterHPY} in {@code AlkaidLab/moonlight-harmony} issue 181. NOTICE names both.
+ * <p>Written for Nightjar from what others found out and published: the bytes and the answer come from
+ * {@code Mokomis/rumblebridge} (MIT, Kishi V3 Pro), and that a Kishi Ultra takes these 20 bytes and drops bare 64-byte PCM
+ * frames from {@code peterHPY} in {@code AlkaidLab/moonlight-harmony} issue 181. NOTICE names both.
  */
 final class KishiFrames {
     static final int REPORT_BYTES = 20;
