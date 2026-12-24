@@ -1742,7 +1742,6 @@ pub(crate) fn draw_overlay(
     } else {
         ui::safe_area::SafeAreaInsets::ZERO
     };
-    let (anchor, offset) = overlay_anchor(s.overlay_corner, clear_of);
     let visible = s.overlay_visible;
     let _ = overlay.formatted_title(&s.facts.app_name, &s.facts.host_name);
     // Screen readers get the menu, PC keyboard, Radial Wheel, and Remote Input screen, not every stats frame.
@@ -1999,6 +1998,7 @@ pub(crate) fn draw_overlay(
                 compact_device_line.as_ref().unwrap_or(&s.overlay.compact),
             );
             let look = overlay.stats_look(&ctx, s);
+            let (anchor, offset) = overlay_anchor(s.overlay_corner, clear_of, look);
             // iPhone Duo standing half open: off the picture too, in the middle under the menu button.
             let pane = ui::safe_area::duo(&ctx).and_then(|duo| duo.lower_pane(ctx.content_rect()));
             let (anchor, offset) = pane.map_or((anchor, offset), |pane| {
@@ -2027,8 +2027,8 @@ pub(crate) fn draw_overlay(
         {
             if o.overlay_visible {
                 let title = format!("{} · {}", o.facts.app_name, o.facts.host_name);
-                let (anchor, offset) = overlay_anchor(o.overlay_corner, clear_of);
                 let look = overlay.stats_look(&ctx, o);
+                let (anchor, offset) = overlay_anchor(o.overlay_corner, clear_of, look);
                 let stats = hud_stats(o, o.overlay_mode, &title, &o.overlay.compact);
                 ui::stream_hud::stats_in(&ctx, (area, 1), anchor, offset, stats, look);
             }
@@ -2355,13 +2355,16 @@ fn hud_stats<'a>(
     }
 }
 
+/// The overlay's corner and its distance to it, in points of the pass `look` was made in, as `safe` is.
 pub(crate) fn overlay_anchor(
     corner: config::OverlayCorner,
     safe: ui::safe_area::SafeAreaInsets,
+    look: ui::stream_hud::StatsLook,
 ) -> (egui::Align2, egui::Vec2) {
     use config::OverlayCorner;
-    let (left, right) = (16.0 + safe.left, -16.0 - safe.right);
-    let (top, bottom) = (16.0 + safe.top, -16.0 - safe.bottom);
+    let gap = look.corner_gap();
+    let (left, right) = (gap + safe.left, -gap - safe.right);
+    let (top, bottom) = (gap + safe.top, -gap - safe.bottom);
     match corner {
         OverlayCorner::TopLeft => (egui::Align2::LEFT_TOP, egui::vec2(left, top)),
         OverlayCorner::TopRight => (egui::Align2::RIGHT_TOP, egui::vec2(right, top)),

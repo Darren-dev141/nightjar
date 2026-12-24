@@ -418,28 +418,108 @@ fn the_overlay_sits_in_its_corner() {
     use config::OverlayCorner;
     use ui::safe_area::SafeAreaInsets;
     let none = SafeAreaInsets::ZERO;
+    let look = ui::stream_hud::StatsLook::default();
     assert_eq!(
-        super::overlay_anchor(OverlayCorner::TopLeft, none),
+        super::overlay_anchor(OverlayCorner::TopLeft, none, look),
         (egui::Align2::LEFT_TOP, egui::vec2(16.0, 16.0))
     );
     assert_eq!(
-        super::overlay_anchor(OverlayCorner::BottomRight, none),
+        super::overlay_anchor(OverlayCorner::BottomRight, none, look),
         (egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -16.0))
     );
     assert_eq!(
-        super::overlay_anchor(OverlayCorner::TopRight, none).0,
+        super::overlay_anchor(OverlayCorner::TopRight, none, look).0,
         egui::Align2::RIGHT_TOP
     );
     assert_eq!(
-        super::overlay_anchor(OverlayCorner::BottomLeft, none).0,
+        super::overlay_anchor(OverlayCorner::BottomLeft, none, look).0,
         egui::Align2::LEFT_BOTTOM
     );
     // iPhone Duo closed in landscape: the camera is in the top left corner.
     let camera = SafeAreaInsets { left: 84.0, ..none };
     assert_eq!(
-        super::overlay_anchor(OverlayCorner::TopLeft, camera),
+        super::overlay_anchor(OverlayCorner::TopLeft, camera, look),
         (egui::Align2::LEFT_TOP, egui::vec2(100.0, 16.0))
     );
+}
+
+/// The Control Center is drawn at a size of its own, with the overlay in the same pass: opening it
+/// moves the overlay by no pixel of the screen, whatever sizes are set.
+#[test]
+fn the_overlay_stays_where_it_is_while_the_control_center_is_open() {
+    use config::OverlayCorner::{BottomLeft, BottomRight, TopLeft, TopRight};
+    use nightjar_policy::overlay::{
+        CONTROL_CENTER_SCALE_STEPS, Center, OVERLAY_SIZE_STEPS, SizeOn, Viewed,
+    };
+    use ui::stream_hud::{Stats, StatsLook, stats};
+    const SCREEN: egui::Vec2 = egui::vec2(3840.0, 2160.0);
+    let lines = [("FPS".to_owned(), "119.9 shown".to_owned())];
+    let ctx = egui::Context::default();
+    nightjar_desktop_ui::theme::apply(&ctx);
+    // The distances to the two edges of its corner, in pixels, in a pass at `zoom` percent.
+    let gaps = |on: SizeOn, zoom: f32, size: u32, corner| {
+        ctx.set_zoom_factor(zoom / 100.0);
+        let pixels = on.pixels_per_point * zoom / 100.0;
+        let mut rect = egui::Rect::NOTHING;
+        // An area knows its size, which the right and lower corners need, from the pass before.
+        for _ in 0..3 {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN / pixels)),
+                ..Default::default()
+            };
+            let viewport = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            viewport.native_pixels_per_point = Some(on.pixels_per_point);
+            ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                let look = StatsLook::sized(100, size, on, &ctx);
+                let safe = ui::safe_area::SafeAreaInsets::ZERO;
+                let (anchor, offset) = super::overlay_anchor(corner, safe, look);
+                let what = Stats::Lines {
+                    title: "3840x2160 120 fps, AV1",
+                    lines: &lines,
+                };
+                rect = stats(&ctx, anchor, offset, what, look);
+            })
+            .textures_delta
+            .clear();
+        }
+        let rect = rect * pixels;
+        let x = rect.left().min(SCREEN.x - rect.right());
+        egui::vec2(x, rect.top().min(SCREEN.y - rect.bottom()))
+    };
+    for (interface, screen, pixels_per_point) in [
+        (100.0, 100.0, 1.0),
+        (85.0, 100.0, 2.0),
+        (100.0, 100.0, 1.25),
+        (200.0, 200.0, 1.0),
+        (150.0, 100.0, 1.5),
+    ] {
+        let on = SizeOn {
+            interface,
+            screen,
+            pixels_per_point,
+            viewed: Viewed::Desk,
+            many_strokes: false,
+        };
+        let design = 16.0 * interface / 100.0 * pixels_per_point;
+        let sizes = std::iter::once(0).chain(OVERLAY_SIZE_STEPS);
+        let scales = std::iter::once(0).chain(CONTROL_CENTER_SCALE_STEPS);
+        for (size, scale) in sizes
+            .zip([0, 65].into_iter().cycle())
+            .chain(scales.map(|s| (0, s)))
+        {
+            let center = Center::on(&on, scale, false).zoom;
+            for corner in [TopLeft, TopRight, BottomLeft, BottomRight] {
+                for (what, zoom) in [("closed", interface), ("open", center)] {
+                    let off = (gaps(on, zoom, size, corner) - egui::Vec2::splat(design)).abs();
+                    assert!(
+                        off.max_elem() <= 0.75,
+                        "{on:?}, overlay {size}, center {scale}, {corner:?}, {what}: {off:?} pixels off"
+                    );
+                }
+            }
+        }
+    }
 }
 
 use super::*;

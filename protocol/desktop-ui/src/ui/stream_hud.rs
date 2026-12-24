@@ -100,6 +100,8 @@ pub struct StatsLook {
     /// The size of text and gaps beside what the pass itself draws at: the capsule keeps its size
     /// while the Control Center is open at one of its own.
     scale: f32,
+    /// A point of Interface scale in the pass's own points.
+    interface: f32,
 }
 
 impl StatsLook {
@@ -118,6 +120,7 @@ impl StatsLook {
             rim: rim_alpha(shown),
             text: text_alpha(shown),
             scale: scale.clamp(0.1, 10.0),
+            interface: 1.0,
         }
     }
 
@@ -129,7 +132,16 @@ impl StatsLook {
         ctx: &Context,
     ) -> Self {
         let pass = ctx.zoom_factor().max(0.1);
-        Self::new(opacity_percent, on.zoom_percent(size) / 100.0 / pass)
+        Self {
+            interface: on.interface / 100.0 / pass,
+            ..Self::new(opacity_percent, on.zoom_percent(size) / 100.0 / pass)
+        }
+    }
+
+    /// The capsule's distance to its corner in the pass's points. On the screen it is the same while
+    /// the Control Center is open at a size of its own.
+    pub fn corner_gap(self) -> f32 {
+        16.0 * self.interface
     }
 
     fn margin(self, x: f32, y: f32) -> Margin {
