@@ -6,7 +6,8 @@
 //! `VideoDepacketizer.c` (GPL-3.0, Cameron Gutman and contributors).
 //! Modified 2026-12-21 by RamazanKara and contributors for [Rubylight](https://github.com/RamazanKara/Rubylight)
 //! to document the padded Wi-Fi return packet, and 2026-12-22 to repeat a lost recovery request
-//! while only Wi-Fi keep-awake packets arrive.
+//! while only Wi-Fi keep-awake packets arrive. On 2026-12-24, publish packet-only changes
+//! without taking the statistics lock.
 
 mod queue;
 mod refresh;
@@ -99,9 +100,10 @@ pub(super) struct ReanchorState {
 /// State the receive thread, the decoder thread and the control thread share.
 pub struct VideoShared {
     pub receiver: Mutex<VideoReceiver>,
-    /// The receiver's counters, published after each datagram and decode so that reading the
-    /// stream's statistics needs no receiver lock.
-    pub stats: Mutex<crate::video::VideoStats>,
+    /// The receiver publishes changes after each batch without making readers lock the receiver.
+    /// Only the packet count can advance independently, read it through `stats` or `try_stats`.
+    stats: Mutex<VideoStats>,
+    packets_received: AtomicU64,
     pub queue: FrameQueue,
     pub counters: VideoCounters,
     /// `receivedFullFrame`: a key frame was reassembled.
@@ -149,6 +151,7 @@ impl VideoShared {
         let initial_drops = receiver.stats().frame_drops;
         Self {
             stats: Mutex::new(receiver.stats()),
+            packets_received: AtomicU64::new(receiver.stats().packets_received),
             receiver: Mutex::new(receiver),
             queue: FrameQueue::with_bound(bound),
             counters: VideoCounters::default(),
@@ -162,6 +165,45 @@ impl VideoShared {
             reanchor_active: AtomicBool::new(false),
             launch: None,
         }
+    }
+
+    /// The receive thread is the sole publisher. An ordinary batch within a frame changes
+    /// only the packet count. Publish that count under the lock whenever anything else changes,
+    /// so a reader holding the lock cannot pair it with the wrong frame or loss counters.
+    fn publish_stats(&self, stats: VideoStats, previous: &mut Option<VideoStats>) {
+        if let Some(last) = previous {
+            let packets = std::mem::replace(&mut last.packets_received, stats.packets_received);
+            if *last == stats {
+                if packets != stats.packets_received {
+                    self.packets_received
+                        .store(stats.packets_received, Ordering::Relaxed);
+                }
+                return;
+            }
+        }
+        self.counters
+            .decoder_drops
+            .store(stats.decoder_drops, Ordering::Relaxed);
+        let mut published = lock(&self.stats);
+        *published = stats;
+        self.packets_received
+            .store(stats.packets_received, Ordering::Relaxed);
+        *previous = Some(stats);
+    }
+
+    fn snapshot(&self, published: MutexGuard<'_, VideoStats>) -> VideoStats {
+        VideoStats {
+            packets_received: self.packets_received.load(Ordering::Relaxed),
+            ..*published
+        }
+    }
+
+    pub(super) fn stats(&self) -> VideoStats {
+        self.snapshot(lock(&self.stats))
+    }
+
+    pub(super) fn try_stats(&self) -> Option<VideoStats> {
+        self.stats.try_lock().ok().map(|stats| self.snapshot(stats))
     }
 
     /// Checks whether `frame` may be submitted to the decoder under [`Self::reanchor`].
@@ -953,14 +995,7 @@ fn receive_batch_stamped_inner(
             {
                 signals.push(VideoSignal::RequestIdr);
             }
-            if *last_published_stats != Some(stats) {
-                shared
-                    .counters
-                    .decoder_drops
-                    .store(stats.decoder_drops, Ordering::Relaxed);
-                *lock(&shared.stats) = stats;
-                *last_published_stats = Some(stats);
-            }
+            shared.publish_stats(stats, last_published_stats);
         }
         // Outside the lock.
         let finished = next >= count && resume_at.is_none();

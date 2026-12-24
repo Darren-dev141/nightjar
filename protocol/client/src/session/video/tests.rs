@@ -11,6 +11,51 @@ use crate::video::tests::early_chunks::{records, Blocks};
 use std::sync::mpsc;
 
 #[test]
+fn packet_only_updates_pass_a_busy_stats_reader_and_stay_with_their_frame() {
+    let shared = VideoShared::new(records(false));
+    let mut previous = None;
+    let first = VideoStats {
+        packets_received: 2,
+        newest_frame: 1,
+        ..Default::default()
+    };
+    shared.publish_stats(first, &mut previous);
+    let more = VideoStats {
+        packets_received: 7,
+        ..first
+    };
+    std::thread::scope(|scope| {
+        let reader = lock(&shared.stats);
+        assert!(shared.try_stats().is_none(), "teardown does not wait");
+        let (done, completed) = mpsc::channel();
+        let writer = &shared;
+        let last = &mut previous;
+        scope.spawn(move || {
+            writer.publish_stats(more, last);
+            done.send(()).unwrap();
+        });
+        completed
+            .recv_timeout(HANG_GUARD)
+            .expect("packet count waited for a stats reader");
+        assert_eq!(shared.snapshot(reader), more);
+    });
+    assert_eq!(shared.stats(), more);
+    assert_eq!(shared.try_stats(), Some(more));
+
+    let loss = VideoStats {
+        packets_received: 8,
+        newest_frame: 3,
+        frame_drops: 1,
+        decoder_drops: 1,
+        ..more
+    };
+    shared.publish_stats(loss, &mut previous);
+    assert_eq!(shared.counters.decoder_drops.load(Ordering::Relaxed), 1);
+    assert_eq!(shared.stats(), loss);
+    assert_eq!(shared.try_stats(), Some(loss));
+}
+
+#[test]
 fn an_unrecoverable_status_wakes_control_even_without_a_keyframe_request() {
     let signal = |parity| {
         VideoSignal::FecStatus(crate::video::FecStatus {

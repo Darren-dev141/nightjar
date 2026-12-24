@@ -555,7 +555,7 @@ impl Parts {
         // Not waited for: only an abandoned video thread could still hold the figures.
         if let Some(path) = self.jumbo_path.take()
             && let (Some(video), Some(outcome)) = (&self.video_shared, &self.outcome)
-            && let Some(stats) = video.stats.try_lock().ok().map(|stats| *stats)
+            && let Some(stats) = video.try_stats()
         {
             path.stream_ended(outcome.config.packet_size, &stats);
         }

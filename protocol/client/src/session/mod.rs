@@ -7,6 +7,8 @@
 //! `Connection.c`, the thread and socket parts of `VideoStream.c`, `AudioStream.c` and
 //! `ControlStream.c`, with Nightjar's `android_connection.c` (input-only sessions, the
 //! microphone with the last stage), its network grace and video receive buffer patches.
+//! Modified 2026-12-24 by RamazanKara and contributors for [Rubylight](https://github.com/RamazanKara/Rubylight)
+//! to read packet and frame counters together.
 //!
 //! Applications plug in a [`VideoDecoder`], an [`AudioRenderer`] and a [`Listener`]; the
 //! session never decodes, renders or plays anything itself. It is platform-neutral: the
@@ -868,7 +870,7 @@ impl Session {
             ..Default::default()
         };
         if let Some(video) = &self.parts.video_shared {
-            stats.video = *video.stats.lock().unwrap_or_else(|p| p.into_inner());
+            stats.video = video.stats();
             stats.frames_submitted = video.counters.submitted.load(Ordering::Relaxed);
             stats.frames_need_idr = video.counters.need_idr.load(Ordering::Relaxed);
             stats.decode_queue_overflows = video.counters.queue_overflows.load(Ordering::Relaxed);
