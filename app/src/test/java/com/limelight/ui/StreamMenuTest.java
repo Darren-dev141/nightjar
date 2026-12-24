@@ -540,6 +540,8 @@ public class StreamMenuTest {
             options.picturePositionAvailable = options.flipAvailable = true;
             options.audioHapticsAvailable = options.micInputSwitcherAvailable = options.waveformHapticsAvailable = true;
             options.splitScreenOffered = true;
+            // A keyboard is attached.
+            options.systemKeys = true;
             reachable.addAll(items(StreamMenu.mainPage(options)));
             reachable.addAll(items(StreamMenu.overlayPage(options)));
             options.rateChange = true;
