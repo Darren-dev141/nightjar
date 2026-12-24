@@ -37,12 +37,16 @@ public final class RecentStreams {
     private static String link = "link unknown";
     private static File directory;
     private static String process = "";
+    /** The name in the files of a process that is no other: see {@link #keepIn(Context)}. */
+    private static String main = "main";
 
     private RecentStreams() {}
 
     /** Every process of the app calls this as it starts: from here on its rows are where the others see them. */
     public static void keepIn(Context context) {
         String name = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? Application.getProcessName() : null;
+        // Below Android 9 a process cannot tell its name, so the second screen's is "main" too: its number tells them apart.
+        if (name == null) main = "main" + android.os.Process.myPid();
         int own = name == null ? -1 : name.indexOf(':');
         keepIn(new File(context.getNoBackupFilesDir(), DIRECTORY), own < 0 ? "" : name.substring(own + 1));
     }
@@ -80,7 +84,7 @@ public final class RecentStreams {
     private static void save(String line) throws IOException {
         String[] there = saved();
         int number = there.length == 0 ? 1 : Integer.parseInt(there[there.length - 1].split("-")[0]) + 1;
-        String name = String.format(Locale.ROOT, "%08d-%s", number, process.isEmpty() ? "main" : process) + WHOLE;
+        String name = String.format(Locale.ROOT, "%08d-%s", number, process.isEmpty() ? main : process) + WHOLE;
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("No folder");
         File part = new File(directory, name + ".part");
         try (FileOutputStream out = new FileOutputStream(part)) {
@@ -122,6 +126,7 @@ public final class RecentStreams {
     public static synchronized void clear() {
         UNSAVED.clear();
         link = "link unknown";
+        main = "main";
         keepIn(null, "");
     }
 }
