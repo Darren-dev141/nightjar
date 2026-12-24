@@ -642,6 +642,17 @@ android {
             // The engine's content, not only its path above: otherwise a change in Rust alone gets the old test
             // results back as up to date or from the build cache.
             it.inputs.files(tasks.named('buildHostNightjarCore')).withPathSensitivity(PathSensitivity.NONE)
+            // What tests read by path, past the classpath. Undeclared, a change there gets the old results back.
+            // A test that reads a file from somewhere new adds it here.
+            it.inputs.files(
+                    fileTree('../protocol') { exclude '**/target/**' },
+                    fileTree('src/main/java'),
+                    fileTree('src/main/jni'),
+                    fileTree('../../rust/assets/package'),
+                    '../internal/BUTTERPOLLO_PARITY.md',
+                    '../site/assets/redline.webp')
+                    .withPropertyName('filesReadByTests')
+                    .withPathSensitivity(PathSensitivity.RELATIVE)
             watchForHungTests(it)
 
             if (unitTestRubylightList != null) {
