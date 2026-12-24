@@ -5,6 +5,7 @@ import android.annotation.TargetApi;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.hardware.display.DisplayManager;
 import android.hardware.input.InputManager;
@@ -211,7 +212,30 @@ final class GameLifecycle {
         return true;
     }
 
+    /** The configuration the stream's window was last set up for. */
+    private Configuration followed;
+
+    /** The stream's window is set up for the current configuration. */
+    void followConfiguration() {
+        followed = new Configuration(game.getResources().getConfiguration());
+    }
+
+    /** Whether {@code now} differs from the configuration followed last in nothing but a physical keyboard. */
+    private boolean onlyKeyboardChanged(Configuration now) {
+        Configuration before = followed;
+        followed = new Configuration(now);
+        int changed = before == null ? 0 : before.diff(now);
+        return changed != 0 && (changed & ~(ActivityInfo.CONFIG_KEYBOARD | ActivityInfo.CONFIG_KEYBOARD_HIDDEN
+                | ActivityInfo.CONFIG_NAVIGATION)) == 0;
+    }
+
     void onConfigurationChanged(Configuration newConfig) {
+        // A Bluetooth keyboard that drops out or comes back changes nothing about the picture, so its window is not
+        // set up again: on a MediaTek tablet an HDR picture's dark tones changed for a moment each time (nightjar#360).
+        if (onlyKeyboardChanged(newConfig)) {
+            if (game.controllerHandler != null && !game.isFinishing()) game.keyboardInput.reportKeyboardLayout();
+            return;
+        }
         game.videoOutput.configureStreamWindow();
         if (game.controllerHandler == null || game.isFinishing()) {
             return;

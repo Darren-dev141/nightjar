@@ -362,6 +362,37 @@ public class StreamWindowLayoutTest {
     }
 
     @Test
+    public void aKeyboardThatComesOrGoesLeavesTheStreamsWindowAsItIs() {
+        Game game = game(true);
+        root(game);
+        Configuration config = new Configuration(game.getResources().getConfiguration());
+        config.orientation = Configuration.ORIENTATION_LANDSCAPE;
+        game.onConfigurationChanged(new Configuration(config));
+        // Setting the window up again would put this back to ALWAYS.
+        WindowManager.LayoutParams window = game.getWindow().getAttributes();
+        window.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+        for (boolean there : new boolean[] {true, false, true}) {
+            keyboard(config, there);
+            game.onConfigurationChanged(new Configuration(config));
+            assertEquals("keyboard " + there, WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT,
+                    game.getWindow().getAttributes().layoutInDisplayCutoutMode);
+        }
+        // A keyboard case that turns the screen as well is a new window shape.
+        keyboard(config, false);
+        config.orientation = Configuration.ORIENTATION_PORTRAIT;
+        game.onConfigurationChanged(new Configuration(config));
+        assertEquals(WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS,
+                game.getWindow().getAttributes().layoutInDisplayCutoutMode);
+    }
+
+    private static void keyboard(Configuration config, boolean there) {
+        config.keyboard = there ? Configuration.KEYBOARD_QWERTY : Configuration.KEYBOARD_NOKEYS;
+        config.keyboardHidden = there ? Configuration.KEYBOARDHIDDEN_NO : Configuration.KEYBOARDHIDDEN_YES;
+        config.hardKeyboardHidden = there ? Configuration.HARDKEYBOARDHIDDEN_NO : Configuration.HARDKEYBOARDHIDDEN_YES;
+        config.navigation = there ? Configuration.NAVIGATION_DPAD : Configuration.NAVIGATION_NONAV;
+    }
+
+    @Test
     public void insetExcludedNativeResolutionKeepsTheUsersCutoutSafeChoice() {
         assertCustomResolutionInsets(2320, 1080, false, false);
     }

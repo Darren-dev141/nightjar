@@ -209,6 +209,7 @@ final class GameStreamUiSetup {
         CrashAccounting.promoteUncleanStreamExit(game.tombstonePrefs, android.os.Process.myPid());
         game.streamOrientation = game.prefConfig.streamOrientation;
         game.lastWindowOrientation = game.getResources().getConfiguration().orientation;
+        game.lifecycle.followConfiguration();
 
         game.videoOutput.setPreferredOrientationForCurrentDisplay();
         game.videoOutput.configureStreamWindow();
