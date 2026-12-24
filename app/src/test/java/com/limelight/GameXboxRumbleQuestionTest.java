@@ -25,6 +25,7 @@ import android.widget.Button;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.binding.input.driver.UsbPads;
@@ -146,7 +147,9 @@ public class GameXboxRumbleQuestionTest {
     }
 
     @Test
-    public void aButtonPressedForTheGameAnswersNothing() {
+    public void aButtonPressedForTheGameAnswersNothingAndATappedNoIsKept() {
+        // What the first touch does on a device: no button keeps the focus.
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true);
         game.xboxRumbleQuestion.ask(pad);
         idle(3100);
         pressOn(choice(DialogInterface.BUTTON_POSITIVE));
@@ -158,7 +161,7 @@ public class GameXboxRumbleQuestionTest {
         assertFalse(choice(DialogInterface.BUTTON_NEGATIVE).isEnabled());
         idle(1500);
         assertTrue(choice(DialogInterface.BUTTON_POSITIVE).isEnabled());
-        // A tap: in touch mode no button has the focus.
+        assertFalse(choice(DialogInterface.BUTTON_NEGATIVE).isFocused());
         choice(DialogInterface.BUTTON_NEGATIVE).performClick();
         idle(1000);
         assertEquals(Answer.NO, WiredXboxRumble.answer(app, pad));
