@@ -3346,3 +3346,5 @@
 ["Full desktop presentation is not available on this host.", "Dieser PC kann nicht den ganzen Desktop zeigen."]
 ["The active viewer list changed before switching to the full desktop. Refresh and retry.", "Die Liste der Zuschauer hat sich vor dem Wechsel zum ganzen Desktop geändert. Aktualisiere und versuche es noch einmal."]
 ["Confirm whether to disconnect or reauthorize active viewers before sharing the full desktop.", "Entscheide, ob die Zuschauer getrennt oder neu zugelassen werden, bevor du den ganzen Desktop freigibst."]
+["Work is ending on the PC. Try again in a moment.", "Die Arbeitsstation wird auf dem PC gerade beendet. Versuche es gleich noch einmal."]
+["Work is ending on the PC.", "Die Arbeitsstation wird auf dem PC gerade beendet."]

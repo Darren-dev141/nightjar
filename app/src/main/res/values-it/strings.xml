@@ -1150,6 +1150,7 @@
     <string name="ws_refused_desktop_unavailable">Questo PC non può mostrare il desktop completo.</string>
     <string name="ws_refused_viewers_changed">L’elenco degli spettatori è cambiato prima del passaggio al desktop completo. Aggiorna e riprova.</string>
     <string name="ws_refused_confirm_viewers">Scegli se disconnettere o autorizzare di nuovo gli spettatori prima di condividere il desktop completo.</string>
+    <string name="ws_refused_ending">La postazione si sta chiudendo sul PC. Riprova tra un momento.</string>
     <string name="category_controller_shortcuts">Scorciatoie del controller</string>
     <string name="title_controller_shortcuts_help">Centro di controllo dal controller</string>
     <string name="summary_controller_shortcuts_help">Per impostazione predefinita: premi e rilascia insieme Start+Select+LB+RB, oppure tieni premuto Guide (Home/PS) per un secondo. Le righe qui sotto lo cambiano. Su un controller PlayStation, Start è Options e Select è Create (Share su PS4).</string>

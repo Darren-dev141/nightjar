@@ -1148,6 +1148,7 @@
     <string name="ws_refused_desktop_unavailable">這部電腦無法顯示完整桌面。</string>
     <string name="ws_refused_viewers_changed">切換到完整桌面前，觀看者清單已有變更。請重新整理後再試一次。</string>
     <string name="ws_refused_confirm_viewers">分享完整桌面前，請選擇中斷觀看者連線或重新授權。</string>
+    <string name="ws_refused_ending">電腦上的工作站正在結束。請稍後再試一次。</string>
     <string name="category_controller_shortcuts">控制器快速操作</string>
     <string name="title_controller_shortcuts_help">用控制器開啟控制中心</string>
     <string name="summary_controller_shortcuts_help">預設方式：同時按下並放開 Start+Select+LB+RB，或按住 Guide（Home/PS）一秒。可用下方項目變更。在 PlayStation 控制器上，Start 是 Options，Select 是 Create（PS4 上為 Share）。</string>

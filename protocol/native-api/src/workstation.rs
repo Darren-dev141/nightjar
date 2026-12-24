@@ -328,6 +328,10 @@ pub struct Status {
     /// the caller is attached, and by hosts that don't say it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disconnected: Option<Disconnected>,
+    /// The workstation is being signed out: `phase` is `ended` and nothing starts
+    /// until this is gone. Older hosts answer an End only once it is done.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ending: bool,
 }
 
 /// Something at the PC that ended a visit. The workstation goes on, and the device may come

@@ -799,7 +799,7 @@ public final class WorkSessionController implements WorkHostState.Listener {
      * asked while another one is open, whoever asked it.
      */
     private void askAgainAfterLoss() {
-        if (!state.isLossOpen()) {
+        if (!state.isLossOpen() && !state.isPcEnding()) {
             askedAgain = 0;
             return;
         }
@@ -809,7 +809,8 @@ public final class WorkSessionController implements WorkHostState.Listener {
         later.run(() -> {
             askingAgain = false;
             // In the background nothing is asked; coming back asks anyway.
-            if (released || paused || !state.isLossOpen() || state.isStatusAsked()) return;
+            if (released || paused || state.isStatusAsked()
+                    || !state.isLossOpen() && !state.isPcEnding()) return;
             askedAgain++;
             state.refreshStatus();
         }, delayMs);

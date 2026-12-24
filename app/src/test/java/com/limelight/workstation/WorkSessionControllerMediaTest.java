@@ -1430,6 +1430,26 @@ public class WorkSessionControllerMediaTest {
         }
     }
 
+    /** A PC that answers an End at once is asked until its status says that Work is over. */
+    @Test
+    public void aPcThatIsStillEndingWorkIsAskedAgain() {
+        String ended = STATUS_ACTIVE.replace("\"phase\":\"active\"", "\"phase\":\"ended\"")
+                .replaceFirst("\"controller\":\\{[^}]*\\},", "");
+        List<Runnable> later = new ArrayList<>();
+        Fixture fixture = createController();
+        fixture.controller.setLaterForTest((step, delayMs) -> later.add(step));
+        WorkHostState state = fixture.controller.state();
+        transport.reply("pc", "workstation.status",
+                NativeApiFixtures.ok(ended.replaceFirst("\\{", "{\"ending\":true,")));
+        fixture.controller.refresh(true);
+        assertEquals("Ending the workstation…", state.lastMessage());
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(ended));
+        later.remove(0).run();
+        assertEquals("Workstation ended.", state.lastMessage());
+        assertTrue(later.isEmpty());
+        fixture.controller.release();
+    }
+
     /** Wi-Fi is gone for a while: the PC gives no answer, comes back and Work is resumed. */
     @Test
     public void workCanBeResumedAfterTheNetworkWasAwayAndItsCopyStays() {

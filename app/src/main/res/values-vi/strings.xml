@@ -1148,6 +1148,7 @@
     <string name="ws_refused_desktop_unavailable">PC này không thể hiển thị toàn bộ màn hình nền.</string>
     <string name="ws_refused_viewers_changed">Danh sách người xem đã thay đổi trước khi chuyển sang toàn bộ màn hình nền. Hãy làm mới rồi thử lại.</string>
     <string name="ws_refused_confirm_viewers">Trước khi chia sẻ toàn bộ màn hình nền, hãy chọn ngắt kết nối hay cấp quyền lại cho người xem.</string>
+    <string name="ws_refused_ending">Máy trạm trên PC đang kết thúc. Hãy thử lại sau giây lát.</string>
     <string name="category_controller_shortcuts">Phím tắt trên tay cầm</string>
     <string name="title_controller_shortcuts_help">Trung tâm điều khiển từ tay cầm</string>
     <string name="summary_controller_shortcuts_help">Mặc định: nhấn cùng lúc rồi thả Start+Select+LB+RB, hoặc giữ Guide (Home/PS) một giây. Các dòng bên dưới thay đổi điều này. Trên tay cầm PlayStation, Start là Options và Select là Create (Share trên PS4).</string>

@@ -1154,6 +1154,7 @@
     <string name="ws_refused_desktop_unavailable">Ten komputer nie może pokazać całego pulpitu.</string>
     <string name="ws_refused_viewers_changed">Lista widzów zmieniła się przed przełączeniem na cały pulpit. Odśwież i spróbuj ponownie.</string>
     <string name="ws_refused_confirm_viewers">Przed udostępnieniem całego pulpitu wybierz, czy rozłączyć widzów, czy dopuścić ich ponownie.</string>
+    <string name="ws_refused_ending">Stacja robocza właśnie kończy działanie na komputerze. Spróbuj ponownie za chwilę.</string>
     <string name="category_controller_shortcuts">Skróty na kontrolerze</string>
     <string name="title_controller_shortcuts_help">Centrum sterowania z kontrolera</string>
     <string name="summary_controller_shortcuts_help">Domyślnie: naciśnij razem i puść Start+Select+LB+RB lub przytrzymaj Guide (Home/PS) przez sekundę. Wiersze poniżej to zmieniają. Na kontrolerze PlayStation Start to Options, a Select to Create (Share na PS4).</string>

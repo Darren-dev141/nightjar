@@ -1154,6 +1154,7 @@
     <string name="ws_refused_desktop_unavailable">Этот ПК не может показывать весь рабочий стол.</string>
     <string name="ws_refused_viewers_changed">Список зрителей изменился перед переключением на весь рабочий стол. Обновите и повторите попытку.</string>
     <string name="ws_refused_confirm_viewers">Прежде чем показывать весь рабочий стол, выберите: отключить зрителей или разрешить им доступ заново.</string>
+    <string name="ws_refused_ending">Рабочая станция на ПК завершает работу. Повторите попытку чуть позже.</string>
     <string name="category_controller_shortcuts">Сочетания на контроллере</string>
     <string name="title_controller_shortcuts_help">Центр управления с контроллера</string>
     <string name="summary_controller_shortcuts_help">По умолчанию: нажмите вместе и отпустите Start+Select+LB+RB или удерживайте Guide (Home/PS) одну секунду. Строки ниже это меняют. На контроллере PlayStation Start — это Options, а Select — Create (на PS4 — Share).</string>

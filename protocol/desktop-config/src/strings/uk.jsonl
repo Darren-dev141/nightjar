@@ -3346,3 +3346,5 @@
 ["Full desktop presentation is not available on this host.", "Цей ПК не може показувати весь робочий стіл."]
 ["The active viewer list changed before switching to the full desktop. Refresh and retry.", "Список глядачів змінився перед перемиканням на весь робочий стіл. Оновіть і спробуйте ще раз."]
 ["Confirm whether to disconnect or reauthorize active viewers before sharing the full desktop.", "Перш ніж показувати весь робочий стіл, виберіть: відключити глядачів чи дозволити їм доступ знову."]
+["Work is ending on the PC. Try again in a moment.", "Робоча станція на ПК завершує роботу. Спробуйте ще раз трохи згодом."]
+["Work is ending on the PC.", "Робоча станція на ПК завершує роботу."]

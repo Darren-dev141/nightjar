@@ -808,6 +808,8 @@ public final class WorkHostState {
     private boolean leavingFailed;
     /** Somebody ended Work, and the PC hasn't said yet what became of it. That takes it some seconds. */
     private boolean ending;
+    /** The last status of the PC said that Work is still signing out. */
+    private boolean pcEnding;
     /** How often the PC gave no answer since the connection went over that. */
     private int endUnanswered;
     private long latestStatusRequest;
@@ -1295,6 +1297,11 @@ public final class WorkHostState {
     /** Work is being ended: there is nothing to resume, and nothing to start yet. */
     public boolean isEnding() {
         return ending && (hasAttachment() || isLossOpen());
+    }
+
+    /** The PC still signs Work out, so its status is asked again. */
+    boolean isPcEnding() {
+        return pcEnding;
     }
 
     private void leave(String action) {
@@ -4210,6 +4217,7 @@ public final class WorkHostState {
         if (json.has("generation")) generation = json.getUnsignedLong("generation");
         phase = json.optString("phase", "unknown");
         ready = json.optBoolean("ready", false);
+        pcEnding = json.optBoolean("ending", false);
         controller = parseMember(json.optObject("controller"), 0);
         followOwnVisit();
         // A label and join time are display metadata. Only retain a known
@@ -4296,6 +4304,12 @@ public final class WorkHostState {
 
     /** Until the PC has begun to end Work, its status names this visit as before. */
     private void followEnd(boolean offeredToResume) {
+        // The PC answers an End at once; its status says when the sign-out is over.
+        if (pcEnding) {
+            ending = true;
+            lastMessage = text("ws_msg_ending", "Ending the workstation…");
+            return;
+        }
         boolean ended = "ended".equals(phase);
         if (ended && (ending || offeredToResume)) {
             lastMessage = text("ws_msg_ended", "Workstation ended.");

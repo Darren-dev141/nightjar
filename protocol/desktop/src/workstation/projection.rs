@@ -209,9 +209,11 @@ pub fn project_work_host_state(
     let diagnostics = project_diagnostics(status, phase, extras.path_label.as_deref(), previous);
 
     let locked = status.disconnected == Some(Disconnected::PcLocked);
+    let ending = en("Work is ending on the PC.");
     let status_notice = extras
         .status_notice
         .clone()
+        .or_else(|| status.ending.then(|| ending.to_owned()))
         .or_else(|| locked.then(|| en("The PC was locked.").to_owned()))
         .or_else(|| {
             previous
@@ -219,6 +221,8 @@ pub fn project_work_host_state(
                     prev.revision == status.revision && prev.generation == status.generation
                 })
                 .and_then(|prev| prev.status_notice.clone())
+                // Over once the PC no longer says so.
+                .filter(|notice| notice != ending)
         });
 
     let recording_active = peripherals.iter().any(|p| {
@@ -963,6 +967,7 @@ mod tests {
             }),
             capabilities: WorkstationCapabilities::default(),
             disconnected: None,
+            ending: false,
         }
     }
 
@@ -1004,6 +1009,15 @@ mod tests {
         back.revision += 1;
         let back = project_work_host_state(Some(&away), &back, &extras);
         assert_eq!(back.status_notice, None);
+        status.ending = true;
+        let ending = project_work_host_state(Some(&back), &status, &WorkExtras::default());
+        assert_eq!(
+            ending.status_notice.as_deref(),
+            Some("Work is ending on the PC.")
+        );
+        status.ending = false;
+        let over = project_work_host_state(Some(&ending), &status, &WorkExtras::default());
+        assert_eq!(over.status_notice, None);
     }
 
     #[test]

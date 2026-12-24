@@ -1150,6 +1150,7 @@
     <string name="ws_refused_desktop_unavailable">Ce PC ne peut pas afficher le bureau complet.</string>
     <string name="ws_refused_viewers_changed">La liste des spectateurs a changé avant le passage au bureau complet. Actualisez et réessayez.</string>
     <string name="ws_refused_confirm_viewers">Choisissez de déconnecter ou d’autoriser de nouveau les spectateurs avant de partager le bureau complet.</string>
+    <string name="ws_refused_ending">Le poste de travail est en train de s’arrêter sur le PC. Réessayez dans un instant.</string>
     <string name="category_controller_shortcuts">Raccourcis de la manette</string>
     <string name="title_controller_shortcuts_help">Centre de contrôle depuis la manette</string>
     <string name="summary_controller_shortcuts_help">Par défaut : appuyez et relâchez ensemble Start+Select+LB+RB, ou maintenez Guide (Home/PS) une seconde. Les lignes ci-dessous le modifient. Sur une manette PlayStation, Start correspond à Options et Select à Create (Share sur PS4).</string>

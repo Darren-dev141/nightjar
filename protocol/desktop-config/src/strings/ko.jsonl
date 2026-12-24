@@ -3346,3 +3346,5 @@
 ["Full desktop presentation is not available on this host.", "이 PC에서는 전체 데스크톱을 표시할 수 없습니다."]
 ["The active viewer list changed before switching to the full desktop. Refresh and retry.", "전체 데스크톱으로 전환하기 전에 시청자 목록이 바뀌었습니다. 새로 고치고 다시 시도하세요."]
 ["Confirm whether to disconnect or reauthorize active viewers before sharing the full desktop.", "전체 데스크톱을 공유하기 전에 시청자 연결을 끊을지 다시 허용할지 선택하세요."]
+["Work is ending on the PC. Try again in a moment.", "PC에서 워크스테이션을 종료하는 중입니다. 잠시 후 다시 시도하세요."]
+["Work is ending on the PC.", "PC에서 워크스테이션을 종료하는 중입니다."]

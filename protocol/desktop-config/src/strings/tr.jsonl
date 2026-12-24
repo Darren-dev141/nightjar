@@ -3346,3 +3346,5 @@
 ["Full desktop presentation is not available on this host.", "Bu bilgisayar tam masaüstünü gösteremiyor."]
 ["The active viewer list changed before switching to the full desktop. Refresh and retry.", "Tam masaüstüne geçmeden önce izleyici listesi değişti. Yenileyip tekrar deneyin."]
 ["Confirm whether to disconnect or reauthorize active viewers before sharing the full desktop.", "Tam masaüstünü paylaşmadan önce izleyicilerin bağlantısının kesileceğini mi yoksa yeniden izin verileceğini mi seçin."]
+["Work is ending on the PC. Try again in a moment.", "İş istasyonu bilgisayarda sonlandırılıyor. Birazdan tekrar deneyin."]
+["Work is ending on the PC.", "İş istasyonu bilgisayarda sonlandırılıyor."]

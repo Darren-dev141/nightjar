@@ -3346,3 +3346,5 @@
 ["Full desktop presentation is not available on this host.", "Этот ПК не может показывать весь рабочий стол."]
 ["The active viewer list changed before switching to the full desktop. Refresh and retry.", "Список зрителей изменился перед переключением на весь рабочий стол. Обновите и повторите попытку."]
 ["Confirm whether to disconnect or reauthorize active viewers before sharing the full desktop.", "Прежде чем показывать весь рабочий стол, выберите: отключить зрителей или разрешить им доступ заново."]
+["Work is ending on the PC. Try again in a moment.", "Рабочая станция на ПК завершает работу. Повторите попытку чуть позже."]
+["Work is ending on the PC.", "Рабочая станция на ПК завершает работу."]

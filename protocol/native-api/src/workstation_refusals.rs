@@ -74,6 +74,7 @@ pub const SENTENCES: &[(&str, &str)] = &[
         "confirm_viewers",
         "Confirm whether to disconnect or reauthorize active viewers before sharing the full desktop.",
     ),
+    ("ending", "Work is ending on the PC. Try again in a moment."),
 ];
 
 /// The code for one of the PC's sentences.

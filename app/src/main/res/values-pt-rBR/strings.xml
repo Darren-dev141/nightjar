@@ -1150,6 +1150,7 @@
     <string name="ws_refused_desktop_unavailable">Este PC não pode mostrar a área de trabalho inteira.</string>
     <string name="ws_refused_viewers_changed">A lista de espectadores mudou antes de passar para a área de trabalho inteira. Atualize e tente novamente.</string>
     <string name="ws_refused_confirm_viewers">Escolha se deseja desconectar ou autorizar de novo os espectadores antes de compartilhar a área de trabalho inteira.</string>
+    <string name="ws_refused_ending">A estação de trabalho está sendo encerrada no PC. Tente novamente em instantes.</string>
     <string name="category_controller_shortcuts">Atalhos do controle</string>
     <string name="title_controller_shortcuts_help">Central de controle pelo controle</string>
     <string name="summary_controller_shortcuts_help">Por padrão: pressione e solte juntos Start+Select+LB+RB, ou segure Guide (Home/PS) por um segundo. As linhas abaixo mudam isso. Em um controle PlayStation, Start é Options e Select é Create (Share no PS4).</string>

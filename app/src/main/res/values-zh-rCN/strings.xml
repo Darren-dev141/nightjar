@@ -1148,6 +1148,7 @@
     <string name="ws_refused_desktop_unavailable">这台电脑无法显示完整桌面。</string>
     <string name="ws_refused_viewers_changed">切换到完整桌面前，观看者列表已发生变化。请刷新后重试。</string>
     <string name="ws_refused_confirm_viewers">共享完整桌面前，请选择断开观看者或重新授权。</string>
+    <string name="ws_refused_ending">电脑上的工作站正在结束。请稍后重试。</string>
     <string name="category_controller_shortcuts">手柄快捷操作</string>
     <string name="title_controller_shortcuts_help">用手柄打开控制中心</string>
     <string name="summary_controller_shortcuts_help">默认方式：同时按下并松开 Start+Select+LB+RB，或按住 Guide（Home/PS）一秒。可用下面的选项更改。在 PlayStation 手柄上，Start 是 Options，Select 是 Create（PS4 上为 Share）。</string>

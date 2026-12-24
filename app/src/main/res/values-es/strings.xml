@@ -1150,6 +1150,7 @@
     <string name="ws_refused_desktop_unavailable">Este PC no puede mostrar el escritorio completo.</string>
     <string name="ws_refused_viewers_changed">La lista de espectadores cambió antes de pasar al escritorio completo. Actualiza y vuelve a intentarlo.</string>
     <string name="ws_refused_confirm_viewers">Indica si quieres desconectar o volver a autorizar a los espectadores antes de compartir el escritorio completo.</string>
+    <string name="ws_refused_ending">La estación de trabajo se está cerrando en el PC. Vuelve a intentarlo en un momento.</string>
     <string name="category_controller_shortcuts">Atajos del mando</string>
     <string name="title_controller_shortcuts_help">Centro de control desde el mando</string>
     <string name="summary_controller_shortcuts_help">De forma predeterminada: pulsa y suelta a la vez Start+Select+LB+RB, o mantén Guide (Home/PS) un segundo. Las filas de abajo lo cambian. En un mando PlayStation, Start es Options y Select es Create (Share en PS4).</string>

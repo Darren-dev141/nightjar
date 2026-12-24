@@ -3346,3 +3346,5 @@
 ["Full desktop presentation is not available on this host.", "Ce PC ne peut pas afficher le bureau complet."]
 ["The active viewer list changed before switching to the full desktop. Refresh and retry.", "La liste des spectateurs a changé avant le passage au bureau complet. Actualisez et réessayez."]
 ["Confirm whether to disconnect or reauthorize active viewers before sharing the full desktop.", "Choisissez de déconnecter ou d’autoriser de nouveau les spectateurs avant de partager le bureau complet."]
+["Work is ending on the PC. Try again in a moment.", "Le poste de travail est en train de s’arrêter sur le PC. Réessayez dans un instant."]
+["Work is ending on the PC.", "Le poste de travail est en train de s’arrêter sur le PC."]

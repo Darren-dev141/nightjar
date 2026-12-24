@@ -3346,3 +3346,5 @@
 ["Full desktop presentation is not available on this host.", "この PC ではデスクトップ全体を表示できません。"]
 ["The active viewer list changed before switching to the full desktop. Refresh and retry.", "デスクトップ全体に切り替える前に閲覧者の一覧が変わりました。更新してもう一度お試しください。"]
 ["Confirm whether to disconnect or reauthorize active viewers before sharing the full desktop.", "デスクトップ全体を共有する前に、閲覧者を切断するか再度許可するかを選んでください。"]
+["Work is ending on the PC. Try again in a moment.", "PC でワークステーションを終了しています。少ししてからもう一度お試しください。"]
+["Work is ending on the PC.", "PC でワークステーションを終了しています。"]

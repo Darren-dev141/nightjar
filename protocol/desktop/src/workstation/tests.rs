@@ -41,6 +41,7 @@ fn work_status(phase: WorkPhase, ready: bool) -> Status {
         telemetry: None,
         capabilities: WorkstationCapabilities::default(),
         disconnected: None,
+        ending: false,
     }
 }
 

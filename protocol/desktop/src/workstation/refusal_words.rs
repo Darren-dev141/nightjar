@@ -39,6 +39,7 @@ pub fn refusal_words(code: &str) -> Option<&'static str> {
         "confirm_viewers" => en(
             "Confirm whether to disconnect or reauthorize active viewers before sharing the full desktop.",
         ),
+        "ending" => en("Work is ending on the PC. Try again in a moment."),
         _ => return None,
     })
 }

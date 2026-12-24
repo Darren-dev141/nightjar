@@ -1150,6 +1150,7 @@
     <string name="ws_refused_desktop_unavailable">Bu bilgisayar tam masaüstünü gösteremiyor.</string>
     <string name="ws_refused_viewers_changed">Tam masaüstüne geçmeden önce izleyici listesi değişti. Yenileyip tekrar deneyin.</string>
     <string name="ws_refused_confirm_viewers">Tam masaüstünü paylaşmadan önce izleyicilerin bağlantısının kesileceğini mi yoksa yeniden izin verileceğini mi seçin.</string>
+    <string name="ws_refused_ending">İş istasyonu bilgisayarda sonlandırılıyor. Birazdan tekrar deneyin.</string>
     <string name="category_controller_shortcuts">Kumanda kısayolları</string>
     <string name="title_controller_shortcuts_help">Kumandadan Kontrol Merkezi</string>
     <string name="summary_controller_shortcuts_help">Varsayılan olarak: Start+Select+LB+RB düğmelerine birlikte basıp bırakın veya Guide (Home/PS) düğmesini bir saniye basılı tutun. Aşağıdaki satırlar bunu değiştirir. PlayStation kumandasında Start, Options; Select ise Create’tir (PS4’te Share).</string>

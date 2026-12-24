@@ -1150,6 +1150,7 @@
     <string name="ws_refused_desktop_unavailable">Dieser PC kann nicht den ganzen Desktop zeigen.</string>
     <string name="ws_refused_viewers_changed">Die Liste der Zuschauer hat sich vor dem Wechsel zum ganzen Desktop geändert. Aktualisiere und versuche es noch einmal.</string>
     <string name="ws_refused_confirm_viewers">Entscheide, ob die Zuschauer getrennt oder neu zugelassen werden, bevor du den ganzen Desktop freigibst.</string>
+    <string name="ws_refused_ending">Die Arbeitsstation wird auf dem PC gerade beendet. Versuche es gleich noch einmal.</string>
     <string name="category_controller_shortcuts">Controller-Kurzbefehle</string>
     <string name="title_controller_shortcuts_help">Kontrollzentrum vom Controller aus</string>
     <string name="summary_controller_shortcuts_help">Standardmäßig: Start+Select+LB+RB gleichzeitig drücken und loslassen, oder Guide (Home/PS) eine Sekunde halten. Die Zeilen darunter ändern das. Auf einem PlayStation-Controller heißt Start Options und Select Create (Share bei PS4).</string>

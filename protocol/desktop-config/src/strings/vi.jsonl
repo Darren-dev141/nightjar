@@ -3346,3 +3346,5 @@
 ["Full desktop presentation is not available on this host.", "PC này không thể hiển thị toàn bộ màn hình nền."]
 ["The active viewer list changed before switching to the full desktop. Refresh and retry.", "Danh sách người xem đã thay đổi trước khi chuyển sang toàn bộ màn hình nền. Hãy làm mới rồi thử lại."]
 ["Confirm whether to disconnect or reauthorize active viewers before sharing the full desktop.", "Trước khi chia sẻ toàn bộ màn hình nền, hãy chọn ngắt kết nối hay cấp quyền lại cho người xem."]
+["Work is ending on the PC. Try again in a moment.", "Máy trạm trên PC đang kết thúc. Hãy thử lại sau giây lát."]
+["Work is ending on the PC.", "Máy trạm trên PC đang kết thúc."]

@@ -225,6 +225,18 @@ public class WorkHostStateTest {
         }
     }
 
+    /** The PC answers an End at once; its status says when the sign-out is over. */
+    @Test
+    public void anEndingWorkIsSaidToBeEndingUntilItIsOver() {
+        WorkHostState state = state();
+        String status = "{\"revision\":2,\"generation\":2,\"phase\":\"ended\",\"ready\":false";
+        state.applyStatusJson(Json.parseObject(status + ",\"ending\":true}"));
+        assertEquals("Ending the workstation…", state.lastMessage());
+        assertTrue(state.isPcEnding());
+        state.applyStatusJson(Json.parseObject(status + "}"));
+        assertEquals("Workstation ended.", state.lastMessage());
+    }
+
     @Test
     public void restartAndEndRequireExplicitFlagsAndPreserveHostRefusals() {
         transport.reply("pc", "workstation.session", NativeApiFixtures.ok(TICKET_JSON));

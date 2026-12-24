@@ -3346,3 +3346,5 @@
 ["Full desktop presentation is not available on this host.", "這部電腦無法顯示完整桌面。"]
 ["The active viewer list changed before switching to the full desktop. Refresh and retry.", "切換到完整桌面前，觀看者清單已有變更。請重新整理後再試一次。"]
 ["Confirm whether to disconnect or reauthorize active viewers before sharing the full desktop.", "分享完整桌面前，請選擇中斷觀看者連線或重新授權。"]
+["Work is ending on the PC. Try again in a moment.", "電腦上的工作站正在結束。請稍後再試一次。"]
+["Work is ending on the PC.", "電腦上的工作站正在結束。"]
