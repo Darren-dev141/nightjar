@@ -271,7 +271,7 @@ A 5.1 or 7.1 stream has a channel of its own for the subwoofer, and Nightjar pas
 1. **In Nightjar**, set **Audio channels** to 5.1 or 7.1 and start the stream again: a running stream keeps its channels.
 2. **In the game**, pick surround, 5.1 or home theater if its sound settings have such a choice, and start the game after the stream.
 3. **On the PC**, Rubylight sets its virtual speakers to surround by itself. With **Keep PC audio playing**, or a playback device of your choice, the PC captures that device: set it to 5.1 with **Configure** in Windows' sound settings. **Game only** audio is always stereo.
-4. **On this device**, the output has to be surround too. On a computer, set the speakers to 5.1 in the system's sound settings. On a TV or TV box, look for the sound output's format. If the output plays stereo only, surround is mixed down to two channels; Nightjar for Android, Windows, Linux and Mac says so when the stream starts, where the system reports it.
+4. **On this device**, the output has to be surround too. On a computer, set the speakers to 5.1 in the system's sound settings. On a TV or TV box, look for the sound output's format. If the output plays stereo only, surround is mixed down to two channels. Turn off **Hide connection warnings** and start the stream again: Nightjar for Android, Windows, Linux and Mac then says so, where the system reports it. On Android, the performance overlay names it either way when it is set to **Statistics** or **Debug**.
 
 Many TVs pass surround to a soundbar or receiver only as Dolby. In Nightjar for Android, set **Audio channels** to 5.1 then, not 7.1, and turn on **Audio passthrough**. Dolby adds about 30 ms of delay to the sound, and the PC has to offer it: Rubylight does.
 
