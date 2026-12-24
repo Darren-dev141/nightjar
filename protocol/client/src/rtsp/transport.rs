@@ -180,7 +180,7 @@ fn poll_writable(socket: &Socket, timeout: Duration) -> io::Result<bool> {
     #[cfg(windows)]
     {
         use std::os::windows::io::AsRawSocket;
-        use windows_sys::Win32::Networking::WinSock::{WSAPoll, POLLWRNORM, WSAPOLLFD};
+        use windows_sys::Win32::Networking::WinSock::{POLLWRNORM, WSAPOLLFD, WSAPoll};
         let mut fd = WSAPOLLFD {
             fd: socket.as_raw_socket() as _,
             events: POLLWRNORM,

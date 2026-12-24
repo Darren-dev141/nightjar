@@ -1,2 +1,2 @@
 ## en
-- Outside your home network, Nightjar keeps the packets of its control connection smaller, and on Android and Linux those of a stream's setup too. Some mobile and VPN connections lose larger ones, and the start then hung.
+- Nightjar sends smaller packets while a stream is set up (Android and Linux) and, outside your home network, on its control connection. Some mobile and VPN connections lose larger ones, and the start then hung.

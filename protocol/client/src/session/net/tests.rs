@@ -653,7 +653,6 @@ fn no_answer_is_none_and_only_the_first_addresses_are_tried() {
     assert_eq!(tried, first);
 }
 
-/// Over real sockets: the address with a listener is found though another never answers.
 /// Mobile data can lose every attempt of one round. A name that was not found stays so, and an
 /// alternate port may open late whatever the first error was.
 #[test]
@@ -697,6 +696,7 @@ fn a_round_without_an_answer_is_followed_by_one_more() {
     assert_eq!(rounds, 1);
 }
 
+/// Over real sockets: the address with a listener is found though another never answers.
 #[test]
 fn resolution_finds_the_address_with_a_listener() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
