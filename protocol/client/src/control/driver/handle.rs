@@ -54,6 +54,8 @@ pub struct DriverConfig {
     /// host is silent. Up to [`CONTROL_PEER_TIMEOUT`] changes nothing.
     pub network_grace: Duration,
     pub connect_timeout: Duration,
+    /// The stream comes from outside the home network: keep to [`OUTSIDE_DATAGRAM`].
+    pub outside: bool,
     pub linger: Duration,
     /// Send mouse and pen motion at once ([`InputQueue::set_unbatched`]).
     pub unbatched_input: bool,
@@ -83,6 +85,7 @@ impl DriverConfig {
             connect_data: 0,
             network_grace: Duration::ZERO,
             connect_timeout: Duration::from_secs(10),
+            outside: false,
             linger: Duration::from_secs(2),
             unbatched_input: false,
             input_disabled: false,

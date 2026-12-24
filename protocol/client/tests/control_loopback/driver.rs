@@ -12,7 +12,7 @@ use rubylight_protocol::control::{ClockSyncReply, Reconfigure};
 use rubylight_wire::input::{decode, Input};
 use rusty_enet::{PacketReceived, MTU_MAX};
 
-use crate::host::{caps, config, connect_to, TestHost, CONNECT_DATA, KEY};
+use crate::host::{caps, config, connect_to, Measured, TestHost, CONNECT_DATA, KEY};
 
 #[test]
 fn messages_flow_both_ways_and_stop_disconnects_gracefully() {
@@ -107,6 +107,53 @@ fn messages_flow_both_ways_and_stop_disconnects_gracefully() {
     });
     assert!(released, "the release was drained before the disconnect");
     assert!(handle.send(ClientMessage::RequestIdrFrame).is_err());
+}
+
+/// Mobile data and tunnels may lose ENet's usual 1392 bytes: from outside neither side sends more
+/// than 1200 at once, long messages included.
+#[test]
+fn a_stream_from_outside_keeps_to_small_datagrams_both_ways() {
+    for outside in [true, false] {
+        let mut host = TestHost::on(Measured {
+            socket: UdpSocket::bind("127.0.0.1:0").unwrap(),
+            sent: 0,
+            received: 0,
+        });
+        let config = DriverConfig {
+            connect_data: CONNECT_DATA,
+            outside,
+            ..DriverConfig::new(host.host.socket().socket.local_addr().unwrap())
+        };
+        let connecting =
+            thread::spawn(move || connect(config, caps(), &KEY, SessionOptions::default()).unwrap());
+        while !connecting.is_finished() {
+            host.pump();
+            thread::sleep(Duration::from_millis(1));
+        }
+        let (client, handle) = connecting.join().unwrap();
+        for _ in 0..200 {
+            let size = Reconfigure {
+                width: 1920,
+                height: 1080,
+                fps_millihz: 120_000,
+            };
+            handle.send(ClientMessage::Reconfigure(size)).unwrap();
+        }
+        let running = thread::spawn(move || client.run(|_| {}));
+        // A type nobody knows, longer than two datagrams.
+        host.until("the connection", |h| h.peer.is_some());
+        host.send(0x7777, &[0; 4000]);
+        host.until("every message", |h| {
+            h.received.iter().filter(|m| m.1 == 0x5532).count() == 200
+        });
+        handle.stop();
+        host.until("disconnect", |h| h.disconnected);
+        assert_eq!(running.join().unwrap(), Outcome::Stopped);
+        let Measured { sent, received, .. } = host.host.socket();
+        for (side, size) in [("the PC", *sent), ("Nightjar", *received)] {
+            assert_eq!(size <= 1200, outside, "{side} sent {size} bytes at once");
+        }
+    }
 }
 
 #[test]

@@ -244,6 +244,8 @@ pub(crate) struct FakeHost {
     /// When each input packet arrived.
     pub(crate) input_arrivals: Arc<Mutex<Vec<Instant>>>,
     pub(crate) control_disconnected: Arc<AtomicBool>,
+    /// The largest control datagram the two sides agreed on; 0 before the connection.
+    pub(crate) control_datagram: Arc<AtomicU32>,
     pub(crate) terminate: Arc<AtomicBool>,
     /// The reason `terminate` ends the stream with; 0x80030023 ends gracefully.
     pub(crate) reason: Arc<AtomicU32>,
@@ -450,6 +452,8 @@ fn start_host_options(
     let input_arrivals = Arc::new(Mutex::new(Vec::new()));
     let arrivals = input_arrivals.clone();
     let control_disconnected = Arc::new(AtomicBool::new(false));
+    let control_datagram = Arc::new(AtomicU32::new(0));
+    let agreed = control_datagram.clone();
     let terminate = Arc::new(AtomicBool::new(false));
     let reason = Arc::new(AtomicU32::new(0x8003_0023));
     let ends_with = reason.clone();
@@ -509,6 +513,7 @@ fn start_host_options(
                         assert_eq!(data, 305419896);
                         peer = Some(p.id());
                         current = p.address();
+                        agreed.store(p.mtu().into(), Ordering::SeqCst);
                     }
                     Event::Receive { packet, .. } => {
                         let (_, kind, payload) = decrypt_control(&KEY, packet.data(), true).unwrap();
@@ -650,6 +655,7 @@ fn start_host_options(
         block,
         media,
         feedback_reports,
+        control_datagram,
         announce_sdp,
     }
 }

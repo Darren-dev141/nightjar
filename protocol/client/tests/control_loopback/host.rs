@@ -68,6 +68,38 @@ impl rusty_enet::Socket for MultiHomed {
     }
 }
 
+/// Keeps the size of the largest datagram it sent and got.
+pub(crate) struct Measured {
+    pub(crate) socket: UdpSocket,
+    pub(crate) sent: usize,
+    pub(crate) received: usize,
+}
+
+impl rusty_enet::Socket for Measured {
+    type Address = SocketAddr;
+    type Error = io::Error;
+
+    fn init(&mut self, options: rusty_enet::SocketOptions) -> io::Result<()> {
+        rusty_enet::Socket::init(&mut self.socket, options)
+    }
+
+    fn send(&mut self, address: SocketAddr, buffer: &[u8]) -> io::Result<usize> {
+        self.sent = self.sent.max(buffer.len());
+        rusty_enet::Socket::send(&mut self.socket, address, buffer)
+    }
+
+    fn receive(
+        &mut self,
+        buffer: &mut [u8; MTU_MAX],
+    ) -> io::Result<Option<(SocketAddr, PacketReceived)>> {
+        let got = rusty_enet::Socket::receive(&mut self.socket, buffer)?;
+        if let Some((_, PacketReceived::Complete(length))) = got {
+            self.received = self.received.max(length);
+        }
+        Ok(got)
+    }
+}
+
 pub(crate) struct TestHost<S: rusty_enet::Socket = UdpSocket> {
     pub(crate) host: Host<S>,
     pub(crate) peer: Option<PeerID>,

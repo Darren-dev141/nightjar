@@ -160,6 +160,28 @@ fn only_a_stream_at_home_marks_its_media_packets() {
     }
 }
 
+/// Mobile data and tunnels may lose ENet's usual 1392 bytes; at home nothing changes.
+#[test]
+fn only_a_stream_from_outside_keeps_to_small_control_datagrams() {
+    use nightjar_core::session::Location;
+
+    // Loopback is not private, so Auto is remote.
+    for (location, size) in [(Location::Auto, 1200), (Location::Local, 1392)] {
+        let host = start_host_with(None, false);
+        let record = Arc::new(Mutex::new(Record::default()));
+        let config = SessionConfig {
+            location,
+            ..roaming_config()
+        };
+        let session = start_session(&host, config, &record);
+        until("the control connection", || {
+            host.control_datagram.load(Ordering::SeqCst) != 0
+        });
+        assert_eq!(host.control_datagram.load(Ordering::SeqCst), size, "{location:?}");
+        session.stop();
+    }
+}
+
 /// The host drops media pings from the new address until MIGRATED, so on Roamed video and
 /// audio ping at once rather than an interval (500 ms) later.
 #[test]

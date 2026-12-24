@@ -297,6 +297,7 @@ pub(super) fn start(
     // Bound where the media are: a roam moves them all together (`roam::Roamer`).
     let roaming = config.roaming.enabled && outcome.host_roaming;
     driver_config.local = Some(local);
+    driver_config.outside = outcome.config.location == StreamLocation::Remote;
     driver_config.roaming = config.roaming.enabled;
     driver_config.interrupt = Some(interrupt.clone());
     if roaming {

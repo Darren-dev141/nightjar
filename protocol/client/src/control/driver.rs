@@ -78,6 +78,10 @@ const LOST_AFTER_SILENCE: Duration = Duration::from_secs(5);
 /// How long after such a silence the message may still come: ENet waits longer between its resends
 /// the longer they stay unanswered.
 const SILENCE_NEWS_WAIT: Duration = Duration::from_secs(5);
+/// The largest control datagram of a stream from outside, ENet's header included: with the IP and
+/// UDP headers it stays under the 1280 bytes that IPv6 asks of every route, where mobile data and
+/// tunnels may lose ENet's usual 1392. A full arrival report still goes in one piece.
+const OUTSIDE_DATAGRAM: u16 = 1200;
 /// Longest sleep between control-thread services. A datagram ends the wait at once and ENet's own
 /// resend and ping deadlines end it when sooner; this cap only bounds what neither reports, such
 /// as a timer that moved after the wait began.
@@ -315,6 +319,11 @@ pub fn connect(
             ConnectError::Io(io::ErrorKind::InvalidInput.into())
         }
     })?;
+    if config.outside {
+        // The PC takes the smaller of its size and this one, so it counts in both directions.
+        host.set_mtu(OUTSIDE_DATAGRAM)
+            .map_err(|_| ConnectError::Io(io::ErrorKind::InvalidInput.into()))?;
+    }
     let peer = host
         .connect(config.remote, channel::COUNT, config.connect_data)
         .map_err(|_| ConnectError::Io(io::ErrorKind::AddrNotAvailable.into()))?
