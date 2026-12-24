@@ -94,4 +94,13 @@ public class StreamNetworkTest {
         active(NetworkCapabilities.TRANSPORT_VPN, NetworkCapabilities.TRANSPORT_CELLULAR);
         assertTrue(StreamNetwork.read(app, false).metered);
     }
+
+    /** The Wi-Fi underneath is free, and mobile data carries some of it all the same. */
+    @Test
+    public void aVpnOverWifiAndMobileDataIsMetered() {
+        underneath(false);
+        active(NetworkCapabilities.TRANSPORT_VPN, NetworkCapabilities.TRANSPORT_WIFI,
+                NetworkCapabilities.TRANSPORT_CELLULAR);
+        assertTrue(StreamNetwork.read(app, false).metered);
+    }
 }

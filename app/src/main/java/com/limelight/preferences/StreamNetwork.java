@@ -70,12 +70,13 @@ public final class StreamNetwork {
 
     /**
      * Whether the network charges by use. Android counts a VPN as metered whatever it runs over, unless its app says
-     * otherwise, so over Wi-Fi the Wi-Fi underneath is asked; one that cannot be found is not metered.
+     * otherwise, so over Wi-Fi alone the Wi-Fi underneath is asked; one that cannot be found is not metered.
      */
     @SuppressWarnings("deprecation")
     private static boolean metered(ConnectivityManager connectivity, NetworkCapabilities active) {
         if (active == null || !active.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                || !active.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                || !active.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                || active.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
             return connectivity.isActiveNetworkMetered();
         }
         for (Network network : connectivity.getAllNetworks()) {
