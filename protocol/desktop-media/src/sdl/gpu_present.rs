@@ -454,7 +454,6 @@ pub fn video_driver_is(name: &str) -> bool {
 }
 
 /// SDL's video driver ("wayland", "x11", ...), empty before SDL_Init.
-#[cfg(target_os = "linux")]
 pub fn video_driver() -> String {
     // SAFETY: SDL returns a static string or null.
     unsafe {

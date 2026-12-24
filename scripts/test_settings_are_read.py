@@ -138,9 +138,9 @@ class SettingsAreReadTest(unittest.TestCase):
         for text in code.values():
             for name, value in re.findall(r'String (\w+)\s*=\s*"([^"]+)"', text):
                 names.setdefault(value, set()).add(name)
-        # Rows of the page itself (its folds, Reset layout and "Show debug settings") and the four
+        # Rows of the page itself (its folds, the line on controller shortcuts, Reset layout and "Show debug settings") and the four
         # Control Center buttons, whose keys StreamMenuCatalog puts together.
-        own = re.compile(r"more_\w+|reset_osc|checkbox_show_debug_settings|list_stream_menu_button_(y|x|lb|rb)")
+        own = re.compile(r"more_\w+|controller_shortcuts_help|reset_osc|checkbox_show_debug_settings|list_stream_menu_button_(y|x|lb|rb)")
         pages = ("SettingRules", "SettingsSearch", "SettingsRail", "SettingsPreview")
         words = set()
         for path, text in code.items():
