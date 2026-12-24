@@ -649,7 +649,7 @@ pub(super) const SOURCES: [(&str, &str); 170] = [
 ];
 
 /// Read for its marked texts and its toasts only: the stream code keeps its own overlay lines.
-pub(super) const MARKED_ONLY: [(&str, &str); 70] = [
+pub(super) const MARKED_ONLY: [(&str, &str); 71] = [
     ("assist.rs", include_str!("../../assist.rs")),
     (
         "app/launch_probe.rs",
@@ -842,6 +842,10 @@ pub(super) const MARKED_ONLY: [(&str, &str); 70] = [
     (
         "workstation/projection.rs",
         include_str!("../../../../desktop/src/workstation/projection.rs"),
+    ),
+    (
+        "workstation/refusal_words.rs",
+        include_str!("../../../../desktop/src/workstation/refusal_words.rs"),
     ),
     (
         "workstation/runtime.rs",
