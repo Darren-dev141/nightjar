@@ -18,6 +18,7 @@ import android.os.Build;
 
 import com.limelight.LimeLog;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -532,17 +533,19 @@ final class AudioOutputSupport {
             if (manager == null) return false;
             AudioAttributes sound = pcmAttributes(false, false, asMedia);
             AudioDeviceInfo chosen = findPreferredOutputDevice(context, preference);
-            List<AudioDeviceInfo> outputs = chosen != null ? Collections.singletonList(chosen)
-                    : Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? manager.getAudioDevicesForAttributes(sound)
+            boolean knowsRoute = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
+            List<AudioDeviceInfo> route = knowsRoute ? manager.getAudioDevicesForAttributes(sound)
                     : Arrays.asList(manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS));
+            // directPcm is about Android's own route, which a chosen output needn't be.
+            boolean direct = directPcm && (chosen == null
+                    || knowsRoute && route.stream().allMatch(output -> output.getId() == chosen.getId()));
+            List<AudioDeviceInfo> outputs = new ArrayList<>(chosen != null ? Collections.singletonList(chosen) : route);
+            outputs.removeIf(output -> isForCalls(output.getType()));
             PackageManager pm = context.getPackageManager();
             boolean tv = pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
                     || pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK);
-            // Android was asked about its own route, which a chosen output isn't.
-            if (directPcm && chosen == null
-                    && canBeSurround(tv, outputs.stream().mapToInt(AudioDeviceInfo::getType).toArray())) return false;
-            return stereoOnly(outputs.stream().filter(output -> output.getType() != AudioDeviceInfo.TYPE_TELEPHONY)
-                    .mapToInt(AudioOutputSupport::pcmChannels).toArray())
+            if (direct && !outputs.stream().allMatch(output -> hasTwoSpeakers(output.getType(), tv))) return false;
+            return stereoOnly(outputs.stream().mapToInt(AudioOutputSupport::pcmChannels).toArray())
                     && (SpatialSound.read(context, preference, sound) & SpatialSound.RENDERS) == 0;
         } catch (RuntimeException e) {
             LimeLog.warning("Could not read the audio output's channels: " + e.getMessage());
@@ -550,10 +553,9 @@ final class AudioOutputSupport {
         }
     }
 
-    /** One of these outputs can have more than two speakers. Before Android 13 a phone lists its call line too. */
-    static boolean canBeSurround(boolean tv, int... types) {
-        for (int type : types) if (type != AudioDeviceInfo.TYPE_TELEPHONY && !hasTwoSpeakers(type, tv)) return true;
-        return false;
+    /** Before Android 13 a phone lists these among its outputs, though a stream never plays there. */
+    static boolean isForCalls(int type) {
+        return type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE || type == AudioDeviceInfo.TYPE_TELEPHONY;
     }
 
     /**
@@ -562,7 +564,6 @@ final class AudioOutputSupport {
      */
     static boolean hasTwoSpeakers(int type, boolean tv) {
         return SpatialSound.kind(type) == SpatialSound.HEADPHONES
-                || type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
                 || !tv && (type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || type == 24); // 24: the speaker at a safe volume
     }
 
