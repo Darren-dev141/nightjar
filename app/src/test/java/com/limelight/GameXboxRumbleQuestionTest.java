@@ -213,8 +213,8 @@ public class GameXboxRumbleQuestionTest {
         assertStillOpen();
     }
 
-    /** Closed without an answer: this stream doesn't ask again, not after a reconnect either, and the next one does. */
-    private void assertClosedUntilTheNextStream() {
+    /** Closed without an answer: this stream doesn't ask again, not after its connection stopped either. */
+    private void assertClosedForThisStream() {
         idle(1000);
         assertNull("closed", game.streamMenu);
         assertEquals(Answer.UNASKED, WiredXboxRumble.answer(app, pad));
@@ -225,10 +225,7 @@ public class GameXboxRumbleQuestionTest {
         game.xboxRumbleQuestion.stop();
         game.xboxRumbleQuestion.ask(pad);
         idle(10_000);
-        assertNull("after a reconnect", game.streamMenu);
-        new GameXboxRumbleQuestion(game).ask(pad);
-        idle(3100);
-        assertNotNull("the next stream", game.streamMenu);
+        assertNull("after the connection stopped", game.streamMenu);
     }
 
     @Test
@@ -238,7 +235,7 @@ public class GameXboxRumbleQuestionTest {
         assertTrue(choice(DialogInterface.BUTTON_NEGATIVE).isFocused());
         key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER);
         key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER);
-        assertClosedUntilTheNextStream();
+        assertClosedForThisStream();
     }
 
     @Test
@@ -246,7 +243,7 @@ public class GameXboxRumbleQuestionTest {
         shown();
         idle(1500);
         game.steerStreamMenu(KeyEvent.KEYCODE_DPAD_CENTER);
-        assertClosedUntilTheNextStream();
+        assertClosedForThisStream();
     }
 
     @Test
@@ -255,7 +252,7 @@ public class GameXboxRumbleQuestionTest {
         idle(1500);
         key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_B);
         key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_B);
-        assertClosedUntilTheNextStream();
+        assertClosedForThisStream();
     }
 
     @Test
@@ -320,7 +317,21 @@ public class GameXboxRumbleQuestionTest {
         game.xboxRumbleQuestion.ask(pad);
         idle(3100);
         game.streamMenu.dismiss();
-        assertClosedUntilTheNextStream();
+        assertClosedForThisStream();
+        // The screen a reconnect makes goes on with this stream; the one the player starts is the next.
+        anotherStreamScreen(new Intent(game.getIntent()).putExtra("Reconnect", true));
+        game.xboxRumbleQuestion.ask(pad);
+        idle(10_000);
+        assertNull("after a reconnect", game.streamMenu);
+        anotherStreamScreen(new Intent(game.getIntent()));
+        game.xboxRumbleQuestion.ask(pad);
+        idle(3100);
+        assertNotNull("the next stream", game.streamMenu);
+    }
+
+    private static void anotherStreamScreen(Intent start) {
+        Robolectric.buildActivity(Game.class, start).create().destroy();
+        idle(0);
     }
 
     @Test

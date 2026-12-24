@@ -18,8 +18,8 @@ import java.util.Set;
 
 /**
  * The stream's question whether Nightjar should run a wired Xbox controller that Android can't make vibrate
- * ({@link WiredXboxRumble}), once a stream until a model has its answer. It waits until the stream is in front with nothing
- * over it. Main thread.
+ * ({@link WiredXboxRumble}), once a stream until a model has its answer. It waits until the stream is in front with
+ * nothing over it. Main thread.
  */
 final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
     /** A stream that has just started gets a moment first. */
@@ -29,12 +29,17 @@ final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
 
     private final Game game;
     private final ArrayDeque<UsbDevice> waiting = new ArrayDeque<>();
-    /** Shown in this stream, before a reconnect too. One that closed without an answer comes again with the next stream. */
-    private final Set<Long> shown = new HashSet<>();
+    /** Shown in the stream that runs: a reconnect makes a new stream screen, which must not ask again. */
+    private static final Set<Long> shown = new HashSet<>();
     private final Runnable next = this::askNext;
 
     GameXboxRumbleQuestion(Game game) {
         this.game = game;
+    }
+
+    /** A stream screen is made: one that reconnects goes on with the stream, any other starts one of its own. */
+    void streamStarts() {
+        if (!game.streamRecovery.isReconnect()) shown.clear();
     }
 
     /** Whether this stream vibrates controllers at all. */
@@ -71,7 +76,7 @@ final class GameXboxRumbleQuestion implements WiredXboxRumble.Asker {
             return;
         }
         UsbDevice device = waiting.poll();
-        if (WiredXboxRumble.answer(game, device) != WiredXboxRumble.Answer.UNASKED || !attached(device)
+        if (shown.contains(model(device)) || WiredXboxRumble.answer(game, device) != WiredXboxRumble.Answer.UNASKED || !attached(device)
                 || !WiredXboxRumble.applies(game, device, game.prefConfig)) {
             askIn(0);
             return;
