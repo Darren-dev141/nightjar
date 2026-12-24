@@ -96,44 +96,74 @@ pub fn zoom_percent(ui_zoom: u32, height_points: Option<f32>, os_scale: f32) -> 
 /// where smaller text than the interface's would be too small. With a touch screen a scaled one counts
 /// too: Windows gives a 7-inch 1080p handheld 720 points at 150 %.
 const HANDHELD_HEIGHT: f32 = 800.0;
+/// The largest one in inches. A 15-inch touch laptop has 720 points at 150 % as well.
+const HANDHELD_INCHES: f32 = 10.5;
+
+/// The screen a stream is on, for the sizes of what stands over it.
+#[derive(Clone, Copy, Debug)]
+pub struct Screen {
+    /// Its height, the system's scale divided out.
+    pub height_points: Option<f32>,
+    pub os_scale: f32,
+    /// The pixels Nightjar draws in one point: fewer than `os_scale` where the system enlarges a
+    /// smaller fullscreen picture to the whole screen.
+    pub pixels_per_point: f32,
+    /// Its diagonal, where the system knows it.
+    pub inches: Option<f32>,
+    pub touch: bool,
+    /// SteamOS's Game Mode: a handheld, or one that is docked to a TV.
+    pub game_mode: bool,
+}
+
+impl Screen {
+    /// A desk's screen, drawn in all of its pixels.
+    pub fn new(height_points: Option<f32>, os_scale: f32) -> Self {
+        Self {
+            height_points,
+            os_scale,
+            pixels_per_point: os_scale,
+            inches: None,
+            touch: false,
+            game_mode: false,
+        }
+    }
+
+    fn viewed(&self) -> Viewed {
+        let small = (self.touch || self.os_scale <= 1.01)
+            && self.height_points.is_some_and(|h| h <= HANDHELD_HEIGHT)
+            && self.inches.is_none_or(|inches| inches <= HANDHELD_INCHES);
+        if cfg!(target_os = "tvos") {
+            Viewed::Couch
+        } else if cfg!(target_os = "ios") {
+            Viewed::Hand
+        } else if small || self.game_mode {
+            Viewed::Handheld
+        } else {
+            Viewed::Desk
+        }
+    }
+}
 
 /// What the sizes of the performance overlay and the Control Center follow in a stream: `interface` is
-/// Interface scale as it shows here in percent ([`zoom_percent`], [`fitted`]). `touch`: the device has
-/// a touch screen.
-pub fn overlay_size_on(
-    interface: f32,
-    height_points: Option<f32>,
-    os_scale: f32,
-    touch: bool,
-) -> SizeOn {
-    let small = (touch || os_scale <= 1.01)
-        && height_points.is_some_and(|height| height <= HANDHELD_HEIGHT);
-    let viewed = if cfg!(target_os = "tvos") {
-        Viewed::Couch
-    } else if cfg!(target_os = "ios") {
-        Viewed::Hand
-    } else if small {
-        Viewed::Handheld
-    } else {
-        Viewed::Desk
-    };
+/// Interface scale as it shows here in percent ([`zoom_percent`], [`fitted`]).
+pub fn overlay_size_on(interface: f32, screen: &Screen) -> SizeOn {
+    use crate::strings::Lang;
     SizeOn {
         interface,
-        screen: auto_percent(height_points, os_scale) as f32,
-        pixels_per_point: os_scale,
-        viewed,
+        screen: auto_percent(screen.height_points, screen.os_scale) as f32,
+        pixels_per_point: screen.pixels_per_point,
+        viewed: screen.viewed(),
+        many_strokes: matches!(
+            crate::strings::current(),
+            Lang::Ja | Lang::Ko | Lang::ZhHans | Lang::ZhHant
+        ),
     }
 }
 
 /// The same for a page of the launcher, which draws at Interface scale itself: `tv` in the TV's app.
 pub fn overlay_size_here(ctx: &egui::Context, tv: bool) -> SizeOn {
-    let interface = ctx.zoom_factor() * 100.0;
-    let on = overlay_size_on(
-        interface,
-        None,
-        ctx.native_pixels_per_point().unwrap_or(1.0),
-        false,
-    );
+    let screen = Screen::new(None, ctx.native_pixels_per_point().unwrap_or(1.0));
+    let on = overlay_size_on(ctx.zoom_factor() * 100.0, &screen);
     if tv {
         return SizeOn {
             screen: tv_percent() as f32,
@@ -148,21 +178,35 @@ pub fn overlay_size_here(ctx: &egui::Context, tv: bool) -> SizeOn {
 mod tests {
     use super::*;
 
-    /// The performance overlay's Automatic on the screens people have, as text height in pixels.
+    fn desk(height_points: f32, os_scale: f32) -> Screen {
+        Screen::new(Some(height_points), os_scale)
+    }
+
+    /// The performance overlay's Automatic on the screens people have, as text height in the pixels
+    /// that are drawn.
     #[test]
     fn the_overlays_automatic_size_on_each_screen() {
-        for (what, zoom, height, os_scale, before, now) in [
-            ("1080p", 0, 1080.0, 1.0, 12.0, 10.2),
-            ("1440p", 0, 1440.0, 1.0, 12.0, 10.2),
-            ("4K at 100 %", 0, 2160.0, 1.0, 24.0, 18.0),
-            ("4K at 150 %", 0, 1440.0, 1.5, 18.0, 15.3),
-            ("4K at 200 %", 0, 1080.0, 2.0, 24.0, 18.0),
-            ("4K at 200 %, 85 %", 85, 1080.0, 2.0, 20.4, 15.3),
-            ("a Steam Deck", 0, 800.0, 1.0, 12.0, 12.0),
+        let game_mode = |height| Screen {
+            game_mode: true,
+            touch: true,
+            ..desk(height, 1.0)
+        };
+        for (what, zoom, screen, before, now) in [
+            ("1080p", 0, desk(1080.0, 1.0), 12.0, 10.2),
+            ("1440p", 0, desk(1440.0, 1.0), 12.0, 10.2),
+            ("4K at 100 %", 0, desk(2160.0, 1.0), 24.0, 18.0),
+            ("4K at 150 %", 0, desk(1440.0, 1.5), 18.0, 15.3),
+            ("4K at 200 %", 0, desk(1080.0, 2.0), 24.0, 18.0),
+            ("4K at 200 %, 85 %", 85, desk(1080.0, 2.0), 20.4, 15.3),
+            ("a Steam Deck", 0, game_mode(800.0), 12.0, 12.0),
+            ("its desktop", 0, desk(800.0, 1.0), 12.0, 12.0),
+            ("Game Mode, 1080 lines", 0, game_mode(1080.0), 12.0, 12.0),
+            ("Game Mode, 1200 lines", 0, game_mode(1200.0), 12.0, 12.0),
+            ("a Deck docked to 4K", 0, game_mode(2160.0), 24.0, 24.0),
         ] {
-            let interface = zoom_percent(zoom, Some(height), os_scale) as f32;
-            let on = overlay_size_on(interface, Some(height), os_scale, false);
-            let px = |size| on.zoom_percent(size) / 100.0 * 12.0 * os_scale;
+            let interface = zoom_percent(zoom, screen.height_points, screen.os_scale) as f32;
+            let on = overlay_size_on(interface, &screen);
+            let px = |size| on.zoom_percent(size) / 100.0 * 12.0 * screen.pixels_per_point;
             assert!(
                 (px(100) - before).abs() < 0.01,
                 "{what}: {} before",
@@ -170,6 +214,77 @@ mod tests {
             );
             assert!((px(0) - now).abs() < 0.01, "{what}: {} now", px(0));
         }
+    }
+
+    /// A 4K desktop at 200 % with the interface at 85 %, whose fullscreen stream is drawn in all of the
+    /// screen's pixels or in 1920x1080 that the system enlarges: the words are about as high on the
+    /// screen both ways, where they were twice as high in the second (40.8 pixels of the screen's).
+    #[test]
+    fn a_picture_the_system_enlarges_does_not_enlarge_what_is_over_it() {
+        use nightjar_policy::overlay::Center;
+        for (what, enlarged, overlay, center) in [
+            ("3840x2160", 1.0, 15.3, 16.32),
+            ("2560x1440", 1.5, 17.34, 16.32),
+            // Nine drawn pixels are the least that can be read.
+            ("1920x1080", 2.0, 18.0, 18.0),
+        ] {
+            let screen = Screen {
+                pixels_per_point: 2.0 / enlarged,
+                ..desk(1080.0, 2.0)
+            };
+            let interface = zoom_percent(85, screen.height_points, screen.os_scale) as f32;
+            assert_eq!(zoom_percent(0, screen.height_points, screen.os_scale), 100);
+            let on = overlay_size_on(interface, &screen);
+            // In the screen's own pixels.
+            let px = |zoom: f32| zoom / 100.0 * 12.0 * screen.pixels_per_point * enlarged;
+            let shown = (px(on.zoom_percent(0)), px(Center::on(&on, 0, false).zoom));
+            assert!((shown.0 - overlay).abs() < 0.01, "{what}: {shown:?}");
+            assert!((shown.1 - center).abs() < 0.01, "{what}: {shown:?}");
+        }
+    }
+
+    /// A 7-inch 1080p handheld and a 15-inch touch laptop both have 720 points at 150 %.
+    #[test]
+    fn a_touch_laptop_is_no_handheld() {
+        let viewed = |inches, touch| {
+            let screen = Screen {
+                inches,
+                touch,
+                ..desk(720.0, 1.5)
+            };
+            overlay_size_on(100.0, &screen).viewed
+        };
+        assert_eq!(viewed(Some(7.0), true), Viewed::Handheld);
+        assert_eq!(viewed(Some(15.6), true), Viewed::Desk);
+        assert_eq!(viewed(None, true), Viewed::Handheld, "rather too large");
+        assert_eq!(viewed(Some(7.0), false), Viewed::Desk);
+        let old = Screen {
+            inches: Some(15.6),
+            ..desk(768.0, 1.0)
+        };
+        assert_eq!(overlay_size_on(100.0, &old).viewed, Viewed::Desk);
+    }
+
+    /// Words of many strokes keep 12 pixels in the Control Center, as before, where letters get 9.6.
+    #[test]
+    fn chinese_japanese_and_korean_keep_the_control_center_readable() {
+        use crate::strings::{self, Lang};
+        use nightjar_policy::overlay::Center;
+        let zoom = |interface, screen: &Screen, scale| {
+            Center::on(&overlay_size_on(interface, screen), scale, false).zoom
+        };
+        let (small, large) = (desk(1080.0, 1.0), desk(1080.0, 2.0));
+        for lang in Lang::all() {
+            strings::set(lang);
+            let many = matches!(lang, Lang::Ja | Lang::Ko | Lang::ZhHans | Lang::ZhHant);
+            let usual = if many { 100.0 } else { 80.0 };
+            assert_eq!(zoom(100.0, &small, 0), usual, "{lang:?}");
+            assert_eq!(zoom(100.0, &large, 0), 80.0, "{lang:?}: 19 pixels");
+            assert_eq!(zoom(100.0, &small, 75), 75.0, "{lang:?}: chosen");
+            let less = if many { 85.0 } else { 75.0 };
+            assert_eq!(zoom(85.0, &small, 0), less, "{lang:?}: as the interface");
+        }
+        strings::set(Lang::En);
     }
 
     #[test]
@@ -280,18 +395,30 @@ mod tests {
     #[test]
     fn the_control_centers_automatic_size_on_each_screen() {
         use nightjar_policy::overlay::Center;
-        for (what, zoom, height, os_scale, touch, before, now) in [
-            ("1080p", 0, 1080.0, 1.0, false, 100.0, 80.0),
-            ("1440p", 0, 1440.0, 1.0, false, 100.0, 80.0),
-            ("4K at 100 %", 0, 2160.0, 1.0, false, 200.0, 160.0),
-            ("4K at 200 %", 0, 1080.0, 2.0, false, 100.0, 80.0),
-            ("4K at 200 %, 85 %", 85, 1080.0, 2.0, false, 85.0, 68.0),
-            ("a laptop's touch screen", 0, 900.0, 1.5, true, 100.0, 80.0),
-            ("a Steam Deck", 0, 800.0, 1.0, true, 100.0, 100.0),
-            ("a scaled handheld", 0, 720.0, 1.5, true, 100.0, 100.0),
+        let touch = |height, os_scale, inches| Screen {
+            touch: true,
+            inches: Some(inches),
+            ..desk(height, os_scale)
+        };
+        let game_mode = |height| Screen {
+            game_mode: true,
+            ..desk(height, 1.0)
+        };
+        for (what, zoom, screen, before, now) in [
+            ("1080p", 0, desk(1080.0, 1.0), 100.0, 80.0),
+            ("1440p", 0, desk(1440.0, 1.0), 100.0, 80.0),
+            ("4K at 100 %", 0, desk(2160.0, 1.0), 200.0, 160.0),
+            ("4K at 200 %", 0, desk(1080.0, 2.0), 100.0, 80.0),
+            ("4K at 200 %, 85 %", 85, desk(1080.0, 2.0), 85.0, 68.0),
+            ("a touch laptop", 0, touch(720.0, 1.5, 15.6), 100.0, 80.0),
+            ("a Steam Deck", 0, touch(800.0, 1.0, 7.4), 100.0, 100.0),
+            ("a scaled handheld", 0, touch(720.0, 1.5, 7.0), 100.0, 100.0),
+            ("Game Mode, 1080 lines", 0, game_mode(1080.0), 100.0, 100.0),
+            ("Game Mode, 1200 lines", 0, game_mode(1200.0), 100.0, 100.0),
+            ("a Deck docked to 4K", 0, game_mode(2160.0), 200.0, 200.0),
         ] {
-            let interface = zoom_percent(zoom, Some(height), os_scale) as f32;
-            let on = overlay_size_on(interface, Some(height), os_scale, touch);
+            let interface = zoom_percent(zoom, screen.height_points, screen.os_scale) as f32;
+            let on = overlay_size_on(interface, &screen);
             assert_eq!(interface, before, "{what}: before");
             let mouse = Center::on(&on, 0, false);
             assert_eq!(mouse.zoom, now, "{what}");

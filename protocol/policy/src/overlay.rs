@@ -247,6 +247,9 @@ pub const TEXT_POINTS: f32 = 12.0;
 pub const SMALLEST_TEXT_PX: f32 = 9.0;
 /// The smallest text Automatic makes of a small Interface scale, in points.
 const SMALLEST_AUTOMATIC_POINTS: f32 = 7.5;
+/// The least height in pixels of the Control Center's smallest words at Automatic in Chinese, Japanese
+/// and Korean, unless Interface scale itself makes them smaller.
+const STROKES_TEXT_PX: f32 = 12.0;
 /// From this many pixels to a point on, small text is drawn finely enough for
 /// [`OVERLAY_SIZE_AUTOMATIC_DENSE`]: 4K at 175 % and up, or unscaled where the interface is at 200 %.
 const DENSE: f32 = 1.75;
@@ -297,9 +300,11 @@ pub struct SizeOn {
     pub interface: f32,
     /// What Interface scale's Auto is on this screen, in percent.
     pub screen: f32,
-    /// The screen's pixels in one point of the system's.
+    /// The pixels drawn in one point of the system's.
     pub pixels_per_point: f32,
     pub viewed: Viewed,
+    /// The words are Chinese, Japanese or Korean, whose characters need more pixels than letters.
+    pub many_strokes: bool,
 }
 
 impl SizeOn {
@@ -367,7 +372,17 @@ impl Center {
     pub fn on(on: &SizeOn, scale: u32, touch: bool) -> Self {
         let close = on.viewed == Viewed::Desk && !touch;
         let zoom = match scale {
-            0 if close => on.kept_readable(on.interface * CONTROL_CENTER_AUTOMATIC as f32 / 100.0),
+            0 if close => {
+                let wanted =
+                    on.kept_readable(on.interface * CONTROL_CENTER_AUTOMATIC as f32 / 100.0);
+                if on.many_strokes {
+                    let least =
+                        STROKES_TEXT_PX / (TEXT_POINTS * on.pixels_per_point.max(0.1)) * 100.0;
+                    wanted.max(least.min(on.interface))
+                } else {
+                    wanted
+                }
+            }
             0 => on.interface,
             step if on.viewed == Viewed::Couch => step as f32,
             step => (step as f32).max(on.smallest()),
@@ -514,6 +529,7 @@ mod tests {
             screen,
             pixels_per_point,
             viewed: Viewed::Desk,
+            many_strokes: false,
         }
     }
 

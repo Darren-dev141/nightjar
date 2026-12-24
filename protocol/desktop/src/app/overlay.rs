@@ -582,7 +582,7 @@ pub(crate) struct StreamOverlay {
     /// whatever is used in it.
     center_by_touch: Option<bool>,
     /// Cached `(center_by_touch, ui_zoom, control_center_scale)` for `follow_overlay_zoom`.
-    zoom_key: Option<(Option<bool>, u32, u32)>,
+    zoom_key: Option<(Option<bool>, u32, u32, strings::Lang)>,
     /// Set when an SDL window/display/scale event invalidates the cached overlay zoom.
     pub(crate) zoom_dirty: bool,
     /// Cached zoom factor from the last `follow_overlay_zoom` evaluation.
@@ -1700,6 +1700,7 @@ pub(crate) fn draw_overlay(
         overlay.center_opened_by(s.menu_visible),
         overlay.ui_zoom,
         overlay.control_center_scale,
+        strings::current(),
     );
     if std::mem::take(&mut overlay.zoom_dirty) || overlay.zoom_key != Some(zoom_key) {
         let on = gui.overlay_size_on(window, overlay.ui_zoom);

@@ -167,7 +167,7 @@ fn hud_overlay_screenshots() {
 #[test]
 #[ignore = "writes PNGs; set NIGHTJAR_SHOTS"]
 fn size_overlay_screenshots() {
-    use crate::ui::viewport_scale::{overlay_size_on, zoom_percent};
+    use crate::ui::viewport_scale::{Screen, overlay_size_on, zoom_percent};
     let lines = |lines: &[(&str, &str)]| -> Vec<(String, String)> {
         let own = |(key, value): &(&str, &str)| ((*key).to_owned(), (*value).to_owned());
         lines.iter().map(own).collect()
@@ -184,7 +184,7 @@ fn size_overlay_screenshots() {
         ("1080p", 1.0, 1080.0, 0),
     ] {
         let interface = zoom_percent(scale, Some(height), points) as f32;
-        let on = overlay_size_on(interface, Some(height), points, false);
+        let on = overlay_size_on(interface, &Screen::new(Some(height), points));
         for (mode, what) in [
             (
                 "compact",

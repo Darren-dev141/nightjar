@@ -1549,7 +1549,7 @@ fn size_control_center_screenshots() {
         return;
     };
     std::fs::create_dir_all(&dir).expect("the folder for the screenshots");
-    use crate::ui::viewport_scale::{overlay_size_on, zoom_percent};
+    use crate::ui::viewport_scale::{Screen, overlay_size_on, zoom_percent};
     for (screen, pixels, height, points, scale) in [
         ("4k-200", vec2(3840.0, 2160.0), 1080.0, 2.0, 0),
         ("4k-200-ui85", vec2(3840.0, 2160.0), 1080.0, 2.0, 85),
@@ -1557,7 +1557,7 @@ fn size_control_center_screenshots() {
         ("1080p", vec2(1920.0, 1080.0), 1080.0, 1.0, 0),
     ] {
         let interface = zoom_percent(scale, Some(height), points) as f32;
-        let on = overlay_size_on(interface, Some(height), points, false);
+        let on = overlay_size_on(interface, &Screen::new(Some(height), points));
         let center = nightjar_policy::overlay::Center::on(&on, 0, false);
         let ppp = points * center.zoom / 100.0;
         let size = (pixels.x / ppp, pixels.y / ppp, ppp);
@@ -1809,22 +1809,22 @@ fn right_arrow_from_first_quick_card_reaches_second_card_not_the_modules() {
     );
 }
 
-/// On a computer without a finger the dock ends under its pages instead of at the window's bottom, its
-/// tiles and rows are lower, and it is as wide as ever.
+/// On a computer without a finger the dock takes a height of its page's instead of ending at the window's
+/// bottom, its tiles and rows are lower, and it is as wide as ever.
 #[test]
-fn a_close_dock_is_only_as_high_as_its_pages_need() {
+fn a_close_dock_has_its_pages_height_and_lower_rows() {
     // A 4K screen at 200 % with an interface at 85 %, where the dock was 1246 points high.
     let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(2258.0, 1270.0));
     let safe = crate::ui::safe_area::SafeAreaInsets::ZERO;
     let dock = |screen, close| geometry_for(screen, FormFactor::Desktop, safe, close);
-    let (roomy, close) = (dock(screen, false), dock(screen, true));
+    let (roomy, close) = (dock(screen, None), dock(screen, Some(500.0)));
     assert_eq!(roomy.panel.height(), 1246.0);
-    assert_eq!(close.panel.height(), CLOSE_HEIGHT);
+    assert_eq!(close.panel.height(), 500.0);
     assert_eq!(close.panel.right_top(), roomy.panel.right_top());
     assert_eq!(close.panel.width(), roomy.panel.width());
     let low = Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 500.0));
     assert_eq!(
-        dock(low, true).panel.bottom(),
+        dock(low, Some(900.0)).panel.bottom(),
         488.0,
         "never past a low one"
     );
@@ -1851,6 +1851,59 @@ fn a_close_dock_is_only_as_high_as_its_pages_need() {
         assert_eq!(heights(id, tab, false), Some(roomy), "{id}, a finger's");
         assert_eq!(heights(id, tab, true), Some(close), "{id}");
     }
+}
+
+/// Whatever page is open, the close dock is as high as it needs: nothing is left empty, and nothing
+/// scrolls before the window is full. The Picture page was cut off in German, with the overlay's own
+/// rows out of sight and half of the screen free under it.
+#[test]
+fn a_close_dock_grows_and_shrinks_with_its_page() {
+    use crate::strings::Lang;
+    let mut seen = Vec::new();
+    for lang in [Lang::En, Lang::De, Lang::Ja] {
+        let (ctx, mut demo) = (context(), Demo::new());
+        set_close(&ctx, true);
+        demo.size = vec2(1920.0, 1080.0) / 0.8;
+        demo.desktop_stream(lang);
+        demo.available.mouse = Some(true);
+        demo.picture_switches = true;
+        demo.audio_surround_row = true;
+        demo.guests = sample_guests();
+        for tab in Module::ALL.into_iter().chain([Module::Quick]) {
+            demo.state.select(&ctx, tab);
+            demo.settle(&ctx);
+            // A module this stream doesn't have shows the first one.
+            let tab = demo.state.tab;
+            let g = placed(&ctx);
+            let page = demo.state.page_area.expect("a page");
+            let id = close_id().with((tab.key(), false));
+            let measured = || ctx.data(|d| d.get_temp::<f32>(id));
+            let needed = measured().expect("measured");
+            assert_eq!(g.panel.height(), needed, "{lang:?} {tab:?}");
+            let before = demo.state.page_area;
+            demo.settle(&ctx);
+            assert_eq!(demo.state.page_area, before, "{lang:?} {tab:?} moves on");
+            assert_eq!(measured(), Some(needed));
+            assert!(page.height() >= LEAST_PAGE, "{lang:?} {tab:?}: {page:?}");
+            if lang == Lang::De {
+                seen.push((tab, needed));
+            }
+        }
+    }
+    let of = |tab| seen.iter().find(|(seen, _)| *seen == tab).unwrap().1;
+    let mut pages: Vec<_> = seen.iter().map(|(tab, _)| tab.key()).collect();
+    pages.dedup();
+    assert!(pages.len() > 6, "{pages:?}");
+    assert!(of(Module::Picture) > CLOSE_HEIGHT, "{seen:?}");
+    assert!(of(Module::Quick) < CLOSE_HEIGHT, "{seen:?}");
+    // On a low window it ends there, and the page scrolls.
+    let (ctx, mut demo) = (context(), Demo::new());
+    set_close(&ctx, true);
+    demo.size = vec2(1280.0, 560.0);
+    demo.desktop_stream(Lang::De);
+    demo.state.tab = Module::Picture;
+    demo.settle(&ctx);
+    assert_eq!(placed(&ctx).panel.bottom(), 560.0 - FLOAT);
 }
 
 /// The closer rows cut no words in any language that the roomy ones show, and leave none outside.

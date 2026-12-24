@@ -37,8 +37,8 @@ const FLOAT: f32 = super::space::M;
 const FLOAT_BOTTOM_SHEET: f32 = super::space::XXL;
 /// A window lower than this takes the compact measures: TVs and handhelds.
 const COMPACT_HEIGHT: f32 = 600.0;
-/// The height of the dock where it stands [`close`](set_close): its longest usual page fits, and what
-/// is longer scrolls.
+/// The height of a dock that stands [`close`](set_close) until its page has been drawn once and is known
+/// to need more or less.
 const CLOSE_HEIGHT: f32 = 640.0;
 /// How much of the window the sheet takes, where `placement` gives the sheet.
 const SHEET_PART: f32 = tokens::SHEET_DETENT_MEDIUM;
@@ -197,7 +197,7 @@ pub fn geometry(screen: Rect) -> Geometry {
         screen,
         FormFactor::Desktop,
         super::safe_area::SafeAreaInsets::ZERO,
-        false,
+        None,
     )
 }
 
@@ -214,6 +214,20 @@ pub(crate) fn is_close(ctx: &Context) -> bool {
 
 fn close_id() -> Id {
     Id::unique("control-center-close")
+}
+
+/// How high a [`close`](set_close) dock is for the page shown; None for a roomy one.
+fn close_height(ctx: &Context) -> Option<f32> {
+    let height = || ctx.data(|d| d.get_temp(close_id().with("height")));
+    is_close(ctx).then(|| height().unwrap_or(CLOSE_HEIGHT))
+}
+
+/// The dock is as high from now on as the page `of` needed when it was drawn last. A page that is new
+/// takes over the last one's height for a frame.
+fn close_for_page(ctx: &Context, of: Id) {
+    if let Some(needed) = ctx.data(|d| d.get_temp::<f32>(of)) {
+        ctx.data_mut(|d| d.insert_temp(close_id().with("height"), needed));
+    }
 }
 
 /// The panel in `area`, and its content, clear of the edges and of what the device keeps there.
@@ -254,16 +268,16 @@ fn floating(
 
 /// [`geometry`] with explicit [`FormFactor`] and [`SafeAreaInsets`] so portrait iPhones use a
 /// bottom sheet and landscape iPhones/iPads keep content clear of notches and home indicators.
-/// `close` ([`set_close`]): the dock ends [`CLOSE_HEIGHT`] under its top instead of at the window's
-/// bottom, where most pages would leave it empty.
+/// `close` ([`set_close`]): the dock is this high, as its page needs, instead of ending at the window's
+/// bottom, where most pages would leave it empty. A page longer than the window scrolls.
 pub fn geometry_for(
     screen: Rect,
     form: FormFactor,
     safe: super::safe_area::SafeAreaInsets,
-    close: bool,
+    close: Option<f32>,
 ) -> Geometry {
     let placement = model::placement(form, screen.width(), screen.height());
-    let compact = close || screen.height() < COMPACT_HEIGHT;
+    let compact = close.is_some() || screen.height() < COMPACT_HEIGHT;
     match placement {
         Placement::Dock => {
             // Grow smoothly from the TV width. A single pixel of rounding at 200% zoom
@@ -273,8 +287,8 @@ pub fn geometry_for(
                 .round()
                 .clamp(narrow, tokens::SIZE_CONTROL_CENTER_WIDTH);
             let mut area = screen;
-            if close {
-                let bottom = screen.top() + FLOAT.max(safe.top) + CLOSE_HEIGHT;
+            if let Some(height) = close {
+                let bottom = screen.top() + FLOAT.max(safe.top) + height;
                 area.max.y = area.max.y.min(bottom + FLOAT.max(safe.bottom));
             }
             floating(placement, area, Some(width), compact, safe)
@@ -828,7 +842,7 @@ fn placed(ctx: &Context) -> Geometry {
         .and_then(|duo| duo_geometry(screen, safe, duo))
         .unwrap_or_else(|| {
             let form = super::safe_area::form_factor(ctx);
-            geometry_for(screen, form, safe, is_close(ctx))
+            geometry_for(screen, form, safe, close_height(ctx))
         })
 }
 
@@ -848,7 +862,6 @@ pub fn show(
     footer: impl FnOnce(&mut Ui),
 ) -> Shown {
     let screen = ctx.content_rect();
-    let g = placed(ctx);
     if !state.open {
         state.open = true;
         if let Some(id) = state.focus {
@@ -906,6 +919,9 @@ pub fn show(
         state.on_tabs = false;
     }
     let active_tab = state.tab;
+    let this_page = close_id().with((active_tab.key(), frame.sub_page));
+    close_for_page(ctx, this_page);
+    let g = placed(ctx);
     let horiz_key = !frame.sub_page && matches!(arrow, Some(Key::ArrowLeft | Key::ArrowRight));
     // Up and Down go by the page's rows first, scrolled out of sight or not (`vertical_target`).
     let down = match arrow {
@@ -1003,6 +1019,7 @@ pub fn show(
                 ctx.request_repaint();
             }
 
+            let mut page_height = None;
             // Paint the page before the modules so the first card claims default focus on open.
             if page_rect.height() > 8.0 {
                 let fade_fill = if high_contrast() {
@@ -1052,6 +1069,7 @@ pub fn show(
                                     }
                                 });
                         });
+                    page_height = Some(list.content_size.y);
                     super::widgets::scroll_fades(ui, &list, fade_fill);
                 });
             }
@@ -1062,6 +1080,23 @@ pub fn show(
             if (used - footer_height).abs() > 0.5 {
                 ctx.data_mut(|d| d.insert_temp(footer_id, used));
                 ctx.request_repaint();
+            }
+            if let Some(page) = page_height.filter(|_| is_close(ctx)) {
+                // Up to the page, the page with the footer at its end or under it, and the margin.
+                let page = if pinned {
+                    page
+                } else {
+                    page - used - FOOTER_GAP
+                };
+                let needed = (page_rect.top() - g.panel.top())
+                    + page.max(LEAST_PAGE + ring)
+                    + (FOOTER_GAP + used)
+                    + (g.panel.bottom() - g.content.bottom());
+                let needed = needed.ceil();
+                if ctx.data(|d| d.get_temp::<f32>(this_page)) != Some(needed) {
+                    ctx.data_mut(|d| d.insert_temp(this_page, needed));
+                    ctx.request_repaint();
+                }
             }
             if !frame.sub_page {
                 // Keep Left/Right inside the page cards from jumping diagonally up into the modules

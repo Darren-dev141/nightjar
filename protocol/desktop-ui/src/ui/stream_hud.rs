@@ -26,7 +26,8 @@ pub const TOAST_RADIUS: f32 = t::RADIUS_CONTROL;
 const PROMPT_RADIUS: f32 = t::RADIUS_PANEL;
 /// How high Compact's and Micro's one line of words stands inside its capsule, in shares of its text.
 const LINE_H: f32 = 1.3;
-/// The widest a value of Statistics or Debug runs before it goes on in a second line, at full size.
+/// The widest a value of Statistics or Debug runs before it goes on in a second line, at full size and
+/// where the screen has the room.
 const VALUE_W: f32 = 400.0;
 
 /// The HUD's label ink and the quieter one of keys and notes. High contrast takes white for both.
@@ -343,11 +344,20 @@ fn stats_placed(
                     ui.label(RichText::new(title).font(strong.clone()).color(ink));
                     // A row is as high as its text: nothing here is pressed.
                     ui.spacing_mut().interact_size.y = 0.0;
+                    let gap = egui::vec2(10.0, 1.0) * look.scale;
+                    let name = |key: &str| {
+                        let key = key.to_owned();
+                        let words = ui.painter().layout_no_wrap(key, caption.clone(), quiet);
+                        words.size().x
+                    };
+                    let names = lines.iter().map(|(key, _)| name(key)).fold(0.0, f32::max);
+                    let room = ui.available_width() - names - gap.x;
+                    let value_w = (VALUE_W * look.scale).min(room.max(names));
                     egui::Grid::new("stats")
                         .num_columns(2)
                         // As wide as its words: egui's own least width is a button's.
                         .min_col_width(0.0)
-                        .spacing(egui::vec2(10.0, 1.0) * look.scale)
+                        .spacing(gap)
                         .min_row_height(0.0)
                         .show(ui, |ui| {
                             if lines.is_empty() {
@@ -363,7 +373,7 @@ fn stats_placed(
                                 });
                                 let words = RichText::new(value).font(strong.clone()).color(ink);
                                 ui.vertical(|ui| {
-                                    ui.set_max_width(VALUE_W * look.scale);
+                                    ui.set_max_width(value_w);
                                     ui.add(egui::Label::new(words).wrap());
                                 });
                                 ui.end_row();
@@ -1612,6 +1622,7 @@ mod tests {
             screen: 100.0,
             pixels_per_point: points,
             viewed: Viewed::Desk,
+            many_strokes: false,
         };
         let ctx = Context::default();
         theme::apply(&ctx);
@@ -1636,6 +1647,49 @@ mod tests {
             .clear();
         }
         rect * (points * zoom)
+    }
+
+    /// A long value goes on in a second line before it leaves a small window or a split screen's side.
+    #[test]
+    fn a_long_value_stays_in_a_narrow_window() {
+        theme::own_palette();
+        // One line where there is room for it.
+        let value = "Host lowered the bitrate to 20 Mbps: network";
+        let lines = [("Notice".to_owned(), value.to_owned())];
+        let mut one_line = None;
+        for width in [1920.0, 300.0, 220.0] {
+            let ctx = Context::default();
+            theme::apply(&ctx);
+            let screen = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 600.0));
+            let mut rect = Rect::NOTHING;
+            for _ in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
+                ctx.run_ui(input, |ui| {
+                    let ctx = ui.ctx().clone();
+                    let look = StatsLook::sized(
+                        80,
+                        100,
+                        crate::ui::viewport_scale::overlay_size_here(&ctx, false),
+                        &ctx,
+                    );
+                    let title = "Statistics";
+                    let what = Stats::Lines {
+                        title,
+                        lines: &lines,
+                    };
+                    rect = stats(&ctx, Align2::LEFT_TOP, Vec2::splat(8.0), what, look);
+                })
+                .textures_delta
+                .clear();
+            }
+            assert!(rect.right() <= width - 7.0, "{width}: {rect:?}");
+            let one_line = *one_line.get_or_insert(rect.height());
+            let wrapped = rect.height() > one_line + 8.0;
+            assert_eq!(wrapped, width < 1000.0, "{width}: {rect:?}, {one_line}");
+        }
     }
 
     /// Opening the Control Center at a size of its own changes the pass's zoom, not the overlay.

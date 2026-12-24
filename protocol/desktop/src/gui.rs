@@ -4,6 +4,7 @@
 
 mod ime;
 mod overlay_bounds;
+mod screen;
 mod stage;
 
 use std::collections::HashMap;
@@ -180,17 +181,13 @@ impl Scale {
     pub fn of(window: *mut SDL_Window) -> Self {
         let (mut w, mut h) = (0, 0);
         // SAFETY: a live window.
-        let (display, density) = unsafe {
+        let density = unsafe {
             SDL_GetWindowSize(window, &mut w, &mut h);
-            (
-                SDL_GetWindowDisplayScale(window),
-                SDL_GetWindowPixelDensity(window),
-            )
+            SDL_GetWindowPixelDensity(window)
         };
         let density = if density > 0.0 { density } else { 1.0 };
-        let pixels_per_point = if display > 0.0 { display } else { density };
         Self {
-            pixels_per_point,
+            pixels_per_point: screen::system_scale(window) / screen::enlarged(window),
             density,
             size: Vec2::new(w.max(0) as f32, h.max(0) as f32),
         }
@@ -213,33 +210,6 @@ impl Scale {
     pub fn point(&self, x: f32, y: f32) -> Pos2 {
         let f = self.density / self.pixels_per_point;
         Pos2::new(x * f, y * f)
-    }
-}
-
-/// The monitor's size in egui points (the OS scale divided out): Auto's zoom follows it, and it
-/// is read every frame, so docking or undocking changes the zoom without a restart.
-fn monitor_size(window: *mut SDL_Window, scale: &Scale) -> Option<Vec2> {
-    // SAFETY: a live window; the mode pointer is owned by SDL.
-    unsafe {
-        let mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
-        if mode.is_null() {
-            return None;
-        }
-        let mode = &*mode;
-        let density = if mode.pixel_density > 0.0 {
-            mode.pixel_density
-        } else {
-            1.0
-        };
-        let points = if scale.pixels_per_point > 0.0 {
-            scale.pixels_per_point
-        } else {
-            1.0
-        };
-        Some(Vec2::new(
-            mode.w.max(0) as f32 * density / points,
-            mode.h.max(0) as f32 * density / points,
-        ))
     }
 }
 
@@ -396,9 +366,8 @@ impl Gui {
             let percent = if ui_zoom != 0 {
                 viewport_scale::zoom_percent(ui_zoom, None, 1.0)
             } else {
-                let scale = Scale::of(window);
-                let height = monitor_size(window, &scale).map(|size| size.y);
-                viewport_scale::zoom_percent(ui_zoom, height, scale.pixels_per_point)
+                let height = screen::monitor_size(window).map(|size| size.y);
+                viewport_scale::zoom_percent(ui_zoom, height, screen::system_scale(window))
             };
             viewport_scale::fitted(percent, || {
                 let scale = Scale::of(window);
@@ -420,13 +389,19 @@ impl Gui {
     ) -> nightjar_policy::overlay::SizeOn {
         use nightjar_desktop_ui::ui::viewport_scale;
         let scale = Scale::of(window);
-        let height = monitor_size(window, &scale).map(|size| size.y);
-        let percent = viewport_scale::zoom_percent(ui_zoom, height, scale.pixels_per_point);
+        let screen = viewport_scale::Screen {
+            height_points: screen::monitor_size(window).map(|size| size.y),
+            os_scale: screen::system_scale(window),
+            pixels_per_point: scale.pixels_per_point,
+            inches: screen::diagonal(window),
+            touch: crate::startup::has_touch_screen(),
+            game_mode: crate::handheld::gamescope(),
+        };
+        let percent = viewport_scale::zoom_percent(ui_zoom, screen.height_points, screen.os_scale);
         let interface = viewport_scale::fitted(percent, || {
             Some(scale.point(scale.size.x, scale.size.y).to_vec2())
         });
-        let touch = crate::startup::has_touch_screen();
-        viewport_scale::overlay_size_on(interface as f32, height, scale.pixels_per_point, touch)
+        viewport_scale::overlay_size_on(interface as f32, &screen)
     }
 
     pub fn new() -> Self {
@@ -1221,7 +1196,7 @@ impl Gui {
         ui: impl FnMut(&mut egui::Ui),
     ) -> egui::FullOutput {
         let scale = Scale::of(window);
-        let monitor = monitor_size(window, &scale);
+        let monitor = screen::monitor_size(window);
         let (mut w, mut h) = (0, 0);
         // SAFETY: a live renderer.
         unsafe { SDL_GetCurrentRenderOutputSize(renderer, &mut w, &mut h) };
@@ -1404,21 +1379,7 @@ impl Gui {
         let (mut w, mut h) = (0, 0);
         // SAFETY: a live renderer and two live integers.
         unsafe { SDL_GetCurrentRenderOutputSize(renderer, &mut w, &mut h) };
-        // Only tvOS needs the current logical window size to compute the
-        // drawable scale. On other platforms density is only a fallback.
-        #[cfg(target_os = "tvos")]
         let scale = Scale::of(window).for_output(w);
-        #[cfg(not(target_os = "tvos"))]
-        // SAFETY: the live SDL window being rendered on the main thread.
-        let scale = unsafe {
-            let display = SDL_GetWindowDisplayScale(window);
-            if display > 0.0 {
-                display
-            } else {
-                let density = SDL_GetWindowPixelDensity(window);
-                if density > 0.0 { density } else { 1.0 }
-            }
-        };
         ((w, h), scale * self.ctx.zoom_factor())
     }
 
