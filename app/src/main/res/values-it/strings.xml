@@ -483,10 +483,10 @@
     <string name="game_info_length_very_long">Oltre 40 ore</string>
     <string name="game_info_credits">Copertine da SteamGridDB. Dati dei giochi da IGDB.com.</string>
     <string name="title_simple_smoothness">Fluidità dello streaming</string>
-    <string name="summary_simple_smoothness">Auto usa VRR quando disponibile e mantiene una cadenza uniforme sugli schermi ad alta frequenza. Bilanciato segue la frequenza dello stream con il fotogramma più recente. Il più fluido privilegia un movimento uniforme con maggiore ritardo; Ritardo minimo disattiva VRR e l\'attesa dei fotogrammi per mostrarli subito.</string>
+    <string name="summary_simple_smoothness">Auto usa VRR quando disponibile e mantiene una cadenza uniforme sugli schermi ad alta frequenza. Bilanciato segue la frequenza dello stream con il fotogramma più recente. Il più fluido privilegia un movimento uniforme con maggiore ritardo; Ritardo ridotto disattiva VRR e l\'attesa dei fotogrammi per mostrarli subito.</string>
     <string name="simple_smoothest">Il più fluido</string>
     <string name="simple_balanced">Bilanciato</string>
-    <string name="simple_lowest_delay">Ritardo minimo</string>
+    <string name="simple_lowest_delay">Ritardo ridotto</string>
     <string name="title_simple_picture">Qualità dell\'immagine</string>
     <string name="summary_simple_picture">Controlla il bitrate dello stream. Migliore usa più banda per un’immagine più nitida; Risparmia dati ne usa meno e riduce la qualità su reti deboli.</string>
     <string name="simple_picture_auto">Auto (consigliato)</string>

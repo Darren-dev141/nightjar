@@ -182,16 +182,16 @@ pub fn deadline_before_refresh(refresh_hz: f32) -> i64 {
     (3_000.0 + refresh_us / 4.0).min(refresh_us * 3.0 / 5.0) as i64
 }
 
-/// Whether fractional V-Sync stands aside for VRR: VRR is active on this display (`vrr_active`,
-/// false when VRR is off or when the display check fell back to V-Sync on a fixed-refresh or
-/// windowed display), the pacing shows pictures as they come, or Ultra low latency was picked
-/// (`never_holds`).
+/// Whether fractional V-Sync stands aside: VRR is wanted and the display check did not fall back to
+/// V-Sync (`fell_back`: a fixed-refresh or windowed display), the pacing shows pictures as they come,
+/// or the player picked Ultra low latency, whether VRR is wanted or not.
 pub fn fractional_vsync_stands_aside(
-    vrr_active: bool,
+    vrr_wanted: bool,
+    fell_back: bool,
     mode: PacingMode,
-    never_holds: bool,
+    frame_pacing: FramePacing,
 ) -> bool {
-    vrr_active || never_holds || mode != PacingMode::Vsync
+    vrr_wanted && !fell_back || frame_pacing.never_holds() || mode != PacingMode::Vsync
 }
 
 /// The draws a held picture's margin follows (`DrawTime`): 32, half a second at 60 fps.
@@ -623,10 +623,6 @@ impl Pacer {
         refresh_us > 0 && self.frame_us.abs_diff(refresh_us) * 50 <= refresh_us
     }
 
-    fn a_refresh_to_spare(&self) -> bool {
-        a_refresh_to_spare(self.frame_us, self.min_interval_us.max(0) as u64)
-    }
-
     /// Whether Balanced gives each picture a refresh of its own by the PC's clock now: at V-Sync and
     /// the display's own rate. Straight to the display (KMS) they are shown in turn instead
     /// (`in_order`). Apple's displays keep the newest picture, as their timing has not been measured.
@@ -900,8 +896,7 @@ impl Pacer {
     /// late-commit is active (`kms_late_commit == true`, nightjar#412): a single transient two-deep
     /// arrival across the commit deadline shows both frames in turn, while a genuine standing
     /// queue (`>= 4` consecutive refreshes, a stale front frame, or `>= 3` due frames) drains
-    /// immediately to keep display latency low. Ultra low latency takes the newer of a pair unless the
-    /// display has a refresh to spare, where the queue empties by itself.
+    /// immediately to keep display latency low. Ultra low latency takes the newer of every pair.
     pub fn take_due_for_kms(
         &mut self,
         now_us: u64,
@@ -927,7 +922,7 @@ impl Pacer {
         let mut pending = super::super::pipeline::lock(&self.pending);
         let transient_pair = !keeps_every_picture
             && kms_late_commit
-            && (!self.frame_pacing.never_holds() || self.a_refresh_to_spare())
+            && !self.frame_pacing.never_holds()
             && self.kms_two_deep_streak < KMS_SUSTAINED_QUEUE_REFRESHES - 1
             && pending.iter().take(3).take_while(|p| due(p)).count() == 2
             && !pending.front().is_some_and(stale);

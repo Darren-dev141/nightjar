@@ -129,7 +129,7 @@ pub(super) fn migrate_raw_settings(values: &mut serde_json::Map<String, serde_js
 }
 
 /// Whether the file holds Low latency without another setting that shows it was chosen: V-Sync
-/// off, or a Stream smoothness other than Auto (Lowest delay writes Low latency; the others write
+/// off, or a Stream smoothness other than Auto (Low delay writes Low latency; the others write
 /// another pacing, so it was picked after them).
 fn lowest_latency_unexplained(values: &serde_json::Map<String, serde_json::Value>) -> bool {
     let text = |key: &str| values.get(key).and_then(serde_json::Value::as_str);

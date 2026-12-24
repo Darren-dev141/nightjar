@@ -96,10 +96,10 @@ impl Streaming {
         };
         let fps = f64::from(self.shared.fps_millihz.load(Ordering::Relaxed)) / 1000.0;
         let vrr = present::fractional_vsync_stands_aside(
-            self.plan.vrr && !self.vrr.fell_back,
+            self.plan.vrr,
+            self.vrr.fell_back,
             self.pacer.mode,
-            // Where a display doesn't follow VRR the hold stands in for it, whatever the pacing.
-            !self.plan.vrr && self.settings.frame_pacing.never_holds(),
+            self.settings.frame_pacing,
         );
         // Respect the user's Fractional V-Sync setting directly (Recommended and Presets enable it
         // by default for Auto/Balanced/Smoothest, and the user can override it in Display & image).

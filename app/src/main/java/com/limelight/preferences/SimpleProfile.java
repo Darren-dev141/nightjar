@@ -92,7 +92,7 @@ public final class SimpleProfile {
             height = PreferenceConfiguration.getHeightFromResolutionString(nativeResolution);
         }
         boolean hdr = display != null && HdrPolicy.hasHdr10(HdrPolicy.displayHdrTypes(display));
-        // VRR stays the player's opt-in. Balanced, Smoothest, and Lowest delay turn it off in the
+        // VRR stays the player's opt-in. Balanced, Smoothest, and Low delay turn it off in the
         // settings; the opt-in key keeps the value Auto restores, including after the player changed
         // VRR in Display.
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
@@ -336,7 +336,7 @@ public final class SimpleProfile {
         if (writeSmoothness) {
             // Android's stored value for the Smoothest pacing is "smoothness" (FramePacingChoice).
             String pacing = "smoothest".equals(values.pacing) ? "smoothness" : values.pacing;
-            // Remember the player's VRR before Balanced/Smoothest/Lowest delay turns it off; Auto
+            // Remember the player's VRR before Balanced/Smoothest/Low delay turns it off; Auto
             // restores it, also after the player changed VRR in Display since the last choice.
             boolean currentVrr = prefs.getBoolean(PreferenceConfiguration.VRR_PREF_STRING, false);
             boolean lastWritten = prefs.getBoolean(VRR_LAST, currentVrr);

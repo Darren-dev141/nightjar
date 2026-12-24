@@ -56,12 +56,6 @@ fn a_picture_a_refresh(frame_us: u64, refresh_us: u64) -> bool {
     frame_us * 10 >= refresh_us * 9
 }
 
-/// Whether the display has a refresh to spare now and then: it is more than 2 % faster than the stream.
-/// A picture that waited there is caught up with by itself.
-pub(in crate::stream::present) fn a_refresh_to_spare(frame_us: u64, refresh_us: u64) -> bool {
-    frame_us * 50 > refresh_us * 51
-}
-
 /// A picture skipped for one that was still waiting. The next picture takes its place, but a still
 /// desktop may send none: then this one is drawn after all, a little later than the next would
 /// have come, or the screen would stay a picture behind.
@@ -85,8 +79,7 @@ pub struct SkippedPicture {
     pub(in crate::stream::present) missed: u32,
     /// Whether the last window reached `MISSED_WAIT`.
     missed_often: bool,
-    /// Ultra low latency: many misses don't make each picture wait its turn, unless the display has a
-    /// refresh to spare.
+    /// Ultra low latency: many misses don't make each picture wait its turn.
     never_holds: bool,
     /// Pictures until misses count, on a new stream or display.
     pub(in crate::stream::present) settling: u32,
@@ -126,8 +119,8 @@ impl SkippedPicture {
         }
     }
 
-    /// Low latency takes a longer hold back quickly, Balanced slowly. At the display's own rate misses
-    /// never lengthen Ultra low latency's: that keeps every picture a refresh behind for over a minute.
+    /// Low latency takes a longer hold back quickly, Balanced slowly. Misses never lengthen Ultra low
+    /// latency's: that keeps every picture a refresh behind for over a minute.
     pub fn with_frame_pacing(mut self, frame_pacing: FramePacing) -> Self {
         if frame_pacing == FramePacing::Balanced {
             self.pictures_shorten = PICTURES_SHORTEN_BALANCED;
@@ -159,10 +152,7 @@ impl SkippedPicture {
     /// leaves the decoder alone. It comes back a step at a time, like any hold that grew. Returns
     /// the new hold when it grew.
     pub fn missed(&mut self, frame_us: u64, refresh_us: u64) -> Option<std::time::Duration> {
-        if self.never_holds && !a_refresh_to_spare(frame_us, refresh_us)
-            || self.settling > 0
-            || !a_picture_a_refresh(frame_us, refresh_us)
-        {
+        if self.never_holds || self.settling > 0 || !a_picture_a_refresh(frame_us, refresh_us) {
             return None;
         }
         self.missed += 1;

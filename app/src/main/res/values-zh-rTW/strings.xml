@@ -483,10 +483,10 @@
     <string name="game_info_length_very_long">40小時以上</string>
     <string name="game_info_credits">封面來自 SteamGridDB。遊戲資料來自 IGDB.com。</string>
     <string name="title_simple_smoothness">串流流暢度</string>
-    <string name="summary_simple_smoothness">「自動」會在可用時使用 VRR，並在更新率較高的螢幕上保持均勻節奏。「平衡」會以最新影格配合串流影格率。「最流暢」優先確保動態均勻，但延遲較高；「最低延遲」會關閉 VRR 與影格保留，立即顯示影格。</string>
+    <string name="summary_simple_smoothness">「自動」會在可用時使用 VRR，並在更新率較高的螢幕上保持均勻節奏。「平衡」會以最新影格配合串流影格率。「最流暢」優先確保動態均勻，但延遲較高；「低延遲」會關閉 VRR 與影格保留，立即顯示影格。</string>
     <string name="simple_smoothest">最流暢</string>
     <string name="simple_balanced">平衡</string>
-    <string name="simple_lowest_delay">最低延遲</string>
+    <string name="simple_lowest_delay">低延遲</string>
     <string name="title_simple_picture">畫面品質</string>
     <string name="summary_simple_picture">控制串流位元速率。最佳會使用更多頻寬以獲得更銳利的畫面；節省資料會降低頻寬，並在網路較弱時自動調降畫質。</string>
     <string name="simple_picture_auto">自動（推薦）</string>

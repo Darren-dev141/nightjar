@@ -505,6 +505,9 @@ pub(in crate::ui) fn setting_row(
             } else {
                 (kind.picture(s), kind.caption(s))
             };
+            if !picture.tells_the_value() {
+                return;
+            }
             *card.borrow_mut() = Some(PreviewSlot {
                 id,
                 kind,

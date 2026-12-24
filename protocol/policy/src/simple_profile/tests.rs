@@ -121,11 +121,11 @@ fn smoother_choices_pace_and_use_vrr_where_the_screen_has_it() {
     assert_eq!(latency.pacing, Pacing::Latency);
     assert!(
         !latency.vrr,
-        "Lowest delay does not wait for the screen's refresh"
+        "Low delay does not wait for the screen's refresh"
     );
     assert!(
         !latency.vsync && !latency.fractional_vsync,
-        "Lowest delay turns V-Sync and fractional V-Sync off"
+        "Low delay turns V-Sync and fractional V-Sync off"
     );
     for values in [auto, balanced, smoothest, latency] {
         assert!(values.latency_switches, "the low-latency switches stay on");
@@ -505,7 +505,7 @@ fn every_choice_matches_itself_and_reads_back_as_itself() {
 
 #[test]
 fn auto_and_lowest_delay_differ_even_on_a_fixed_screen() {
-    // On a fixed screen Auto keeps V-Sync and fractional V-Sync on while Lowest delay turns both
+    // On a fixed screen Auto keeps V-Sync and fractional V-Sync on while Low delay turns both
     // off, so they produce genuinely distinct settings and do not silently match each other.
     let capabilities = plain_device();
     let auto = Choices::default();
@@ -694,7 +694,7 @@ fn json_answers_the_apps_requests() {
     assert_eq!(lowest["ok"]["vsync"], false);
     assert_eq!(lowest["ok"]["fractional_vsync"], false);
 
-    // Save data is the Picture row's explicit choice, so its quality ladder survives Lowest delay.
+    // Save data is the Picture row's explicit choice, so its quality ladder survives Low delay.
     let lowest_save_data = ask(&json!({
         "op": "values", "smoothness": "lowest-delay", "picture": "save-data", "hdr": "off",
         "display": caps["display"], "decoder": caps["decoder"], "host": caps["host"]

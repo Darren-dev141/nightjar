@@ -129,19 +129,12 @@ fn no_two_values_of_a_setting_draw_the_same_picture() {
     differ(
         FramePacing::ALL
             .iter()
-            .filter(|&&choice| choice != FramePacing::Ultra)
-            .map(|&choice| Picture::Pacing(choice, choice.forces_vsync()).pose())
+            .map(|&choice| Picture::Pacing(choice, choice.forces_vsync()))
+            .filter(|picture| picture.tells_the_value())
+            .map(Picture::pose)
             .collect(),
         "Frame pacing",
     );
-    // Ultra low latency parts from Low latency only after many missed refreshes, more than eight
-    // frames can show: the row says it in words.
-    for vsync in [false, true] {
-        assert_eq!(
-            Picture::Pacing(FramePacing::Ultra, vsync).pose(),
-            Picture::Pacing(FramePacing::Latency, vsync).pose()
-        );
-    }
     differ(
         [false, true]
             .map(|hdr| Picture::Tone { hdr }.pose())

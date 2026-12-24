@@ -228,6 +228,27 @@ public class MediaCodecArrTimingTest {
         }
     }
 
+    /** Ultra low latency shows a stream above the reported refresh as it comes, not at the PC's frame times. */
+    @Test @Config(sdk = 34)
+    public void unlockedFpsAboveReportedDisplayLeavesUltraLowLatencyWithoutPcFrameTimes() {
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
+            Activity activity = controller.get();
+            Display display = activity.getWindowManager().getDefaultDisplay();
+            ((ArrDisplay) Shadow.extract(display)).setRefreshRate(60f);
+            for (boolean ultra : new boolean[] {false, true}) {
+                MediaCodecDecoderRenderer renderer = renderer(activity, display, false);
+                renderer.prefs.unlockFps = true;
+                renderer.prefs.ultraLowLatency = ultra;
+                renderer.streamFrameRateMilliHz = 120_000;
+                RecordingClockBridge bridge = attachClockBridge(renderer);
+                renderer.startHostFrameClock(false, false);
+                assertEquals("ultra " + ultra, !ultra, renderer.hostFrameTimes);
+                assertEquals("ultra " + ultra, ultra ? 0 : 1, bridge.starts);
+                assertTrue("the screen reports less either way", renderer.unlockedAboveRefresh(120_000, 0, 0));
+            }
+        }
+    }
+
     @Test @Config(sdk = 34)
     public void android14LockedOrMatchingRefreshStreamsKeepStandardVsyncPacerUnchanged() {
         try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {

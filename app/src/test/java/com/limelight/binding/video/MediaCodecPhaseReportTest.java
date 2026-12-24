@@ -1016,6 +1016,24 @@ public class MediaCodecPhaseReportTest {
         }
     }
 
+    /** 120 fps on a TV that reports 60 Hz: nothing waits for the refreshes it reports. */
+    @Test public void ultraLowLatencyHandsOutputsOverAtOnceAboveTheReportedRefresh() throws Exception {
+        long frame = 8_333_333L, reported = 16_666_667L;
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
+            MediaCodecDecoderRenderer renderer = ultraRenderer(controller.get(), 120_000, reported);
+            renderer.videoDecoder = MediaCodec.createDecoderByType("video/avc");
+            try {
+                for (int i = 0; i < 60; i++) {
+                    long ready = VSYNC_NS + i * frame + 1_000_000L;
+                    assertEquals("frame " + i, ready, releaseOutput(renderer, i, ready));
+                }
+                assertEquals("nobody can count by refreshes the TV doesn't report", 0, renderer.shownAtOnce.pictures());
+            } finally {
+                renderer.videoDecoder.release();
+            }
+        }
+    }
+
     private static MediaCodecDecoderRenderer ultraRenderer(Activity activity, int rateMilliHz, long periodNs) {
         MediaCodecDecoderRenderer renderer = renderer(activity, false);
         renderer.prefs.ultraLowLatency = true;

@@ -302,7 +302,7 @@ fn changing_one_recommended_row_never_wipes_manual_bitrate_or_mode() {
         (2560, 1440, 165, 150_000, CodecPreference::Hevc)
     );
     // Changing Stream smoothness must also keep manual bitrate, resolution, FPS, codec, and HDR intact,
-    // while turning VRR off for Balanced and turning V-Sync + fractional V-Sync off for Lowest delay.
+    // while turning VRR off for Balanced and turning V-Sync + fractional V-Sync off for Low delay.
     simple_apply_row(
         &mut s,
         &display,

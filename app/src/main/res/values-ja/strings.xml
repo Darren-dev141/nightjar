@@ -483,10 +483,10 @@
     <string name="game_info_length_very_long">40時間以上</string>
     <string name="game_info_credits">カバー画像: SteamGridDB。ゲーム情報: IGDB.com。</string>
     <string name="title_simple_smoothness">ストリームの滑らかさ</string>
-    <string name="summary_simple_smoothness">「自動」は、可能なら VRR を使い、高リフレッシュレートの画面ではフレームを均等な間隔で表示します。「バランス」は最新のフレームを使い、ストリームのフレームレートに合わせます。「最も滑らか」は、遅延が増える代わりに均一な動きを優先します。「最小遅延」は VRR とフレームの保持をオフにし、フレームをすぐに表示します。</string>
+    <string name="summary_simple_smoothness">「自動」は、可能なら VRR を使い、高リフレッシュレートの画面ではフレームを均等な間隔で表示します。「バランス」は最新のフレームを使い、ストリームのフレームレートに合わせます。「最も滑らか」は、遅延が増える代わりに均一な動きを優先します。「低遅延」は VRR とフレームの保持をオフにし、フレームをすぐに表示します。</string>
     <string name="simple_smoothest">最も滑らか</string>
     <string name="simple_balanced">バランス</string>
-    <string name="simple_lowest_delay">最小遅延</string>
+    <string name="simple_lowest_delay">低遅延</string>
     <string name="title_simple_picture">画質</string>
     <string name="summary_simple_picture">ストリームのビットレートを調整します。最高はより多くの帯域で鮮明に表示し、データ節約は帯域を抑えて回線が弱い時に画質を下げます。</string>
     <string name="simple_picture_auto">自動（おすすめ）</string>

@@ -483,10 +483,10 @@
     <string name="game_info_length_very_long">40 saatten uzun</string>
     <string name="game_info_credits">Kapaklar SteamGridDB\'den. Oyun bilgileri IGDB.com\'dan.</string>
     <string name="title_simple_smoothness">Yayın akıcılığı</string>
-    <string name="summary_simple_smoothness">Otomatik, varsa VRR kullanır ve daha yüksek yenilemeli ekranlarda eşit aralık korur. Dengeli, en yeni kareyle yayın hızına uyum sağlar. En akıcı, ek gecikmeyle dengeli harekete öncelik verir; En düşük gecikme, kareleri anında göstermek için VRR ve kare bekletmeyi kapatır.</string>
+    <string name="summary_simple_smoothness">Otomatik, varsa VRR kullanır ve daha yüksek yenilemeli ekranlarda eşit aralık korur. Dengeli, en yeni kareyle yayın hızına uyum sağlar. En akıcı, ek gecikmeyle dengeli harekete öncelik verir; Düşük gecikme, kareleri anında göstermek için VRR ve kare bekletmeyi kapatır.</string>
     <string name="simple_smoothest">En akıcı</string>
     <string name="simple_balanced">Dengeli</string>
-    <string name="simple_lowest_delay">En düşük gecikme</string>
+    <string name="simple_lowest_delay">Düşük gecikme</string>
     <string name="title_simple_picture">Görüntü kalitesi</string>
     <string name="summary_simple_picture">Yayın bit hızını belirler. En iyi, daha keskin görüntü için daha fazla bant genişliği kullanır; Veri tasarrufu daha az kullanır ve zayıf ağlarda kaliteyi düşürür.</string>
     <string name="simple_picture_auto">Otomatik (önerilen)</string>

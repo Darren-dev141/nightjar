@@ -53,7 +53,7 @@ pub(super) fn draw_video_sections(
             rows,
             &["simple_smoothness"],
             "Stream smoothness",
-            "Auto uses VRR when available or tear-free V-Sync. Balanced paces to the stream’s rate with the newest frame. Smoothest prioritizes even motion with extra delay; Lowest delay turns V-Sync and VRR off to show frames immediately.",
+            "Auto uses VRR when available or tear-free V-Sync. Balanced paces to the stream’s rate with the newest frame. Smoothest prioritizes even motion with extra delay; Low delay turns V-Sync and VRR off to show frames immediately.",
             |ui, s| {
                 let mut picked = None;
                 let response = Combo::from_id_salt("simple-smoothness")
@@ -1159,14 +1159,18 @@ pub(super) fn draw_video_sections(
         },
         |ui, s| {
             let before = s.frame_pacing;
+            let mut picked = before.offered();
             let response = Combo::from_id_salt("frame-pacing")
                 .selected_text(tr(s.frame_pacing.label()))
                 .show_ui(ui, |ui| {
                     for &each in FramePacing::ALL {
-                        ui.selectable_value(&mut s.frame_pacing, each, tr(each.label()));
+                        ui.selectable_value(&mut picked, each, tr(each.label()));
                     }
                 })
                 .response;
+            if picked != before.offered() {
+                s.frame_pacing = picked;
+            }
             // Picking a refresh-paced mode turns V-Sync on as its default; the user can still flip
             // V-Sync off below to override to immediate presentation.
             if s.frame_pacing != before && s.frame_pacing.forces_vsync() {
@@ -1199,7 +1203,7 @@ pub(super) fn draw_video_sections(
             trf("Not used without {}", &[&tr("V-Sync")]),
             *ON_SURFACE_VARIANT,
         );
-    } else if !s.vrr && s.frame_pacing.never_holds() {
+    } else if s.frame_pacing.never_holds() {
         unused_with(rows, tr(s.frame_pacing.label()));
     } else if !fractional_vsync_applies(&video_driver()) {
         rows.note(

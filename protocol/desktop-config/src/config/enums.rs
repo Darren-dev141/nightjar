@@ -367,10 +367,24 @@ impl FramePacing {
         ]
     };
 
+    /// The choice this platform's list marks for it.
+    pub fn offered(self) -> Self {
+        self.among(Self::ALL)
+    }
+
+    /// Itself where `choices` has it, else `Latency`: only `Ultra` is ever missing.
+    pub(crate) fn among(self, choices: &[Self]) -> Self {
+        if choices.contains(&self) {
+            self
+        } else {
+            Self::Latency
+        }
+    }
+
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Ultra if self.never_holds() => labels::ULTRA_LOW_LATENCY,
-            Self::Ultra | Self::Latency => labels::LOW_LATENCY,
+        match self.offered() {
+            Self::Ultra => labels::ULTRA_LOW_LATENCY,
+            Self::Latency => labels::LOW_LATENCY,
             Self::Balanced => labels::BALANCED,
             Self::CapFps => labels::BALANCED_FPS_LIMIT,
             Self::Smoothness => labels::SMOOTHEST_VIDEO,
@@ -384,7 +398,7 @@ impl FramePacing {
 
     /// Whether no picture may be held back for another's sake.
     pub fn never_holds(self) -> bool {
-        self == Self::Ultra && Self::ALL.contains(&Self::Ultra)
+        self.offered() == Self::Ultra
     }
 }
 

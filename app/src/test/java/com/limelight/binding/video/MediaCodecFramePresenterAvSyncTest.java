@@ -72,6 +72,21 @@ public class MediaCodecFramePresenterAvSyncTest {
         }
     }
 
+    @Test public void ultraLowLatencyNeverWaitsForTheSound() throws Exception {
+        try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
+            MediaCodecDecoderRenderer renderer = renderer(activity.get());
+            renderer.prefs.ultraLowLatency = true;
+            MediaCodec codec = decoder(renderer);
+            try {
+                AvSyncOffset.updateAvOffset(true, 150);
+                renderer.framePresenter.releaseOutputFrame(3, 101_000_000L);
+                assertEquals(Long.valueOf(101_000_000L), CapturingCodec.timestamped.get(3));
+            } finally {
+                stop(renderer, codec);
+            }
+        }
+    }
+
     @Test public void epochZeroReachesTheDecoderAsRenderWithoutATimestampNotAShift() throws Exception {
         try (ActivityController<Activity> activity = Robolectric.buildActivity(Activity.class).create()) {
             MediaCodecDecoderRenderer renderer = renderer(activity.get());

@@ -382,6 +382,29 @@ fn the_vrr_rows_follow_their_own_gates() {
         "{:?}",
         windowed.drawn
     );
+    // Nothing is held for Ultra low latency there either, and Fractional V-Sync says so.
+    #[cfg(not(target_vendor = "apple"))]
+    for (vrr, window_mode) in [
+        (true, crate::config::WindowMode::Windowed),
+        (false, crate::config::WindowMode::Borderless),
+    ] {
+        let ultra = display(
+            Settings {
+                vrr,
+                window_mode,
+                vsync: true,
+                fps: 60,
+                frame_pacing: crate::config::FramePacing::Ultra,
+                ..Settings::default()
+            },
+            true,
+        );
+        assert!(
+            shows(&ultra, "Not used with Ultra low latency"),
+            "VRR {vrr}: {:?}",
+            ultra.drawn
+        );
+    }
     if crate::ui::settings::vrr_tear_free_applies() {
         let mut f = display(Settings::default(), true);
         assert!(

@@ -210,6 +210,30 @@ fn a_card_opens_and_shows_the_new_value_in_the_frame_that_chose_it() {
     assert_ne!(soft.pose(), sharp.pose());
 }
 
+/// Ultra low latency would draw what Low latency does, so its row has no card: not while it is open,
+/// and not in the frame that picks it. The next value brings the card back.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn ultra_low_latency_has_words_and_no_picture() {
+    let mut f = cards_page(Settings {
+        frame_pacing: FramePacing::Latency,
+        ..Settings::default()
+    });
+    in_section(&mut f, "Display & image");
+    click_details_toggle(&mut f, "Frame pacing", "Show details");
+    assert!(shows(&f, "Frames shown"), "{:?}", f.drawn);
+    click_value(&mut f, "Frame pacing", "Low latency");
+    click_last(&mut f, "Ultra low latency");
+    for _ in 0..2 {
+        assert_eq!(f.l.settings.frame_pacing, FramePacing::Ultra);
+        assert!(!shows(&f, "Frames shown"), "{:?}", f.drawn);
+        f.settle();
+    }
+    click_value(&mut f, "Frame pacing", "Ultra low latency");
+    click_last(&mut f, "Smoothest video (more delay)");
+    assert!(shows(&f, "Frames shown"), "{:?}", f.drawn);
+}
+
 /// A change of value moves the picture on a short spring and leaves it still; with reduced motion
 /// it is there in the frame that changed it.
 #[test]

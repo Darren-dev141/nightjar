@@ -200,6 +200,13 @@ impl Picture {
         }
     }
 
+    /// Whether the picture tells its value from the others. Ultra low latency parts from Low latency
+    /// only where the display is behind or a turn is held, which these frames don't show: its row has
+    /// no card, only words.
+    pub(in crate::ui) fn tells_the_value(self) -> bool {
+        !matches!(self, Picture::Pacing(choice, _) if choice.never_holds())
+    }
+
     /// Whether the pointer moves a comparison across this picture.
     fn has_split(self) -> bool {
         matches!(self, Picture::Tone { .. } | Picture::Edge { .. })

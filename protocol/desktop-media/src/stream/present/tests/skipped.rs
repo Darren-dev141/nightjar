@@ -457,15 +457,16 @@ fn many_missed_refreshes_make_each_picture_wait_its_turn() {
 }
 
 /// At the display's own rate a hold of a whole refresh lasts over a minute. Ultra low latency goes
-/// without, unless the display catches up by itself.
+/// without, on a faster display too.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn many_missed_refreshes_never_make_ultra_low_latency_wait() {
     for (pacing, frame, refresh, waits) in [
         (FramePacing::Ultra, 8_333, 8_333, false),
         (FramePacing::Ultra, 16_667, 16_667, false),
-        (FramePacing::Ultra, 8_333, 6_944, true),
+        (FramePacing::Ultra, 8_333, 6_944, false),
         (FramePacing::Latency, 8_333, 8_333, true),
+        (FramePacing::Latency, 8_333, 6_944, true),
     ] {
         let mut skipped = SkippedPicture::new(REFUSED_HOLD).with_frame_pacing(pacing);
         let mut waited = false;
@@ -556,28 +557,43 @@ fn the_desktop_deadline_stays_under_most_of_a_refresh() {
 
 #[test]
 fn fractional_vsync_stands_aside_while_vrr_is_active_and_engages_on_fallback() {
+    use FramePacing::Latency;
+    use PacingMode::{HostTimes, Immediate, Vsync};
+    for (vrr_wanted, fell_back) in [(false, false), (false, true), (true, true)] {
+        assert!(
+            !fractional_vsync_stands_aside(vrr_wanted, fell_back, Vsync, Latency),
+            "VRR off or fallen back to V-Sync: held"
+        );
+    }
     assert!(
-        !fractional_vsync_stands_aside(false, PacingMode::Vsync, false),
-        "VRR off or fallen back to V-Sync: held"
-    );
-    assert!(
-        fractional_vsync_stands_aside(true, PacingMode::Vsync, false),
+        fractional_vsync_stands_aside(true, false, Vsync, Latency),
         "VRR active: fractional V-Sync stands aside"
     );
     assert!(fractional_vsync_stands_aside(
-        false,
-        PacingMode::Immediate,
-        false
+        false, false, Immediate, Latency
     ));
     assert!(fractional_vsync_stands_aside(
-        true,
-        PacingMode::HostTimes,
-        false
+        true, false, HostTimes, Latency
     ));
-    assert!(
-        fractional_vsync_stands_aside(false, PacingMode::Vsync, true),
-        "Ultra low latency holds nothing"
-    );
+}
+
+/// VRR is on by default: where the display doesn't follow it, Ultra low latency still holds nothing.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn fractional_vsync_never_holds_ultra_low_latency() {
+    for vrr_wanted in [false, true] {
+        for fell_back in [false, true] {
+            assert!(
+                fractional_vsync_stands_aside(
+                    vrr_wanted,
+                    fell_back,
+                    PacingMode::Vsync,
+                    FramePacing::Ultra
+                ),
+                "VRR wanted {vrr_wanted}, fallen back {fell_back}"
+            );
+        }
+    }
 }
 
 #[test]

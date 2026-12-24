@@ -769,13 +769,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         int targetFpsMilliHz = streamFrameRateMilliHz > 0
                 ? streamFrameRateMilliHz
                 : (refreshRate > 0 ? refreshRate : prefs.fps) * 1000;
+        boolean unlockFps = prefs.unlockOnPcTimes();
         boolean unlockedAboveRefresh = DisplayFrameRatePolicy.unlockedExceedsDisplayRefresh(
-                prefs.unlockFps, targetFpsMilliHz, reportedDisplayMaxHz);
+                unlockFps, targetFpsMilliHz, reportedDisplayMaxHz);
         boolean followPcFrameTiming = prefs.releaseMode() == PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING
                 && prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY
                 && !prefs.vrr && upscaler == null && vulkanRenderer == null;
         boolean hostFrameTimes = DisplayFrameRatePolicy.usesHostFrameTimes(
-                prefs.vrr, prefs.unlockFps, targetFpsMilliHz, reportedDisplayMaxHz, followPcFrameTiming);
+                prefs.vrr, unlockFps, targetFpsMilliHz, reportedDisplayMaxHz, followPcFrameTiming);
         // Preserve the probe and content-rate history across ordinary fixed-refresh changes.
         if (mediaClockConfigured && !this.hostFrameTimes && !hostFrameTimes) return;
         boolean adaptive;
@@ -783,7 +784,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             adaptive = adaptiveInUse();
         }
         boolean hostClockAdaptive = DisplayFrameRatePolicy.hostClockAdaptive(
-                adaptive, prefs.unlockFps, targetFpsMilliHz, reportedDisplayMaxHz);
+                adaptive, unlockFps, targetFpsMilliHz, reportedDisplayMaxHz);
         float clockMaxHz = hostFrameTimes ? Math.max(maxDisplayRefreshRate(), targetFpsMilliHz / 1000f) : 0;
         boolean wantTrack = trackContentRate || hostFrameTimes;
         boolean wantAdaptive = hostFrameTimes && hostClockAdaptive;

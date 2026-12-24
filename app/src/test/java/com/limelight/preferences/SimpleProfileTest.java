@@ -115,7 +115,7 @@ public class SimpleProfileTest {
         assertFalse("pacing override must not mark Picture quality Custom",
                 SimpleProfile.custom(context, SimpleProfile.PICTURE));
         assertFalse("HDR row never reads Custom", SimpleProfile.custom(context, SimpleProfile.HDR));
-        // No Stream smoothness sets Ultra low latency, not even Lowest delay.
+        // No Stream smoothness sets Ultra low latency, not even Low delay.
         prefs.edit().putString(PreferenceConfiguration.FRAME_PACING_PREF_STRING, "ultra").commit();
         assertTrue(SimpleProfile.custom(context, SimpleProfile.SMOOTHNESS));
 
@@ -529,10 +529,10 @@ public class SimpleProfileTest {
             assertFalse("Balanced keeps VRR off", prefs.getBoolean(PreferenceConfiguration.VRR_PREF_STRING, true));
             assertTrue(prefs.getBoolean(PreferenceConfiguration.FRACTIONAL_VSYNC_PREF_STRING, false));
 
-            // Lowest delay turns both VRR and fractional V-Sync off so frames present immediately.
+            // Low delay turns both VRR and fractional V-Sync off so frames present immediately.
             assertTrue(SimpleProfile.apply(context, SimpleProfile.SMOOTHNESS, "lowest-delay"));
             assertFalse(prefs.getBoolean(PreferenceConfiguration.VRR_PREF_STRING, true));
-            assertFalse("Lowest delay disables fractional V-Sync holds",
+            assertFalse("Low delay disables fractional V-Sync holds",
                     prefs.getBoolean(PreferenceConfiguration.FRACTIONAL_VSYNC_PREF_STRING, true));
 
             // Auto restores the player's opted-in VRR and fractional V-Sync.

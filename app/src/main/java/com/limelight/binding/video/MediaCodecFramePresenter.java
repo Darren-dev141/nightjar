@@ -1070,8 +1070,10 @@ final class MediaCodecFramePresenter {
             // timestamp (0 on wired routes and whenever no latency is measured, so unchanged then).
             // Every pacing mode's planned time, and the latency/in-flight accounting of it, stays as
             // computed; only SurfaceFlinger presentation moves, by the same amount for every frame.
-            // The epoch-0 branch above is reached before this, so that fallback is never shifted.
-            long shiftedNs = AvSyncOffset.shiftedPresentationNs(presentationTimeNs);
+            // The epoch-0 branch above is reached before this, so that fallback is never shifted. Ultra low
+            // latency isn't either: its pictures don't wait for the sound.
+            long shiftedNs = r.prefs.ultraLowLatency ? presentationTimeNs :
+                    AvSyncOffset.shiftedPresentationNs(presentationTimeNs);
             if (current == null) r.writtenTimes.handedOver(index, r.nowNs(), shiftedNs, r.latencyHandler);
             r.videoDecoder.releaseOutputBuffer(index, current == null ? shiftedNs :
                     current.needsPts() ? current.releaseFrame(shiftedNs, r.vulkanHelper.frameWarpPtsUs(index)) :

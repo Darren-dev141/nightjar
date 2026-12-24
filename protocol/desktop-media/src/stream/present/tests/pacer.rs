@@ -909,12 +909,11 @@ fn kms_late_commit_absorbs_single_jitter_crossing_and_drains_sustained_queue() {
     assert_eq!((pic.unwrap().decoded.ready_us, dropped), (402_000, 2));
 }
 
-/// The newest picture is shown at once: only where the display has a refresh to spare does a pair
-/// show in turn, as with Low latency.
+/// The newest picture is shown at once, on a display faster than the stream too.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn ultra_low_latency_shows_the_newer_of_a_pair_on_a_kms_plane() {
-    for (interval_us, fps, shown) in [(16_667, 60, 112_000), (6_944, 60, 100_000)] {
+    for (interval_us, fps) in [(16_667, 60), (6_944, 60)] {
         let mut pacer =
             Pacer::new(PacingMode::Vsync, interval_us).with_frame_pacing(FramePacing::Ultra, fps);
         pacer.accept(decoded(100_000));
@@ -922,7 +921,7 @@ fn ultra_low_latency_shows_the_newer_of_a_pair_on_a_kms_plane() {
         let (pic, dropped) = pacer.take_due_for_kms(112_667, true);
         assert_eq!(
             (pic.unwrap().decoded.ready_us, dropped),
-            (shown, u32::from(shown == 112_000)),
+            (112_000, 1),
             "{fps} fps, a refresh every {interval_us} us"
         );
     }

@@ -2227,7 +2227,7 @@ tier = "main"
 kind = "list"
 scope = "global"
 desktop_key = "simple_smoothness"
-advice = "Auto follows the screen and decoder: uses Variable refresh rate where available (or tear-free V-Sync with even cadence on higher-refresh screens); Balanced paces to the stream's frame rate with the newest frame (VRR off); Smoothest holds every frame in order for a steady cadence with extra delay (VRR off); Lowest delay turns VRR, V-Sync, and fractional V-Sync off so frames present immediately. Changing it writes frame pacing, VRR, V-Sync/fractional V-Sync, and latency switches together (SimpleProfile, nightjar-policy's simple_profile), so the sections below show the same values. Stored as `simple_smoothness` (auto, smoothest, balanced or lowest-delay)."
+advice = "Auto follows the screen and decoder: uses Variable refresh rate where available (or tear-free V-Sync with even cadence on higher-refresh screens); Balanced paces to the stream's frame rate with the newest frame (VRR off); Smoothest holds every frame in order for a steady cadence with extra delay (VRR off); Low delay turns VRR, V-Sync, and fractional V-Sync off so frames present immediately. Changing it writes frame pacing, VRR, V-Sync/fractional V-Sync, and latency switches together (SimpleProfile, nightjar-policy's simple_profile), so the sections below show the same values. Stored as `simple_smoothness` (auto, smoothest, balanced or lowest-delay)."
 
 [[android_setting]]
 key = "simple_picture"

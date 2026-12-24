@@ -168,7 +168,7 @@ pub(in crate::ui) fn simple_smoothness_name(value: simple::Smoothness) -> &'stat
         simple::Smoothness::Auto => en("Auto (recommended)"),
         simple::Smoothness::Smoothest => en("Smoothest"),
         simple::Smoothness::Balanced => en("Balanced"),
-        simple::Smoothness::LowestDelay => en("Lowest delay"),
+        simple::Smoothness::LowestDelay => en("Low delay"),
     }
 }
 

@@ -356,6 +356,14 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     }
 
     /**
+     * Whether a frame rate unlocked above the refresh the screen reports goes by the PC's frame times. Ultra low
+     * latency shows those pictures as they come instead.
+     */
+    public boolean unlockOnPcTimes() {
+        return unlockFps && !ultraLowLatency;
+    }
+
+    /**
      * Applies VRR availability for the target display, keeping or restoring the user's underlying
      * frame pacing and refresh-rate settings whenever VRR is unavailable or turned off.
      */

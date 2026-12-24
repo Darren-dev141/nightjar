@@ -483,10 +483,10 @@
     <string name="game_info_length_very_long">Über 40 Stunden</string>
     <string name="game_info_credits">Cover von SteamGridDB. Spieldaten von IGDB.com.</string>
     <string name="title_simple_smoothness">Flüssige Bewegung</string>
-    <string name="summary_simple_smoothness">„Auto“ nutzt VRR, wenn verfügbar, und hält auf schnelleren Displays einen gleichmäßigen Takt. „Ausgewogen“ richtet sich mit dem neuesten Bild nach der Bildrate des Streams. „Am gleichmäßigsten“ bevorzugt ruhige Bewegung mit zusätzlicher Verzögerung; „Geringste Verzögerung“ schaltet VRR und das Halten von Bildern aus, um Bilder sofort zu zeigen.</string>
+    <string name="summary_simple_smoothness">„Auto“ nutzt VRR, wenn verfügbar, und hält auf schnelleren Displays einen gleichmäßigen Takt. „Ausgewogen“ richtet sich mit dem neuesten Bild nach der Bildrate des Streams. „Am gleichmäßigsten“ bevorzugt ruhige Bewegung mit zusätzlicher Verzögerung; „Geringe Verzögerung“ schaltet VRR und das Halten von Bildern aus, um Bilder sofort zu zeigen.</string>
     <string name="simple_smoothest">Am gleichmäßigsten</string>
     <string name="simple_balanced">Ausgewogen</string>
-    <string name="simple_lowest_delay">Geringste Verzögerung</string>
+    <string name="simple_lowest_delay">Geringe Verzögerung</string>
     <string name="title_simple_picture">Bildqualität</string>
     <string name="summary_simple_picture">Steuert die Bitrate des Streams. „Beste“ nutzt mehr Bandbreite für ein schärferes Bild; „Daten sparen“ nutzt weniger und senkt bei schwachen Netzwerken die Qualität.</string>
     <string name="simple_picture_auto">Auto (empfohlen)</string>

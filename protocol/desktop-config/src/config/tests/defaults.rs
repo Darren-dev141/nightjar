@@ -508,7 +508,7 @@ fn a_saved_lowest_latency_stays_and_is_asked_about_once_unless_it_was_chosen() {
             (latency, asks),
         ),
         (r#"{"frame_pacing":"Latency"}"#, (latency, asks)),
-        // Chosen: Lowest delay, V-Sync off, or picked by hand after another smoothness.
+        // Chosen: Low delay, V-Sync off, or picked by hand after another smoothness.
         (
             r#"{"settings_version":3,"frame_pacing":"Latency","simple_smoothness":"lowest-delay"}"#,
             (latency, false),
@@ -1329,4 +1329,20 @@ fn emulated_controller_defaults_to_auto_and_overrides() {
         ),
         Some(false)
     );
+}
+
+/// Apple's list goes without Ultra low latency: one saved elsewhere streams as Low latency there, and
+/// the list marks that.
+#[test]
+fn a_list_without_ultra_low_latency_marks_low_latency_for_it() {
+    use crate::config::FramePacing;
+    let without = &FramePacing::ALL[FramePacing::ALL.len() - 4..];
+    assert_eq!(FramePacing::Ultra.among(without), FramePacing::Latency);
+    for &each in without {
+        assert_eq!(each.among(without), each);
+    }
+    for &each in FramePacing::ALL {
+        assert_eq!(each.offered(), each);
+    }
+    assert!(FramePacing::ALL.contains(&FramePacing::Ultra.offered()));
 }
