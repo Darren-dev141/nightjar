@@ -1255,22 +1255,16 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
     }
 
     /**
-     * {@link #TURN_ROOM_NS} where outputs wait for turns of their own: in Balanced and Smoothest, and from Android 13 on with
-     * Lowest latency at about 120 Hz, but not with "Lowest delay", which turns Fractional V-Sync off. On a handheld pictures
-     * then stood for two refreshes 7 and 10 times a minute there instead of 88 and 81, and came 1.6 and 0.3 ms later. Up to
-     * about 60 Hz Lowest latency hands them over as they come and holds none behind a late one, so all of them pay for the
-     * room and it is half as long, with "Lowest delay" too: 33 instead of 96 times a minute, for 0.9 ms. No device has shown
-     * yet what it brings that mode on other screens. A picture that is still being written needs {@code writeLeadNs}
-     * everywhere, half a refresh in all at most.
+     * {@link #TURN_ROOM_NS} where outputs wait for turns of their own, in Balanced and Smoothest. Lowest latency hands them
+     * over as they come and holds none behind a late one, so all of them pay for the room and it is half as long there. On
+     * a handheld at 60 Hz pictures then stood for two refreshes 33 times a minute instead of 96, and came 0.9 ms later. On
+     * faster screens it asks for none: at 120 Hz the whole room took 88 down to 7, but cost 1.6 ms. A picture that is still
+     * being written needs {@code writeLeadNs} everywhere, half a refresh in all at most.
      */
     private long turnRoomNs(long intervalNs, long writeLeadNs) {
         long roomNs = writeLeadNs;
         if (lowestLatency()) {
-            if (intervalNs >= BEAT_MIN_REFRESH_NS) {
-                if (atScreenRate(intervalNs)) roomNs += TURN_ROOM_NS / 2;
-            } else if (refreshSlotsActive && r.prefs.fractionalVsync && VsyncTimeline.about120Hz(intervalNs)) {
-                roomNs += TURN_ROOM_NS;
-            }
+            if (atScreenRate(intervalNs) && intervalNs >= BEAT_MIN_REFRESH_NS) roomNs += TURN_ROOM_NS / 2;
         } else if (refreshSlotsActive && wantsTurns()) {
             roomNs = TURN_ROOM_NS + Math.max(turnHandoffNs(intervalNs), writeLeadNs);
         }

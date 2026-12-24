@@ -409,7 +409,7 @@
     <string name="title_phone_performance_hints">Phone performance hints</string>
     <string name="summary_phone_performance_hints">Report decode times to Android so CPU clocks boost if decoding falls behind. Off by default; turn on to test if decoding falls behind.</string>
     <string name="title_fractional_vsync">Fractional V-Sync</string>
-    <string name="summary_fractional_vsync">Holds frames evenly to reduce stutter for slight extra delay: on fixed-refresh displays running at 2x-4x stream FPS (such as 60 FPS on 120 Hz) and, from Android 13, also at 120 FPS on 120 Hz and in slower games (such as 30 FPS) on displays up to 60 Hz. Has no effect or delay on VRR displays.</string>
+    <string name="summary_fractional_vsync">Holds frames evenly to reduce stutter for slight extra delay: on fixed-refresh displays running at 2x-4x stream FPS (such as 60 FPS on 120 Hz) and, from Android 13, also in slower games (such as 30 FPS) on displays up to 60 Hz. Has no effect or delay on VRR displays.</string>
     <string name="stream_menu">Stream</string>
     <string name="stream_disconnect">Disconnect</string>
     <string name="stream_clipboard_send">Send clipboard to PC</string>

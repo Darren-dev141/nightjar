@@ -48,24 +48,15 @@ final class VsyncTimeline {
         return loggedLeadNs < 0 || Math.abs(leadNs - loggedLeadNs) >= 1_000_000;
     }
 
-    /** Within half a percent, closer than {@link RefreshSlots#applies} asks: 119.88 fps on 120 Hz, but not 119. */
-    static boolean atPanelRate(long frameNs, long intervalNs) {
-        return Math.abs(frameNs - intervalNs) <= intervalNs / 200;
-    }
-
     static boolean freshAtPanelRate(long releaseNs, long sampleNs, long intervalNs, long leadNs, long frameNs) {
-        return intervalNs > 0 && intervalNs <= 1_000_000_000L && leadNs > 0 && atPanelRate(frameNs, intervalNs) &&
+        return intervalNs > 0 && intervalNs <= 1_000_000_000L && leadNs > 0 &&
+                Math.abs(frameNs - intervalNs) <= intervalNs / 200 &&
                 sampleNs > 0 && releaseNs >= sampleNs && releaseNs - sampleNs <= 2 * intervalNs;
     }
 
     // At 120 Hz (including fractional rates) and faster, a single contested turn
     // costs at most 8.5 ms. On slower panels require sustained trouble first.
     static final long MAX_SHORT_TURN_NS = 8_500_000L;
-
-    /** Whether a screen with this refresh runs at about 120 Hz, 119.88 Hz too. */
-    static boolean about120Hz(long intervalNs) {
-        return intervalNs >= 8_160_000L && intervalNs <= MAX_SHORT_TURN_NS;
-    }
 
     /**
      * Two adjacent MediaCodec releases can land on the same side of one latch even when the

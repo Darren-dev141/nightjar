@@ -126,15 +126,6 @@ public class VsyncTimelineTest {
         assertEquals(-1, VsyncTimeline.deadlineLeadNs(present, 0, SIXTY));
     }
 
-    @Test public void onlyScreensFrom118To122HzRunAtAbout120Hz() {
-        for (double hz : new double[] {118, 119.88, 120, 120.00001, 122}) {
-            assertTrue(hz + " Hz", VsyncTimeline.about120Hz(Math.round(1e9 / hz)));
-        }
-        for (double hz : new double[] {60, 90, 117, 123, 144}) {
-            assertFalse(hz + " Hz", VsyncTimeline.about120Hz(Math.round(1e9 / hz)));
-        }
-    }
-
     @Test public void onlyAChangedLeadIsLoggedAgain() {
         assertTrue(VsyncTimeline.worthLogging(-1, 10_000_000));
         assertFalse(VsyncTimeline.worthLogging(10_000_000, 10_400_000));

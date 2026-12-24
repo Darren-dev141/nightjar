@@ -191,8 +191,7 @@ final class SettingRules {
     /**
      * Why fractional V-Sync holds nothing at the refresh the stream will run at, or null: it has to be
      * 2 to 4 times the frame rate (FramePacingPolicy.refreshesPerFrame), or one where a slower game's
-     * rhythm is kept (latencyKeepsRhythm) or the PC asked for pictures earlier (latencyAsksEarlier),
-     * neither of which happens with an upscaler. The stream switches the screen
+     * rhythm is kept (latencyKeepsRhythm), which no upscaler does. The stream switches the screen
      * to the mode DisplayModeChoice picks (GameVideoOutput.prepareDisplayForRendering), so the tag names
      * that mode's refresh. Null where the settings can't know it: before Android 6, with "Reduce refresh
      * rate" (the stream asks Android for the frame rate, or the game's content rate, and Android picks
@@ -226,8 +225,7 @@ final class SettingRules {
         float refreshHz = chosen < 0 ? current.getRefreshRate() : supported[chosen].getRefreshRate();
         if (!(refreshHz >= fps)) return null;
         if (FramePacingPolicy.refreshesPerFrame(refreshHz, fps, false, true) > 1) return null;
-        if ((FramePacingPolicy.latencyKeepsRhythm(refreshHz) || FramePacingPolicy.latencyAsksEarlier(refreshHz, fps))
-                && "off".equals(prefs.getString("upscaling_mode", "off"))) {
+        if (FramePacingPolicy.latencyKeepsRhythm(refreshHz) && "off".equals(prefs.getString("upscaling_mode", "off"))) {
             return null;
         }
         boolean switched = Math.abs(refreshHz - current.getRefreshRate()) > 0.01f;

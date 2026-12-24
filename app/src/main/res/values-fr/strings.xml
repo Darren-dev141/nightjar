@@ -285,7 +285,7 @@
     <string name="title_phone_performance_hints">Indications de performances du téléphone</string>
     <string name="summary_phone_performance_hints">Transmet les temps de décodage à Android pour accélérer le CPU en cas de retard. Désactivé par défaut ; activez pour tester si le décodage prend du retard.</string>
     <string name="title_fractional_vsync">V-Sync fractionnaire</string>
-    <string name="summary_fractional_vsync">Maintient les images de façon régulière pour réduire les saccades avec un léger délai supplémentaire : sur les écrans à fréquence fixe à 2x–4x les FPS du stream (ex. 60 FPS sur 120 Hz) et, à partir d’Android 13, aussi à 120 FPS sur 120 Hz et dans les jeux plus lents (ex. 30 FPS) sur les écrans jusqu’à 60 Hz. Sans effet ni délai sur les écrans VRR.</string>
+    <string name="summary_fractional_vsync">Maintient les images de façon régulière pour réduire les saccades avec un léger délai supplémentaire : sur les écrans à fréquence fixe à 2x–4x les FPS du stream (ex. 60 FPS sur 120 Hz) et, à partir d’Android 13, aussi dans les jeux plus lents (ex. 30 FPS) sur les écrans jusqu’à 60 Hz. Sans effet ni délai sur les écrans VRR.</string>
     <string name="stream_menu">Stream</string>
     <string name="stream_disconnect">Se déconnecter</string>
     <string name="stream_clipboard_send">Envoyer le presse-papiers au PC</string>

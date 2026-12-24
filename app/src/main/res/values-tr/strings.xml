@@ -285,7 +285,7 @@
     <string name="title_phone_performance_hints">Telefon performans ipuçları</string>
     <string name="summary_phone_performance_hints">Kod çözme geride kaldığında CPU saat hızlarının artması için kod çözme sürelerini Android\'e bildirir. Varsayılan olarak kapalıdır; kod çözme geride kalıyorsa denemek için açın.</string>
     <string name="title_fractional_vsync">Kesirli V-Sync</string>
-    <string name="summary_fractional_vsync">Hafif ek gecikmeyle takılmayı azaltmak için kareleri eşit süre tutar: yayın FPS’sinin 2x-4x katında çalışan sabit yenilemeli ekranlarda (ör. 120 Hz’de 60 FPS) ve Android 13’ten itibaren 120 Hz’de 120 FPS ile ve 60 Hz’e kadar olan ekranlarda daha yavaş oyunlarda da (ör. 30 FPS). VRR ekranlarda etkisi ya da gecikmesi yoktur.</string>
+    <string name="summary_fractional_vsync">Hafif ek gecikmeyle takılmayı azaltmak için kareleri eşit süre tutar: yayın FPS’sinin 2x-4x katında çalışan sabit yenilemeli ekranlarda (ör. 120 Hz’de 60 FPS) ve Android 13’ten itibaren 60 Hz’e kadar olan ekranlarda daha yavaş oyunlarda da (ör. 30 FPS). VRR ekranlarda etkisi ya da gecikmesi yoktur.</string>
     <string name="stream_menu">Yayın</string>
     <string name="stream_disconnect">Bağlantıyı kes</string>
     <string name="stream_clipboard_send">Panoyu bilgisayara gönder</string>
