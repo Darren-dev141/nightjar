@@ -271,7 +271,9 @@ public class WorkSessionControllerTest {
         };
         host.context = RuntimeEnvironment.getApplication();
         WorkSessionController controller = controller();
-        controller.applyStatusJson(Json.parseObject(STATUS_ACTIVE));
+        transport.reply("pc", "workstation.status", NativeApiFixtures.ok(STATUS_ACTIVE));
+        controller.refresh(true);
+        assertTrue(controller.isProjected());
         for (String[] c : cases) {
             transport.reply("pc", "workstation.session", NativeApiFixtures.ok(
                     REFUSED_JSON.replaceFirst("\"message\":\"[^\"]*\"", "\"message\":\"" + c[0] + "\"")));

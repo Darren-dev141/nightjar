@@ -180,7 +180,7 @@ public class WorkViewsTest {
             WorkSubViews views = new WorkSubViews(activity, state);
             try {
                 views.selectTab(WorkSubViews.TAB_DISPLAYS);
-                state.applyDisplaysJson(Json.parseObject(odd));
+                state.applyDisplaysJson(Json.parseObjectWithUnsignedLongs(odd));
                 List<String> page = texts(views.displaysList());
                 assertTrue(page.toString(), page.contains("Display 1 (Primary)"));
                 assertTrue(page.toString(), page.contains("Display 2"));
