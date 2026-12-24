@@ -1437,7 +1437,7 @@
 ["RTX HDR", "RTX HDR"]
 ["RTX Video", "RTX Video"]
 ["Uses NVIDIA RTX HDR on the PC to convert SDR games into HDR.", "SDR oyunları HDR'ye dönüştürmek için bilgisayarda NVIDIA RTX HDR kullanır."]
-["Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding.", "Kodlamadan önce videoyu keskinleştirmek ve temizlemek için bilgisayarda NVIDIA RTX Video kullanır."]
+["Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding. Adds delay to every picture, more at higher resolutions.", "Kodlamadan önce videoyu keskinleştirmek ve temizlemek için bilgisayarda NVIDIA RTX Video kullanır. Her kareyi geciktirir; çözünürlük yükseldikçe gecikme artar."]
 ["{} is off for this stream: the GPU renderer could not be made while drawing straight to the display.", "{} bu yayında kapalı: doğrudan ekrana çizerken GPU işleyici başlatılamadı."]
 ["Motion", "Hareket"]
 ["Up and down (X)", "Yukarı ve aşağı (X)"]

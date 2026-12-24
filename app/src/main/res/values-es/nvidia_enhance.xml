@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="summary_rtx_hdr">Convierte la imagen SDR del juego del PC en HDR en las transmisiones HDR.</string>
-    <string name="summary_rtx_video">Limpia y enfoca la imagen en el PC antes de codificarla.</string>
+    <string name="summary_rtx_video">Limpia y enfoca la imagen en el PC antes de codificarla. Retrasa cada fotograma, más cuanto mayor sea la resolución.</string>
 </resources>

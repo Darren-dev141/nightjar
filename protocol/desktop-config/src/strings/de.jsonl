@@ -1437,7 +1437,7 @@
 ["RTX HDR", "RTX HDR"]
 ["RTX Video", "RTX Video"]
 ["Uses NVIDIA RTX HDR on the PC to convert SDR games into HDR.", "Nutzt NVIDIA RTX HDR auf dem PC, um SDR-Spiele in HDR umzuwandeln."]
-["Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding.", "Nutzt NVIDIA RTX Video auf dem PC, um das Video vor dem Kodieren zu schärfen und zu bereinigen."]
+["Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding. Adds delay to every picture, more at higher resolutions.", "Nutzt NVIDIA RTX Video auf dem PC, um das Video vor dem Kodieren zu schärfen und zu bereinigen. Jedes Bild kommt dadurch später an, bei höherer Auflösung umso mehr."]
 ["{} is off for this stream: the GPU renderer could not be made while drawing straight to the display.", "{} ist für diesen Stream aus: Der GPU-Renderer ließ sich beim direkten Zeichnen auf den Bildschirm nicht erstellen."]
 ["Motion", "Bewegung"]
 ["Up and down (X)", "Hoch und runter (X)"]

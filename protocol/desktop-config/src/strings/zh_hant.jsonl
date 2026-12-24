@@ -1437,7 +1437,7 @@
 ["RTX HDR", "RTX HDR"]
 ["RTX Video", "RTX Video"]
 ["Uses NVIDIA RTX HDR on the PC to convert SDR games into HDR.", "使用電腦上的 NVIDIA RTX HDR 將 SDR 遊戲轉換為 HDR。"]
-["Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding.", "在編碼前，使用電腦上的 NVIDIA RTX Video 銳化視訊並清理雜訊。"]
+["Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding. Adds delay to every picture, more at higher resolutions.", "在編碼前，使用電腦上的 NVIDIA RTX Video 銳化視訊並清理雜訊。會增加每個影格的延遲，解析度越高延遲越大。"]
 ["{} is off for this stream: the GPU renderer could not be made while drawing straight to the display.", "此串流已關閉{}：直接繪製到顯示器時無法建立 GPU 轉譯器。"]
 ["Motion", "體感"]
 ["Up and down (X)", "上下（X）"]

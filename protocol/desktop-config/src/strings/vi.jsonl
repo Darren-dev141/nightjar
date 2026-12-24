@@ -1437,7 +1437,7 @@
 ["RTX HDR", "RTX HDR"]
 ["RTX Video", "RTX Video"]
 ["Uses NVIDIA RTX HDR on the PC to convert SDR games into HDR.", "Dùng NVIDIA RTX HDR trên PC để chuyển trò chơi SDR sang HDR."]
-["Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding.", "Dùng NVIDIA RTX Video trên PC để làm nét và làm sạch video trước khi mã hóa."]
+["Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding. Adds delay to every picture, more at higher resolutions.", "Dùng NVIDIA RTX Video trên PC để làm nét và làm sạch video trước khi mã hóa. Làm mỗi khung hình trễ hơn, độ phân giải càng cao càng trễ."]
 ["{} is off for this stream: the GPU renderer could not be made while drawing straight to the display.", "{} đã tắt cho luồng này: không thể tạo trình kết xuất GPU khi vẽ trực tiếp lên màn hình."]
 ["Motion", "Chuyển động"]
 ["Up and down (X)", "Lên và xuống (X)"]
