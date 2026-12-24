@@ -41,6 +41,8 @@ final class GameHostTextInput {
     // A single press that may still become a tap on the focused field, where it began on the screen.
     private boolean mayTap;
     private float pressX, pressY;
+    // That press is still down, and its finger has left it further than a tap goes.
+    private boolean pressed, dragged;
     // The field tapped last while its keyboard was closed (HostKeyboard.tapped), or 0.
     private long tappedField;
     // What the focused field types, also while the stream menu or another keyboard is open, or null.
@@ -211,14 +213,25 @@ final class GameHostTextInput {
             return;
         }
         if (action == MotionEvent.ACTION_UP) {
+            noteStreamDrag(view, event);
+            pressed = false;
             noteStreamTap(view, event);
         } else if (action == MotionEvent.ACTION_DOWN) {
             forgetTap();
             mayTap = true;
+            pressed = true;
+            dragged = false;
             pressX = event.getX();
             pressY = event.getY();
-        } else if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_CANCEL) {
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            noteStreamDrag(view, event);
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
             forgetTap();
+        } else if (action == MotionEvent.ACTION_CANCEL ||
+                action == MotionEvent.ACTION_POINTER_UP && event.getActionIndex() == 0) {
+            // From here on the first pointer is another finger, or none.
+            pressed = false;
+            if (action == MotionEvent.ACTION_CANCEL) forgetTap();
         }
         if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_POINTER_DOWN &&
                 action != MotionEvent.ACTION_BUTTON_PRESS) {
@@ -241,6 +254,40 @@ final class GameHostTextInput {
         hostKeyboard.onPress(y, SystemClock.uptimeMillis());
     }
 
+    // A finger that has left its press drags something on the PC, as a window by its title bar: a
+    // field told of then may open no keyboard (HostKeyboard.onlyMoved).
+    private void noteStreamDrag(View view, MotionEvent event) {
+        if (!pressed) return;
+        dragged |= Math.hypot(event.getX() - pressX, event.getY() - pressY) >
+                ViewConfiguration.get(game).getScaledTouchSlop();
+        if (!dragged) return;
+        if (!pointsAtPicture(event)) {
+            hostKeyboard.onDrag(Float.NaN, Float.NaN, Float.NaN, Float.NaN);
+            return;
+        }
+        hostKeyboard.onDrag(pictureX(view, pressX), pictureY(view, pressY),
+                pictureX(view, event.getX()), pictureY(view, event.getY()));
+    }
+
+    // Where a point of view is on the PC's picture, as a fraction of its width or height.
+    private float pictureX(View view, float x) {
+        x += GameNativeTouchSender.getStreamViewOffsetX(game, view);
+        if (game.desktopGestures != null && game.desktopGestures.viewport().isTransformed()) {
+            com.limelight.ui.DesktopViewport vp = game.desktopGestures.viewport();
+            x = (x - vp.x()) / vp.scale();
+        }
+        return x / game.streamView.getWidth();
+    }
+
+    private float pictureY(View view, float y) {
+        y += GameNativeTouchSender.getStreamViewOffsetY(game, view);
+        if (game.desktopGestures != null && game.desktopGestures.viewport().isTransformed()) {
+            com.limelight.ui.DesktopViewport vp = game.desktopGestures.viewport();
+            y = (y - vp.y()) / vp.scale();
+        }
+        return y / game.streamView.getHeight();
+    }
+
     private boolean pointsAtPicture(MotionEvent event) {
         boolean finger = event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) ||
                 event.isFromSource(InputDevice.SOURCE_STYLUS);
@@ -255,20 +302,13 @@ final class GameHostTextInput {
                 Math.hypot(event.getX() - pressX, event.getY() - pressY) <=
                         ViewConfiguration.get(game).getScaledTouchSlop();
         mayTap = false;
-        int width = game.streamView.getWidth(), height = game.streamView.getHeight();
-        if (!tap || width <= 0 || height <= 0) return;
+        if (!tap || game.streamView.getWidth() <= 0 || game.streamView.getHeight() <= 0) return;
         if (!pointsAtPicture(event)) {
             hostKeyboard.tapped(Float.NaN, Float.NaN, SystemClock.uptimeMillis());
             return;
         }
-        float x = event.getX() + GameNativeTouchSender.getStreamViewOffsetX(game, view);
-        float y = event.getY() + GameNativeTouchSender.getStreamViewOffsetY(game, view);
-        if (game.desktopGestures != null && game.desktopGestures.viewport().isTransformed()) {
-            com.limelight.ui.DesktopViewport vp = game.desktopGestures.viewport();
-            x = (x - vp.x()) / vp.scale();
-            y = (y - vp.y()) / vp.scale();
-        }
-        tappedField = hostKeyboard.tapped(x / width, y / height, SystemClock.uptimeMillis());
+        tappedField = hostKeyboard.tapped(pictureX(view, event.getX()), pictureY(view, event.getY()),
+                SystemClock.uptimeMillis());
         if (tappedField != 0) game.keyboardPanHandler.postDelayed(openTapped, HostKeyboard.SETTLED_MS);
     }
 

@@ -177,6 +177,92 @@ public class GameHostKeyboardTest {
         assertTrue(imeShown(game));
     }
 
+    // A window behind another one, taken by its title bar and dragged at once: the app has heard of
+    // no field there, so the host's first word about it comes in mid-drag. Upwards, the window
+    // carries its field over the point the finger pressed.
+    @Test
+    public void aWindowBehindThatIsDraggedAtOnceOpensNoKeyboard() {
+        for (float to : new float[] {1400, 600}) {
+            Game game = game();
+            StreamView stream = stream(game);
+            List<String> log = new ArrayList<>();
+            Handler handler = logTo(log);
+            try {
+                long down = SystemClock.uptimeMillis();
+                tap(game, stream, 1000);
+                move(game, stream, down, to);
+                raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, to < 1000 ? 22000 : 43000, 65535, 60000);
+                assertFalse("in mid-drag, to " + to, imeShown(game));
+                assertTrue(log.toString(), log.contains("Keyboard stays closed: the field only moved"));
+                lift(game, stream, down, to);
+                settle();
+                assertFalse(imeShown(game));
+            } finally {
+                Logger.getLogger(LimeLog.class.getName()).removeHandler(handler);
+            }
+        }
+    }
+
+    // So short a flick that the host's word comes after the finger left.
+    @Test
+    public void aWindowBehindThatIsFlickedOpensNoKeyboard() {
+        Game game = game();
+        StreamView stream = stream(game);
+        long down = SystemClock.uptimeMillis();
+        tap(game, stream, 1000);
+        lift(game, stream, down, 1300);
+        raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 43000, 65535, 60000);
+        assertFalse(imeShown(game));
+        // The next tap is a tap again.
+        tapAndLift(game, stream, 100, 50);
+        raiseWithRect(game, HostTextField.KIND_RAISE, 12, 0, 50000, 65535, 55705);
+        assertTrue(imeShown(game));
+    }
+
+    @Test
+    public void selectingTextInAFieldNotHeardOfOpensTheKeyboard() {
+        Game game = game();
+        StreamView stream = stream(game);
+        long down = SystemClock.uptimeMillis();
+        tap(game, stream, 1900);
+        move(game, stream, down, 1980);
+        raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 60000);
+        assertTrue(imeShown(game));
+    }
+
+    // A finger that only trembles is a tap; one on a search icon moves the focus to a field elsewhere.
+    @Test
+    public void aTapThatPutsTheFocusIntoAFieldElsewhereOpensTheKeyboard() {
+        Game game = game();
+        StreamView stream = stream(game);
+        long down = SystemClock.uptimeMillis();
+        tap(game, stream, 100);
+        move(game, stream, down, 101);
+        lift(game, stream, down, 101);
+        raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 55705);
+        assertTrue(imeShown(game));
+    }
+
+    // With the touchscreen as a trackpad the finger says nothing about where the PC's pointer is:
+    // hold, then drag keeps a field heard of then closed, a tap opens one.
+    @Test
+    public void aWindowBehindDraggedOnTheTrackpadOpensNoKeyboard() {
+        Game game = game();
+        StreamView stream = stream(game);
+        game.prefConfig.touchscreenTrackpad = true;
+        game.prefConfig.touchMode = TouchMode.TRACKPAD;
+        long down = SystemClock.uptimeMillis();
+        tap(game, stream, 1900);
+        ShadowSystemClock.advanceBy(Duration.ofMillis(700));
+        move(game, stream, down, 1980);
+        raiseWithRect(game, HostTextField.KIND_RAISE, 11, 0, 50000, 65535, 60000);
+        assertFalse(imeShown(game));
+        lift(game, stream, down, 1980);
+        tapAndLift(game, stream, 1000, 50);
+        raiseWithRect(game, HostTextField.KIND_RAISE, 12, 0, 50000, 65535, 55705);
+        assertTrue(imeShown(game));
+    }
+
     // Every tap that moves the cursor in the field would bring back a keyboard the user put away to
     // see the picture. The keyboard button and any other field still open it. The window's insets
     // tell of the closing from Android 11 on only.
@@ -386,6 +472,16 @@ public class GameHostKeyboardTest {
         assertEquals(1400 - margin - nextBottom, stream.getTranslationY(), 1.0f);
     }
 
+    private static Handler logTo(List<String> log) {
+        Handler handler = new Handler() {
+            @Override public void publish(LogRecord record) { log.add(record.getMessage()); }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        Logger.getLogger(LimeLog.class.getName()).addHandler(handler);
+        return handler;
+    }
+
     private static Game game() {
         Game game = GameKeyboardOverlayTest.game(new GameKeyboardOverlayTest.RecordingConnection());
         ReflectionHelpers.setField(game, "prefConfig", new PreferenceConfiguration());
@@ -426,11 +522,19 @@ public class GameHostKeyboardTest {
     }
 
     private static void lift(Game game, StreamView stream, long down, float y) {
-        MotionEvent up = MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 500, y, 0);
-        up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        motion(game, stream, down, MotionEvent.ACTION_UP, y);
+    }
+
+    private static void move(Game game, StreamView stream, long down, float y) {
+        motion(game, stream, down, MotionEvent.ACTION_MOVE, y);
+    }
+
+    private static void motion(Game game, StreamView stream, long down, int action, float y) {
+        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 500, y, 0);
+        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         ReflectionHelpers.callInstanceMethod(game.keyboardInput, "noteStreamPress",
-                ClassParameter.from(View.class, stream), ClassParameter.from(MotionEvent.class, up));
-        up.recycle();
+                ClassParameter.from(View.class, stream), ClassParameter.from(MotionEvent.class, event));
+        event.recycle();
         shadowOf(Looper.getMainLooper()).idle();
     }
 

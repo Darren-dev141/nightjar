@@ -63,6 +63,38 @@ public class HostKeyboardTest {
         assertFalse("a host that names no field", keyboard.onlyMoved(1_000));
     }
 
+    // A window behind, taken by its title bar: its field is heard of only in mid-drag.
+    @Test
+    public void aFieldHeardOfAfterADragStaysClosedUnlessTheDragStayedOnIt() {
+        keyboard.onPress(0.15f, 1_000);
+        keyboard.onDrag(0.3f, 0.15f, 0.3f, 0.5f);
+        heardOf(7);
+        assertTrue("dragged down from above it", keyboard.onlyMoved(1_100));
+        keyboard.onDrag(0.3f, 0.25f, 0.3f, 0.1f);
+        heardOf(8);
+        assertTrue("dragged up: the field came to where the finger pressed", keyboard.onlyMoved(1_100));
+        keyboard.onDrag(0.2f, 0.25f, 0.4f, 0.25f);
+        heardOf(9);
+        assertFalse("text selected in it", keyboard.onlyMoved(1_100));
+        keyboard.onDrag(Float.NaN, Float.NaN, Float.NaN, Float.NaN);
+        heardOf(10);
+        assertTrue("on the trackpad", keyboard.onlyMoved(1_100));
+        keyboard.onFieldRect(-1, -1, -1, -1);
+        assertFalse("a host that sends no place", keyboard.onlyMoved(1_100));
+        keyboard.onPress(0.5f, 2_000);
+        heardOf(11);
+        assertFalse("a new press that is no drag", keyboard.onlyMoved(2_100));
+        keyboard.onDrag(0.3f, 0.15f, 0.3f, 0.5f);
+        keyboard.onInput(3_000);
+        heardOf(12);
+        assertFalse("a key since the drag", keyboard.onlyMoved(3_100));
+    }
+
+    private void heardOf(int element) {
+        keyboard.onFocus(element);
+        keyboard.onFieldRect(6554, 13107, 32768, 19661); // 0.1 to 0.5 across, 0.2 to 0.3 down
+    }
+
     @Test
     public void aTapFindsTheFocusedFieldOnlyInsideItAndNotOnceTheUserClosedIt() {
         assertEquals("no field", 0, keyboard.tapped(0.5f, 0.5f, 1_000));

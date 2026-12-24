@@ -8,6 +8,8 @@ package com.limelight.ui;
  * point last pressed stays above it, without resizing the video surface. A tap on a field that has
  * the focus already counts too, although the host has nothing new to say about it. When it only
  * says where that field is by now, as while its window is dragged, nothing but a tap on it counts.
+ * A field heard of only in mid-drag (a window behind, taken by its title bar) stays closed too,
+ * unless the drag is on the field itself, as when text is selected there.
  *
  * A host from TextInputVersion 2 names the focused element with an id that stays the same while the
  * element lives, so a keyboard closed on one field stays closed for that field, also when the focus
@@ -58,6 +60,10 @@ public final class HostKeyboard {
     private boolean tap;
     private float tapX, tapY;
     private long tapAt;
+    // The press on the stream became a drag, from and to these fractions of the PC's picture (NaN
+    // when the finger moves the PC's pointer instead of pointing).
+    private boolean drag;
+    private float fromX, fromY, toX, toY;
     // The field whose keyboard the user closed, or 0.
     private long dismissed;
     private boolean focused;
@@ -72,6 +78,19 @@ public final class HostKeyboard {
     public void onInput(long now) {
         input = true;
         inputAt = now;
+        drag = false;
+    }
+
+    /**
+     * The finger of the last press is down and has been further from it than a tap goes: it
+     * pressed at these fractions of the PC's picture and is at those, NaN where it has no point.
+     */
+    public void onDrag(float fromX, float fromY, float toX, float toY) {
+        drag = true;
+        this.fromX = fromX;
+        this.fromY = fromY;
+        this.toX = toX;
+        this.toY = toY;
     }
 
     /**
@@ -195,10 +214,13 @@ public final class HostKeyboard {
 
     /**
      * Whether the last raise or update only told where the focused field is by now, and no tap was
-     * on it there: its window is being dragged, or its page scrolled.
+     * on it there: its window is being dragged, or its page scrolled. So is another field told of
+     * after a drag that did not stay on it. Both ends of the drag count: a window dragged up
+     * carries its field over the point pressed, but not to the finger on the title bar.
      */
     public boolean onlyMoved(long now) {
-        if (!again || right <= 0) return false;
+        if (right <= 0) return false;
+        if (!again) return drag && !(isOnField(fromX, fromY) && isOnField(toX, toY));
         boolean tappedNow = tap && now - tapAt >= 0 && now - tapAt <= INPUT_WINDOW_MS;
         return !tappedNow || !Float.isNaN(tapX) && !isOnField(tapX, tapY);
     }
@@ -314,6 +336,7 @@ public final class HostKeyboard {
         input = false;
         tap = false;
         again = false;
+        drag = false;
         pressY = Float.NaN;
         fieldTop = Float.NaN;
         fieldBottom = Float.NaN;
