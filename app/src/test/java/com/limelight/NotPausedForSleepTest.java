@@ -19,7 +19,13 @@ import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowLooper;
 import org.robolectric.shadows.ShadowToast;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
@@ -111,10 +117,42 @@ public class NotPausedForSleepTest {
         assertNull(said());
     }
 
+    /** A side of a split screen runs in a process of its own: what it keeps reaches the rest of Nightjar on the disk alone. */
+    @Test
+    public void whatAnotherProcessKeptIsSaid() throws Exception {
+        device(true, false);
+        NotPausedForSleep.keep(app, "anti_cheat_detected", "BattlEye");
+        Map<Path, byte[]> written = awaitFiles("BattlEye", true);
+        list.setup();
+        assertEquals(BATTLEYE, said());
+        awaitFiles("BattlEye", false);
+
+        // Another process refuses again: its write is on the disk, and nothing in this one's memory.
+        ShadowToast.reset();
+        list.pause();
+        for (Map.Entry<Path, byte[]> file : written.entrySet()) Files.write(file.getKey(), file.getValue());
+        list.resume();
+        assertEquals(BATTLEYE, said());
+    }
+
+    /** Nightjar's files that hold {@code text}, once some do ({@code there}) or none does any more. */
+    private Map<Path, byte[]> awaitFiles(String text, boolean there) throws Exception {
+        for (int i = 0; i < 100; i++) {
+            Map<Path, byte[]> found = new HashMap<>();
+            try (Stream<Path> files = Files.walk(app.getFilesDir().getParentFile().toPath())) {
+                for (Path file : (Iterable<Path>) files.filter(Files::isRegularFile)::iterator) {
+                    byte[] bytes = Files.readAllBytes(file);
+                    if (new String(bytes, StandardCharsets.UTF_8).contains(text)) found.put(file, bytes);
+                }
+            }
+            if (found.isEmpty() != there) return found;
+            Thread.sleep(50);
+        }
+        throw new AssertionError(there ? "nothing was written" : "it is still kept");
+    }
+
     /** The refusal came that long ago by the clock on the wall, which Robolectric does not move for the app's own code. */
     private void keptBefore(long ms) {
-        NotPausedForSleep.keep(app, "anti_cheat_detected", "BattlEye");
-        app.getSharedPreferences(NotPausedForSleep.FILE, Context.MODE_PRIVATE).edit()
-                .putLong(NotPausedForSleep.AT, System.currentTimeMillis() - ms).apply();
+        NotPausedForSleep.write(app, "BattlEye", System.currentTimeMillis() - ms);
     }
 }
