@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="summary_rtx_hdr">Chuyển hình ảnh SDR của trò chơi trên PC thành HDR trong stream HDR.</string>
-    <string name="summary_rtx_video">Làm sạch và làm nét hình ảnh trên PC trước khi mã hóa.</string>
+    <string name="summary_rtx_video">Làm sạch và làm nét hình ảnh trên PC trước khi mã hóa. Làm mỗi khung hình trễ hơn, độ phân giải càng cao càng trễ.</string>
 </resources>

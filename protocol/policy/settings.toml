@@ -2463,7 +2463,7 @@ kind = "string"
 xml_default = "host"
 scope = "layer"
 desktop_key = "rtx_video"
-advice = "Use NVIDIA RTX Video enhancement on a supported PC to sharpen and clean up video before encoding. Use PC setting follows the PC's own setting."
+advice = "Use NVIDIA RTX Video enhancement on a supported PC to sharpen and clean up video before encoding. Adds delay to every picture, more at higher resolutions. Use PC setting follows the PC's own setting."
 
 [[android_setting]]
 key = "adaptive_quality_mode"

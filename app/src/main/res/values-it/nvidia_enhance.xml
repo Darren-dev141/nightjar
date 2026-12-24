@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="summary_rtx_hdr">Converte l’immagine SDR del gioco sul PC in HDR negli stream HDR.</string>
-    <string name="summary_rtx_video">Pulisce e rende più nitida l’immagine sul PC prima della codifica.</string>
+    <string name="summary_rtx_video">Pulisce e rende più nitida l’immagine sul PC prima della codifica. Ritarda ogni fotogramma, di più alle risoluzioni più alte.</string>
 </resources>

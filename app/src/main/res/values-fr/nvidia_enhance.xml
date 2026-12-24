@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="summary_rtx_hdr">Convertit l’image SDR du jeu du PC en HDR dans les streams HDR.</string>
-    <string name="summary_rtx_video">Nettoie et accentue l’image sur le PC avant son encodage.</string>
+    <string name="summary_rtx_video">Nettoie et accentue l’image sur le PC avant son encodage. Retarde chaque image, davantage à haute résolution.</string>
 </resources>

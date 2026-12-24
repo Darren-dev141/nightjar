@@ -929,7 +929,7 @@ pub(super) fn draw_video_sections(
         rows,
         &["rtx_video"],
         "RTX Video",
-        "Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding.",
+        "Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding. Adds delay to every picture, more at higher resolutions.",
         |ui, s| enhancement_choice(ui, "rtx-video", &mut s.rtx_video),
     );
     rows.always();

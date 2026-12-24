@@ -1437,7 +1437,7 @@
 ["RTX HDR", "RTX HDR"]
 ["RTX Video", "RTX Video"]
 ["Uses NVIDIA RTX HDR on the PC to convert SDR games into HDR.", "PC의 NVIDIA RTX HDR을 사용해 SDR 게임을 HDR로 변환합니다."]
-["Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding.", "PC의 NVIDIA RTX Video를 사용해 인코딩 전 영상을 선명하고 깔끔하게 보정합니다."]
+["Uses NVIDIA RTX Video on the PC to sharpen and clean up video before encoding. Adds delay to every picture, more at higher resolutions.", "PC의 NVIDIA RTX Video를 사용해 인코딩 전 영상을 선명하고 깔끔하게 보정합니다. 모든 프레임에 지연이 더해지며, 해상도가 높을수록 커집니다."]
 ["{} is off for this stream: the GPU renderer could not be made while drawing straight to the display.", "이 스트림에서는 {}이(가) 꺼졌습니다: 디스플레이에 직접 그리는 동안 GPU 렌더러를 만들 수 없었습니다."]
 ["Motion", "모션"]
 ["Up and down (X)", "위아래 (X)"]
