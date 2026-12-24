@@ -5,6 +5,8 @@
 //!
 //! Ported from moonlight-common-c's `AudioStream.c` (GPL-3.0, Cameron Gutman and
 //! contributors).
+//! Modified 2026-12-24 by RamazanKara and contributors for [Rubylight](https://github.com/RamazanKara/Rubylight)
+//! to measure startup audio progress on the socket read clock.
 
 use std::collections::VecDeque;
 use std::net::UdpSocket;

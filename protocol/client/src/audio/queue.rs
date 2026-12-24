@@ -2,6 +2,8 @@
 //! block from its parity packets, and releases packets in sequence, with gaps once a block is
 //! given up. Port of `RtpAudioQueue.c` with Nightjar's patch (the out-of-sequence wait is in
 //! microseconds).
+//! Modified 2026-12-24 by RamazanKara and contributors for [Rubylight](https://github.com/RamazanKara/Rubylight)
+//! to share the negotiated packet duration with the startup check.
 
 use std::collections::VecDeque;
 

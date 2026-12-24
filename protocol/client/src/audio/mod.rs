@@ -5,6 +5,8 @@
 //! Ported from moonlight-common-c (GPL-3.0, Cameron Gutman and contributors):
 //! `RtpAudioQueue.c` and the receive and decrypt steps of `AudioStream.c`, with Nightjar's
 //! patches. `protocol/difftest` checks it against that C.
+//! Modified 2026-12-24 by RamazanKara and contributors for [Rubylight](https://github.com/RamazanKara/Rubylight)
+//! to stop discarding live audio once the receiver catches up.
 
 pub mod passthrough;
 mod queue;
