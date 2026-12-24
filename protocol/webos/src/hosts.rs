@@ -1100,13 +1100,13 @@ fn safe_name(text: &str) -> String {
         .collect()
 }
 
-/// "192.168.1.5:48989" → (address, port); IPv6 literals keep their colons.
 /// Whether a typed address leaves the port open.
 fn names_no_port(text: &str) -> bool {
     let typed = text.trim();
     split_port(typed).0 == typed && !typed.contains("]:")
 }
 
+/// "192.168.1.5:48989" → (address, port); IPv6 literals keep their colons.
 fn split_port(text: &str) -> (String, u16) {
     let text = text.trim();
     if text.matches(':').count() == 1

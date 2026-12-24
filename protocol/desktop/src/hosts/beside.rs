@@ -24,7 +24,17 @@ pub(super) struct Typed {
 }
 
 impl Hosts {
-    pub(super) fn ask_beside(&mut self, id: u64, address: &str, fresh: bool) {
+    /// [`Self::add_typed`] without a port. `usual` is the default one; a test puts its own.
+    pub(super) fn add_typed_beside(&mut self, address: &str, usual: Option<u16>) -> u64 {
+        let first_new = self.next_id;
+        let id = self.add_at(address, usual, |_, answers| answers);
+        // A card that never got an answer is from an earlier try at this entry.
+        let fresh = id >= first_new || self.get(id).is_some_and(|h| h.record.unique_id.is_empty());
+        self.ask_beside(id, address, fresh);
+        id
+    }
+
+    fn ask_beside(&mut self, id: u64, address: &str, fresh: bool) {
         self.beside = None;
         let Some(identity) = self.identity.clone() else {
             return;
@@ -119,8 +129,11 @@ impl Hosts {
             return false;
         }
         let side = self.add_typed(&address, Some(port));
-        if replace && side != id && self.get(id).is_some() {
-            self.remove(id);
+        if replace && side != id {
+            // The card is gone already where it was merged into a listed PC of this address.
+            if self.get(id).is_some() {
+                self.remove(id);
+            }
             self.record_merge(id, side);
         }
         true

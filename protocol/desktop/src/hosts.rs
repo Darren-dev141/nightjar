@@ -756,12 +756,10 @@ impl Hosts {
     /// [`Self::add_manual`] for an address typed just now: only a PC that answers there claims it.
     /// Without a port, the ports a Rubylight takes beside another host are asked too.
     pub fn add_typed(&mut self, address: &str, port: Option<u16>) -> u64 {
-        let first_new = self.next_id;
-        let id = self.add_at(address, port, |_, answers| answers);
-        if port.is_none() {
-            self.ask_beside(id, address, id >= first_new);
+        match port {
+            None => self.add_typed_beside(address, None),
+            port => self.add_at(address, port, |_, answers| answers),
         }
-        id
     }
 
     /// [`Self::add_manual`] at the address of a pairing link, which names its PC's certificate and

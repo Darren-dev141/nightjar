@@ -48,9 +48,7 @@ fn hosts() -> Hosts {
 /// What [`Hosts::add_typed`] does without a port, with the test's ports in place of the real ones.
 fn type_address(hosts: &mut Hosts, usual: u16, beside: &[u16]) -> u64 {
     hosts.beside_ports = beside.to_vec();
-    let id = hosts.add_typed("127.0.0.1", Some(usual));
-    hosts.ask_beside(id, "127.0.0.1", true);
-    id
+    hosts.add_typed_beside("127.0.0.1", Some(usual))
 }
 
 fn run(hosts: &mut Hosts, for_how_long: Duration) {
@@ -104,6 +102,43 @@ fn only_the_side_port_answering_takes_the_cards_place() {
     let id = type_address(&mut hosts, usual, &[side]);
     run(&mut hosts, SOON);
     assert_eq!(listed(&hosts), [(side, true)]);
+    let now = hosts.canonical_id(id);
+    assert_eq!(hosts.get(now).unwrap().record.http_port, side);
+}
+
+#[test]
+fn typing_the_address_again_replaces_the_card_that_never_answered() {
+    let mut hosts = hosts();
+    let usual = fake(None, "", Duration::ZERO);
+    let off = fake(None, "", Duration::ZERO);
+    let first = type_address(&mut hosts, usual, &[off]);
+    run(&mut hosts, SOON);
+    assert_eq!(listed(&hosts), [(usual, false)]);
+    let side = fake(Some(true), "rubylight", Duration::ZERO);
+    let again = type_address(&mut hosts, usual, &[side]);
+    assert_eq!(again, first);
+    run(&mut hosts, SOON);
+    assert_eq!(listed(&hosts), [(side, true)]);
+    let now = hosts.canonical_id(again);
+    assert_eq!(hosts.get(now).unwrap().record.http_port, side);
+}
+
+#[test]
+fn with_a_listed_pc_off_at_that_address_pairing_goes_to_the_side_port() {
+    let usual = fake(None, "", Duration::ZERO);
+    let side = fake(Some(true), "rubylight", Duration::from_millis(200));
+    let record = HostRecord {
+        unique_id: "old".into(),
+        address: "127.0.0.1".into(),
+        http_port: usual,
+        manual: true,
+        ..Default::default()
+    };
+    let mut hosts = Hosts::without_discovery(vec![record], Arc::new(|| {}));
+    hosts.set_identity(Arc::new(ClientIdentity::generate().unwrap()));
+    let id = type_address(&mut hosts, usual, &[side]);
+    run(&mut hosts, SOON);
+    assert_eq!(listed(&hosts).len(), 2);
     let now = hosts.canonical_id(id);
     assert_eq!(hosts.get(now).unwrap().record.http_port, side);
 }

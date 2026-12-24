@@ -99,11 +99,11 @@ impl HostManager {
         };
         let left = move || until.saturating_duration_since(Instant::now());
         let result = match usual {
-            Err(LinkAddOutcome::Unreachable) => answers
-                .recv_timeout(left())
-                .ok()
-                .and_then(|port| self.add_typed_computer(at(port)).ok())
-                .ok_or(LinkAddOutcome::Unreachable),
+            // What that port says is the answer, a saved PC that does not match included.
+            Err(LinkAddOutcome::Unreachable) => match answers.recv_timeout(left()) {
+                Ok(port) => self.add_typed_computer(at(port)),
+                Err(_) => Err(LinkAddOutcome::Unreachable),
+            },
             other => other,
         };
         // The answer goes back now; a second PC follows as if discovery had found it.

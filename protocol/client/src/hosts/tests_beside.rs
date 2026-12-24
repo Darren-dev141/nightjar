@@ -114,6 +114,21 @@ fn only_the_side_port_answering_adds_that_pc() {
 }
 
 #[test]
+fn a_saved_pc_that_does_not_match_the_side_port_says_so() {
+    let (manager, dir) = manager("mismatch");
+    let usual = fake(None, "", Duration::ZERO);
+    let side = fake(Some(true), "rubylight", Duration::ZERO);
+    let mut saved = typed(1);
+    saved.shared.unique_id = "rubylight".into();
+    saved.shared.server_certificate = Some("not a certificate".into());
+    manager.upsert_tuple(saved);
+    let result = manager.add_beside(typed(usual.port), &[side.port]);
+    assert_eq!(result.unwrap_err(), LinkAddOutcome::CertificateMismatch);
+    drop(manager);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn with_nothing_beside_the_usual_answer_is_all() {
     let (manager, dir) = manager("usual");
     let usual = fake(Some(true), "only", Duration::ZERO);
