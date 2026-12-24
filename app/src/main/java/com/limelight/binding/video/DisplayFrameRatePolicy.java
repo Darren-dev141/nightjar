@@ -70,7 +70,7 @@ public final class DisplayFrameRatePolicy {
     /**
      * Whether {@link HostFrameClock} paces decoded frames: VRR is active,
      * {@link #unlockedExceedsDisplayRefresh} applies, or the user explicitly selected
-     * Follow PC frame timing on eligible Lowest latency direct output.
+     * Follow PC frame timing on eligible Low latency direct output.
      */
     public static boolean usesHostFrameTimes(boolean vrr, boolean unlockFps, int streamFpsMilliHz,
             float reportedDisplayMaxHz) {

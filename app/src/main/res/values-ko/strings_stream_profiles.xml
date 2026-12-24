@@ -92,7 +92,7 @@
     <string name="layers_from_pc">이 PC에 설정됨</string>
     <string name="layers_from_game">이 게임에 설정됨</string>
     <string name="layers_from_mobile_limit">모바일 데이터 상한</string>
-    <string name="layers_pacing_vrr">가변 주사율이 켜져 있어 스트림에 최저 지연 시간을 사용합니다.</string>
+    <string name="layers_pacing_vrr">가변 주사율이 켜져 있어 스트림에 저지연을 사용합니다.</string>
 
     <!-- In the stream -->
     <string name="layers_applied">설정: %1$s</string>
@@ -110,7 +110,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">프리셋</string>
     <string name="game_preset_competitive">경쟁용</string>
-    <string name="game_preset_competitive_summary">프레임 페이싱을 최저 지연으로 설정합니다. 다른 항목은 바뀌지 않습니다.</string>
+    <string name="game_preset_competitive_summary">프레임 페이싱을 ‘저지연’으로 설정합니다. 다른 항목은 바뀌지 않습니다.</string>
     <string name="game_preset_smoothness">부드러움</string>
     <string name="game_preset_smoothness_summary">가장 부드러운 프레임 페이싱으로 설정합니다. 프레임을 잠시 붙잡아 두므로 지연이 늘어납니다. 이 게임의 가변 주사율은 끕니다. 비트레이트는 바뀌지 않습니다.</string>
     <string name="game_preset_quality">화질</string>

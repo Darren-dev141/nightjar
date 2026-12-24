@@ -695,7 +695,7 @@ def generate_settings_md_body(cat, root=ROOT):
         "| Bitrate | Default for that resolution, frame rate and codec | Default for that resolution, frame rate and codec | Default for that resolution, frame rate and codec | Default for that resolution, frame rate and codec | Default for that resolution, frame rate and codec |",
         "| Variable refresh rate | Off | On (where offered on Android; desktop keeps default VRR, disables V-Sync, and tightens decode queue to 2 frames) | Off | Off | Off |",
         "| Upscaling | Off | Off | Off | Off | Off |",
-        "| Frame pacing | Lowest latency | Lowest latency | Smoothest video | Balanced | Balanced with FPS limit |",
+        "| Frame pacing | Low latency | Low latency | Smoothest video | Balanced | Balanced with FPS limit |",
         f"| {resolve('@string/title_lower_refresh')} | Off | Off | Off | Off | On, or On, matched to the game, where that was chosen |",
         "",
 

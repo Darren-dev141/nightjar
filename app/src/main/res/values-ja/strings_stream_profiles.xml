@@ -92,7 +92,7 @@
     <string name="layers_from_pc">この PC で設定</string>
     <string name="layers_from_game">このゲームで設定</string>
     <string name="layers_from_mobile_limit">モバイルデータの上限</string>
-    <string name="layers_pacing_vrr">可変リフレッシュレートがオンのため、ストリームは「最小遅延」を使用します。</string>
+    <string name="layers_pacing_vrr">可変リフレッシュレートがオンのため、ストリームは「低遅延」を使用します。</string>
 
     <!-- In the stream -->
     <string name="layers_applied">設定：%1$s</string>
@@ -110,7 +110,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">プリセット</string>
     <string name="game_preset_competitive">対戦向け</string>
-    <string name="game_preset_competitive_summary">フレームペーシングを最低遅延に設定します。ほかは変わりません。</string>
+    <string name="game_preset_competitive_summary">フレームペーシングを「低遅延」に設定します。ほかは変わりません。</string>
     <string name="game_preset_smoothness">滑らかさ重視</string>
     <string name="game_preset_smoothness_summary">最もなめらかなフレームペーシング（フレームを保持するため遅延が増えます）に設定し、このゲームの可変リフレッシュをオフにします。ビットレートは変わりません。</string>
     <string name="game_preset_quality">画質重視</string>

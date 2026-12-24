@@ -92,7 +92,7 @@
     <string name="layers_from_pc">為這部電腦設定</string>
     <string name="layers_from_game">為這款遊戲設定</string>
     <string name="layers_from_mobile_limit">行動數據上限</string>
-    <string name="layers_pacing_vrr">可變更新率已開啟，因此串流會使用「最低延遲」。</string>
+    <string name="layers_pacing_vrr">可變更新率已開啟，因此串流會使用「低延遲」。</string>
 
     <!-- In the stream -->
     <string name="layers_applied">設定：%1$s</string>
@@ -110,7 +110,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">預設組合</string>
     <string name="game_preset_competitive">競技</string>
-    <string name="game_preset_competitive_summary">將「影格節奏」設為最低延遲，其他設定不變。</string>
+    <string name="game_preset_competitive_summary">將「影格節奏」設為「低延遲」，其他設定不變。</string>
     <string name="game_preset_smoothness">流暢</string>
     <string name="game_preset_smoothness_summary">將「影格節奏」設為最流暢，這會保留影格並增加延遲，並為這款遊戲關閉可變更新率。位元速率不變。</string>
     <string name="game_preset_quality">畫質</string>

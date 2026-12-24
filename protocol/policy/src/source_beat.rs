@@ -46,7 +46,7 @@ const OFF_REFRESH_KEEP: f64 = 0.01;
 const REMEMBER_NS: i64 = 5_000_000_000;
 /// Over how many pictures the ones that miss a refresh are counted: a second at 30 fps.
 const LAST: usize = 32;
-/// Waiting may cost this share of a refresh on average. With half of one, Lowest latency ran out of it wherever a
+/// Waiting may cost this share of a refresh on average. With half of one, Low latency ran out of it wherever a
 /// quarter to a half of the pictures missed the earlier refresh, and went to and fro.
 const SHARE: (i64, i64) = (3, 4);
 /// Over how many pictures that average is kept.
@@ -62,7 +62,7 @@ pub enum Hold {
     /// earlier one again once at most 2 of 32 would miss it.
     #[default]
     Firm,
-    /// Lowest latency: from 8 of 32, back at 3.
+    /// Low latency: from 8 of 32, back at 3.
     Gentle,
 }
 

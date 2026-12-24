@@ -94,7 +94,7 @@
     <string name="layers_from_pc">fijado para este PC</string>
     <string name="layers_from_game">fijado para este juego</string>
     <string name="layers_from_mobile_limit">límite de datos móviles</string>
-    <string name="layers_pacing_vrr">La frecuencia de actualización variable está activada, así que la transmisión usa Mínima latencia.</string>
+    <string name="layers_pacing_vrr">La frecuencia de actualización variable está activada, así que la transmisión usa Baja latencia.</string>
 
     <!-- In the stream -->
     <string name="layers_applied">Ajustes: %1$s</string>
@@ -112,7 +112,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">Ajuste predefinido</string>
     <string name="game_preset_competitive">Competitivo</string>
-    <string name="game_preset_competitive_summary">Pone el ritmo de fotogramas en Mínima latencia. Nada más cambia.</string>
+    <string name="game_preset_competitive_summary">Pone el ritmo de fotogramas en Baja latencia. Nada más cambia.</string>
     <string name="game_preset_smoothness">Fluidez</string>
     <string name="game_preset_smoothness_summary">Pone el ritmo de fotogramas más fluido, que retiene fotogramas y añade retraso, y desactiva la frecuencia de actualización variable para este juego. La tasa de bits no cambia.</string>
     <string name="game_preset_quality">Calidad</string>

@@ -12,7 +12,7 @@
     <string name="stream_restore_help">Strumień przerwany.\nOtwórz listę aplikacji komputera, aby wznowić.</string>
     <string name="stream_presets">Profile</string>
     <string name="stream_presets_help">Natywny: rozdzielczość i odświeżanie ekranu z ustawieniami niskiego opóźnienia.\nPłynny TV: rozdzielczość i odświeżanie ekranu z najpłynniejszym tempem klatek.\nWi-Fi / Poza domem: 2/3 rozdzielczości przy 60 FPS dla słabszych sieci.\nOszczędzanie baterii: 2/3 rozdzielczości przy 30 FPS.\nUstawienia dla konkretnego komputera nadal mają pierwszeństwo.</string>
-    <string name="summary_frame_pacing">„Najniższe opóźnienie” wyświetla klatki natychmiast. „Zrównoważone” i „Najpłynniejsze wideo” czekają na odświeżenie ekranu, zapewniając równomierniejszy ruch przy nieco wyższym opóźnieniu.</string>
+    <string name="summary_frame_pacing">„Ultraniskie opóźnienie” pokazuje każdą klatkę natychmiast, ale ruch może być mniej równomierny. „Niskie opóźnienie” wstrzymuje na chwilę jedną, gdy dwie przychodzą razem. „Zrównoważone” i „Najpłynniejsze wideo” czekają na odświeżenie ekranu: ruch równiejszy, opóźnienie nieco większe.</string>
     <string name="summary_language">Język wyświetlania menu Nightjar.</string>
     <string name="overlay_mode_help">„Wyłączona” ukrywa nakładkę. „Kompaktowa” pokazuje jedną linię: renderowane FPS, czas odpowiedzi sieci (RTT) i utratę klatek, poprzedzone kropką, która zmienia kolor na bursztynowy lub czerwony, gdy strumień ma problemy. „Mikro” pokazuje te same trzy wartości bez etykiet, mniejszym tekstem, dla nakładki włączonej na stałe. „Statystyki” pokazują bieżące pomiary strumienia. „Debugowanie” dodaje percentyle czasów i diagnostykę dekodera; przewiń, aby zobaczyć wszystkie szczegóły. Możesz ją też zmienić w Centrum sterowania.</string>
     <string name="overlay_statistics">Statystyki</string>
@@ -32,7 +32,7 @@
     <string name="perf_overlay_frame_pacing_fast">Tempo klatek: %1$s ms · jitter %2$s ms · szarpanie niemierzone: strumień szybszy niż ekran</string>
     <string name="perf_overlay_frame_pacing_release_fast">Tempo klatek (czas zwolnienia): %1$s ms · jitter %2$s ms · szarpanie niemierzone: strumień szybszy niż ekran</string>
     <string name="perf_overlay_vsyncs_per_frame">VSync na klatkę: %1$s</string>
-    <string name="perf_overlay_low_latency">Tryb niskiego opóźnienia: %1$s</string>
+    <string name="perf_overlay_low_latency">Dekoder w trybie niskiego opóźnienia: %1$s</string>
     <string name="perf_overlay_low_latency_android_vendor">Android + producent układu</string>
     <string name="perf_overlay_low_latency_android">Android</string>
     <string name="perf_overlay_low_latency_vendor">producent układu</string>

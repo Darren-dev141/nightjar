@@ -1115,7 +1115,7 @@ mod tests {
         assert_eq!((slots.shared(), slots.given_back()), (1, 1));
         assert_eq!(slots.planned(), 1199);
         assert!(holds.iter().all(|&h| h <= 8_333_333));
-        // Lowest latency and the vsync queue still give it back by the clock.
+        // Low latency and the vsync queue still give it back by the clock.
         let (slots, _) = pictures(ByClock, 1200, at_the_latch);
         assert_eq!((slots.given_back(), slots.repeated()), (19, 20));
     }

@@ -139,6 +139,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     volatile int outputBufferQueueLimit = 1;
     volatile int configuredOutputBufferQueueLimit = 1;
     final RefreshSlots refreshSlots = new RefreshSlots();
+    /** Ultra low latency plans nothing: what the screen could show of its pictures. */
+    final ShownAtOnce shownAtOnce = new ShownAtOnce();
     final SourceBeat sourceBeat = new SourceBeat();
     /** Under outputBufferQueue's lock. */
     final Bunches bunches = new Bunches();
@@ -756,7 +758,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
      * mid-stream Vulkan or upscaler handovers.
      */
     void refreshHostFrameClockForRendererChangeLocked() {
-        if (prefs == null || prefs.lowLatencyReleaseMode != PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING) {
+        if (prefs == null || prefs.releaseMode() != PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING) {
             return;
         }
         refreshHostFrameClockLocked();
@@ -769,7 +771,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 : (refreshRate > 0 ? refreshRate : prefs.fps) * 1000;
         boolean unlockedAboveRefresh = DisplayFrameRatePolicy.unlockedExceedsDisplayRefresh(
                 prefs.unlockFps, targetFpsMilliHz, reportedDisplayMaxHz);
-        boolean followPcFrameTiming = prefs.lowLatencyReleaseMode == PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING
+        boolean followPcFrameTiming = prefs.releaseMode() == PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING
                 && prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY
                 && !prefs.vrr && upscaler == null && vulkanRenderer == null;
         boolean hostFrameTimes = DisplayFrameRatePolicy.usesHostFrameTimes(
@@ -798,7 +800,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     "Unlock FPS (%.2f fps) exceeds reported display refresh (%.2f Hz); using PC frame times (adaptive jitter)",
                     targetFpsMilliHz / 1000.0, reportedDisplayMaxHz));
         } else if (followPcFrameTiming) {
-            LimeLog.info("Lowest latency release method: following PC frame timing");
+            LimeLog.info("Low latency release method: following PC frame timing");
         }
         // Stop owns and joins the old probe. Never wait for it under the vsync monitor.
         this.hostFrameTimes = false;

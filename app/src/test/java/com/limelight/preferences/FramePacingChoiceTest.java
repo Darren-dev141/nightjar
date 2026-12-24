@@ -13,13 +13,13 @@ import org.robolectric.annotation.Config;
 import static org.junit.Assert.*;
 
 /**
- * Frame pacing reads and writes its four choices (latency, balanced, cap-fps, smoothness), and the
+ * Frame pacing reads and writes its five choices (ultra, latency, balanced, cap-fps, smoothness), and the
  * lower refresh row reads and writes its two switches.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 28, qualifiers = "en", application = Application.class)
 public class FramePacingChoiceTest {
-    private static final String[] PACINGS = {"latency", "balanced", "cap-fps", "smoothness", "something-old"};
+    private static final String[] PACINGS = {"ultra", "latency", "balanced", "cap-fps", "smoothness", "something-old"};
 
     private SharedPreferences prefs;
 
@@ -30,7 +30,13 @@ public class FramePacingChoiceTest {
     }
 
     private static String streamed(String pacing) {
-        int value = PreferenceConfiguration.framePacingValue(pacing);
+        PreferenceConfiguration config = new PreferenceConfiguration();
+        config.setFramePacing(pacing);
+        int value = config.framePacing;
+        if (config.ultraLowLatency) {
+            assertEquals("the stream runs it as Low latency", PreferenceConfiguration.FRAME_PACING_MIN_LATENCY, value);
+            return "ultra";
+        }
         if (value == PreferenceConfiguration.FRAME_PACING_BALANCED) return "balanced";
         if (value == PreferenceConfiguration.FRAME_PACING_CAP_FPS) return "cap-fps";
         if (value == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS) return "smoothness";
@@ -83,6 +89,59 @@ public class FramePacingChoiceTest {
         assertEquals("smoothness", FramePacingChoice.of(config));
         config.framePacing = PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
         assertEquals("latency", FramePacingChoice.of(config));
+        config.ultraLowLatency = true;
+        assertEquals("ultra", FramePacingChoice.of(config));
+    }
+
+    /** 8.1.2 reads any pacing it doesn't know as Low latency, but in a layer refuses the whole of it. */
+    @Test
+    public void anOlderVersionReadsUltraLowLatencyAsLowestLatency() {
+        assertEquals(PreferenceConfiguration.FRAME_PACING_MIN_LATENCY, PreferenceConfiguration.framePacingValue("ultra"));
+        HostStreamProfile own = new HostStreamProfile();
+        own.bitrate = 20_000;
+        own.pacing = FramePacingChoice.ULTRA;
+        String stored = own.serialize();
+        assertTrue(stored, stored.contains(";pacing=latency;pacing_ultra=true"));
+        assertFalse(stored, stored.contains("pacing=ultra"));
+        // The extra key alone, or beside another pacing an older version wrote since, says nothing.
+        assertNull(HostStreamProfile.deserialize("v2;pacing_ultra=true").pacing);
+        assertEquals("smoothness", HostStreamProfile.deserialize("v2;pacing=smoothness;pacing_ultra=true").pacing);
+        assertEquals("latency", HostStreamProfile.deserialize("v2;pacing=latency;pacing_ultra=false").pacing);
+        assertEquals("ultra", HostStreamProfile.deserialize("v2;pacing=ultra").pacing);
+    }
+
+    @Test
+    public void aLayerOverrulesUltraLowLatencyAndVariableRefreshRateReplacesIt() {
+        PreferenceConfiguration config = new PreferenceConfiguration();
+        config.setBaseFramePacing("ultra");
+        config.vrrRequested = true;
+        config.applyVrrAvailability(true);
+        assertFalse("Variable refresh rate paces the stream", config.ultraLowLatency);
+        config.applyVrrAvailability(false);
+        assertTrue(config.ultraLowLatency);
+        assertEquals("ultra", FramePacingChoice.of(config));
+        for (String other : new String[] {"latency", "balanced", "cap-fps", "smoothness"}) {
+            config.setFramePacing("ultra");
+            HostStreamProfile own = new HostStreamProfile();
+            own.pacing = other;
+            own.applyTo(config);
+            assertFalse(other, config.ultraLowLatency);
+            assertEquals(other, FramePacingChoice.of(config));
+        }
+    }
+
+    @Test
+    public void ultraLowLatencyLeavesOutTheReleaseMethodsThatWait() {
+        PreferenceConfiguration config = new PreferenceConfiguration();
+        for (int mode = PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD;
+             mode <= PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE; mode++) {
+            config.lowLatencyReleaseMode = mode;
+            config.setFramePacing("latency");
+            assertEquals(mode, config.releaseMode());
+            config.setFramePacing("ultra");
+            assertEquals(mode == PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE ? mode :
+                    PreferenceConfiguration.LOW_LATENCY_RELEASE_STANDARD, config.releaseMode());
+        }
     }
 
     @Test

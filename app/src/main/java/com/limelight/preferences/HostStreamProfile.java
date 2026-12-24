@@ -79,7 +79,7 @@ public final class HostStreamProfile {
         TOUCH_MODE, AUDIO_CONFIG
     }
 
-    static final String[] PACING_VALUES = {"latency", "balanced", "cap-fps", "smoothness"};
+    static final String[] PACING_VALUES = {"ultra", "latency", "balanced", "cap-fps", "smoothness"};
     static final String[] AUDIO_CONFIG_VALUES = {"2", "51", "71", "714"};
 
     public HostStreamProfile() {
@@ -315,7 +315,7 @@ public final class HostStreamProfile {
         if (vrr != null) config.vrr = vrr;
         if (upscalingMode != null) config.upscalingMode = upscalingMode;
         if (upscalingSharpness != null) config.upscalingSharpness = upscalingSharpness;
-        if (pacing != null) config.framePacing = PreferenceConfiguration.framePacingValue(pacing);
+        if (pacing != null) config.setFramePacing(pacing);
         if (rtxHdr != null) config.rtxHdr = enhancementToBoolean(rtxHdr);
         if (rtxVideo != null) config.rtxVideo = enhancementToBoolean(rtxVideo);
         if (playHostAudio != null) config.playHostAudio = playHostAudio;
@@ -399,7 +399,13 @@ public final class HostStreamProfile {
         if (vrr != null) out.append(";vrr=").append(vrr);
         if (upscalingMode != null) out.append(";upscaling=").append(upscalingMode.name());
         if (upscalingSharpness != null) out.append(";sharpness=").append(upscalingSharpness);
-        if (pacing != null) out.append(";pacing=").append(pacing);
+        // Before 8.1.3 a whole layer with an unknown pacing was refused where streams read it. An unknown
+        // key was not, so there Ultra low latency is Low latency and the other values stay.
+        if (FramePacingChoice.isUltra(pacing)) {
+            out.append(";pacing=").append(FramePacingChoice.LATENCY).append(";pacing_ultra=true");
+        } else if (pacing != null) {
+            out.append(";pacing=").append(pacing);
+        }
         if (rtxHdr != null) out.append(";rtx_hdr=").append(rtxHdr);
         if (rtxVideo != null) out.append(";rtx_video=").append(rtxVideo);
         if (playHostAudio != null) out.append(";host_audio=").append(playHostAudio);
@@ -518,6 +524,11 @@ public final class HostStreamProfile {
                 break;
             case "pacing":
                 profile.pacing = requirePacing(field);
+                break;
+            case "pacing_ultra":
+                if (parseBoolean(field) && FramePacingChoice.LATENCY.equals(profile.pacing)) {
+                    profile.pacing = FramePacingChoice.ULTRA;
+                }
                 break;
             case "real_vrr":
             case "host_times":

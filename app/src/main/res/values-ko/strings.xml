@@ -248,7 +248,7 @@
     <string name="videoformat_hevcalways">HEVC 우선</string>
     <string name="videoformat_h264always">H.264</string>
     <string name="title_frame_pacing">프레임 페이싱</string>
-    <string name="pacing_latency">최저 지연 시간</string>
+    <string name="pacing_latency">저지연</string>
     <string name="pacing_balanced">균형</string>
     <string name="pacing_balanced_alt">균형(FPS 제한)</string>
     <string name="pacing_smoothness">가장 부드러운 영상(지연 증가)</string>
@@ -722,7 +722,7 @@
     <string name="decoder_cpu_warmup_strong">강하게</string>
     <string name="decoder_cpu_warmup_sustained">지속 실행(배터리 소모 높음)</string>
     <string name="title_vulkan_front_buffer">Vulkan 전면 버퍼</string>
-    <string name="summary_vulkan_front_buffer">‘최저 지연 시간’에서 PyroWave 또는 ‘Vulkan으로 렌더링’을 사용하면 표시 중인 이미지에 직접 그립니다. 화면이 찢어지거나 프레임 생성 오버레이를 사용한다면 끄세요.</string>
+    <string name="summary_vulkan_front_buffer">‘저지연’과 ‘초저지연’에서 PyroWave 또는 ‘Vulkan으로 렌더링’을 사용하면 표시 중인 이미지에 직접 그립니다. 화면이 찢어지거나 프레임 생성 오버레이를 사용한다면 끄세요.</string>
     <string name="vulkan_front_buffer_unavailable">이 스트림에서는 전면 버퍼를 사용할 수 없어 기본 Vulkan 표시 방식을 사용합니다.</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">GPU 드라이버가 프레임버퍼 압축을 유지했습니다. 티어링 경계에 화면 깨짐이 보이면 Vulkan 전면 버퍼를 끄세요.</string>
     <string name="title_phase_lock">디스플레이 위상 고정</string>
@@ -1100,8 +1100,8 @@
     <string name="mtk_low_latency_boost">부스트</string>
     <string name="mtk_low_latency_off">사용 안함</string>
     <string name="mtk_low_latency_tv_full_rate">전체 프레임 속도(TV)</string>
-    <string name="title_low_latency_release_mode">최소 지연 출력 방식</string>
-    <string name="summary_low_latency_release_mode">‘최저 지연 시간’의 직접 출력에 적용됩니다(VRR, Vulkan, PyroWave, 업스케일링 꺼짐). ‘PC 프레임 타이밍 따르기’는 호스트 시계를 기준으로 프레임을 화면 주기에 맞추고, ‘빠른 V-Sync’는 1:1 스트림을 협력 루프로 제어하며, ‘즉시’는 Bluetooth A/V 동기화 오프셋이 꺼져 있을 때 V-Sync 타임스탬프를 생략합니다.</string>
+    <string name="title_low_latency_release_mode">저지연 출력 방식</string>
+    <string name="summary_low_latency_release_mode">‘저지연’의 직접 출력에 적용됩니다(VRR, Vulkan, PyroWave, 업스케일링 꺼짐). ‘PC 프레임 타이밍 따르기’는 호스트 시계를 기준으로 프레임을 화면 주기에 맞추고, ‘빠른 V-Sync’는 1:1 스트림을 협력 루프로 제어하며, ‘즉시’는 Bluetooth A/V 동기화 오프셋이 꺼져 있을 때 V-Sync 타임스탬프를 생략합니다. ‘초저지연’은 ‘즉시’만 사용합니다.</string>
     <string name="low_latency_release_standard">표준(추천)</string>
     <string name="low_latency_release_host_timing">PC 프레임 타이밍 따르기</string>
     <string name="low_latency_release_fast_vsync">빠른 V-Sync</string>
@@ -1156,4 +1156,5 @@
     <string name="title_controller_shortcut_combos">컨트롤러 조합에 키보드 단축키</string>
     <string name="summary_controller_shortcut_combos">저장한 키보드 단축키를 열고 컨트롤러 조합을 설정하세요. 그러면 Select와 X, B, A 또는 방향 패드 방향을 눌러 제어 센터를 열지 않고 PC로 보낼 수 있습니다.</string>
     <string name="conn_metered_bitrate">그래서 여기서는 비트레이트가 더 낮습니다. 설정의 “%1$s”에서 바꿀 수 있습니다.</string>
+    <string name="pacing_ultra">초저지연</string>
 </resources>

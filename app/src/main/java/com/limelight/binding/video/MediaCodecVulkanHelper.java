@@ -28,7 +28,7 @@ final class MediaCodecVulkanHelper {
             JITTER_LOWEST_LATENCY = 3, JITTER_INSTANT = 4;
 
     /**
-     * The Vulkan renderer's jitter preset for a frame pacing choice: Lowest latency takes no
+     * The Vulkan renderer's jitter preset for a frame pacing choice: Low latency takes no
      * buffer beyond the next vsync, Balanced keeps its buffer, the FPS cap keeps a short one,
      * and Smoothest the deepest. Unknown choices keep LowestLatency, the old fixed behaviour.
      */

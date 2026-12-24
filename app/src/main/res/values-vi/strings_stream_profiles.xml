@@ -92,7 +92,7 @@
     <string name="layers_from_pc">đặt cho PC này</string>
     <string name="layers_from_game">đặt cho trò chơi này</string>
     <string name="layers_from_mobile_limit">giới hạn dữ liệu di động</string>
-    <string name="layers_pacing_vrr">Tần số quét biến thiên đang bật, nên stream dùng “Độ trễ thấp nhất”.</string>
+    <string name="layers_pacing_vrr">Tần số quét biến thiên đang bật, nên stream dùng “Độ trễ thấp”.</string>
 
     <!-- In the stream -->
     <string name="layers_applied">Cài đặt: %1$s</string>
@@ -110,7 +110,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">Cấu hình sẵn</string>
     <string name="game_preset_competitive">Thi đấu</string>
-    <string name="game_preset_competitive_summary">Đặt frame pacing ở độ trễ thấp nhất. Không có gì khác thay đổi.</string>
+    <string name="game_preset_competitive_summary">Đặt frame pacing ở “Độ trễ thấp”. Không có gì khác thay đổi.</string>
     <string name="game_preset_smoothness">Mượt mà</string>
     <string name="game_preset_smoothness_summary">Đặt nhịp độ khung hình mượt nhất, giữ lại khung hình và tăng độ trễ, đồng thời tắt tần số quét thích ứng cho trò chơi này. Tốc độ bit không đổi.</string>
     <string name="game_preset_quality">Chất lượng</string>

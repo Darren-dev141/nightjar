@@ -248,7 +248,7 @@
     <string name="videoformat_hevcalways">HEVC bevorzugen</string>
     <string name="videoformat_h264always">H.264</string>
     <string name="title_frame_pacing">Frame-Pacing</string>
-    <string name="pacing_latency">Niedrigste Latenz</string>
+    <string name="pacing_latency">Niedrige Latenz</string>
     <string name="pacing_balanced">Ausgewogen</string>
     <string name="pacing_balanced_alt">Ausgewogen mit FPS-Limit</string>
     <string name="pacing_smoothness">Flüssigstes Bild (mehr Latenz)</string>
@@ -722,7 +722,7 @@
     <string name="decoder_cpu_warmup_strong">Stark</string>
     <string name="decoder_cpu_warmup_sustained">Dauerbetrieb (hoher Akkuverbrauch)</string>
     <string name="title_vulkan_front_buffer">Vulkan-Frontbuffer</string>
-    <string name="summary_vulkan_front_buffer">Mit „Niedrigste Latenz“ zeichnen PyroWave oder „Über Vulkan rendern“ direkt ins angezeigte Bild. Bei Bildrissen oder einem Frame-Generation-Overlay ausschalten.</string>
+    <string name="summary_vulkan_front_buffer">Mit „Niedrige Latenz“ und „Ultraniedrige Latenz“ zeichnen PyroWave oder „Über Vulkan rendern“ direkt ins angezeigte Bild. Bei Bildrissen oder einem Frame-Generation-Overlay ausschalten.</string>
     <string name="vulkan_front_buffer_unavailable">Frontbuffer für diesen Stream nicht verfügbar. Vulkan verwendet die normale Bildausgabe.</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">GPU-Treiber hält Framebuffer-Kompression aktiv. Deaktiviere Vulkan-Frontbuffer, falls Bildfehler an der Tearing-Linie auftreten.</string>
     <string name="title_phase_lock">Display-Phasensynchronisation</string>
@@ -1102,8 +1102,8 @@
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Aus</string>
     <string name="mtk_low_latency_tv_full_rate">Volle Bildrate (TV)</string>
-    <string name="title_low_latency_release_mode">Ausgabemethode bei „Niedrigste Latenz“</string>
-    <string name="summary_low_latency_release_mode">Gilt für die direkte Ausgabe mit „Niedrigste Latenz“ (ohne VRR, Vulkan, PyroWave und Hochskalierung). „PC-Frame-Timing folgen“ plant die Bilder nach der Uhr des Hosts ins Raster des Displays ein; „Schnelles V-Sync“ taktet 1:1-Streams in einer kooperativen Schleife; „Sofort“ lässt V-Sync-Zeitstempel weg, wenn kein Bluetooth-A/V-Versatz eingestellt ist.</string>
+    <string name="title_low_latency_release_mode">Ausgabemethode bei „Niedrige Latenz“</string>
+    <string name="summary_low_latency_release_mode">Gilt für die direkte Ausgabe mit „Niedrige Latenz“ (ohne VRR, Vulkan, PyroWave und Hochskalierung). „PC-Frame-Timing folgen“ plant die Bilder nach der Uhr des Hosts ins Raster des Displays ein; „Schnelles V-Sync“ taktet 1:1-Streams in einer kooperativen Schleife; „Sofort“ lässt V-Sync-Zeitstempel weg, wenn kein Bluetooth-A/V-Versatz eingestellt ist. „Ultraniedrige Latenz“ nutzt davon nur „Sofort“.</string>
     <string name="low_latency_release_standard">Standard (Empfohlen)</string>
     <string name="low_latency_release_host_timing">PC-Frame-Timing folgen</string>
     <string name="low_latency_release_fast_vsync">Schnelles V-Sync</string>
@@ -1158,4 +1158,5 @@
     <string name="title_controller_shortcut_combos">Tastenkürzel auf Controller-Kombinationen</string>
     <string name="summary_controller_shortcut_combos">Öffne ein gespeichertes Tastenkürzel und lege seine Controller-Kombination fest: Select mit X, B, A oder einer Steuerkreuzrichtung sendet es dann an den PC, ohne das Kontrollzentrum zu öffnen.</string>
     <string name="conn_metered_bitrate">Deshalb ist die Bitrate hier niedriger. „%1$s“ in den Einstellungen ändert das.</string>
+    <string name="pacing_ultra">Ultraniedrige Latenz</string>
 </resources>

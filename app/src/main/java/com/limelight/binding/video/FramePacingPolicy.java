@@ -63,7 +63,7 @@ public final class FramePacingPolicy {
     /**
      * {@code unlockedAboveRefresh}: the player unlocked a frame rate above any the screen reports, as on a TV that
      * reports 60 Hz and shows 90 or 120. On the reported refreshes every other picture would be skipped there, so the
-     * paced modes use the PC's frame times, as MediaCodec does (nightjar#231). Lowest latency shows frames as they come.
+     * paced modes use the PC's frame times, as MediaCodec does (nightjar#231). Low latency shows frames as they come.
      */
     static int pyroWaveMode(int requestedMode, boolean vrr, boolean hostFrameTimes, boolean adaptive,
                             boolean unlockedAboveRefresh) {

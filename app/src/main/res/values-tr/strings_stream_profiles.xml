@@ -94,7 +94,7 @@
     <string name="layers_from_pc">bu bilgisayar için ayarlandı</string>
     <string name="layers_from_game">bu oyun için ayarlandı</string>
     <string name="layers_from_mobile_limit">mobil veri sınırı</string>
-    <string name="layers_pacing_vrr">Değişken yenileme hızı açık olduğundan yayın “En düşük gecikme” modunu kullanır.</string>
+    <string name="layers_pacing_vrr">Değişken yenileme hızı açık olduğundan yayın “Düşük gecikme” modunu kullanır.</string>
 
     <!-- In the stream -->
     <string name="layers_applied">Ayarlar: %1$s</string>
@@ -112,7 +112,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">Hazır ayar</string>
     <string name="game_preset_competitive">Rekabetçi</string>
-    <string name="game_preset_competitive_summary">Kare zamanlamayı “En düşük gecikme”ye ayarlar. Başka hiçbir şey değişmez.</string>
+    <string name="game_preset_competitive_summary">Kare zamanlamayı “Düşük gecikme”ye ayarlar. Başka hiçbir şey değişmez.</string>
     <string name="game_preset_smoothness">Akıcılık</string>
     <string name="game_preset_smoothness_summary">Kareleri bekletip gecikmeyi artıran en akıcı kare zamanlamayı ayarlar ve bu oyun için uyarlanabilir yenilemeyi kapatır. Bit hızı değişmez.</string>
     <string name="game_preset_quality">Kalite</string>

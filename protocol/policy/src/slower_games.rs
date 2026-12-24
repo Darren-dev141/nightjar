@@ -34,7 +34,7 @@ pub fn slower_games(path: PicturePath, mode: FramePacingMode, left_to_pc: bool) 
         (PicturePath::Android, Balanced | CapFps | MaxSmoothness) if left_to_pc => {
             SlowerGames::Repeat
         }
-        // Lowest latency shows the newest picture at each refresh: those between only make it slower.
+        // Low latency shows the newest picture at each refresh: those between only make it slower.
         // On the other paths, a Windows laptop showed no certain gain and the rest wasn't measured.
         _ => SlowerGames::Even,
     }
@@ -152,7 +152,7 @@ mod tests {
         use FramePacingMode::*;
         use PicturePath::*;
         use SlowerGames::{Even, Repeat};
-        //            Lowest latency, Balanced, frame rate limit, Smoothest.
+        //            Low latency, Balanced, frame rate limit, Smoothest.
         for (path, answers) in [
             (Android, [Even, Repeat, Repeat, Repeat]),
             (Windows, [Even; 4]),

@@ -2,7 +2,7 @@
 //! (nightjar#334). The screen's refreshes, and how long before one a frame has to be handed over, are
 //! learned from the times frames were really shown at (`MediaCodec.OnFrameRenderedListener`).
 //!
-//! Frames go out as they come, like in Lowest latency, until several narrowly miss a refresh within a
+//! Frames go out as they come, like in Low latency, until several narrowly miss a refresh within a
 //! second. Two frames then fall into one refresh and the next one repeats, several times a second while
 //! frames arrive that close to the limit. From there on a frame that would share a refresh waits for the
 //! next one.

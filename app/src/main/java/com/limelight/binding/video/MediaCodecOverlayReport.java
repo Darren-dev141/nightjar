@@ -144,7 +144,7 @@ final class MediaCodecOverlayReport {
             refreshNs = r.outputVsyncAvailable ? r.vsyncIntervalNs : 0;
         }
         int pacing = r.prefs.framePacing;
-        return "pacing " + (pacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY ? "lowest latency" :
+        return "pacing " + (pacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY ? (r.prefs.ultraLowLatency ? "ultra low latency" : "low latency") :
                 pacing == PreferenceConfiguration.FRAME_PACING_BALANCED ? "balanced" :
                 pacing == PreferenceConfiguration.FRAME_PACING_CAP_FPS ? "FPS limit" :
                 pacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ? "smoothest" : "mode " + pacing) +
@@ -173,8 +173,9 @@ final class MediaCodecOverlayReport {
             refreshNs = r.vsyncIntervalNs;
         }
         String plan = describePlan(r.refreshSlots);
+        String atOnce = describeAtOnce(r.shownAtOnce);
         String screen = r.frameLatencyStats.describeScreen(refreshNs);
-        return (plan != null ? " | " + plan : "") + (screen != null ? " | " + screen : "");
+        return (plan != null ? " | " + plan : "") + (atOnce != null ? " | " + atOnce : "") + (screen != null ? " | " + screen : "");
     }
 
     /**
@@ -187,6 +188,14 @@ final class MediaCodecOverlayReport {
         return "planned for the screen " + pictures + ": " + slots.shared() + " nobody saw (the next one took their refresh), " +
                 slots.givenBack() + " of them to give a spare refresh back; " + slots.late() + " times no new one was ready, so " +
                 slots.repeated() + " refreshes showed the one before again";
+    }
+
+    /** The same for Ultra low latency, where no picture gets a refresh planned. */
+    static String describeAtOnce(ShownAtOnce shown) {
+        if (shown.pictures() == 0) return null;
+        return "sent to the screen at once " + shown.pictures() + ": " + shown.unseen() +
+                " nobody saw (the next one took their refresh); " + shown.late() + " times no new one was ready, so " +
+                shown.repeated() + " refreshes showed the one before again";
     }
 
     private static String describeBunches(MediaCodecDecoderRenderer r) {
@@ -400,7 +409,8 @@ final class MediaCodecOverlayReport {
         String schedulerLine = r.hostFrameTimes && mediaCodec ? r.presentScheduler.overlayLine() : null;
         if (schedulerLine != null) decode.append('\n').append(schedulerLine);
         String dropsLine = mediaCodec ?
-                formatPacingDropsLine(r.frameLatencyStats.describeDrops(0), r.refreshSlots.shared()) : null;
+                formatPacingDropsLine(r.frameLatencyStats.describeDrops(0),
+                        r.refreshSlots.shared() + r.shownAtOnce.unseen()) : null;
         if (dropsLine != null) decode.append('\n').append(dropsLine);
         decode.append('\n').append(r.vulkanHelper.upscalingStats());
         String audioLine = formatAudioDiagnosticsLine(
@@ -532,7 +542,8 @@ final class MediaCodecOverlayReport {
         str += "Frame losses: " + renderer.globalVideoStats.framesLost + " in " + renderer.globalVideoStats.frameLossEvents + " loss events" + delimiter;
         str += "Average end-to-end client latency: " + renderer.getAverageEndToEndLatency() + "ms" + delimiter;
         str += "Average hardware decoder latency: " + renderer.frameLatencyStats.getAverageDecoderLatency() + "ms" + delimiter;
-        str += "Frame pacing mode: " + renderer.prefs.framePacing + delimiter;
+        str += "Frame pacing mode: " + renderer.prefs.framePacing +
+                (renderer.prefs.ultraLowLatency ? " (ultra low latency)" : "") + delimiter;
 
         if (originalException instanceof CodecException) {
             CodecException ce = (CodecException) originalException;

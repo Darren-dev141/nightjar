@@ -275,7 +275,8 @@ final class PreferenceResolution {
         }
     }
 
-    static int getFramePacingValue(Context context) {
+    /** The stored frame pacing, one of {@link FramePacingChoice#VALUES} or a value of another version. */
+    static String storedFramePacing(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         if (prefs.contains(LEGACY_DISABLE_FRAME_DROP_PREF_STRING)) {
             boolean legacyNeverDropFrames = prefs.getBoolean(LEGACY_DISABLE_FRAME_DROP_PREF_STRING, false);
@@ -284,7 +285,7 @@ final class PreferenceResolution {
                     .putString(FRAME_PACING_PREF_STRING, legacyNeverDropFrames ? "balanced" : "latency")
                     .apply();
         }
-        return framePacingValue(prefs.getString(FRAME_PACING_PREF_STRING, DEFAULT_FRAME_PACING));
+        return prefs.getString(FRAME_PACING_PREF_STRING, DEFAULT_FRAME_PACING);
     }
 
     static int mobileBitrateLimit(String stored) {

@@ -27,7 +27,7 @@ final class SourceBeat implements AutoCloseable {
     /**
      * Plans the picture the PC gave the time sourceNs, ready at readyNs, and claims its refresh in slots: fills slot and
      * returns true. False, leaving slot alone, where the pacing mode's own rule applies. Called once for every picture,
-     * in order. gentle: for Lowest latency, which waits less readily.
+     * in order. gentle: for Low latency, which waits less readily.
      */
     boolean plan(RefreshSlots slots, long sourceNs, long readyNs, long frameNs, long vsyncNs, long intervalNs,
                  long leadNs, boolean gentle, RefreshSlots.Slot slot) {

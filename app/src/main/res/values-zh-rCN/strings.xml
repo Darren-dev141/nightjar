@@ -248,7 +248,7 @@
     <string name="videoformat_hevcalways">首选 HEVC</string>
     <string name="videoformat_h264always">H.264</string>
     <string name="title_frame_pacing">帧速调节</string>
-    <string name="pacing_latency">最低延迟</string>
+    <string name="pacing_latency">低延迟</string>
     <string name="pacing_balanced">平衡</string>
     <string name="pacing_balanced_alt">平衡并限制 FPS</string>
     <string name="pacing_smoothness">最流畅的视频（延迟更高）</string>
@@ -722,7 +722,7 @@
     <string name="decoder_cpu_warmup_strong">强力</string>
     <string name="decoder_cpu_warmup_sustained">持续运行（高耗电）</string>
     <string name="title_vulkan_front_buffer">Vulkan 前缓冲区</string>
-    <string name="summary_vulkan_front_buffer">在“最低延迟”模式下，PyroWave 或“通过 Vulkan 渲染”可以直接绘制到正在显示的图像上。如果出现画面撕裂或使用帧生成叠加层，请关闭此选项。</string>
+    <string name="summary_vulkan_front_buffer">在“低延迟”和“超低延迟”模式下，PyroWave 或“通过 Vulkan 渲染”可以直接绘制到正在显示的图像上。如果出现画面撕裂或使用帧生成叠加层，请关闭此选项。</string>
     <string name="vulkan_front_buffer_unavailable">此串流无法使用前缓冲区，已改用标准 Vulkan 呈现方式。</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">GPU 驱动仍启用着帧缓冲区压缩。如撕裂线处出现画面异常，请关闭 Vulkan 前缓冲区。</string>
     <string name="title_phase_lock">显示相位锁定</string>
@@ -1100,8 +1100,8 @@
     <string name="mtk_low_latency_boost">增强</string>
     <string name="mtk_low_latency_off">关闭</string>
     <string name="mtk_low_latency_tv_full_rate">完整帧率（电视）</string>
-    <string name="title_low_latency_release_mode">最低延迟输出方式</string>
-    <string name="summary_low_latency_release_mode">适用于“最低延迟”的直接输出（VRR、Vulkan、PyroWave 和画面放大均关闭时）。“跟随电脑帧时序”按主机时钟将帧排到屏幕刷新时刻；“快速 V-Sync”以协作循环为 1:1 串流稳定节奏；“即时输出”在未设置蓝牙音画同步偏移时跳过 V-Sync 时间戳。</string>
+    <string name="title_low_latency_release_mode">低延迟输出方式</string>
+    <string name="summary_low_latency_release_mode">适用于“低延迟”的直接输出（VRR、Vulkan、PyroWave 和画面放大均关闭时）。“跟随电脑帧时序”按主机时钟将帧排到屏幕刷新时刻；“快速 V-Sync”以协作循环为 1:1 串流稳定节奏；“即时输出”在未设置蓝牙音画同步偏移时跳过 V-Sync 时间戳。“超低延迟”仅使用“即时输出”。</string>
     <string name="low_latency_release_standard">标准（推荐）</string>
     <string name="low_latency_release_host_timing">跟随 PC 帧时序</string>
     <string name="low_latency_release_fast_vsync">快速 V-Sync</string>
@@ -1156,4 +1156,5 @@
     <string name="title_controller_shortcut_combos">手柄组合键触发键盘快捷键</string>
     <string name="summary_controller_shortcut_combos">打开已保存的键盘快捷键并设置它的手柄组合键：之后按 Select 加 X、B、A 或方向键即可发送到电脑，无需打开控制中心。</string>
     <string name="conn_metered_bitrate">因此这里的码率较低。可在设置的“%1$s”中更改。</string>
+    <string name="pacing_ultra">超低延迟</string>
 </resources>

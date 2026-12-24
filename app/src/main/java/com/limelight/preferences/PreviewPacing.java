@@ -7,7 +7,7 @@ import android.graphics.RectF;
 /**
  * Frame pacing's studio visualizer:
  * - Upper band: live gliding motion-target runway whose puck and trailing ghosts follow the
- *   choice's frame schedule, contrasting Lowest latency's uneven micro-jitter against Balanced's
+ *   choice's frame schedule, contrasting Ultra low latency's uneven micro-jitter against Balanced's
  *   refresh lock and Smoothest's even cadence.
  * - Lower band: dark calibrated frame-time oscilloscope showing incoming frames (pearl nodes),
  *   curved latency connectors, display refresh rails, and bevelled ruby cadence pills.
@@ -15,20 +15,22 @@ import android.graphics.RectF;
  * Illustrative only: the positions are drawn, never measured.
  */
 final class PreviewPacing {
-    static final int LATENCY = 0, BALANCED = 1, CAP_FPS = 2, SMOOTHNESS = 3;
+    static final int ULTRA = 0, LATENCY = 1, BALANCED = 2, CAP_FPS = 3, SMOOTHNESS = 4;
     /** The frame_pacing values, in the order of the constants above. */
-    static final String[] VALUES = {"latency", "balanced", "cap-fps", "smoothness"};
+    static final String[] VALUES = {"ultra", "latency", "balanced", "cap-fps", "smoothness"};
     static final int FRAMES = 6;
     /** The refresh ticks drawn: enough for the last frame of the choice that waits longest. */
     static final int TICKS = 8;
     /** A capped stream's frame interval, in refreshes: a little under the screen's rate, so no frame ever queues. */
     static final float CAP_INTERVAL = 1.2f;
+    /** The least time Low latency leaves between two frames, in refreshes: the second of two that meet waits. */
+    static final float APART = 0.85f;
     private static final float[] JITTER = {0f, 0.28f, -0.14f, 0.3f, 0.02f, 0.22f};
     private static final float EDGE = 0.5f;
 
     private PreviewPacing() { }
 
-    /** The picture's choice for a stored value; an unknown one draws as Lowest latency, the default. */
+    /** The picture's choice for a stored value; an unknown one draws as Low latency, the default. */
     static int choice(String value) {
         for (int i = 0; i < VALUES.length; i++) if (VALUES[i].equals(value)) return i;
         return LATENCY;
@@ -42,6 +44,8 @@ final class PreviewPacing {
     /** When {@code choice} shows frame {@code index}, in refresh intervals; never before it arrived. */
     static float shown(int choice, int index) {
         switch (choice) {
+            case ULTRA:
+                return arrival(index);
             case BALANCED:
                 return index + 1f;
             case CAP_FPS:
@@ -49,7 +53,7 @@ final class PreviewPacing {
             case SMOOTHNESS:
                 return index + 3f;
             default:
-                return arrival(index);
+                return index == 0 ? arrival(0) : Math.max(arrival(index), shown(LATENCY, index - 1) + APART);
         }
     }
 
@@ -135,8 +139,8 @@ final class PreviewPacing {
             canvas.drawCircle(puckX, trackCy, puckR * 2.1f, inks.fill(inks.rubyBright(), 0.28f));
             canvas.drawCircle(puckX, trackCy, puckR, inks.fill(inks.rubyBright(), 1f));
             canvas.drawCircle(puckX, trackCy, puckR * 0.46f, inks.fill(0xFFFFF8FA, 0.95f));
-            // Subtle tear cue when presenting immediately (Lowest latency)
-            if (to == LATENCY && t > 0.5f) {
+            // Subtle tear cue when presenting immediately (Ultra low latency and Low latency)
+            if (to <= LATENCY && t > 0.5f) {
                 canvas.drawLine(puckX - puckR * 1.8f, trackCy, puckX + puckR * 1.8f, trackCy,
                         inks.line(0xFFFFD666, 0.85f, 1.0f));
             }

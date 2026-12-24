@@ -373,12 +373,20 @@ public class StreamProfilesTest {
         PreferenceManager.getDefaultSharedPreferences(app).edit().putString("frame_pacing", "balanced").commit();
         PreferenceConfiguration config = PreferenceConfiguration.readPreferences(app);
         config.vrr = true;
-        assertEquals(PreferenceConfiguration.FRAME_PACING_MIN_LATENCY,
-                PreferenceConfiguration.layeredFramePacing(app, config, "smoothness"));
+        for (String layer : new String[] {"smoothness", "ultra"}) {
+            PreferenceReader.applyLayeredFramePacing(app, config, layer);
+            assertEquals(PreferenceConfiguration.FRAME_PACING_MIN_LATENCY, config.framePacing);
+            assertFalse(layer, config.ultraLowLatency);
+        }
         config.vrr = false;
-        assertEquals(PreferenceConfiguration.FRAME_PACING_BALANCED, PreferenceConfiguration.layeredFramePacing(app, config, null));
-        assertEquals(PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS,
-                PreferenceConfiguration.layeredFramePacing(app, config, "smoothness"));
+        PreferenceReader.applyLayeredFramePacing(app, config, null);
+        assertEquals(PreferenceConfiguration.FRAME_PACING_BALANCED, config.framePacing);
+        PreferenceReader.applyLayeredFramePacing(app, config, "ultra");
+        assertEquals(PreferenceConfiguration.FRAME_PACING_MIN_LATENCY, config.framePacing);
+        assertTrue(config.ultraLowLatency);
+        PreferenceReader.applyLayeredFramePacing(app, config, "smoothness");
+        assertEquals(PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS, config.framePacing);
+        assertFalse(config.ultraLowLatency);
     }
 
     @Test

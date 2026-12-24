@@ -94,7 +94,7 @@
     <string name="layers_from_pc">impostato per questo PC</string>
     <string name="layers_from_game">impostato per questo gioco</string>
     <string name="layers_from_mobile_limit">limite dati mobili</string>
-    <string name="layers_pacing_vrr">La frequenza di aggiornamento variabile è attiva, quindi lo stream usa Latenza minima.</string>
+    <string name="layers_pacing_vrr">La frequenza di aggiornamento variabile è attiva, quindi lo stream usa Bassa latenza.</string>
 
     <!-- In the stream -->
     <string name="layers_applied">Impostazioni: %1$s</string>
@@ -112,7 +112,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">Preset</string>
     <string name="game_preset_competitive">Competitivo</string>
-    <string name="game_preset_competitive_summary">Imposta il frame pacing sulla latenza più bassa. Nient’altro cambia.</string>
+    <string name="game_preset_competitive_summary">Imposta il frame pacing su Bassa latenza. Nient’altro cambia.</string>
     <string name="game_preset_smoothness">Fluidità</string>
     <string name="game_preset_smoothness_summary">Imposta il frame pacing più fluido, che trattiene i fotogrammi e aggiunge ritardo, e disattiva la frequenza di aggiornamento variabile per questo gioco. Il bitrate non cambia.</string>
     <string name="game_preset_quality">Qualità</string>

@@ -803,7 +803,7 @@ public class MediaCodecPhaseReportTest {
     /**
      * Smoothest video and Balanced with FPS limit at 60 fps on 120 Hz, Fractional V-Sync off: each frame is
      * stamped half a refresh ahead of its own turn, up to a stream frame past the first refresh it can make,
-     * while Lowest latency's hold follows the setting and releases at once. A disabled refresh grid,
+     * while Low latency's hold follows the setting and releases at once. A disabled refresh grid,
      * VRR or a missing vsync keeps the untimed release at the stream's rate.
      */
     @Test public void smoothPacingHoldsAnEarlyFrameForItsTurnWhateverFractionalVsyncSays() {
@@ -832,7 +832,7 @@ public class MediaCodecPhaseReportTest {
                         ReflectionHelpers.<Integer>getField(renderer, "heldAnchorRefreshes").intValue());
                 long lowest = ReflectionHelpers.callInstanceMethod(renderer, "heldDisplayNs",
                         ReflectionHelpers.ClassParameter.from(long.class, release));
-                assertEquals(name + ": Lowest latency's hold follows the setting", release, lowest);
+                assertEquals(name + ": Low latency's hold follows the setting", release, lowest);
 
                 renderer.vsyncIntervalNs = 16_666_667L;
                 renderer.refreshSlotsEnabled = false;
@@ -908,6 +908,121 @@ public class MediaCodecPhaseReportTest {
                 }
             }
         }
+    }
+
+    /**
+     * At the screen's own rate no output of Ultra low latency waits: neither when every other one just misses the
+     * latch, nor behind a late one, nor in a burst, on a fixed screen or an adaptive one with VRR off. The
+     * PC goes on hearing when each was ready, and the ones the next output replaced are counted.
+     */
+    @Test public void ultraLowLatencyHandsEveryOutputOverAtOnce() throws Exception {
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
+            for (int rate : new int[] {60_000, 90_000, 119_880, 120_000, 144_000, 240_000}) {
+                for (boolean hostTakesReports : new boolean[] {false, true}) {
+                    SlackBridge.slacks.clear();
+                    long period = 1_000_000_000_000L / rate;
+                    long lead = period / 4;
+                    MediaCodecDecoderRenderer renderer = ultraRenderer(controller.get(), rate, period);
+                    renderer.hostPhaseLock = hostTakesReports;
+                    renderer.outputHasArrSupport = rate == 144_000;
+                    renderer.videoDecoder = MediaCodec.createDecoderByType("video/avc");
+                    try {
+                        for (int i = 0; i < 120; i++) {
+                            long sync = VSYNC_NS + i * period;
+                            renderer.onFrameTimeline(sync, sync + period, sync + period - lead);
+                            // Frames 40 to 43 come behind a late one, in the last quarter of the refresh.
+                            long ready = sync + (i >= 40 && i < 44 ? 3 * period / 4 + (i - 40) * period / 32 + 1 :
+                                    period - lead - (i % 2 == 0 ? -period / 80 : period / 12));
+                            assertEquals("frame " + i + " at " + rate, ready, releaseOutput(renderer, i, ready));
+                            assertEquals(ready, renderer.frameLatencyStats.lastCaptureSubmitNs);
+                        }
+                        assertEquals(hostTakesReports ? 120 : 0, SlackBridge.slacks.size());
+                        if (hostTakesReports) {
+                            assertEquals("just missed", period - period / 80, SlackBridge.slacks.get(0), 1);
+                            assertEquals("just in time", period / 12, SlackBridge.slacks.get(1), 1);
+                        }
+                        assertEquals(120, renderer.shownAtOnce.pictures());
+                        // Every other output meets the one before it, but 41 and 43 have a refresh to themselves.
+                        assertEquals(58, renderer.shownAtOnce.unseen());
+                        assertEquals("nothing is planned", 0, renderer.refreshSlots.planned());
+                    } finally {
+                        renderer.videoDecoder.release();
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 60 fps on 120 Hz with Fractional V-Sync on, also with the Retroid's lead of more than a refresh: Low latency
+     * holds each picture for its turn and tells the PC the time to that. Ultra low latency holds none, and tells
+     * it the time to the next refresh a picture can make.
+     */
+    @Test public void ultraLowLatencyReportsTheNextRefreshWhereLowLatencyHoldsForTheTurn() throws Exception {
+        long period = 8_333_333L;
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
+            for (long lead : new long[] {2_000_000L, 10_420_000L}) {
+                for (boolean ultra : new boolean[] {false, true}) {
+                    SlackBridge.slacks.clear();
+                    SlackBridge.intervals.clear();
+                    MediaCodecDecoderRenderer renderer = ultraRenderer(controller.get(), 60_000, period);
+                    renderer.prefs.ultraLowLatency = ultra;
+                    renderer.prefs.fractionalVsync = true;
+                    renderer.videoDecoder = MediaCodec.createDecoderByType("video/avc");
+                    int held = 0;
+                    try {
+                        for (int i = 0; i < 60; i++) {
+                            long sync = VSYNC_NS + 2 * i * period;
+                            renderer.onFrameTimeline(sync, sync + 2 * period, sync + 2 * period - lead);
+                            // Every third comes a refresh late.
+                            long ready = sync + 1_000_000L + (i % 3 == 2 ? period : 0);
+                            long shown = releaseOutput(renderer, i, ready);
+                            if (shown > ready) held++;
+                            if (!ultra) continue;
+                            assertEquals("frame " + i, ready, shown);
+                            assertEquals(period, SlackBridge.intervals.get(i).longValue());
+                            long due = ready + lead - VSYNC_NS;
+                            assertEquals((due / period + 1) * period - due, SlackBridge.slacks.get(i), 1);
+                        }
+                    } finally {
+                        renderer.videoDecoder.release();
+                    }
+                    if (ultra) {
+                        assertEquals(1, renderer.heldAnchorRefreshes);
+                        assertEquals("every third shows the one before again", 20, renderer.shownAtOnce.late());
+                        assertEquals(0, renderer.shownAtOnce.unseen());
+                    } else {
+                        assertTrue("Low latency waits as before: " + held, held > 0);
+                        assertEquals(2 * period, SlackBridge.intervals.get(59), 1);
+                        assertEquals("only Ultra low latency counts so", 0, renderer.shownAtOnce.pictures());
+                    }
+                }
+            }
+        }
+    }
+
+    /** With Variable refresh rate on the screen follows the pictures, whatever pacing is chosen. */
+    @Test public void ultraLowLatencyAddsNothingUnderVariableRefreshRate() throws Exception {
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).create()) {
+            MediaCodecDecoderRenderer renderer = ultraRenderer(controller.get(), 60_000, 8_333_333L);
+            renderer.prefs.vrr = true;
+            renderer.outputHasArrSupport = true;
+            renderer.vsyncTimeNs = VSYNC_NS;
+            for (int i = 0; i < 20; i++) {
+                long ready = VSYNC_NS + i * 9_000_000L;
+                assertEquals(ready, renderer.vsyncPacer.latencyDisplayNs(ready));
+            }
+            assertEquals("no fixed refresh to count by", 0, renderer.shownAtOnce.pictures());
+        }
+    }
+
+    private static MediaCodecDecoderRenderer ultraRenderer(Activity activity, int rateMilliHz, long periodNs) {
+        MediaCodecDecoderRenderer renderer = renderer(activity, false);
+        renderer.prefs.ultraLowLatency = true;
+        renderer.setStreamFrameRateMilliHz(rateMilliHz);
+        renderer.refreshSlotsEnabled = true;
+        renderer.vsyncIntervalNs = periodNs;
+        return renderer;
     }
 
     private static long releaseOutput(MediaCodecDecoderRenderer renderer, int index, long nowNs) {
@@ -1281,7 +1396,7 @@ public class MediaCodecPhaseReportTest {
             renderer.vsyncPacer.reportPhaseSlack(VSYNC_NS - 5_000_000L, 1_500_000L);
             assertEquals(java.util.Arrays.asList(3_000_000L, 1_000_000L, 2_500_000L), SlackBridge.slacks);
 
-            // On top of the room a mode asks for anyway: none with Lowest latency, 2 ms where pictures have turns.
+            // On top of the room a mode asks for anyway: none with Low latency, 2 ms where pictures have turns.
             renderer.setStreamFrameRateMilliHz(60_000);
             renderer.vsyncIntervalNs = 1_000_000_000L / 60;
             SlackBridge.slacks.clear();

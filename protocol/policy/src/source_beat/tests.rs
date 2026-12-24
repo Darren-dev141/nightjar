@@ -317,7 +317,7 @@ fn replay(arrivals: &str, hz: f64, hold: Option<Hold>, lead_ns: i64) -> (f64, f6
 #[test]
 fn recorded_arrivals_of_two_devices_get_steadier_for_a_few_ms() {
     // On the handheld's own screen (59.92 Hz) the rule that went by single late pictures left 0.55 of the uneven
-    // pictures of today in Lowest latency, with the TV's arrivals 0.76; Balanced waited 10 and 13 ms longer.
+    // pictures of today in Low latency, with the TV's arrivals 0.76; Balanced waited 10 and 13 ms longer.
     for ((name, arrivals), own) in ARRIVALS.into_iter().zip([0.5, 0.735]) {
         for (hz, part) in [(59.92, own), (60.0, 0.85), (60.05, 0.85)] {
             let today = replay(arrivals, hz, None, DEADLINE_NS);

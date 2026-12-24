@@ -41,7 +41,7 @@ public class FramePacingPolicyTest {
         for (int mode : PACING_MODES) {
             assertEquals(FRAME_PACING_MIN_LATENCY, FramePacingPolicy.vulkanMode(mode, true));
             assertEquals(mode, FramePacingPolicy.vulkanMode(mode, false));
-            // Lowest latency has no refresh to leave: nothing may be added to it.
+            // Low latency has no refresh to leave: nothing may be added to it.
             assertEquals(mode == FRAME_PACING_MIN_LATENCY ? mode : FramePacingPolicy.PYROWAVE_HOST_TIMES,
                     FramePacingPolicy.pyroWaveMode(mode, false, false, false, true));
             assertEquals(mode, FramePacingPolicy.pyroWaveMode(mode, false, false, false, false));

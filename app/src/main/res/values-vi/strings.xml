@@ -248,7 +248,7 @@
     <string name="videoformat_hevcalways">Ưu tiên HEVC</string>
     <string name="videoformat_h264always">H.264</string>
     <string name="title_frame_pacing">Nhịp độ khung hình</string>
-    <string name="pacing_latency">Độ trễ thấp nhất</string>
+    <string name="pacing_latency">Độ trễ thấp</string>
     <string name="pacing_balanced">Cân bằng</string>
     <string name="pacing_balanced_alt">Cân bằng với giới hạn FPS</string>
     <string name="pacing_smoothness">Video mượt nhất (trễ hơn)</string>
@@ -722,7 +722,7 @@
     <string name="decoder_cpu_warmup_strong">Mạnh</string>
     <string name="decoder_cpu_warmup_sustained">Liên tục (tốn nhiều pin)</string>
     <string name="title_vulkan_front_buffer">Bộ đệm trước Vulkan</string>
-    <string name="summary_vulkan_front_buffer">Ở chế độ “Độ trễ thấp nhất”, PyroWave hoặc “Kết xuất qua Vulkan” cho phép vẽ trực tiếp lên hình ảnh đang hiển thị. Tắt nếu thấy xé hình hoặc dùng lớp phủ tạo khung hình.</string>
+    <string name="summary_vulkan_front_buffer">Ở chế độ “Độ trễ thấp” và “Độ trễ cực thấp”, PyroWave hoặc “Kết xuất qua Vulkan” cho phép vẽ trực tiếp lên hình ảnh đang hiển thị. Tắt nếu thấy xé hình hoặc dùng lớp phủ tạo khung hình.</string>
     <string name="vulkan_front_buffer_unavailable">Stream này không dùng được bộ đệm trước. Đang dùng cách hiển thị Vulkan thông thường.</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">Trình điều khiển GPU vẫn bật nén bộ đệm khung hình. Hãy tắt Bộ đệm trước Vulkan nếu thấy lỗi hình ảnh dọc đường xé hình.</string>
     <string name="title_phase_lock">Khóa pha màn hình</string>
@@ -1100,8 +1100,8 @@
     <string name="mtk_low_latency_boost">Tăng cường</string>
     <string name="mtk_low_latency_off">Tắt</string>
     <string name="mtk_low_latency_tv_full_rate">Tốc độ khung hình đầy đủ (TV)</string>
-    <string name="title_low_latency_release_mode">Cách xuất khung hình độ trễ thấp nhất</string>
-    <string name="summary_low_latency_release_mode">Áp dụng cho xuất trực tiếp ở chế độ Độ trễ thấp nhất (khi tắt VRR, Vulkan, PyroWave và nâng độ phân giải). Theo nhịp khung hình PC lập lịch theo đồng hồ máy chủ; V-Sync nhanh ổn định luồng 1:1; Xuất ngay bỏ qua mốc V-Sync khi không dùng bù trễ A/V Bluetooth.</string>
+    <string name="title_low_latency_release_mode">Cách xuất khung hình độ trễ thấp</string>
+    <string name="summary_low_latency_release_mode">Áp dụng cho xuất trực tiếp ở chế độ Độ trễ thấp (khi tắt VRR, Vulkan, PyroWave và nâng độ phân giải). Theo nhịp khung hình PC lập lịch theo đồng hồ máy chủ; V-Sync nhanh ổn định luồng 1:1; Xuất ngay bỏ qua mốc V-Sync khi không dùng bù trễ A/V Bluetooth. Độ trễ cực thấp chỉ dùng Xuất ngay.</string>
     <string name="low_latency_release_standard">Tiêu chuẩn (đề xuất)</string>
     <string name="low_latency_release_host_timing">Theo nhịp khung hình PC</string>
     <string name="low_latency_release_fast_vsync">V-Sync nhanh</string>
@@ -1156,4 +1156,5 @@
     <string name="title_controller_shortcut_combos">Phím tắt bàn phím theo tổ hợp nút tay cầm</string>
     <string name="summary_controller_shortcut_combos">Mở một phím tắt đã lưu và đặt tổ hợp nút tay cầm cho nó: khi đó Select cùng X, B, A hoặc một hướng D-pad sẽ gửi phím tắt tới PC mà không mở Trung tâm điều khiển.</string>
     <string name="conn_metered_bitrate">Vì vậy tốc độ bit ở đây thấp hơn. “%1$s” trong Cài đặt thay đổi mức này.</string>
+    <string name="pacing_ultra">Độ trễ cực thấp</string>
 </resources>

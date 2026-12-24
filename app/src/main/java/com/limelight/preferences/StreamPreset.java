@@ -11,10 +11,10 @@ import com.limelight.binding.video.MediaCodecHelper;
  * {@code nightjar_policy::presets::Preset::ALL} so matching takes the first preset that fits.
  */
 public enum StreamPreset {
-    // The phone's own resolution at the panel's top refresh rate, with the lowest-latency pacing.
+    // The phone's own resolution at the panel's top refresh rate, with the Low latency pacing.
     NATIVE,
     // Ultra-low-latency enthusiast profile: native resolution & top refresh rate, VRR enabled where
-    // offered and lowest-latency pacing.
+    // offered and Low latency pacing.
     ENTHUSIAST,
     // The phone's own resolution at the panel's top refresh rate, paced for the smoothest picture.
     SMOOTH_TV,

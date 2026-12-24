@@ -115,6 +115,9 @@ public class SimpleProfileTest {
         assertFalse("pacing override must not mark Picture quality Custom",
                 SimpleProfile.custom(context, SimpleProfile.PICTURE));
         assertFalse("HDR row never reads Custom", SimpleProfile.custom(context, SimpleProfile.HDR));
+        // No Stream smoothness sets Ultra low latency, not even Lowest delay.
+        prefs.edit().putString(PreferenceConfiguration.FRAME_PACING_PREF_STRING, "ultra").commit();
+        assertTrue(SimpleProfile.custom(context, SimpleProfile.SMOOTHNESS));
 
         prefs.edit()
                 .putInt(PreferenceConfiguration.BITRATE_PREF_STRING, 12_345)

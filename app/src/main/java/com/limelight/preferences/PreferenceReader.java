@@ -62,10 +62,9 @@ final class PreferenceReader {
         return input;
     }
 
-    static int layeredFramePacing(Context context, PreferenceConfiguration config, String layerPacing) {
-        if (config.vrr) return FRAME_PACING_MIN_LATENCY;
-        return layerPacing != null ? PreferenceResolution.framePacingValue(layerPacing)
-                : PreferenceResolution.getFramePacingValue(context);
+    static void applyLayeredFramePacing(Context context, PreferenceConfiguration config, String layerPacing) {
+        config.setFramePacing(config.vrr ? FramePacingChoice.LATENCY : layerPacing != null ? layerPacing
+                : PreferenceResolution.storedFramePacing(context));
     }
 
     static PreferenceConfiguration readLayered(Context context, String hostUuid, HostCapabilities caps,
@@ -115,9 +114,7 @@ final class PreferenceReader {
             }
             config.pcSettings = layers.pcApplied ? input.pcValues : null;
             SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
-            config.baseFramePacing = profile.pacing != null
-                    ? PreferenceResolution.framePacingValue(profile.pacing)
-                    : PreferenceResolution.getFramePacingValue(context);
+            config.setBaseFramePacing(profile.pacing != null ? profile.pacing : PreferenceResolution.storedFramePacing(context));
             config.baseReduceRefreshRate = prefs.getBoolean(REDUCE_REFRESH_RATE_PREF_STRING, DEFAULT_REDUCE_REFRESH_RATE);
             config.baseContentRateFrameRate = prefs.getBoolean(CONTENT_RATE_FRAME_RATE_PREF_STRING, false);
             config.baseLaunchRefreshRateX100 = config.launchRefreshRateX100;
@@ -213,7 +210,7 @@ final class PreferenceReader {
 
         readAudioConfig(context, prefs, config);
         config.mobileBitrateLimit = PreferenceResolution.mobileBitrateLimit(prefs.getString(MOBILE_BITRATE_PREF_STRING, "0"));
-        config.framePacing = PreferenceResolution.getFramePacingValue(context);
+        config.setFramePacing(PreferenceResolution.storedFramePacing(context));
         config.analogStickForScrolling = PreferenceResolution.getAnalogStickForScrollingValue(context);
         config.deadzonePercentage = Math.max(-20, Math.min(20,
                 safeInt(prefs, DEADZONE_PREF_STRING, DEFAULT_DEADZONE)));
@@ -526,6 +523,7 @@ final class PreferenceReader {
         config.rtxVideo = parseEnhancementChoice(prefs.getString(RTX_VIDEO_PREF_STRING, "host"));
         config.vrrRequested = prefs.getBoolean(VRR_PREF_STRING, false);
         config.baseFramePacing = config.framePacing;
+        config.baseUltraLowLatency = config.ultraLowLatency;
         config.baseReduceRefreshRate = config.reduceRefreshRate;
         config.baseContentRateFrameRate = prefs.getBoolean(CONTENT_RATE_FRAME_RATE_PREF_STRING, false);
         config.baseLaunchRefreshRateX100 = config.launchRefreshRateX100;

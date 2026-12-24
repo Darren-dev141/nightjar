@@ -248,7 +248,7 @@
     <string name="videoformat_hevcalways">Privilégier HEVC</string>
     <string name="videoformat_h264always">H.264</string>
     <string name="title_frame_pacing">Frame pacing</string>
-    <string name="pacing_latency">Latence minimale</string>
+    <string name="pacing_latency">Faible latence</string>
     <string name="pacing_balanced">Équilibré</string>
     <string name="pacing_balanced_alt">Équilibré avec limite de FPS</string>
     <string name="pacing_smoothness">Vidéo la plus fluide (plus de délai)</string>
@@ -722,7 +722,7 @@
     <string name="decoder_cpu_warmup_strong">Fort</string>
     <string name="decoder_cpu_warmup_sustained">En continu (forte consommation)</string>
     <string name="title_vulkan_front_buffer">Tampon frontal Vulkan</string>
-    <string name="summary_vulkan_front_buffer">En mode « Latence minimale », PyroWave ou « Rendu via Vulkan » peuvent dessiner directement dans l’image affichée. Désactivez cette option en cas de déchirement ou si vous utilisez une superposition de génération d’images.</string>
+    <string name="summary_vulkan_front_buffer">En mode « Faible latence » ou « Latence ultra-faible », PyroWave ou « Rendu via Vulkan » peuvent dessiner directement dans l’image affichée. Désactivez cette option en cas de déchirement ou si vous utilisez une superposition de génération d’images.</string>
     <string name="vulkan_front_buffer_unavailable">Tampon frontal indisponible pour ce stream. Vulkan utilise l’affichage standard.</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">Le pilote GPU a laissé la compression du tampon d’image active. Désactivez Tampon frontal Vulkan si des artefacts apparaissent sur la ligne de déchirement.</string>
     <string name="title_phase_lock">Verrouillage de phase d\'affichage</string>
@@ -1102,8 +1102,8 @@
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Désactivé</string>
     <string name="mtk_low_latency_tv_full_rate">Fréquence d’images complète (TV)</string>
-    <string name="title_low_latency_release_mode">Méthode d\'affichage en latence minimale</string>
-    <string name="summary_low_latency_release_mode">S’applique à la sortie directe en latence minimale (sans VRR, Vulkan, PyroWave ni mise à l’échelle). Suivre la cadence du PC planifie les images selon l’horloge de l’hôte ; V-Sync rapide cadence les streams 1:1 ; Immédiat ignore les horodatages V-Sync sans décalage A/V Bluetooth.</string>
+    <string name="title_low_latency_release_mode">Méthode d\'affichage en faible latence</string>
+    <string name="summary_low_latency_release_mode">S’applique à la sortie directe en faible latence (sans VRR, Vulkan, PyroWave ni mise à l’échelle). Suivre la cadence du PC planifie les images selon l’horloge de l’hôte ; V-Sync rapide cadence les streams 1:1 ; Immédiat ignore les horodatages V-Sync sans décalage A/V Bluetooth. Latence ultra-faible n’utilise qu’Immédiat.</string>
     <string name="low_latency_release_standard">Standard (Recommandé)</string>
     <string name="low_latency_release_host_timing">Suivre la cadence du PC</string>
     <string name="low_latency_release_fast_vsync">V-Sync rapide</string>
@@ -1158,4 +1158,5 @@
     <string name="title_controller_shortcut_combos">Raccourcis clavier sur des combinaisons de la manette</string>
     <string name="summary_controller_shortcut_combos">Ouvrez un raccourci clavier enregistré et définissez sa combinaison de la manette : Select avec X, B, A ou une direction de la croix l’envoie alors au PC, sans ouvrir le Centre de contrôle.</string>
     <string name="conn_metered_bitrate">Le débit est donc plus bas ici. « %1$s » dans les réglages permet de le changer.</string>
+    <string name="pacing_ultra">Latence ultra-faible</string>
 </resources>

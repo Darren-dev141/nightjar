@@ -366,7 +366,7 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
     }
 
     /**
-     * Whether Balanced, though the stream runs as Lowest latency on an external display, still keeps two frames
+     * Whether Balanced, though the stream runs as Low latency on an external display, still keeps two frames
      * out of one refresh there ({@link ExternalHold}): on direct output at a fixed refresh, the only output that
      * tells when a frame was shown.
      */
@@ -444,7 +444,7 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
         return refreshSlot.targetNs;
     }
 
-    /** Lowest latency's release time, or on an external display Balanced's. Decoder thread. */
+    /** Low latency's release time, or on an external display Balanced's. Decoder thread. */
     long directDisplayNs(long ptsUs, long releaseNs, boolean caughtUp) {
         externalHoldNs = -1;
         if (!holdsForExternalDisplay() || !r.session.frameRenderedListenerSet || AvSyncOffset.appliedOffsetMs() != 0) {
@@ -985,6 +985,7 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
      * Keep reporting unpaced readiness, including when two outputs need separate turns.
      */
     long latencyDisplayNs(long releaseNs, boolean caughtUp) {
+        if (r.prefs.ultraLowLatency) return ultraDisplayNs(releaseNs);
         int fpsMilliHz = r.streamFrameRateMilliHz;
         long vsyncNs, intervalNs, recoveryLeadNs = 0;
         boolean fast = false, restart = false;
@@ -1033,6 +1034,32 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
         // drop the slot and return immediate releaseNs (covered by MediaCodecPhaseReportTest).
         forgetDecoderSlot();
         return r.hostPhaseLock ? heldDisplayNs(releaseNs) : releaseNs;
+    }
+
+    /**
+     * Ultra low latency: every output goes to the screen at once. Of two that reach the same refresh Android
+     * shows the newer one, and none waits for a turn of its own. {@link #reportPhaseSlack} goes on telling the PC
+     * when they were ready.
+     */
+    private long ultraDisplayNs(long releaseNs) {
+        forgetDecoderSlot();
+        if (holdStampActive) holdStampNs(releaseNs, 1, false);
+        watchShownAtOnce(releaseNs);
+        return releaseNs;
+    }
+
+    /** Counts what the screen can show of outputs that go out at once. Decoder thread. */
+    void watchShownAtOnce(long releaseNs) {
+        long vsyncNs, intervalNs, leadNs;
+        synchronized (r.vsyncMonitor) {
+            boolean grid = r.outputVsyncAvailable && r.vsyncTimeNs != 0 && !adaptiveInUse();
+            vsyncNs = grid ? r.vsyncTimeNs : 0;
+            intervalNs = r.vsyncIntervalNs;
+            leadNs = r.vsyncPresentationDeadlineNs;
+        }
+        int fpsMilliHz = r.streamFrameRateMilliHz;
+        r.shownAtOnce.onPicture(releaseNs, vsyncNs, intervalNs, leadNs,
+                fpsMilliHz >= 1000 && fpsMilliHz <= 1_000_000 ? cachedFrameIntervalNs(fpsMilliHz) : 0);
     }
 
     private long fastDisplayNs(long releaseNs, long vsyncNs, long intervalNs, long leadNs, boolean restart) {
@@ -1089,7 +1116,7 @@ final class MediaCodecVsyncPacer implements WrittenTimes.Screen {
     }
 
     long heldDisplayNs(long releaseNs) {
-        // Lowest latency uses a fractional hold only with host phase lock. Recovery at
+        // Low latency uses a fractional hold only with host phase lock. Recovery at
         // the panel's own rate uses a separate grid and never enables a fractional hold.
         int refreshes = r.prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY
                 && !r.hostPhaseLock ? 1 : heldRefreshes();

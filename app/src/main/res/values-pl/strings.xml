@@ -248,7 +248,7 @@
     <string name="videoformat_hevcalways">Preferuj HEVC</string>
     <string name="videoformat_h264always">H.264</string>
     <string name="title_frame_pacing">Tempo klatek</string>
-    <string name="pacing_latency">Najniższe opóźnienie</string>
+    <string name="pacing_latency">Niskie opóźnienie</string>
     <string name="pacing_balanced">Zrównoważone</string>
     <string name="pacing_balanced_alt">Zrównoważone z limitem FPS</string>
     <string name="pacing_smoothness">Najpłynniejsze wideo (większe opóźnienie)</string>
@@ -722,7 +722,7 @@
     <string name="decoder_cpu_warmup_strong">Mocne</string>
     <string name="decoder_cpu_warmup_sustained">Ciągłe (duże zużycie baterii)</string>
     <string name="title_vulkan_front_buffer">Przedni bufor Vulkan</string>
-    <string name="summary_vulkan_front_buffer">W trybie „Najniższe opóźnienie” PyroWave lub „Renderowanie przez Vulkan” pozwalają rysować bezpośrednio na wyświetlanym obrazie. Wyłącz, jeśli obraz się rozrywa lub używasz nakładki do generowania klatek.</string>
+    <string name="summary_vulkan_front_buffer">W trybach „Niskie opóźnienie” i „Ultraniskie opóźnienie” PyroWave lub „Renderowanie przez Vulkan” pozwalają rysować bezpośrednio na wyświetlanym obrazie. Wyłącz, jeśli obraz się rozrywa lub używasz nakładki do generowania klatek.</string>
     <string name="vulkan_front_buffer_unavailable">Przedni bufor jest niedostępny dla tego strumienia. Vulkan używa standardowej prezentacji.</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">Sterownik GPU utrzymał kompresję bufora ramki. Wyłącz Przedni bufor Vulkan, jeśli na linii rozdarcia pojawią się artefakty.</string>
     <string name="title_phase_lock">Synchronizacja z fazą ekranu</string>
@@ -1106,8 +1106,8 @@
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Wył.</string>
     <string name="mtk_low_latency_tv_full_rate">Pełna liczba klatek (TV)</string>
-    <string name="title_low_latency_release_mode">Metoda przekazywania klatek (najniższe opóźnienie)</string>
-    <string name="summary_low_latency_release_mode">Dotyczy bezpośredniego wyjścia z najniższym opóźnieniem (bez VRR, Vulkan, PyroWave i skalowania). Zgodnie z taktowaniem PC planuje klatki według zegara hosta; Szybki V-Sync stabilizuje strumienie 1:1; Natychmiastowo pomija znaczniki V-Sync bez przesunięcia A/V Bluetooth.</string>
+    <string name="title_low_latency_release_mode">Metoda przekazywania klatek (niskie opóźnienie)</string>
+    <string name="summary_low_latency_release_mode">Dotyczy bezpośredniego wyjścia w trybie „Niskie opóźnienie” (bez VRR, Vulkan, PyroWave i skalowania). Zgodnie z taktowaniem PC planuje klatki według zegara hosta; Szybki V-Sync stabilizuje strumienie 1:1; Natychmiastowo pomija znaczniki V-Sync bez przesunięcia A/V Bluetooth. „Ultraniskie opóźnienie” używa tylko metody Natychmiastowo.</string>
     <string name="low_latency_release_standard">Standardowa (Zalecana)</string>
     <string name="low_latency_release_host_timing">Zgodnie z rytmem komputera</string>
     <string name="low_latency_release_fast_vsync">Szybki V-Sync</string>
@@ -1162,4 +1162,5 @@
     <string name="title_controller_shortcut_combos">Skróty klawiszowe na kombinacjach kontrolera</string>
     <string name="summary_controller_shortcut_combos">Otwórz zapisany skrót klawiszowy i ustaw jego kombinację na kontrolerze: Select z X, B, A lub kierunkiem krzyżaka wyśle go wtedy do komputera bez otwierania Centrum sterowania.</string>
     <string name="conn_metered_bitrate">Dlatego szybkość transmisji jest tu niższa. „%1$s” w Ustawieniach to zmienia.</string>
+    <string name="pacing_ultra">Ultraniskie opóźnienie</string>
 </resources>

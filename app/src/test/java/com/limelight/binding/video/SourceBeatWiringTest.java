@@ -29,7 +29,7 @@ import static org.junit.Assert.*;
 
 /**
  * A 30 fps game in a 60 fps stream whose pictures come out of the decoder just before and just after the last moment
- * for a refresh in turn: every pacing mode but Lowest latency keeps each of them for the same time ({@link SourceBeat}).
+ * for a refresh in turn: every pacing mode but Low latency keeps each of them for the same time ({@link SourceBeat}).
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 29, application = Application.class, shadows = SourceBeatWiringTest.StampCodec.class)
@@ -228,7 +228,7 @@ public class SourceBeatWiringTest {
     /**
      * Where the rule can't be used the pictures keep the mode's own rule. The PC has slower games from the start then, but
      * only on the device's own screen at a fixed refresh rate up to about 60 Hz that the stream doesn't exceed, and not
-     * with Lowest latency.
+     * with Low latency.
      */
     @Test public void onlyOnItsOwnSlowScreenAreSlowerGamesLeftToThePc() {
         MediaCodecDecoderRenderer vrr = renderer(FRAME_PACING_BALANCED, REFRESH);

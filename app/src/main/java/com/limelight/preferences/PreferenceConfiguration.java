@@ -246,6 +246,11 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     /** The stream's sound plays as media instead of as a game, for LE Audio earbuds (nightjar#441). */
     public boolean soundAsMedia;
     public int framePacing;
+    /**
+     * Ultra low latency: {@link #framePacing} is FRAME_PACING_MIN_LATENCY, and no picture is held for a turn of
+     * its own either. Off for every other choice and while Variable refresh rate paces the stream.
+     */
+    public boolean ultraLowLatency;
     /** Desktop pointer: the Mouse mode is {@link MouseModeChoice#DESKTOP}. */
     public boolean absoluteMouseMode;
     /** Mouse mode ({@link MouseModeChoice}): Captured, Desktop pointer or Automatic. */
@@ -285,7 +290,7 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     /** Sent also to a decoder that hung with them in an earlier stream. */
     public static final int AV1_LOW_LATENCY_ON = 1;
     public static final int AV1_LOW_LATENCY_OFF = 2;
-    /** Lowest-latency direct frame release method ({@code list_low_latency_release_mode}). */
+    /** Low-latency direct frame release method ({@code list_low_latency_release_mode}). */
     public static final String LOW_LATENCY_RELEASE_MODE_PREF_STRING = "list_low_latency_release_mode";
     public static final int LOW_LATENCY_RELEASE_STANDARD = 0;
     public static final int LOW_LATENCY_RELEASE_HOST_TIMING = 1;
@@ -298,7 +303,7 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public int av1LowLatencyMode;
     /** MediaTek tuning profile ({@link #MTK_LOW_LATENCY_AUTO}, BOOST, OFF or TV_FULL_RATE). */
     public int mtkLowLatencyMode;
-    /** Lowest-latency direct output release method ({@link #LOW_LATENCY_RELEASE_STANDARD} by default). */
+    /** Low-latency direct output release method ({@link #LOW_LATENCY_RELEASE_STANDARD} by default). */
     public int lowLatencyReleaseMode = LOW_LATENCY_RELEASE_STANDARD;
     public boolean phonePerformanceHints;
     public String decoderCpuWarmup = "off";
@@ -317,8 +322,10 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public boolean virtualDisplay, enableYuv444, vrr;
     /** Layered VRR choice before gating by the target video display's ARR capability. */
     public boolean vrrRequested;
-    /** Layered frame pacing before VRR forces lowest-latency pacing. */
+    /** Layered frame pacing before VRR forces Low latency pacing. */
     public int baseFramePacing;
+    /** {@link #ultraLowLatency} of the same choice. */
+    boolean baseUltraLowLatency;
     /** Saved reduce-refresh-rate setting before VRR suppresses it. */
     public boolean baseReduceRefreshRate;
     /** Saved content-rate setting before VRR suppresses it. */
@@ -327,6 +334,27 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public int baseLaunchRefreshRateX100;
     public boolean contentRateFrameRate;
 
+    /** Takes a stored frame pacing choice, or one of a PC, game or profile. */
+    void setFramePacing(String choice) {
+        framePacing = PreferenceResolution.framePacingValue(choice);
+        ultraLowLatency = FramePacingChoice.isUltra(choice);
+    }
+
+    /** The same for the choice that counts whenever Variable refresh rate is off. */
+    void setBaseFramePacing(String choice) {
+        baseFramePacing = PreferenceResolution.framePacingValue(choice);
+        baseUltraLowLatency = FramePacingChoice.isUltra(choice);
+    }
+
+    /**
+     * The release method the stream uses. Following the PC's frame timing and Fast V-Sync both make pictures
+     * wait, so Ultra low latency leaves them out.
+     */
+    public int releaseMode() {
+        return ultraLowLatency && lowLatencyReleaseMode != LOW_LATENCY_RELEASE_IMMEDIATE
+                ? LOW_LATENCY_RELEASE_STANDARD : lowLatencyReleaseMode;
+    }
+
     /**
      * Applies VRR availability for the target display, keeping or restoring the user's underlying
      * frame pacing and refresh-rate settings whenever VRR is unavailable or turned off.
@@ -334,6 +362,7 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
     public void applyVrrAvailability(boolean vrrOffered) {
         this.vrr = vrrRequested && vrrOffered;
         this.framePacing = this.vrr ? FRAME_PACING_MIN_LATENCY : baseFramePacing;
+        this.ultraLowLatency = !this.vrr && baseUltraLowLatency;
         this.reduceRefreshRate = !this.vrr && baseReduceRefreshRate;
         this.contentRateFrameRate = com.limelight.binding.video.DisplayFrameRatePolicy.tracksContentRate(
                 baseContentRateFrameRate, this.reduceRefreshRate, this.vrr, false);
@@ -458,10 +487,6 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
 
     static int virtualDisplayDpi(String stored) {
         return PreferenceResolution.virtualDisplayDpi(stored);
-    }
-
-    static int layeredFramePacing(Context context, PreferenceConfiguration config, String layerPacing) {
-        return PreferenceReader.layeredFramePacing(context, config, layerPacing);
     }
 
     /** The bitrate for this configuration's size, frame rate, and codec when nobody chose one. */
@@ -701,7 +726,7 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
         return LOW_LATENCY_RELEASE_STANDARD;
     }
 
-    /** Lowest-latency direct output release method: Standard by default. */
+    /** Low-latency direct output release method: Standard by default. */
     public static int readLowLatencyReleaseMode(SharedPreferences prefs) {
         return parseLowLatencyReleaseMode(prefs.getString(LOW_LATENCY_RELEASE_MODE_PREF_STRING, "standard"));
     }

@@ -248,7 +248,7 @@
     <string name="videoformat_hevcalways">Віддавати перевагу HEVC</string>
     <string name="videoformat_h264always">H.264</string>
     <string name="title_frame_pacing">Рівномірність кадрів</string>
-    <string name="pacing_latency">Найменша затримка</string>
+    <string name="pacing_latency">Низька затримка</string>
     <string name="pacing_balanced">Збалансовано</string>
     <string name="pacing_balanced_alt">Збалансовано з обмеженням FPS</string>
     <string name="pacing_smoothness">Найплавніше відео (більша затримка)</string>
@@ -722,7 +722,7 @@
     <string name="decoder_cpu_warmup_strong">Сильний</string>
     <string name="decoder_cpu_warmup_sustained">Постійний (швидко розряджає батарею)</string>
     <string name="title_vulkan_front_buffer">Передній буфер Vulkan</string>
-    <string name="summary_vulkan_front_buffer">З «Найменша затримка» PyroWave або «Рендеринг через Vulkan» можуть малювати прямо в зображення, що вже на екрані. Вимкніть, якщо бачите розриви зображення або користуєтеся оверлеєм для генерації кадрів.</string>
+    <string name="summary_vulkan_front_buffer">З «Низька затримка» та «Наднизька затримка» PyroWave або «Рендеринг через Vulkan» можуть малювати прямо в зображення, що вже на екрані. Вимкніть, якщо бачите розриви зображення або користуєтеся оверлеєм для генерації кадрів.</string>
     <string name="vulkan_front_buffer_unavailable">Передній буфер недоступний для цієї трансляції. Використовується звичайний вивід Vulkan.</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">Драйвер GPU не вимкнув стиснення буфера кадру. Вимкніть «Передній буфер Vulkan», якщо на лінії розриву з’являться артефакти.</string>
     <string name="title_phase_lock">Фазова синхронізація екрана</string>
@@ -1106,8 +1106,8 @@
     <string name="mtk_low_latency_boost">Підсилення</string>
     <string name="mtk_low_latency_off">Вимкнено</string>
     <string name="mtk_low_latency_tv_full_rate">Повна частота кадрів (ТВ)</string>
-    <string name="title_low_latency_release_mode">Спосіб виводу за найменшої затримки</string>
-    <string name="summary_low_latency_release_mode">Застосовується до прямого виводу з мінімальною затримкою (без VRR, Vulkan, PyroWave і масштабування). За таймінгами ПК планує кадри за годинником хоста; Швидкий V-Sync стабілізує потоки 1:1; Негайно пропускає мітки V-Sync без зміщення A/V Bluetooth.</string>
+    <string name="title_low_latency_release_mode">Спосіб виводу за низької затримки</string>
+    <string name="summary_low_latency_release_mode">Застосовується до прямого виводу у режимі «Низька затримка» (без VRR, Vulkan, PyroWave і масштабування). За таймінгами ПК планує кадри за годинником хоста; Швидкий V-Sync стабілізує потоки 1:1; Негайно пропускає мітки V-Sync без зміщення A/V Bluetooth. «Наднизька затримка» використовує лише «Негайно».</string>
     <string name="low_latency_release_standard">Стандартний (Рекомендовано)</string>
     <string name="low_latency_release_host_timing">За ритмом кадрів ПК</string>
     <string name="low_latency_release_fast_vsync">Швидкий V-Sync</string>
@@ -1162,4 +1162,5 @@
     <string name="title_controller_shortcut_combos">Комбінації клавіш на комбінаціях контролера</string>
     <string name="summary_controller_shortcut_combos">Відкрийте збережену комбінацію клавіш і задайте їй комбінацію на контролері: тоді Select з X, B, A або напрямком хрестовини надішле її на ПК, не відкриваючи Центр керування.</string>
     <string name="conn_metered_bitrate">Тому бітрейт тут нижчий. Змінити його можна в налаштуваннях: «%1$s».</string>
+    <string name="pacing_ultra">Наднизька затримка</string>
 </resources>

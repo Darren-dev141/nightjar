@@ -7,7 +7,7 @@ import java.util.List;
 
 import static org.junit.Assert.*;
 
-// Nightjar #7: a display that keeps a frame too many waiting for minutes in Lowest latency and Balanced.
+// Nightjar #7: a display that keeps a frame too many waiting for minutes in Low latency and Balanced.
 public class DisplayQueueWatchTest {
     private static final long REFRESH_NS = 16_683_000L;
     private static final long MS = 1_000_000L;
@@ -121,7 +121,7 @@ public class DisplayQueueWatchTest {
 
     @Test
     public void theWaitThatClockDriftAddsWithinOneRefreshNeverDrops() {
-        // Lowest latency with the host 45 ppm faster than the display: drift staying under the
+        // Low latency with the host 45 ppm faster than the display: drift staying under the
         // 3/4-refresh over-floor threshold never triggers a spurious over-floor drop.
         Display display = new Display();
         for (int cycle = 0; cycle < 2; cycle++) {

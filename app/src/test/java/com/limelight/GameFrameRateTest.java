@@ -248,7 +248,7 @@ public class GameFrameRateTest {
     @Test
     @Config(sdk = 34, shadows = {FrameRateSurface.class, RefreshSwitchMonitorTest.FakePanel.class})
     public void vrrContentVoteLowersOnlyForJudderOrWithTheOptIn() {
-        // VRR streams use Lowest latency (PreferenceConfiguration), but the two pacings that once
+        // VRR streams use Low latency (PreferenceConfiguration), but the two pacings that once
         // counted as the opt-in (GameVideoOutput.mayReduceRefreshRate) must not lower the vote either.
         for (int pacing : new int[] {PreferenceConfiguration.FRAME_PACING_MIN_LATENCY,
                 PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS, PreferenceConfiguration.FRAME_PACING_CAP_FPS}) {

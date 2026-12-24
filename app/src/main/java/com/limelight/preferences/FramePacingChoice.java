@@ -3,16 +3,22 @@ package com.limelight.preferences;
 import android.content.SharedPreferences;
 
 /**
- * Frame pacing choices: Lowest latency, Balanced, Balanced with FPS limit, or Smoothest video,
- * stored directly under {@code frame_pacing}.
+ * Frame pacing choices: Ultra low latency, Low latency, Balanced, Balanced with FPS limit, or
+ * Smoothest video, stored directly under {@code frame_pacing}.
  */
 final class FramePacingChoice {
+    /**
+     * Every picture goes to the screen at once and none waits for a turn of its own. The stream runs it as
+     * {@link #LATENCY} with {@link PreferenceConfiguration#ultraLowLatency} set. A version before 8.1.3
+     * reads the value as Low latency.
+     */
+    static final String ULTRA = "ultra";
     static final String LATENCY = "latency";
     static final String BALANCED = "balanced";
     static final String CAP_FPS = "cap-fps";
     static final String SMOOTHNESS = "smoothness";
     /** The values of {@code frame_pacing_choice_values}, in the order of the picker. */
-    static final String[] VALUES = {LATENCY, BALANCED, CAP_FPS, SMOOTHNESS};
+    static final String[] VALUES = {ULTRA, LATENCY, BALANCED, CAP_FPS, SMOOTHNESS};
 
     private FramePacingChoice() { }
 
@@ -21,7 +27,7 @@ final class FramePacingChoice {
         for (String known : HostStreamProfile.PACING_VALUES) {
             if (known.equals(pacing)) return pacing;
         }
-        // PreferenceConfiguration.framePacingValue reads anything else as Lowest latency.
+        // PreferenceConfiguration.framePacingValue reads anything else as Low latency.
         return LATENCY;
     }
 
@@ -40,8 +46,13 @@ final class FramePacingChoice {
             case PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS:
                 return SMOOTHNESS;
             default:
-                return LATENCY;
+                return config.ultraLowLatency ? ULTRA : LATENCY;
         }
+    }
+
+    /** Whether a stored value is Ultra low latency. */
+    static boolean isUltra(String pacing) {
+        return ULTRA.equals(pacing);
     }
 
     /** Whether {@code value} is one of {@link #VALUES}. */

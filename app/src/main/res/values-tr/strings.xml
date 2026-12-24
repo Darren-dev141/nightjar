@@ -248,7 +248,7 @@
     <string name="videoformat_hevcalways">HEVC tercih et</string>
     <string name="videoformat_h264always">H.264</string>
     <string name="title_frame_pacing">Kare zamanlama</string>
-    <string name="pacing_latency">En düşük gecikme</string>
+    <string name="pacing_latency">Düşük gecikme</string>
     <string name="pacing_balanced">Dengeli</string>
     <string name="pacing_balanced_alt">FPS sınırı ile dengeli</string>
     <string name="pacing_smoothness">En akıcı video (daha fazla gecikme)</string>
@@ -722,7 +722,7 @@
     <string name="decoder_cpu_warmup_strong">Güçlü</string>
     <string name="decoder_cpu_warmup_sustained">Sürekli (yüksek pil tüketimi)</string>
     <string name="title_vulkan_front_buffer">Vulkan ön tamponu</string>
-    <string name="summary_vulkan_front_buffer">“En düşük gecikme” modunda PyroWave veya “Vulkan ile işle” doğrudan ekrandaki görüntüye çizebilir. Görüntüde yırtılma olursa veya bir kare oluşturma katmanı kullanıyorsanız kapatın.</string>
+    <string name="summary_vulkan_front_buffer">“Düşük gecikme” ve “Ultra düşük gecikme” modlarında PyroWave veya “Vulkan ile işle” doğrudan ekrandaki görüntüye çizebilir. Görüntüde yırtılma olursa veya bir kare oluşturma katmanı kullanıyorsanız kapatın.</string>
     <string name="vulkan_front_buffer_unavailable">Bu yayın için ön tampon kullanılamıyor. Standart Vulkan sunumu kullanılıyor.</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">GPU sürücüsü kare tamponu sıkıştırmasını etkin bıraktı. Yırtılma çizgisinde bozulmalar görünürse Vulkan ön tamponu ayarını kapatın.</string>
     <string name="title_phase_lock">Ekran faz kilidi</string>
@@ -1102,8 +1102,8 @@
     <string name="mtk_low_latency_boost">Artırılmış</string>
     <string name="mtk_low_latency_off">Kapalı</string>
     <string name="mtk_low_latency_tv_full_rate">Tam kare hızı (TV)</string>
-    <string name="title_low_latency_release_mode">En düşük gecikmede kare gösterme yöntemi</string>
-    <string name="summary_low_latency_release_mode">“En düşük gecikme” doğrudan çıkışı için geçerlidir (VRR, Vulkan, PyroWave ve ölçeklendirme kapalıyken). “Bilgisayar kare zamanlamasını izle”, kareleri ana bilgisayar saatinden ekranın yenileme anlarına yerleştirir; “Hızlı V-Sync” 1:1 yayınları ortak bir döngüde zamanlar; “Anında”, Bluetooth ses/görüntü eşitleme kaydırması kapalıyken V-Sync zaman damgalarını atlar.</string>
+    <string name="title_low_latency_release_mode">Düşük gecikmede kare gösterme yöntemi</string>
+    <string name="summary_low_latency_release_mode">“Düşük gecikme” doğrudan çıkışı için geçerlidir (VRR, Vulkan, PyroWave ve ölçeklendirme kapalıyken). “Bilgisayar kare zamanlamasını izle”, kareleri ana bilgisayar saatinden ekranın yenileme anlarına yerleştirir; “Hızlı V-Sync” 1:1 yayınları ortak bir döngüde zamanlar; “Anında”, Bluetooth ses/görüntü eşitleme kaydırması kapalıyken V-Sync zaman damgalarını atlar. “Ultra düşük gecikme” yalnızca “Anında” yöntemini kullanır.</string>
     <string name="low_latency_release_standard">Standart (Önerilen)</string>
     <string name="low_latency_release_host_timing">Bilgisayar kare zamanlamasını izle</string>
     <string name="low_latency_release_fast_vsync">Hızlı V-Sync</string>
@@ -1158,4 +1158,5 @@
     <string name="title_controller_shortcut_combos">Kumanda kombinasyonlarında klavye kısayolları</string>
     <string name="summary_controller_shortcut_combos">Kayıtlı bir klavye kısayolunu açıp kumanda kombinasyonunu ayarlayın: Select ile X, B, A veya yön tuşu onu Kontrol Merkezini açmadan bilgisayara gönderir.</string>
     <string name="conn_metered_bitrate">Bu yüzden bit hızı burada daha düşük. Ayarlar’daki “%1$s” bunu değiştirir.</string>
+    <string name="pacing_ultra">Ultra düşük gecikme</string>
 </resources>

@@ -94,7 +94,7 @@
     <string name="layers_from_pc">set for this PC</string>
     <string name="layers_from_game">set for this game</string>
     <string name="layers_from_mobile_limit">mobile data limit</string>
-    <string name="layers_pacing_vrr">Variable refresh rate is on, so the stream uses Lowest latency.</string>
+    <string name="layers_pacing_vrr">Variable refresh rate is on, so the stream uses Low latency.</string>
 
     <!-- In the stream -->
     <string name="layers_applied">Settings: %1$s</string>
@@ -112,7 +112,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">Preset</string>
     <string name="game_preset_competitive">Competitive</string>
-    <string name="game_preset_competitive_summary">Sets frame pacing to lowest latency. Nothing else changes.</string>
+    <string name="game_preset_competitive_summary">Sets frame pacing to Low latency. Nothing else changes.</string>
     <string name="game_preset_smoothness">Smoothness</string>
     <string name="game_preset_smoothness_summary">Sets the smoothest frame pacing, which holds frames back and adds delay, and turns adaptive refresh off for this game. Bitrate is unchanged.</string>
     <string name="game_preset_quality">Quality</string>

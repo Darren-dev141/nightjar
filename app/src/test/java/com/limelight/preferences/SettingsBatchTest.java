@@ -61,9 +61,9 @@ public class SettingsBatchTest {
         android.app.Application app = RuntimeEnvironment.getApplication();
         SharedPreferences p = prefs();
         p.edit().clear().commit();
-        assertTrue("Lowest latency, the default", SettingRules.fractionalVsyncApplies(app, p));
+        assertTrue("Low latency, the default", SettingRules.fractionalVsyncApplies(app, p));
         // Balanced shows a stream at a half to a quarter of the refresh at that cadence already.
-        for (String pacing : new String[] {"balanced", "cap-fps", "smoothness"}) {
+        for (String pacing : new String[] {"ultra", "balanced", "cap-fps", "smoothness"}) {
             p.edit().putString("frame_pacing", pacing).commit();
             assertFalse(pacing, SettingRules.fractionalVsyncApplies(app, p));
         }

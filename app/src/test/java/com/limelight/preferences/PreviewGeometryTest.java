@@ -26,7 +26,7 @@ public class PreviewGeometryTest {
     }
 
     @Test
-    public void noFrameIsShownBeforeItArrivesAndLowestLatencyShowsItAtOnce() {
+    public void noFrameIsShownBeforeItArrivesAndUltraLowLatencyShowsItAtOnce() {
         for (int choice = 0; choice < PreviewPacing.VALUES.length; choice++) {
             for (int frame = 0; frame < PreviewPacing.FRAMES; frame++) {
                 float shown = PreviewPacing.shown(choice, frame);
@@ -35,16 +35,29 @@ public class PreviewGeometryTest {
             }
         }
         for (int frame = 0; frame < PreviewPacing.FRAMES; frame++) {
-            assertEquals(PreviewPacing.arrival(frame), PreviewPacing.shown(PreviewPacing.LATENCY, frame), E);
+            assertEquals(PreviewPacing.arrival(frame), PreviewPacing.shown(PreviewPacing.ULTRA, frame), E);
         }
     }
 
+    /** Low latency only holds a frame that would meet the one before it. */
     @Test
-    public void lowestLatencyIsUnevenAndEveryOtherChoiceIsEven() {
+    public void lowLatencyKeepsTwoFramesApartAndHoldsNoOther() {
+        int held = 0;
+        for (int frame = 1; frame < PreviewPacing.FRAMES; frame++) {
+            boolean waits = PreviewPacing.shown(PreviewPacing.LATENCY, frame) > PreviewPacing.arrival(frame) + E;
+            if (waits) held++;
+            assertTrue(gap(PreviewPacing.LATENCY, frame - 1) >= PreviewPacing.APART - E);
+            if (waits) assertEquals(PreviewPacing.APART, gap(PreviewPacing.LATENCY, frame - 1), E);
+        }
+        assertTrue("seen in the picture", held > 0 && held < PreviewPacing.FRAMES / 2 + 1);
+    }
+
+    @Test
+    public void theLatencyChoicesAreUnevenAndEveryOtherChoiceIsEven() {
         float least = Float.MAX_VALUE, most = 0f;
         for (int frame = 0; frame < PreviewPacing.FRAMES - 1; frame++) {
-            least = Math.min(least, gap(PreviewPacing.LATENCY, frame));
-            most = Math.max(most, gap(PreviewPacing.LATENCY, frame));
+            least = Math.min(least, gap(PreviewPacing.ULTRA, frame));
+            most = Math.max(most, gap(PreviewPacing.ULTRA, frame));
         }
         assertTrue("the network's jitter shows", most - least > 0.3f);
         for (int choice = PreviewPacing.BALANCED; choice < PreviewPacing.VALUES.length; choice++) {

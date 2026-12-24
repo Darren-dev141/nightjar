@@ -248,7 +248,7 @@
     <string name="videoformat_hevcalways">HEVC を優先</string>
     <string name="videoformat_h264always">H.264</string>
     <string name="title_frame_pacing">フレームペーシング</string>
-    <string name="pacing_latency">最小遅延</string>
+    <string name="pacing_latency">低遅延</string>
     <string name="pacing_balanced">バランス</string>
     <string name="pacing_balanced_alt">バランス（FPS 制限あり）</string>
     <string name="pacing_smoothness">最も滑らかな映像（遅延増）</string>
@@ -722,7 +722,7 @@
     <string name="decoder_cpu_warmup_strong">強</string>
     <string name="decoder_cpu_warmup_sustained">連続（バッテリー消費大）</string>
     <string name="title_vulkan_front_buffer">Vulkan フロントバッファー</string>
-    <string name="summary_vulkan_front_buffer">「最小遅延」では、PyroWave または「Vulkanで描画」で表示中の画像に直接描画します。画面のちらつきやずれが生じる場合や、フレーム生成用のオーバーレイを使う場合はオフにしてください。</string>
+    <string name="summary_vulkan_front_buffer">「低遅延」と「超低遅延」では、PyroWave または「Vulkanで描画」で表示中の画像に直接描画します。画面のちらつきやずれが生じる場合や、フレーム生成用のオーバーレイを使う場合はオフにしてください。</string>
     <string name="vulkan_front_buffer_unavailable">このストリームではフロントバッファーを利用できないため、通常の Vulkan 表示を使います。</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">GPU ドライバーがフレームバッファー圧縮を有効のままにしました。ティアリング境界に乱れが出る場合は Vulkan フロントバッファーをオフにしてください。</string>
     <string name="title_phase_lock">ディスプレイ位相ロック</string>
@@ -1100,8 +1100,8 @@
     <string name="mtk_low_latency_boost">ブースト</string>
     <string name="mtk_low_latency_off">オフ</string>
     <string name="mtk_low_latency_tv_full_rate">フルフレームレート (TV)</string>
-    <string name="title_low_latency_release_mode">「最小遅延」の出力方式</string>
-    <string name="summary_low_latency_release_mode">VRR・Vulkan・PyroWave・アップスケール無効時の最低遅延ダイレクト出力に適用されます。「PCのフレームタイミングに従う」はホスト基準で表示グリッドに配置し、「高速 V-Sync」は1:1ストリームを協調ループで制御し、「即時」はBluetooth A/Vオフセット無効時にV-Sync時刻を省略します。</string>
+    <string name="title_low_latency_release_mode">「低遅延」の出力方式</string>
+    <string name="summary_low_latency_release_mode">VRR・Vulkan・PyroWave・アップスケール無効時の「低遅延」のダイレクト出力に適用されます。「PCのフレームタイミングに従う」はホスト基準で表示グリッドに配置し、「高速 V-Sync」は1:1ストリームを協調ループで制御し、「即時」はBluetooth A/Vオフセット無効時にV-Sync時刻を省略します。「超低遅延」で使われるのは「即時」だけです。</string>
     <string name="low_latency_release_standard">標準（おすすめ）</string>
     <string name="low_latency_release_host_timing">PCのフレームタイミングに従う</string>
     <string name="low_latency_release_fast_vsync">高速 V-Sync</string>
@@ -1156,4 +1156,5 @@
     <string name="title_controller_shortcut_combos">コントローラーの組み合わせにキーボード ショートカット</string>
     <string name="summary_controller_shortcut_combos">保存したキーボード ショートカットを開き、「コントローラーの組み合わせ」を設定します。Select と X、B、A、または十字キーの方向で、コントロールセンターを開かずに PC へ送れます。</string>
     <string name="conn_metered_bitrate">そのため、ここではビットレートを低くしています。設定の「%1$s」で変更できます。</string>
+    <string name="pacing_ultra">超低遅延</string>
 </resources>

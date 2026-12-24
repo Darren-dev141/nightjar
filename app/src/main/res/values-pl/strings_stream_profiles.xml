@@ -98,7 +98,7 @@
     <string name="layers_from_pc">ustawione dla tego komputera</string>
     <string name="layers_from_game">ustawione dla tej gry</string>
     <string name="layers_from_mobile_limit">limit dla danych komórkowych</string>
-    <string name="layers_pacing_vrr">„Zmienna częstotliwość odświeżania” jest włączona, więc strumień używa trybu „Najniższe opóźnienie”.</string>
+    <string name="layers_pacing_vrr">„Zmienna częstotliwość odświeżania” jest włączona, więc strumień używa trybu „Niskie opóźnienie”.</string>
 
     <!-- In the stream -->
     <string name="layers_applied">Ustawienia: %1$s</string>
@@ -116,7 +116,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">Szablon</string>
     <string name="game_preset_competitive">Rywalizacja</string>
-    <string name="game_preset_competitive_summary">Ustawia tempo klatek na najniższe opóźnienie. Nic więcej się nie zmienia.</string>
+    <string name="game_preset_competitive_summary">Ustawia tempo klatek na „Niskie opóźnienie”. Nic więcej się nie zmienia.</string>
     <string name="game_preset_smoothness">Płynność</string>
     <string name="game_preset_smoothness_summary">Ustawia najpłynniejsze tempo klatek, które wstrzymuje klatki i zwiększa opóźnienie, oraz wyłącza adaptacyjne odświeżanie dla tej gry. Szybkość transmisji się nie zmienia.</string>
     <string name="game_preset_quality">Jakość</string>

@@ -248,7 +248,7 @@
     <string name="videoformat_hevcalways">優先使用 HEVC</string>
     <string name="videoformat_h264always">H.264</string>
     <string name="title_frame_pacing">影格節奏</string>
-    <string name="pacing_latency">最低延遲</string>
+    <string name="pacing_latency">低延遲</string>
     <string name="pacing_balanced">平衡</string>
     <string name="pacing_balanced_alt">平衡並限制 FPS</string>
     <string name="pacing_smoothness">最流暢的影像 (延遲較高)</string>
@@ -722,7 +722,7 @@
     <string name="decoder_cpu_warmup_strong">強</string>
     <string name="decoder_cpu_warmup_sustained">持續（耗電量高）</string>
     <string name="title_vulkan_front_buffer">Vulkan 前置緩衝區</string>
-    <string name="summary_vulkan_front_buffer">在「最低延遲」下，PyroWave 或「透過 Vulkan 算繪」可直接繪製到目前顯示的影像上。如果畫面撕裂或使用影格生成覆蓋層，請關閉此選項。</string>
+    <string name="summary_vulkan_front_buffer">在「低延遲」與「超低延遲」下，PyroWave 或「透過 Vulkan 算繪」可直接繪製到目前顯示的影像上。如果畫面撕裂或使用影格生成覆蓋層，請關閉此選項。</string>
     <string name="vulkan_front_buffer_unavailable">此串流無法使用前置緩衝區，已改用標準 Vulkan 呈現方式。</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">GPU 驅動程式仍啟用影格緩衝區壓縮。若出現撕裂線般的畫面異常，請關閉「Vulkan 前置緩衝區」。</string>
     <string name="title_phase_lock">顯示相位鎖定</string>
@@ -1100,8 +1100,8 @@
     <string name="mtk_low_latency_boost">增強</string>
     <string name="mtk_low_latency_off">關閉</string>
     <string name="mtk_low_latency_tv_full_rate">完整影格率（電視）</string>
-    <string name="title_low_latency_release_mode">最低延遲輸出方式</string>
-    <string name="summary_low_latency_release_mode">適用於「最低延遲」的直接輸出（關閉 VRR、Vulkan、PyroWave 與升頻時）。「跟隨電腦影格時序」依主機時鐘將影格排入顯示時點；「快速 V-Sync」以協作迴圈控制 1:1 串流的節奏；「立即」在藍牙影音同步偏移關閉時略過 V-Sync 時間戳記。</string>
+    <string name="title_low_latency_release_mode">低延遲輸出方式</string>
+    <string name="summary_low_latency_release_mode">適用於「低延遲」的直接輸出（關閉 VRR、Vulkan、PyroWave 與升頻時）。「跟隨電腦影格時序」依主機時鐘將影格排入顯示時點；「快速 V-Sync」以協作迴圈控制 1:1 串流的節奏；「立即」在藍牙影音同步偏移關閉時略過 V-Sync 時間戳記。「超低延遲」只使用「立即」。</string>
     <string name="low_latency_release_standard">標準（推薦）</string>
     <string name="low_latency_release_host_timing">跟隨電腦影格時序</string>
     <string name="low_latency_release_fast_vsync">快速 V-Sync</string>
@@ -1156,4 +1156,5 @@
     <string name="title_controller_shortcut_combos">用控制器組合鍵觸發鍵盤快速鍵</string>
     <string name="summary_controller_shortcut_combos">開啟已儲存的鍵盤快速鍵並設定它的控制器組合鍵：之後按 Select 加 X、B、A 或方向鍵即可傳送到電腦，不必開啟控制中心。</string>
     <string name="conn_metered_bitrate">因此這裡的位元速率較低。可在設定的「%1$s」中變更。</string>
+    <string name="pacing_ultra">超低延遲</string>
 </resources>

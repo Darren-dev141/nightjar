@@ -69,10 +69,17 @@ public final class TipSettings {
         }
     }
 
-    /** The tips' name for a stream's pacing; {@code other} while Variable refresh rate leaves none to choose. */
+    /** The {@link FramePacingChoice} each of them stands for. */
+    private static final String[] PACING_CHOICES = {FramePacingChoice.LATENCY, FramePacingChoice.BALANCED,
+            FramePacingChoice.CAP_FPS, FramePacingChoice.SMOOTHNESS};
+
+    /**
+     * The tips' name for a stream's pacing; {@code other} while Variable refresh rate leaves none to choose, and
+     * for Ultra low latency: whoever picks that has decided already.
+     */
     public static String pacing(PreferenceConfiguration config) {
         for (int i = 0; i < PACINGS.length; i++) {
-            if (!config.vrr && PACINGS[i] == config.framePacing) return PACING_NAMES[i];
+            if (!config.vrr && !config.ultraLowLatency && PACINGS[i] == config.framePacing) return PACING_NAMES[i];
         }
         return "other";
     }
@@ -215,7 +222,7 @@ public final class TipSettings {
                 case "pacing":
                     int at = Arrays.asList(PACING_NAMES).indexOf(String.valueOf(change.to));
                     if (at < 0) return null;
-                    value.pacing = FramePacingChoice.VALUES[at];
+                    value.pacing = PACING_CHOICES[at];
                     return HostStreamProfile.Field.PACING;
                 case "hdr":
                     value.hdr = (Boolean) change.to;

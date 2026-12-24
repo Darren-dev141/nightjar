@@ -137,7 +137,7 @@ public class MediaCodecExternalDisplayTest {
             long displayAt = renderer.vsyncPacer.directDisplayNs(pts, ready, false);
             long handoff = renderer.vsyncPacer.directHandoffNs(ready, displayAt);
             assertTrue("one refresh at most", handoff - ready <= refresh);
-            if (!holds) assertEquals("Lowest latency waits for nothing", ready, displayAt);
+            if (!holds) assertEquals("Low latency waits for nothing", ready, displayAt);
             held += handoff - ready;
             // The first refresh the picture reaches, and not before the time it was given.
             long reached = Math.floorDiv(ready + limit - start + refresh - 1, refresh);

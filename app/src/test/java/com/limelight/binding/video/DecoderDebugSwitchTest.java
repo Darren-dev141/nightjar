@@ -271,7 +271,7 @@ public class DecoderDebugSwitchTest {
                 DisplayFrameRatePolicy.usesHostFrameTimes(false, false, 60_000, 60f, true));
         assertFalse("Fixed-refresh Follow PC frame timing keeps fixed-grid (non-adaptive) HostFrameClock",
                 DisplayFrameRatePolicy.hostClockAdaptive(false, false, 60_000, 60f));
-        assertTrue("Follow PC frame timing on Lowest latency routes into ScheduledRelease",
+        assertTrue("Follow PC frame timing on Low latency routes into ScheduledRelease",
                 FramePacingPolicy.schedulesFrames(true,
                         com.limelight.preferences.PreferenceConfiguration.FRAME_PACING_MIN_LATENCY));
     }

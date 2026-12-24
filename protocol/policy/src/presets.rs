@@ -92,7 +92,7 @@ pub struct Current {
     pub default_upscaling: bool,
     /// The frame pacing, where it is one a preset sets.
     pub pacing: Option<Pacing>,
-    /// The client's own default pacing. Native sets Lowest latency, and settings nobody changed
+    /// The client's own default pacing. Native sets Low latency, and settings nobody changed
     /// still read as Native.
     pub standard_pacing: Pacing,
     /// Whether the platform's aggressive ultra-low-latency toggle is active (V-Sync off on
@@ -258,7 +258,7 @@ mod tests {
         }
     }
 
-    /// With Balanced as the client's default (Windows), Native's own Lowest latency and the
+    /// With Balanced as the client's default (Windows), Native's own Low latency and the
     /// default both read as Native, and as no other preset.
     #[test]
     fn the_clients_default_pacing_reads_as_native() {
@@ -269,7 +269,7 @@ mod tests {
         assert_eq!(
             chosen(&balanced),
             None,
-            "where Lowest latency is the default"
+            "where Low latency is the default"
         );
         let windows = Current {
             standard_pacing: Pacing::Balanced,
@@ -295,7 +295,7 @@ mod tests {
         assert_eq!(
             chosen(&enthusiast),
             None,
-            "Enthusiast means Lowest latency only"
+            "Enthusiast means Low latency only"
         );
     }
 

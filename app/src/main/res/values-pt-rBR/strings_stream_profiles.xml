@@ -94,7 +94,7 @@
     <string name="layers_from_pc">definido para este PC</string>
     <string name="layers_from_game">definido para este jogo</string>
     <string name="layers_from_mobile_limit">limite de dados móveis</string>
-    <string name="layers_pacing_vrr">A taxa de atualização variável está ativada, então a transmissão usa Menor latência.</string>
+    <string name="layers_pacing_vrr">A taxa de atualização variável está ativada, então a transmissão usa Baixa latência.</string>
 
     <!-- In the stream -->
     <string name="layers_applied">Configurações: %1$s</string>
@@ -112,7 +112,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">Predefinição</string>
     <string name="game_preset_competitive">Competitivo</string>
-    <string name="game_preset_competitive_summary">Define o ritmo de quadros para a menor latência. Nada mais muda.</string>
+    <string name="game_preset_competitive_summary">Define o ritmo de quadros para “Baixa latência”. Nada mais muda.</string>
     <string name="game_preset_smoothness">Fluidez</string>
     <string name="game_preset_smoothness_summary">Define o ritmo de quadros mais fluido, que retém quadros e adiciona atraso, e desativa a taxa de atualização variável neste jogo. A taxa de bits não muda.</string>
     <string name="game_preset_quality">Qualidade</string>

@@ -94,7 +94,7 @@
     <string name="layers_from_pc">für diesen PC gesetzt</string>
     <string name="layers_from_game">für dieses Spiel gesetzt</string>
     <string name="layers_from_mobile_limit">Limit für mobile Daten</string>
-    <string name="layers_pacing_vrr">„Variable Bildwiederholrate“ ist an, daher nutzt der Stream „Niedrigste Latenz“.</string>
+    <string name="layers_pacing_vrr">„Variable Bildwiederholrate“ ist an, daher nutzt der Stream „Niedrige Latenz“.</string>
 
     <!-- In the stream -->
     <string name="layers_applied">Einstellungen: %1$s</string>
@@ -112,7 +112,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">Vorgabe</string>
     <string name="game_preset_competitive">Wettkampf</string>
-    <string name="game_preset_competitive_summary">Setzt das Frame-Pacing auf die niedrigste Latenz. Sonst ändert sich nichts.</string>
+    <string name="game_preset_competitive_summary">Setzt das Frame-Pacing auf „Niedrige Latenz“. Sonst ändert sich nichts.</string>
     <string name="game_preset_smoothness">Flüssige Bewegung</string>
     <string name="game_preset_smoothness_summary">Setzt das flüssigste Frame-Pacing, das Bilder zurückhält und die Verzögerung erhöht, und schaltet „Variable Bildwiederholrate“ für dieses Spiel aus. Die Bitrate bleibt unverändert.</string>
     <string name="game_preset_quality">Qualität</string>

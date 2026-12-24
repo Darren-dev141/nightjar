@@ -11,6 +11,18 @@ import java.util.Collections;
 
 /** What a stream tip knows about the screen: a frame rate no mode shows evenly must not be suggested. */
 public class TipSettingsTest {
+    /** Whoever picks Ultra low latency has decided about delay already: no tip compares it with another pacing. */
+    @Test
+    public void ultraLowLatencyIsNoPacingForTips() {
+        PreferenceConfiguration config = new PreferenceConfiguration();
+        String[][] names = {{"latency", "latency"}, {"balanced", "balanced"}, {"cap-fps", "capped"},
+                {"smoothness", "smoothest"}, {"ultra", "other"}};
+        for (String[] name : names) {
+            config.setFramePacing(name[0]);
+            assertEquals(name[0], name[1], TipSettings.pacing(config));
+        }
+    }
+
     @Test
     public void onlyModesOfTheSameSizeCount() {
         Mode now = new Mode(2560, 1440, 119.88f);

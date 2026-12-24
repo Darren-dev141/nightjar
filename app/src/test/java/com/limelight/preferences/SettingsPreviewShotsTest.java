@@ -167,7 +167,7 @@ public class SettingsPreviewShotsTest {
         sheet.setBackgroundColor(MaterialColors.getColor(screen, R.attr.glassCanvas, 0xFF000000));
         int edge = Math.round(12 * density);
         sheet.setPadding(edge, edge, edge, edge);
-        row(sheet, screen.getString(R.string.title_frame_pacing), pacing[0], SettingsPreviewCard.PACING, PreviewPacing.LATENCY);
+        row(sheet, screen.getString(R.string.title_frame_pacing), pacing[0], SettingsPreviewCard.PACING, PreviewPacing.ULTRA);
         row(sheet, screen.getString(R.string.title_frame_pacing), pacing[pacing.length - 1], SettingsPreviewCard.PACING, PreviewPacing.SMOOTHNESS);
         row(sheet, screen.getString(R.string.title_enable_hdr), null, SettingsPreviewCard.TONE, PreviewTone.SDR);
         row(sheet, screen.getString(R.string.title_enable_hdr), null, SettingsPreviewCard.TONE, PreviewTone.HDR);

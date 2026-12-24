@@ -94,7 +94,7 @@
     <string name="layers_from_pc">défini pour ce PC</string>
     <string name="layers_from_game">défini pour ce jeu</string>
     <string name="layers_from_mobile_limit">limite données mobiles</string>
-    <string name="layers_pacing_vrr">Le rafraîchissement variable est activé, le stream utilise donc Latence minimale.</string>
+    <string name="layers_pacing_vrr">Le rafraîchissement variable est activé, le stream utilise donc Faible latence.</string>
 
     <!-- In the stream -->
     <string name="layers_applied">Paramètres : %1$s</string>
@@ -112,7 +112,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">Préréglage</string>
     <string name="game_preset_competitive">Compétitif</string>
-    <string name="game_preset_competitive_summary">Règle le frame pacing sur la latence la plus basse. Rien d’autre ne change.</string>
+    <string name="game_preset_competitive_summary">Règle le frame pacing sur « Faible latence ». Rien d’autre ne change.</string>
     <string name="game_preset_smoothness">Fluidité</string>
     <string name="game_preset_smoothness_summary">Règle le frame pacing le plus fluide, qui retient les images et ajoute du délai, et désactive le rafraîchissement variable pour ce jeu. Le débit ne change pas.</string>
     <string name="game_preset_quality">Qualité</string>

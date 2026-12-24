@@ -437,7 +437,7 @@ pub fn values(choices: Choices, capabilities: &Capabilities) -> Values {
     }
 }
 
-/// The values to compare settings with `pacing` against. Settings stored while Lowest latency was the
+/// The values to compare settings with `pacing` against. Settings stored while Low latency was the
 /// default keep it, and still read as Auto.
 pub fn values_beside(
     choices: Choices,

@@ -154,7 +154,7 @@ fn auto_uses_the_clients_default_pacing_and_lowest_delay_never_does() {
             &capabilities,
         );
         assert_eq!(lowest.pacing, Pacing::Latency);
-        // A Lowest latency kept from before still reads as Auto; any other pacing is Custom.
+        // A Low latency kept from before still reads as Auto; any other pacing is Custom.
         let auto_shown = recommended(&capabilities);
         let mut current = current_of(auto_shown, &capabilities);
         let shown = chosen(&current, &capabilities);

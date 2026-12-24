@@ -88,7 +88,7 @@ class FrameLatencyStats {
     private final PresentJitter presentJitter = new PresentJitter();
     // The whole stream's, for its row in the problem report.
     private final ScreenTimes screenTimes = new ScreenTimes();
-    // Lowest latency and Balanced: watches the display's queue through the waits of handed-off frames.
+    // Low latency and Balanced: watches the display's queue through the waits of handed-off frames.
     private DisplayQueueWatch displayQueueWatch;
     // Self-detecting keepalive monitor for compositor stalls / post-handoff judder.
     private CompositorWatch compositorWatch;

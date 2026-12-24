@@ -4,7 +4,7 @@ import com.limelight.nvstream.jni.HandleReaper;
 import com.limelight.nvstream.jni.NightjarPolicyJni;
 
 /**
- * Lowest latency, Balanced, and Smoothest (relative-only): a buffer too many in the display's
+ * Low latency, Balanced, and Smoothest (relative-only): a buffer too many in the display's
  * queue (nightjar#7), backed by {@code nightjar_policy::video_queue::DisplayQueueWatch}.
  */
 final class DisplayQueueWatch implements AutoCloseable {

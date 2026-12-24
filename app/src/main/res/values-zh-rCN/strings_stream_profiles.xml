@@ -92,7 +92,7 @@
     <string name="layers_from_pc">为此电脑设置</string>
     <string name="layers_from_game">为此游戏设置</string>
     <string name="layers_from_mobile_limit">移动数据限制</string>
-    <string name="layers_pacing_vrr">可变刷新率已开启，因此串流使用“最低延迟”。</string>
+    <string name="layers_pacing_vrr">可变刷新率已开启，因此串流使用“低延迟”。</string>
 
     <!-- In the stream -->
     <string name="layers_applied">设置：%1$s</string>
@@ -110,7 +110,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">预设</string>
     <string name="game_preset_competitive">竞技</string>
-    <string name="game_preset_competitive_summary">将帧速调节设为“最低延迟”，其他设置不变。</string>
+    <string name="game_preset_competitive_summary">将帧速调节设为“低延迟”，其他设置不变。</string>
     <string name="game_preset_smoothness">流畅</string>
     <string name="game_preset_smoothness_summary">将帧速调节设为“最流畅”（会暂存帧并增加延迟），并为这个游戏关闭自适应刷新率。码率不变。</string>
     <string name="game_preset_quality">画质</string>

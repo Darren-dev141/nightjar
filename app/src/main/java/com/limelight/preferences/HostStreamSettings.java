@@ -363,7 +363,7 @@ public class HostStreamSettings extends NightjarActivity {
             }
         }
         if (config.automaticBitrate && values.bitrate == null) config.bitrate = config.automaticBitrateKbps();
-        config.framePacing = PreferenceConfiguration.layeredFramePacing(this, config, pacing);
+        PreferenceReader.applyLayeredFramePacing(this, config, pacing);
     }
 
     @Override

@@ -107,8 +107,7 @@ final class SettingRules {
                     return context.getString(R.string.tag_unused_without, context.getString(R.string.title_vulkan_render));
                 }
                 if (vrrOn(context, prefs)) return unusedWith(context, R.string.title_vrr);
-                return FramePacingChoice.LATENCY.equals(FramePacingChoice.read(prefs)) ? null :
-                        context.getString(R.string.tag_unused_without, context.getString(R.string.pacing_latency));
+                return showsAsTheyCome(prefs) ? null : context.getString(R.string.tag_unused_without, context.getString(R.string.pacing_latency));
             case FRACTIONAL_VSYNC:
                 // Adaptive refresh and the pacings that place frames themselves hold nothing
                 // (fractionalVsyncApplies); with VRR off, ARR panels pin a fixed mode (nightjar#382).
@@ -155,8 +154,13 @@ final class SettingRules {
                 if (!"off".equals(prefs.getString("upscaling_mode", "off"))) {
                     return unusedWith(context, R.string.title_upscaling);
                 }
-                if (!FramePacingChoice.LATENCY.equals(FramePacingChoice.read(prefs))) {
+                if (!showsAsTheyCome(prefs)) {
                     return context.getString(R.string.tag_unused_without, context.getString(R.string.pacing_latency));
+                }
+                // The other two make frames wait (PreferenceConfiguration.releaseMode).
+                if (mode != PreferenceConfiguration.LOW_LATENCY_RELEASE_IMMEDIATE &&
+                        FramePacingChoice.ULTRA.equals(FramePacingChoice.read(prefs))) {
+                    return unusedWith(context, R.string.pacing_ultra);
                 }
                 if (mode != PreferenceConfiguration.LOW_LATENCY_RELEASE_HOST_TIMING
                         && unlockedExceedsDisplayRefresh(context, prefs)) {
@@ -176,8 +180,14 @@ final class SettingRules {
         return context.getString(R.string.tag_unused_with, context.getString(title));
     }
 
+    /** Low latency and Ultra low latency: frames go to the screen as they come. */
+    private static boolean showsAsTheyCome(SharedPreferences prefs) {
+        String pacing = FramePacingChoice.read(prefs);
+        return FramePacingChoice.LATENCY.equals(pacing) || FramePacingChoice.ULTRA.equals(pacing);
+    }
+
     /**
-     * Fractional V-Sync holds Lowest latency frames for their turn. Balanced shows a stream at a half
+     * Fractional V-Sync holds Low latency frames for their turn; Ultra low latency holds none. Balanced shows a stream at a half
      * to a quarter of the refresh from the vsync callback, at that cadence already, where no phase
      * report is sent (FramePacingPolicy.balancedPacesOnVsync); Smoothest and FPS-capped pacing hold
      * an early frame for its turn without it (MediaCodecDecoderRenderer.smoothDisplayNs), and the PC's

@@ -98,7 +98,7 @@
     <string name="layers_from_pc">задано для цього ПК</string>
     <string name="layers_from_game">задано для цієї гри</string>
     <string name="layers_from_mobile_limit">ліміт для мобільних даних</string>
-    <string name="layers_pacing_vrr">Змінна частота оновлення ввімкнена, тому трансляція використовує режим «Найменша затримка».</string>
+    <string name="layers_pacing_vrr">Змінна частота оновлення ввімкнена, тому трансляція використовує режим «Низька затримка».</string>
 
     <!-- In the stream -->
     <string name="layers_applied">Налаштування: %1$s</string>
@@ -116,7 +116,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">Пресет</string>
     <string name="game_preset_competitive">Змагальний</string>
-    <string name="game_preset_competitive_summary">Встановлює pacing кадрів на мінімальну затримку. Решта не змінюється.</string>
+    <string name="game_preset_competitive_summary">Встановлює pacing кадрів на «Низька затримка». Решта не змінюється.</string>
     <string name="game_preset_smoothness">Плавність</string>
     <string name="game_preset_smoothness_summary">Встановлює найплавніший pacing кадрів, який утримує кадри й додає затримку, і вимикає адаптивну частоту оновлення для цієї гри. Бітрейт не змінюється.</string>
     <string name="game_preset_quality">Якість</string>

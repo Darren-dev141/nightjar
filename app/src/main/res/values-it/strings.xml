@@ -248,7 +248,7 @@
     <string name="videoformat_hevcalways">Preferisci HEVC</string>
     <string name="videoformat_h264always">H.264</string>
     <string name="title_frame_pacing">Frame pacing</string>
-    <string name="pacing_latency">Latenza minima</string>
+    <string name="pacing_latency">Bassa latenza</string>
     <string name="pacing_balanced">Bilanciato</string>
     <string name="pacing_balanced_alt">Bilanciato con limite FPS</string>
     <string name="pacing_smoothness">Video più fluido (più ritardo)</string>
@@ -722,7 +722,7 @@
     <string name="decoder_cpu_warmup_strong">Forte</string>
     <string name="decoder_cpu_warmup_sustained">Continuo (consumo elevato)</string>
     <string name="title_vulkan_front_buffer">Buffer frontale Vulkan</string>
-    <string name="summary_vulkan_front_buffer">Con «Latenza minima», PyroWave o «Rendering tramite Vulkan» possono disegnare direttamente nell’immagine visibile. Disattiva se vedi tearing o usi un overlay di generazione dei fotogrammi.</string>
+    <string name="summary_vulkan_front_buffer">Con «Bassa latenza» e «Latenza ultrabassa», PyroWave o «Rendering tramite Vulkan» possono disegnare direttamente nell’immagine visibile. Disattiva se vedi tearing o usi un overlay di generazione dei fotogrammi.</string>
     <string name="vulkan_front_buffer_unavailable">Buffer frontale non disponibile per questo stream. Vulkan usa la presentazione standard.</string>
     <string name="vulkan_front_buffer_compression_unconfirmed">Il driver GPU ha mantenuto attiva la compressione del framebuffer. Disattiva «Buffer frontale Vulkan» se compare tearing.</string>
     <string name="title_phase_lock">Aggancio di fase dello schermo</string>
@@ -1102,8 +1102,8 @@
     <string name="mtk_low_latency_boost">Boost</string>
     <string name="mtk_low_latency_off">Disattivato</string>
     <string name="mtk_low_latency_tv_full_rate">Tutti i fotogrammi (TV)</string>
-    <string name="title_low_latency_release_mode">Metodo di rilascio a latenza minima</string>
-    <string name="summary_low_latency_release_mode">Si applica all’output diretto con Latenza minima (senza VRR, Vulkan, PyroWave e upscaling). «Segui i tempi dei fotogrammi del PC» pianifica i fotogrammi in base all’orologio dell’host; «V-Sync rapido» sincronizza gli stream 1:1; «Immediato» salta i timestamp V-Sync quando l’offset A/V Bluetooth è disattivato.</string>
+    <string name="title_low_latency_release_mode">Metodo di rilascio a bassa latenza</string>
+    <string name="summary_low_latency_release_mode">Si applica all’output diretto con Bassa latenza (senza VRR, Vulkan, PyroWave e upscaling). «Segui i tempi dei fotogrammi del PC» pianifica i fotogrammi in base all’orologio dell’host; «V-Sync rapido» sincronizza gli stream 1:1; «Immediato» salta i timestamp V-Sync quando l’offset A/V Bluetooth è disattivato. Latenza ultrabassa usa solo «Immediato».</string>
     <string name="low_latency_release_standard">Standard (Consigliato)</string>
     <string name="low_latency_release_host_timing">Segui tempi fotogrammi del PC</string>
     <string name="low_latency_release_fast_vsync">V-Sync rapido</string>
@@ -1158,4 +1158,5 @@
     <string name="title_controller_shortcut_combos">Scorciatoie da tastiera su combinazioni del controller</string>
     <string name="summary_controller_shortcut_combos">Apri una scorciatoia da tastiera salvata e imposta la sua combinazione del controller: Select con X, B, A o una direzione della croce direzionale la invia così al PC, senza aprire il Centro di controllo.</string>
     <string name="conn_metered_bitrate">Per questo il bitrate qui è più basso. «%1$s» nelle impostazioni lo cambia.</string>
+    <string name="pacing_ultra">Latenza ultrabassa</string>
 </resources>

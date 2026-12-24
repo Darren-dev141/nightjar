@@ -98,7 +98,7 @@
     <string name="layers_from_pc">задано для этого ПК</string>
     <string name="layers_from_game">задано для этой игры</string>
     <string name="layers_from_mobile_limit">лимит для мобильного интернета</string>
-    <string name="layers_pacing_vrr">Переменная частота обновления включена, поэтому трансляция использует режим «Минимальная задержка».</string>
+    <string name="layers_pacing_vrr">Переменная частота обновления включена, поэтому трансляция использует режим «Низкая задержка».</string>
 
     <!-- In the stream -->
     <string name="layers_applied">Настройки: %1$s</string>
@@ -116,7 +116,7 @@
     <!-- Presets for one game's stream settings -->
     <string name="game_preset_title">Пресет</string>
     <string name="game_preset_competitive">Соревновательный</string>
-    <string name="game_preset_competitive_summary">Переключает синхронизацию кадров на минимальную задержку. Остальное не меняется.</string>
+    <string name="game_preset_competitive_summary">Переключает синхронизацию кадров на «Низкая задержка». Остальное не меняется.</string>
     <string name="game_preset_smoothness">Плавность</string>
     <string name="game_preset_smoothness_summary">Включает самую плавную синхронизацию кадров, которая удерживает кадры и добавляет задержку, и отключает переменную частоту обновления для этой игры. Битрейт не меняется.</string>
     <string name="game_preset_quality">Качество</string>

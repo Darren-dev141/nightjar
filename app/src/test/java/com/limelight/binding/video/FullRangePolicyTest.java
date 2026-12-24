@@ -709,7 +709,7 @@ public class FullRangePolicyTest {
                 MediaCodecDecoderRenderer blocked = new MediaCodecDecoderRenderer(activity.get(), stdPrefs,
                         null, 0, false, false, "", null);
                 blocked.framePresenter.resolveStreamOverrides();
-                assertEquals(", release method standard (inactive: not lowest latency)",
+                assertEquals(", release method standard (inactive: not low latency)",
                         blocked.framePresenter.describeReleaseMethod());
             } finally {
                 org.robolectric.shadows.ShadowSystemProperties.reset();

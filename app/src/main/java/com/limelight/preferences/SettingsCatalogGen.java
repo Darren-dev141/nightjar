@@ -397,7 +397,7 @@ public class SettingsCatalogGen {
             {"video_scaling", "black bars", "stretch", "letterbox", "crop", "aspect ratio", "fill screen"},
             {"stream_orientation", "portrait", "landscape", "rotate screen"},
             {"checkbox_vrr", "gsync", "freesync", "screen tearing", "adaptive sync"},
-            {"frame_pacing", "vsync", "input lag", "stutter", "screen tearing", "judder", "latency"},
+            {"frame_pacing", "vsync", "input lag", "stutter", "screen tearing", "judder", "lowest latency"},
             {"checkbox_reduce_refresh_rate", "battery life", "power saving", "60 hz"},
             {"upscaling_mode", "fsr", "sharpen image", "super resolution", "sgsr"},
             {"upscaling_sharpness", "sharpen image", "cas", "soft picture"},

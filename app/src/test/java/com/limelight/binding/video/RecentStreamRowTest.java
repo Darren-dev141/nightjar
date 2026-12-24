@@ -580,9 +580,24 @@ public class RecentStreamRowTest {
         ReflectionHelpers.setField(renderer, "numFramesOut", 0);
         renderer.cleanup();
         String section = RecentStreams.section();
-        assertTrue(section, section.contains("| pacing lowest latency, PC frame times off, client phase reporting off (other PC), report batches 0"));
+        assertTrue(section, section.contains("| pacing low latency, PC frame times off, client phase reporting off (other PC), report batches 0"));
         assertFalse("no Vulkan renderer", section.contains("Vulkan renderer"));
         assertTrue(section, section.contains("| dropped none |"));
+    }
+
+    @Test
+    public void ultraLowLatencySaysWhatNobodySaw() {
+        stream("AFTNE4E43F", "c2.mtk.hevc.decoder", 512);
+        renderer.prefs.ultraLowLatency = true;
+        for (long ms : new long[] {1_002, 1_018, 1_034, 1_040, 1_068}) {
+            renderer.shownAtOnce.onPicture(ms * 1_000_000L, 1_000_000_000L, 16_666_667L, 2_000_000L, 16_666_667L);
+        }
+        renderer.cleanup();
+        String section = RecentStreams.section();
+        assertTrue(section, section.contains("| pacing ultra low latency, PC frame times off"));
+        assertTrue(section, section.contains("| sent to the screen at once 5: 1 nobody saw (the next one took their refresh); " +
+                "1 times no new one was ready, so 1 refreshes showed the one before again |"));
+        assertFalse(section, section.contains("planned for the screen"));
     }
 
     @Test

@@ -1,7 +1,7 @@
 //! Display queue watch (Nightjar issue 7) and deadline present scheduler lateness window /
 //! counters.
 
-/// Lowest latency, Balanced, and Smoothest (relative-only): detects a buffer too many in the
+/// Low latency, Balanced, and Smoothest (relative-only): detects a buffer too many in the
 /// display's queue (Nightjar issue 7) from render callback waits and drops one frame so the
 /// display gives the buffer back.
 #[derive(Debug, Clone)]
