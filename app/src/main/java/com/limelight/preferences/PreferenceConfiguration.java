@@ -702,6 +702,16 @@ public class PreferenceConfiguration extends SettingsCatalogGen {
         PreferenceMigrations.migrateToNativeDefaults(context);
     }
 
+    /** Before the defaults of this version fill in what older settings don't hold. */
+    public static void keepEarlierPacing(Context context) {
+        PreferenceMigrations.keepEarlierPacing(context);
+    }
+
+    /** Right after a restore: a backup without a frame pacing is from a version whose default was Low latency. */
+    public static void keepPacingOfSettings(Context context) {
+        PreferenceMigrations.keepPacingOfSettings(context);
+    }
+
     /** The HEVC low-latency mode. */
     public static int readHevcLowLatencyMode(SharedPreferences prefs) {
         if (prefs.getBoolean(DISABLE_HEVC_LOW_LATENCY_PREF_STRING, false)) return HEVC_LOW_LATENCY_OFF;

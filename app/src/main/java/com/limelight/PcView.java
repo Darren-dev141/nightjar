@@ -181,7 +181,8 @@ public class PcView extends NightjarActivity implements AdapterFragmentCallbacks
             setShouldDockBigOverlays(false);
         }
 
-        // Set default preferences if we've never been run
+        // Set default preferences if we've never been run. They fill in what older settings don't hold.
+        PreferenceConfiguration.keepEarlierPacing(this);
         PreferenceManager.setDefaultValues(this, R.xml.preferences, false);
 
         TopAppBar.configure(this, R.id.home_toolbar, getString(R.string.library_computers), 0);

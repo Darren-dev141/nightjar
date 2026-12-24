@@ -25,6 +25,7 @@ import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.GamepadStickCalibration;
 import com.limelight.files.FileShareIntents;
+import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.utils.ImportedJson;
 
 import org.json.JSONArray;
@@ -832,6 +833,7 @@ public final class ClientBackupManager {
             Map<String, Object> incomingDefaults = decodePreferences(sections.optJSONObject("defaultPreferences"));
             int prefCount = applyPreferenceMap(
                     PreferenceManager.getDefaultSharedPreferences(context), incomingDefaults, EXCLUDED_DEFAULT_KEYS);
+            PreferenceConfiguration.keepPacingOfSettings(context);
 
             int profileCount = applyNamedStores(sections.optJSONObject("profileStores"), PROFILE_STORES);
             int layoutCount = applyNamedStores(sections.optJSONObject("touchLayoutStores"), TOUCH_LAYOUT_STORES);

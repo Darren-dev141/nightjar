@@ -14,6 +14,7 @@ import android.preference.PreferenceManager;
 
 import com.limelight.R;
 import com.limelight.binding.input.GamepadStickCalibration;
+import com.limelight.preferences.PreferenceConfiguration;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -351,6 +352,34 @@ public class ClientBackupTest {
         return (SharedPreferences.Editor) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{SharedPreferences.Editor.class},
                 (editor, method, args) -> method.getName().equals("commit") ? false : editor);
+    }
+
+    /** The default changed with 8.1.3: what a backup doesn't say is Low latency, also before anything reads it. */
+    @Test
+    public void aBackupWithoutAFramePacingRestoresLowLatency() throws Exception {
+        char[] password = "pass".toCharArray();
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        String[][] storedAndRestored = {{null, "latency"}, {"latency", "latency"}, {"balanced", "balanced"},
+                {"smoothness", "smoothness"}, {"ultra", "ultra"}};
+        for (String[] pacing : storedAndRestored) {
+            SharedPreferences.Editor old = prefs.edit().clear().putString("video_format", "hevc")
+                    .putInt(PreferenceConfiguration.PREFS_VERSION_PREF_STRING, PreferenceConfiguration.PROFILE_NATIVE_VERSION);
+            if (pacing[0] != null) old.putString("frame_pacing", pacing[0]);
+            old.commit();
+            String backup = manager.exportEncrypted(password, false, FAST_TEST_ITERATIONS);
+            prefs.edit().clear().putString("frame_pacing", "balanced").commit();
+            manager.restoreEncrypted(backup, password, false);
+            assertEquals(pacing[1], prefs.getString("frame_pacing", null));
+            PreferenceManager.setDefaultValues(context, R.xml.preferences, true);
+            PreferenceConfiguration.readPreferences(context);
+            assertEquals("read by the first screen", pacing[1], prefs.getString("frame_pacing", null));
+        }
+        // From before the native defaults, whose migration replaced any pacing.
+        prefs.edit().clear().putString("video_format", "hevc").putString("frame_pacing", "smoothness").commit();
+        String backup = manager.exportEncrypted(password, false, FAST_TEST_ITERATIONS);
+        manager.restoreEncrypted(backup, password, false);
+        PreferenceConfiguration.readPreferences(context);
+        assertEquals("latency", prefs.getString("frame_pacing", null));
     }
 
     @Test

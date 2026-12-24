@@ -121,7 +121,7 @@ final class PreferenceMigrations {
         }
         SharedPreferences.Editor editor = prefs.edit();
         if (version < NATIVE_DEFAULTS_VERSION) {
-            // A stored Low latency stays, and BalancedPacingNotice asks about it.
+            // Low latency stays (keepEarlierPacing), and BalancedPacingNotice asks about it.
             String pacing = FramePacingChoice.LATENCY.equals(prefs.getString(FRAME_PACING_PREF_STRING, null))
                     ? FramePacingChoice.LATENCY : DEFAULT_FRAME_PACING;
             String fps = Integer.toString(DisplayFrameRatePolicy.streamFrameRate(panelMaxHz));
@@ -143,23 +143,40 @@ final class PreferenceMigrations {
     }
 
     /**
-     * Before 8.1.3 a missing frame pacing meant Low latency: a reset after crashes removed it. Such an install keeps that,
-     * and {@link BalancedPacingNotice} asks. One that never stored any defaults is new: there is nothing to ask.
+     * Balanced is the default of new installs alone. One without any settings is new, and there is nothing to ask;
+     * every other keeps the Low latency it streamed with ({@link #keepPacingOfSettings}).
      */
-    private static void keepEarlierPacing(Context context, SharedPreferences prefs, int version) {
-        if (prefs.contains(LEGACY_DISABLE_FRAME_DROP_PREF_STRING)) return;
-        String stored = prefs.getString(FRAME_PACING_PREF_STRING, null);
-        if (version < NATIVE_DEFAULTS_VERSION) {
-            if (!FramePacingChoice.LATENCY.equals(stored)) BalancedPacingNotice.nothingToAsk(context);
-        } else if (stored == null) {
+    static void keepEarlierPacing(Context context) {
+        if (PreferenceManager.getDefaultSharedPreferences(context).getAll().isEmpty()) {
+            BalancedPacingNotice.nothingToAsk(context);
+        } else {
+            keepPacingOfSettings(context);
+        }
+    }
+
+    /**
+     * Before 8.1.3 a missing frame pacing meant Low latency (a reset after crashes removed it), and settings older than
+     * the native defaults got it with them, whatever they held. Both keep that, and {@link BalancedPacingNotice} asks. Such
+     * old ones with Balanced have it by choice, or from the defaults this version just stored: nothing to ask. A
+     * restored backup goes through this too, before anything stores the new default for what it doesn't hold.
+     */
+    static void keepPacingOfSettings(Context context) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        // Folds the older switch the pacing replaced.
+        String stored = prefs.contains(LEGACY_DISABLE_FRAME_DROP_PREF_STRING) ? PreferenceResolution.storedFramePacing(context)
+                : prefs.getString(FRAME_PACING_PREF_STRING, null);
+        boolean beforeNativeDefaults = prefs.getInt(PREFS_VERSION_PREF_STRING, 0) < NATIVE_DEFAULTS_VERSION;
+        if (beforeNativeDefaults && FramePacingChoice.BALANCED.equals(stored)) {
+            BalancedPacingNotice.nothingToAsk(context);
+        } else if (stored == null || beforeNativeDefaults) {
             prefs.edit().putString(FRAME_PACING_PREF_STRING, FramePacingChoice.LATENCY).apply();
         }
     }
 
     static void migrateToNativeDefaults(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        keepEarlierPacing(context);
         int version = prefs.getInt(PREFS_VERSION_PREF_STRING, 0);
-        keepEarlierPacing(context, prefs, version);
         if (version < FOLLOW_SCREEN_VERSION) {
             String nativeResolution = PreferenceResolution.nativeResolution(context);
             float maxHz = version < NATIVE_DEFAULTS_VERSION ? PreferenceResolution.panelMaxRefreshRate(context) : 60f;

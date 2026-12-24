@@ -105,12 +105,62 @@ public class BalancedPacingNoticeTest {
         for (boolean listFirst : new boolean[] {false, true}) {
             clear();
             // As PcView does: its defaults, then completeOnCreate's first read.
-            if (listFirst) PreferenceManager.setDefaultValues(context, R.xml.preferences, true);
+            if (listFirst) {
+                PreferenceConfiguration.keepEarlierPacing(context);
+                PreferenceManager.setDefaultValues(context, R.xml.preferences, true);
+            }
             PreferenceConfiguration.readPreferences(context);
             assertEquals("balanced", pacing());
             prefs.edit().putString("frame_pacing", "latency").commit();
             assertNull("the first time anything could ask", ask());
             assertEquals("latency", pacing());
+        }
+    }
+
+    /**
+     * Settings older than the native defaults, as their version stored them: without a pacing, with one the native
+     * defaults replaced, or with the older switch. They keep Low latency and are asked, whichever screen comes first.
+     */
+    @Test
+    public void aVeryOldInstallKeepsLowLatencyAndIsAsked() {
+        for (boolean listFirst : new boolean[] {false, true}) {
+            for (int version : new int[] {0, 1}) {
+                for (String stored : new String[] {null, "latency", "cap-fps", "smoothness", "neverDrop=false"}) {
+                    clear();
+                    SharedPreferences.Editor old = prefs.edit().putString("list_resolution", "1280x720").putString("list_fps", "60");
+                    if (version > 0) old.putInt(PreferenceConfiguration.PREFS_VERSION_PREF_STRING, version);
+                    if ("neverDrop=false".equals(stored)) old.putBoolean("checkbox_disable_frame_drop", false);
+                    else if (stored != null) old.putString("frame_pacing", stored);
+                    old.commit();
+                    if (listFirst) {
+                        PreferenceConfiguration.keepEarlierPacing(context);
+                        PreferenceManager.setDefaultValues(context, R.xml.preferences, true);
+                    }
+                    String what = stored + ", version " + version + ", PC list first " + listFirst;
+                    assertEquals(what, PreferenceConfiguration.FRAME_PACING_MIN_LATENCY,
+                            PreferenceConfiguration.readPreferences(context).framePacing);
+                    assertEquals(what, "latency", pacing());
+                    AlertDialog dialog = ask();
+                    assertNotNull(what, dialog);
+                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+                    ShadowLooper.idleMainLooper();
+                }
+            }
+        }
+    }
+
+    /** Nobody's first start stored Balanced before 8.1.3, and "never drop frames" was the switch for it. */
+    @Test
+    public void aVeryOldInstallThatChoseBalancedKeepsItUnasked() {
+        for (boolean olderSwitch : new boolean[] {false, true}) {
+            clear();
+            SharedPreferences.Editor old = prefs.edit().putString("list_resolution", "1280x720");
+            if (olderSwitch) old.putBoolean("checkbox_disable_frame_drop", true);
+            else old.putString("frame_pacing", "balanced");
+            old.commit();
+            assertEquals(PreferenceConfiguration.FRAME_PACING_BALANCED, PreferenceConfiguration.readPreferences(context).framePacing);
+            assertEquals("balanced", pacing());
+            assertNull(ask());
         }
     }
 
