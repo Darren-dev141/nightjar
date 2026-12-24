@@ -1661,12 +1661,24 @@ mod tests {
             request_id,
             reason,
             message,
+            code,
         } = &refused
         else {
             panic!("expected a refusal");
         };
         assert_eq!((*request_id, *reason), (3, RefusalReason::ConfirmRequired));
-        assert!(!message.is_empty());
+        assert_eq!(
+            code.as_deref(),
+            crate::workstation_refusals::code_for(message)
+        );
+        assert_eq!(code.as_deref(), Some("confirm_end"));
+        // An older host's refusal has no code.
+        let mut older = serde_json::to_value(&refused).unwrap();
+        older.as_object_mut().unwrap().remove("code");
+        assert!(matches!(
+            serde_json::from_value(older).unwrap(),
+            SessionReply::Refused { code: None, .. }
+        ));
         // A newer host's reply shape still decodes, never fails.
         let newer: SessionReply = serde_json::from_value(json!({
             "result": "ticket",
