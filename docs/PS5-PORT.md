@@ -60,6 +60,32 @@ build/deploy runbook.
     platform (priority.rs).
 - **Next**: Phase 2 (VideoDec2 decode + AGC present, `sceAudioOut`, `scePad` input).
 
+### Phase 2 finding: a payload cannot own the display or the decoder (2026-12-25)
+
+- First display test on the console (post-payload `POST /display`, VideoOut directly):
+  `sceSystemServiceHideSplashScreen` returned `0x80940004` and
+  `sceVideoOutOpen(0xFF, 0, 0, NULL)` returned `0x80290009` (`RESOURCE_BUSY`).
+  The payload never got a handle, so no buffers were registered.
+- Matching writeups: EVO Player's app-module doc states a payload gets a borrowed
+  process and fails at the driver (`sceVideodec2` errno 5200, no AGC graphics
+  path); ps5-moonlight's payload VideoOut path was never hardware-verified.
+  Real PS5 streaming clients run as fake-signed, game-category **app modules**
+  (title id `PPSA99xxx`) installed under `/data/homebrew` and mounted by
+  ShadowMountPlus: ProsperoLight (`PPSA99002`), EVO (`PPSA99039`).
+- An app module needs `sce_sys/param.json` (game category, `attribute`
+  0x62000000 for HDR VideoOut, `kernel.flexibleMemorySize`, `downloadDataSize`)
+  and an `eboot.bin` produced by a PIE-to-PS5-module converter plus signing
+  (`ps5-native-app-boilerplate`, GPL-3.0-or-later, vendored by both EVO and
+  ProsperoLight). In that sandbox `/data` is absent until a jailbreak daemon
+  (etaHEN / LAPY-JB) lifts the process, the GPU runtime must come up before the
+  lift, and `getenv()` returns NULL.
+- Decision: nightjar-ps5 ships as an app module (this is also the only shape a
+  homebrew store lists as an app). The payload build stays as the bring-up
+  harness, since the engine, pairing and network path are already proven there.
+- Next unit: prove a minimal Rust app module on the title context (VideoOut
+  colour test as `PPSA99xxx` folder, launched from the home screen), then port
+  VideoDec2 decode, `sceAudioOut` and `scePad`.
+
 ### Console bring-up notes (2026-12-25, firmware 14.42, ElNino jailbreak)
 
 - The console runs elfldr on 9021, Payload Manager 0.6.6 on 8084 and ShadowMountPlus on

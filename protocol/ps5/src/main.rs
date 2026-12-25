@@ -16,6 +16,9 @@
 
 mod phase1;
 
+#[cfg(target_os = "freebsd")]
+mod video;
+
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -43,6 +46,14 @@ const CONFIG_FILE: &str = "host.json";
 const REPORT_PORT: u16 = 9955;
 #[cfg(target_os = "freebsd")]
 const CONFIG_WAIT: Duration = Duration::from_secs(180);
+
+/// What the 9955 server tells the main thread to do.
+#[cfg(target_os = "freebsd")]
+#[derive(Clone, Copy)]
+enum Trigger {
+    Config,
+    Display,
+}
 
 #[cfg(target_os = "freebsd")]
 #[repr(C)]
@@ -112,9 +123,10 @@ fn read_request(stream: &mut TcpStream) -> Option<(String, Vec<u8>)> {
 }
 
 /// GET returns the current report. POST /config saves a host.json and wakes the main
-/// thread, which then runs phase 1. Keeps serving until the payload exits.
+/// thread, which then runs phase 1. POST /display runs the VideoOut colour test.
+/// Keeps serving until the payload exits.
 #[cfg(target_os = "freebsd")]
-fn serve(report: Arc<Mutex<String>>, config_path: PathBuf, say: Say, ready: mpsc::Sender<()>) {
+fn serve(report: Arc<Mutex<String>>, config_path: PathBuf, say: Say, ready: mpsc::Sender<Trigger>) {
     let _ = thread::Builder::new().name("report".into()).spawn(move || {
         let Ok(listener) = TcpListener::bind(("0.0.0.0", REPORT_PORT)) else {
             return;
@@ -136,10 +148,14 @@ fn serve(report: Arc<Mutex<String>>, config_path: PathBuf, say: Say, ready: mpsc
                     Ok(()) => {
                         (say)(&format!("config received: {} bytes", body.len()));
                         reply(&mut stream, "200 OK", "OK\n");
-                        let _ = ready.send(());
+                        let _ = ready.send(Trigger::Config);
                     }
                     Err(e) => reply(&mut stream, "500 Internal Server Error", &format!("{e}\n")),
                 }
+            } else if head.starts_with("POST /display") {
+                (say)("display test requested");
+                reply(&mut stream, "200 OK", "OK\n");
+                let _ = ready.send(Trigger::Display);
             } else {
                 let body = report.lock().map(|r| r.clone()).unwrap_or_default();
                 reply(&mut stream, "200 OK", &body);
@@ -192,9 +208,9 @@ fn main() {
 
     (say)(&format!("nightjar-ps5 {} (phase 1)", env!("CARGO_PKG_VERSION")));
     #[cfg(target_os = "freebsd")]
-    {
+    let ready_rx = {
         let config_path = dir.join(CONFIG_FILE);
-        let (ready_tx, ready_rx) = mpsc::channel::<()>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Trigger>();
         serve(Arc::clone(&report), config_path.clone(), Arc::clone(&say), ready_tx);
         phase0(&say);
         if !config_path.exists() {
@@ -204,12 +220,15 @@ fn main() {
             ));
             let deadline = Instant::now() + CONFIG_WAIT;
             while !config_path.exists() && Instant::now() < deadline {
-                if ready_rx.recv_timeout(Duration::from_millis(500)).is_ok() {
-                    break;
+                match ready_rx.recv_timeout(Duration::from_millis(500)) {
+                    Ok(Trigger::Config) => break,
+                    Ok(Trigger::Display) => video::display_test(&say, 8),
+                    Err(_) => {}
                 }
             }
         }
-    }
+        ready_rx
+    };
 
     phase1::run(&dir, &say);
 
@@ -218,7 +237,12 @@ fn main() {
         if let Ok(r) = report.lock() {
             toast(&r);
         }
-        // Leave the report readable on 9955 a little longer before the payload exits.
-        thread::sleep(Duration::from_secs(30));
+        // Keep the report and POST /display alive a little longer before the payload exits.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < deadline {
+            if let Ok(Trigger::Display) = ready_rx.recv_timeout(Duration::from_millis(500)) {
+                video::display_test(&say, 8);
+            }
+        }
     }
 }
