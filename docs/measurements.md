@@ -305,4 +305,17 @@ Read on 2026-12-24 from the logs of 14 streams (HEVC and Dolby Vision, 1080p60 a
 | 31 | 0.56 s | 576 ms |
 | 0 to 2 (the other 11) | 0.01 to 0.05 s | below 100 ms |
 
-The callbacks stopped 0.6 to 0.8 s into the SDR streams (about 6 s in Dolby Vision), the keepalive came at 6.6 to 6.9 s (9.7 s). In all 14 the queue was still empty half a second after the last frame that got a callback; working callbacks paused for at most 0.21 s apart from one 0.67 s pause at a stream start. TCL TVs with this chip (`mt5896`) therefore keep the layer from the stream's start to its end, so the video is never their only layer. That change has not run on the TV yet.
+The callbacks stopped 0.6 to 0.8 s into the SDR streams (about 6 s in Dolby Vision), the keepalive came at 6.6 to 6.9 s (9.7 s). In all 14 the queue was still empty half a second after the last frame that got a callback; working callbacks paused for at most 0.21 s apart from one 0.67 s pause at a stream start. TCL TVs with this chip (`mt5896`) therefore keep the layer from the stream's start to its end, so the video is never their only layer.
+
+Run on the same TV on 2026-12-25 (3840x2160 at 60 fps, HEVC SDR, 80 Mbit/s, the app's data cleared before every stream, 11 streams of each kind in mixed order, the first 9 s of each):
+
+| | Layer after 6.6 s, as in 8.1.2 | Without a layer | Layer from the start |
+| --- | ---: | ---: | ---: |
+| Largest queue in a stream, median (highest) | 7 (60) | 7 (94) | 0 (2) |
+| Longest gap in a stream, median (highest) | 117 ms (1033 ms) | 117 ms (167 ms) | 100 ms (183 ms) |
+| Streams with a gap above 0.5 s | 3 | 0 | 0 |
+| Pictures with a callback, median | 25 % | 0 % | 90 % |
+
+The three long gaps (527, 881 and 1033 ms) came with the late layer, at queues of 29, 52 and 60. The hardware composer took the video itself (`DEVICE`) in every stream, in Dolby Vision too; only the 2x2 pixel layer is drawn by the GPU. From the release of a picture to SurfaceFlinger's latch the layer changed 0.2 ms within the same stream (95 % interval -1.8 to 2.4 ms) and -0.2 ms between streams (-2.6 to 2.1 ms); from there to the display driver it took 2.9 instead of 2.0 ms in two traces each. Without a layer this driver does not report when the video is on the panel, so that time cannot be compared.
+
+The TV's own volume bar one minute into a stream, one run each: without a layer the picture stood still for 3.98 s (queue 263), with the layer from the start the longest gap was 33 ms (queue 0). In the stream with the layer, the stream menu then opened after three minutes with a longest gap of 50 ms. In two further streams the layer came back with the picture after a trip to the home screen, and it stayed on screen over a 2560x1080 picture cropped to fill (queue 0 in both).

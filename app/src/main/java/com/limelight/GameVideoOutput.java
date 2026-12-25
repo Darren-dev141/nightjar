@@ -66,7 +66,7 @@ final class GameVideoOutput {
 
     boolean orientationNoticeShown;
     private Boolean television;
-    // Keep TV video smooth (manual setting or automatic CompositorWatch probe/lock-on); null otherwise.
+    // The layer or dot over the video, from keepsLayerOverVideo or the CompositorWatch; null while there is none.
     com.limelight.ui.CompositorHeartbeat compositorHeartbeat;
     boolean autoCompositorKeepalive;
     boolean autoCompositorPulse;
@@ -426,9 +426,10 @@ final class GameVideoOutput {
     }
 
     /**
-     * Settings › Keep TV video smooth: the dot runs while the stream is shown in the foreground, in the window
-     * that holds the video (an external display's while the video is there). Paused, in picture-in-picture, input
-     * only, after the stream or with the setting off it is gone. Read from the stored value on any device.
+     * Starts, moves or ends the layer over the video: kept for the whole stream on the TVs of
+     * {@link #keepsLayerOverVideo}, elsewhere while the CompositorWatch asks for it. It sits in the window that
+     * holds the video (an external display's while the video is there). Paused, in picture-in-picture, input only
+     * or after the stream it is gone.
      */
     void updateCompositorHeartbeat() {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {

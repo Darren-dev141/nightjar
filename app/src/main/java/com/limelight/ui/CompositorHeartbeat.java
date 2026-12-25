@@ -137,7 +137,7 @@ public final class CompositorHeartbeat {
     }
 
     /**
-     * Manual "Keep TV video smooth" or escalated compositor keepalive: uses the proven 1 dp
+     * Escalated compositor keepalive ({@code debug.nightjar.compositor=view10} forces it): uses the proven 1 dp
      * opaque top-left {@link View} alternating {@link #COLOR_PHASE_ONE} ({@code #FF000000}) and
      * {@link #COLOR_PHASE_TWO} ({@code #FF010101}) every {@link #INTERVAL_MS} (100 ms) so
      * Android TV 14+ HWC devices (such as Google TV Streamer 4K, Nightjar #219) keep
