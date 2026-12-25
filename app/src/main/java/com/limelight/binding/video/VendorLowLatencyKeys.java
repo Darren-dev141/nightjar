@@ -31,6 +31,8 @@ final class VendorLowLatencyKeys {
     static final Map<String, Integer> MEDIATEK_AV1;
     // The Samsung Exynos preset, set on Exynos decoders by name. Experimental: no Exynos device here.
     static final Map<String, Integer> EXYNOS;
+    // The Exynos preset for the Exynos 1380: the low-latency switch alone (exynosKeys).
+    static final Map<String, Integer> EXYNOS_1380;
     // Google Codec2 frame rate key, read by Android 16 (API 36) and newer, the level Moonlight X gates it on. Experimental: no Tensor device here.
     static final String GOOGLE_FRAME_RATE = "vendor.google.frame-rate.value";
     // MediaTek switches whose presence on a decoder shows it handles low-latency streams (reference
@@ -160,6 +162,9 @@ final class VendorLowLatencyKeys {
         exynos.put("vendor.rtc-ext-dec-output-queue-depth.value", 2);
         exynos.put("vendor.sec-dec-output.delay", 0);
         EXYNOS = Collections.unmodifiableMap(exynos);
+        // Measured key by key on a Galaxy Tab S9 FE (SM-X510) by harleybong (nightjar 455): the
+        // queue and delay keys cost this chip about 3 ms a picture in H.264 and 2 ms in HEVC.
+        EXYNOS_1380 = Collections.singletonMap("vendor.rtc-ext-dec-low-latency.enable", 1);
     }
 
     private VendorLowLatencyKeys() {}
@@ -374,6 +379,11 @@ final class VendorLowLatencyKeys {
     /** Whether a decoder set up with this format was asked for its output fence. */
     static boolean asksForOutputFence(MediaFormat format) {
         return format.containsKey(SOFTWARE_OUTPUT_FENCE) || format.containsKey(OUTPUT_FENCE);
+    }
+
+    /** The Exynos preset for the chip Android names ({@code Build.SOC_MODEL}; null below Android 12). */
+    static Map<String, Integer> exynosKeys(String socModel) {
+        return "s5e8835".equalsIgnoreCase(socModel) ? EXYNOS_1380 : EXYNOS;
     }
 
     /** Keys that only switch the low-latency mode itself, kept on the last fallback try. */
