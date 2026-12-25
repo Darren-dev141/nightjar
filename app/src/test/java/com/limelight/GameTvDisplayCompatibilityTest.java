@@ -337,29 +337,43 @@ public class GameTvDisplayCompatibilityTest {
     }
 
     @Test
-    public void onlyAMediaTekTvStartsTheKeepaliveAsSoonAsCallbacksGoSilent() {
-        for (String decoder : new String[] {"c2.mtk.hevc.decoder", "c2.amlogic.hevc.decoder"}) {
-            for (boolean tv : new boolean[] {true, false}) {
-                shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
-                        .setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, tv);
-                java.util.Map<String, java.util.List<String>> keys = ReflectionHelpers.getStaticField(MediaCodecHelper.class, "vendorParameterCache");
-                keys.put(decoder, java.util.Collections.singletonList("vendor.mtk-codec2.low-latency-mode"));
-                Game game = connecting();
-                ReflectionHelpers.setField(game.decoderRenderer, "activeDecoderName", decoder);
-                start(game);
-                com.limelight.binding.video.CompositorWatch watch = ReflectionHelpers.getField(game.decoderRenderer, "compositorWatch");
-                long now = System.nanoTime(), frame = 16_666_667L;
-                for (int i = 60; i > 30; i--) {
-                    watch.onReleased(now - i * frame, true);
-                    watch.onRendered(now - i * frame, now - i * frame);
+    public void aTvWithMediaTeksMt5896KeepsTheLayerFromTheStreamsStartToItsEnd() {
+        String hardware = android.os.Build.HARDWARE;
+        try {
+            for (String chip : new String[] {"mt5896", "mt5895", "mt8696", "amlogic"}) {
+                for (boolean tv : new boolean[] {true, false}) {
+                    org.robolectric.shadows.ShadowBuild.setHardware(chip);
+                    shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
+                            .setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, tv);
+                    Game game = connecting();
+                    start(game);
+                    boolean kept = tv && chip.equals("mt5896");
+                    assertEquals(chip + " tv " + tv, kept, game.videoOutput.compositorHeartbeat != null);
+                    if (!kept) continue;
+                    CompositorHeartbeat layer = game.videoOutput.compositorHeartbeat;
+
+                    // A decoder set up anew, a changed display and the watch's own verdicts leave it alone.
+                    game.decoderRenderer.resetCompositorWatchWindow();
+                    idle(12_000);
+                    assertSame(layer, game.videoOutput.compositorHeartbeat);
+                    game.videoOutput.setAutoCompositorKeepalive(true);
+                    game.videoOutput.setAutoCompositorKeepalive(false);
+                    game.videoOutput.setAutoCompositorKeepalive(true);
+                    game.videoOutput.clearAutoCompositorKeepalive();
+                    shadowOf(Looper.getMainLooper()).idle();
+                    assertSame("never swapped for the opaque dot", layer, game.videoOutput.compositorHeartbeat);
+                    assertTrue(layer.running());
+
+                    game.onPause();
+                    assertNull(game.videoOutput.compositorHeartbeat);
+                    game.onResume();
+                    assertNotNull("back with the picture", game.videoOutput.compositorHeartbeat);
+                    ReflectionHelpers.callInstanceMethod(game.streamConnection, "stopConnection");
+                    assertNull(game.videoOutput.compositorHeartbeat);
                 }
-                for (int i = 30; i > 0; i--) watch.onReleased(now - i * frame, true);
-                idle(200);
-                assertEquals(decoder + " tv " + tv, tv && decoder.startsWith("c2.mtk."), game.videoOutput.compositorHeartbeat != null);
-                ReflectionHelpers.callInstanceMethod(game.streamConnection, "stopConnection");
-                assertNull(game.videoOutput.compositorHeartbeat);
-                keys.remove(decoder);
             }
+        } finally {
+            org.robolectric.shadows.ShadowBuild.setHardware(hardware);
         }
     }
 

@@ -8,11 +8,6 @@
 //!    callbacks recover to >=50%, or stop and give up Trigger 1 on this stream if the HAL never
 //!    delivers them. A previously observed recovery can start one probe at connection time.
 //!    It needs fresh callback evidence and leaves the ordinary retry budget intact.
-//!    On MediaTek TVs (`watch_for_silence`) callbacks that worked and then stop altogether start the
-//!    probe within a few hundred milliseconds, warmup or not. There the display driver keeps queueing
-//!    empty overlay frames while no layer lies over the video, and works them off one per refresh
-//!    before the first new layer appears: the picture stood still for up to 1.7 s when the probe
-//!    came 6 s later.
 //! 2. **Trigger 2 (late-onset post-handoff judder):** when callbacks are live and upstream decoder
 //!    release cadence is steady (<5% abnormal gaps) while displayed `render_ns` intervals diverge
 //!    from that cadence by >max(5 ms, 35% of frame period) on >=20% of frames for 4 consecutive
@@ -34,12 +29,6 @@ const TRIGGER1_MIN_RELEASES: u32 = 15;
 const TRIGGER1_DEAD_STREAK_SECS: u8 = 3;
 const TRIGGER1_PROBE_NS: u64 = 5_000_000_000;
 const TRIGGER1_MAX_FAILURES: u8 = 2;
-
-// Working callbacks on a TCL C6K paused for at most 0.21 s, and its display queue was still empty
-// 0.5 s after they had stopped.
-const SILENCE_MIN_CALLBACKS: u32 = 5;
-const SILENCE_MIN_RELEASES: u32 = 8;
-const SILENCE_NS: u64 = 250_000_000;
 
 const TRIGGER2_MIN_RELEASES: u32 = 20;
 const TRIGGER2_MIN_RENDER_GAPS: usize = 10;
@@ -147,10 +136,6 @@ pub struct CompositorWatch {
     post_lock_judder_streak: u8,
     post_lock_judder_last_log_ns: u64,
     post_lock_dead_cb_last_log_ns: u64,
-    watch_silence: bool,
-    callbacks_seen: u32,
-    releases_since_callback: u32,
-    silent_since_ns: Option<u64>,
     events: VecDeque<String>,
 }
 
@@ -182,38 +167,8 @@ impl CompositorWatch {
             post_lock_judder_streak: 0,
             post_lock_judder_last_log_ns: 0,
             post_lock_dead_cb_last_log_ns: 0,
-            watch_silence: false,
-            callbacks_seen: 0,
-            releases_since_callback: 0,
-            silent_since_ns: None,
             events: VecDeque::new(),
         }
-    }
-
-    /// Starts the dead-callback probe as soon as callbacks that worked go silent.
-    pub fn watch_for_silence(&mut self) {
-        self.watch_silence = true;
-    }
-
-    fn note_callback(&mut self) {
-        self.callbacks_seen = self.callbacks_seen.saturating_add(1);
-        self.clear_silence();
-    }
-
-    fn clear_silence(&mut self) {
-        self.releases_since_callback = 0;
-        self.silent_since_ns = None;
-    }
-
-    fn went_silent(&self, now_ns: u64) -> bool {
-        self.watch_silence
-            && !self.trigger1_gave_up
-            && matches!(self.state, State::Watching { .. })
-            && self.callbacks_seen >= SILENCE_MIN_CALLBACKS
-            && self.releases_since_callback >= SILENCE_MIN_RELEASES
-            && self
-                .silent_since_ns
-                .is_some_and(|since| now_ns.saturating_sub(since) >= SILENCE_NS)
     }
 
     /// Arms a single startup probe before the first poll. A true result tells the caller to
@@ -255,8 +210,6 @@ impl CompositorWatch {
         self.prev_release_ns = None;
         self.prev_render_ns = None;
         self.post_lock_judder_streak = 0;
-        self.callbacks_seen = 0;
-        self.clear_silence();
         self.bucket.clear();
         if !self.is_locked_on() {
             let cooldown = match self.state {
@@ -283,8 +236,6 @@ impl CompositorWatch {
         self.bucket.released = self.bucket.released.saturating_add(1);
         if expects_render_callback {
             self.bucket.expected_cb = self.bucket.expected_cb.saturating_add(1);
-            self.releases_since_callback = self.releases_since_callback.saturating_add(1);
-            self.silent_since_ns.get_or_insert(release_ns);
         }
         if let Some(prev) = self.prev_release_ns
             && release_ns >= prev
@@ -308,7 +259,6 @@ impl CompositorWatch {
         {
             return;
         }
-        self.note_callback();
         self.bucket.rendered = self.bucket.rendered.saturating_add(1);
         self.prev_render_ns = None;
         self.bucket.render_gaps_ns.clear();
@@ -328,7 +278,6 @@ impl CompositorWatch {
         {
             return;
         }
-        self.note_callback();
         self.bucket.rendered = self.bucket.rendered.saturating_add(1);
         if let Some(prev) = self.prev_render_ns
             && render_ns >= prev
@@ -389,29 +338,11 @@ impl CompositorWatch {
             self.bucket.clear();
             self.bucket_start_ns = Some(now_ns);
             self.post_lock_judder_streak = 0;
-            self.clear_silence();
             let act = self.suppress_transient_state();
             return self.finish_action(act);
         }
 
-        if self.went_silent(now_ns) {
-            self.push_event(format!(
-                "CompositorWatch: onFrameRendered callbacks stopped after {}, {} frames ago; starting 5s keepalive probe",
-                self.callbacks_seen, self.releases_since_callback
-            ));
-            self.callbacks_seen = 0;
-            self.clear_silence();
-            self.bucket.clear();
-            self.bucket_start_ns = Some(now_ns);
-            self.state = State::ProbingTrigger1 {
-                started_ns: now_ns,
-                remembered: false,
-            };
-            return self.finish_action(CompositorAction::KeepOn);
-        }
-
-        let probing = matches!(self.state, State::ProbingTrigger1 { .. });
-        if !probing && elapsed < WARMUP_NS {
+        if !remembered && elapsed < WARMUP_NS {
             self.bucket.clear();
             self.bucket_start_ns = Some(now_ns);
             return CompositorAction::None;

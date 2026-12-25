@@ -97,25 +97,6 @@ public class CompositorWatchTest {
     }
 
     @Test
-    public void silenceAfterWorkingCallbacksStartsTheProbeAtOnceOnlyWhereItIsWatchedFor() {
-        for (boolean watched : new boolean[] {true, false}) {
-            try (CompositorWatch watch = new CompositorWatch()) {
-                if (watched) watch.watchForSilence();
-                long now = 100 * SEC;
-                assertEquals(CompositorWatch.ACTION_NONE, watch.poll(now, false, false));
-                feedSecond(watch, now, false, false);
-                now += SEC;
-                assertEquals(CompositorWatch.ACTION_NONE, watch.poll(now, false, false));
-                for (int i = 1; i <= 24; i++) watch.onReleased(now + i * FRAME_60, true);
-                now += 400 * MS;
-                assertEquals(watched ? CompositorWatch.ACTION_KEEP_ON : CompositorWatch.ACTION_NONE,
-                        watch.poll(now, false, false));
-                assertEquals(watched, watch.takeEvent() != null);
-            }
-        }
-    }
-
-    @Test
     public void postHandoffJudderPulsesThenEscalatesAndLocksOn() {
         try (CompositorWatch watch = new CompositorWatch()) {
             long now = SEC;

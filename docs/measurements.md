@@ -305,4 +305,4 @@ Read on 2026-12-24 from the logs of 14 streams (HEVC and Dolby Vision, 1080p60 a
 | 31 | 0.56 s | 576 ms |
 | 0 to 2 (the other 11) | 0.01 to 0.05 s | below 100 ms |
 
-The callbacks stopped 0.6 to 0.8 s into the SDR streams (about 6 s in Dolby Vision), the keepalive came at 6.6 to 6.9 s (9.7 s). In all 14 the queue was still empty half a second after the last frame that got a callback; working callbacks paused for at most 0.21 s apart from one 0.67 s pause at a stream start. `CompositorWatch` therefore starts the keepalive 250 ms after callbacks that worked stop, on these TVs only.
+The callbacks stopped 0.6 to 0.8 s into the SDR streams (about 6 s in Dolby Vision), the keepalive came at 6.6 to 6.9 s (9.7 s). In all 14 the queue was still empty half a second after the last frame that got a callback; working callbacks paused for at most 0.21 s apart from one 0.67 s pause at a stream start. TVs with this chip (`mt5896`) therefore keep the layer from the stream's start to its end, so the video is never their only layer.

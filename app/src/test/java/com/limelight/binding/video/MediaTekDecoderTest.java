@@ -211,18 +211,6 @@ public class MediaTekDecoderTest {
         }
     }
 
-    @Test
-    public void tvChipsAreToldFromBoxesAndPhones() {
-        List<String> tv = Collections.singletonList(TV_LOW_LATENCY);
-        assertTrue(VendorLowLatencyKeys.isMediaTekTvChip(C2, tv, "mt5896", null));
-        assertTrue(VendorLowLatencyKeys.isMediaTekTvChip("c2.mtk.dvhe.st.decoder", tv, "merak", "MT9689"));
-        assertFalse("Google TV Streamer", VendorLowLatencyKeys.isMediaTekTvChip(C2, tv, "kirkwood", "MT8696"));
-        assertFalse("Fire TV", VendorLowLatencyKeys.isMediaTekTvChip(C2, tv, "mt8696", null));
-        assertFalse("phone", VendorLowLatencyKeys.isMediaTekTvChip(C2, Collections.singletonList("vendor.mtk.vdec.low-latency.mode"), "mt6989", null));
-        assertFalse("not asked", VendorLowLatencyKeys.isMediaTekTvChip(C2, null, "mt5896", null));
-        assertFalse(VendorLowLatencyKeys.isMediaTekTvChip("c2.amlogic.hevc.decoder", tv, "mt5896", null));
-    }
-
     private static MediaCodecDecoderRenderer stream(Activity activity, int mode, int fps) {
         PreferenceConfiguration prefs = new PreferenceConfiguration();
         prefs.videoFormat = PreferenceConfiguration.FormatOption.AUTO;

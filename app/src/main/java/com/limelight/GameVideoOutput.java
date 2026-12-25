@@ -458,8 +458,9 @@ final class GameVideoOutput {
         boolean debugSc10 = "sc10".equals(debugMode);
         boolean debugView10 = "view10".equals(debugMode);
         boolean debugForced = debugSc1 || debugSc10 || debugView10;
-        boolean keepalive = !debugOff && (debugForced || autoCompositorKeepalive || autoCompositorPulse);
-        boolean preferView = debugView10 || (!debugForced && autoCompositorViewFallback);
+        boolean steady = keepsLayerOverVideo();
+        boolean keepalive = !debugOff && (debugForced || steady || autoCompositorKeepalive || autoCompositorPulse);
+        boolean preferView = debugView10 || (!debugForced && !steady && autoCompositorViewFallback);
         long intervalMs = debugSc10
                 ? com.limelight.ui.CompositorHeartbeat.INTERVAL_MS
                 : com.limelight.ui.CompositorHeartbeat.STREAM_INTERVAL_MS;
@@ -478,6 +479,8 @@ final class GameVideoOutput {
             compositorHeartbeat.start();
             String trigger = debugForced
                     ? "debug:" + debugMode
+                    : steady
+                    ? "tv:steady"
                     : autoCompositorViewFallback
                     ? "auto:view_fallback"
                     : autoCompositorKeepalive
@@ -492,6 +495,15 @@ final class GameVideoOutput {
         if (refresh.refreshHeartbeat != null && !refresh.canKeepRefreshHeartbeat()) {
             refresh.stopRefreshHeartbeat();
         }
+    }
+
+    /**
+     * TVs with MediaTek's MT5896 chip, such as TCL's C6K, keep the transparent layer from the stream's start to
+     * its end. While the video is their only layer the display driver can queue empty overlay frames; the next new
+     * layer, whatever it is, waits until that queue is worked off, and the picture stands still with it.
+     */
+    boolean keepsLayerOverVideo() {
+        return "mt5896".equalsIgnoreCase(Build.HARDWARE) && isTelevision() && "auto".equals(compositorDebugMode());
     }
 
     /**

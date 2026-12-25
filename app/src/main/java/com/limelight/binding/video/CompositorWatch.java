@@ -43,15 +43,6 @@ public final class CompositorWatch implements AutoCloseable {
         return !closed && NightjarPolicyJni.compositorWatchOp(5, handle, nowNs, 0, false) != 0;
     }
 
-    /**
-     * Starts the keepalive probe a few hundred milliseconds after callbacks that worked stop, for
-     * displays where a layer that appears later holds the picture up (MediaTek TVs). Poll about
-     * ten times a second then.
-     */
-    public synchronized void watchForSilence() {
-        if (!closed) NightjarPolicyJni.compositorWatchOp(8, handle, 0, 0, false);
-    }
-
     /** Records a codec output release to the display surface ({@code render == true}). */
     public synchronized void onReleased(long releaseNs, boolean expectsRenderCallback) {
         if (closed) return;

@@ -218,9 +218,6 @@ public class MediaCodecHelper {
         return params;
     }
 
-    /** The same list if it was asked for before, else null: never creates a codec. */
-    static List<String> knownVendorParameters(String decoderName) { return vendorParameterCache.get(decoderName); }
-
     static boolean usesVdecLowLatency(String decoderName) {
         return MediaCodecLowLatencyOptions.usesVdecLowLatency(decoderName);
     }

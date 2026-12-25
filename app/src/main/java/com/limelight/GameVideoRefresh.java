@@ -65,16 +65,6 @@ final class GameVideoRefresh {
     private String callbackProbeTarget;
     private boolean rememberedProbe;
     private long startupDeadlineMs;
-    private static final long SILENCE_POLL_MS = 100;
-    // MediaTek TVs only: until the keepalive is locked on, looks often enough to start it in time.
-    private final Runnable pollSilentDisplay = new Runnable() {
-        @Override public void run() {
-            if (!game.connected || game.isFinishing() || game.decoderRenderer == null
-                    || game.decoderRenderer.isCompositorKeepaliveLockedOn()) return;
-            checkCompositorWatch();
-            game.bitrateHandler.postDelayed(this, SILENCE_POLL_MS);
-        }
-    };
     // One GPU composition of the Vulkan renderer's HDR picture each time it starts or the stream comes back to the front,
     // as opening the stream menu gives it: some screens show it as SDR until then (HdrRecomposition).
     private final HdrRecomposition hdrRecomposition = new HdrRecomposition();
@@ -320,17 +310,13 @@ final class GameVideoRefresh {
         // Only retry at startup after this exact output has already recovered in two streams.
         // Exclude recoveries that follow a later mode switch or judder episode.
         startupDeadlineMs = SystemClock.uptimeMillis() + 15_000;
-        if ("auto".equals(output.compositorDebugMode())) {
+        if ("auto".equals(output.compositorDebugMode()) && !output.keepsLayerOverVideo()) {
             String target = tvCompositorTarget();
             if (target != null && TvCompositorHistory.proven(game.tombstonePrefs, target, System.currentTimeMillis())
                     && game.decoderRenderer.startRememberedCompositorProbe()) {
                 callbackProbeTarget = target;
                 rememberedProbe = true;
                 output.setAutoCompositorKeepalive(true);
-            }
-            game.bitrateHandler.removeCallbacks(pollSilentDisplay);
-            if (game.decoderRenderer != null && output.isTelevision() && game.decoderRenderer.watchForSilentDisplay()) {
-                game.bitrateHandler.postDelayed(pollSilentDisplay, SILENCE_POLL_MS);
             }
         } else {
             output.updateCompositorHeartbeat();
@@ -343,7 +329,6 @@ final class GameVideoRefresh {
         callbackProbeTarget = null;
         rememberedProbe = false;
         game.bitrateHandler.removeCallbacks(output.pollRefreshSwitch);
-        game.bitrateHandler.removeCallbacks(pollSilentDisplay);
         output.clearAutoCompositorKeepalive();
         stopRefreshHeartbeat();
         resetRefreshRecovery();
@@ -638,7 +623,7 @@ final class GameVideoRefresh {
         }
         boolean overlayVisible = (game.overlays != null && game.overlays.isPerformanceOverlayVisible())
                 || refreshHeartbeat != null;
-        if (!"auto".equals(output.compositorDebugMode())) {
+        if (!"auto".equals(output.compositorDebugMode()) || output.keepsLayerOverVideo()) {
             game.decoderRenderer.pollCompositorKeepaliveAction(overlayVisible, true);
             output.updateCompositorHeartbeat();
             return;
