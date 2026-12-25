@@ -75,6 +75,7 @@ public class FocusRingPreviewTest {
 
     /** nightjar#445: the chosen entry, first in its list, had no room for its ring's top. */
     @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-night-xhdpi")
     public void theChosenFirstEntryOfAChoiceHasRoomForItsRing() throws Exception {
         try (var controller = Robolectric.buildActivity(UiNavigationTest.Screen.class).setup().visible()) {
             Activity activity = controller.get();
@@ -84,13 +85,15 @@ public class FocusRingPreviewTest {
             ScreenShots.fit(activity, 1920, 1080);
             android.widget.ListView list = dialog.getListView();
             // Nothing here scrolls the list again: what the dialog shows as it opens is what counts.
-            capture(activity, dialog, "dialog-first");
             View root = dialog.getWindow().getDecorView();
             root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.AT_MOST));
             root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
             assertTrue("row at " + list.getChildAt(0).getTop(),
                     list.getChildAt(0).getTop() >= PageMetrics.ringReach(dialog.getContext()));
+            ControlCenterTest.byKeys(list);
+            list.requestFocus();
+            capture(activity, dialog, "dialog-first");
             dialog.dismiss();
         }
     }
