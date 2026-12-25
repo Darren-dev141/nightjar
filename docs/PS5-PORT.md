@@ -15,34 +15,50 @@ build/deploy runbook.
 - Fork `Darren-dev141/nightjar` created; branch `ps5-port` carries `docs/PS5-PORT.md`,
   `protocol/ps5/` (Phase 0 crate, target JSON, cargo config, `build.sh`, vendored
   `ps5-std-rt`) and the `ps5` workspace member.
-- **Phase 0 builds and links**: `nightjar-core` (with `ring`, `rustls`, `rsa`,
-  `rusty_enet`, the workspace crates and Rust's FreeBSD `std`) compiles for
-  `x86_64-sie-ps5-std` and links through `prospero-clang` into
-  `nightjar-ps5.elf` — ELF 64-bit LSB PIE, x86-64 FreeBSD, 1.42 MB, 3 LOAD segments,
-  ~460 engine/crypto symbols — on WSL Ubuntu 26.04, rustc 1.103.0-nightly
-  (2026-12-24), ps5-payload-sdk v0.50, LLVM 23.1.8.
-- **Next**: get fresh payloads running on the 14.42 chain (see the console section
-  below), then Phase 1 (host HTTPS + session with a counting decoder).
+- **Phase 0 builds, links and runs on the console.** `nightjar-core` (with `ring`,
+  `rustls`, `rsa`, `rusty_enet`, the workspace crates and Rust's FreeBSD `std`)
+  compiles for `x86_64-sie-ps5-std` and links through `prospero-clang` into
+  `nightjar-ps5.elf` (ELF 64-bit LSB PIE, x86-64 FreeBSD, 1.45 MB) on WSL Ubuntu
+  26.04, rustc 1.103.0-nightly (2026-12-24), ps5-payload-sdk v0.50, LLVM 23.1.8.
+- **On the PS5 (firmware 14.42, ElNino jailbreak) it prints over the loader socket and
+  answers `http://<ps5-ip>:9955`:**
+  ```
+  nightjar-ps5 0.1.0 (phase 0)
+  std ok: sum=499999500000
+  ring SystemRandom ok: 0a683309...
+  rustls client config ok
+  nightjar-core ok: now_us=0
+  phase 0 done
+  ```
+  `ring::SystemRandom` fills through ps5-std-rt's `getrandom`, a rustls client config
+  with the webpki roots builds, and `std`'s TCP listener serves LAN clients.
+- **Next**: Phase 1 — host config from `/data/nightjar/`, paired-host HTTPS GET of
+  `/serverinfo`, then a `Session` against a host with a counting decoder and logging
+  listener, observed over the 9955 report.
 
-### First console run (2026-12-25, PS5 on firmware 14.42, ElNino jailbreak)
+### Console bring-up notes (2026-12-25, firmware 14.42, ElNino jailbreak)
 
-- Console found on the LAN with elfldr on 9021, Payload Manager 0.6.6 on 8084 and
-  ShadowMountPlus on 10101. `nightjar-ps5.elf` (phase 0, and the toast + TCP 9955
-  report version) uploads and the loader transfers it (`Loader transfer complete`,
-  1.45 MB), then the kernel log shows `[NPTXO] proc_name: payload.elf, exit_time:
-  ~2800 usec` plus a coredump for the payload. No stdout reached the sender's socket
-  and nothing answered on 9955.
-- The same happens with two known-good references pushed the same way: the SDK
-  v0.50 `samples/hello_world` ELF (exit ~1300 usec) and `neokuze/ps5-rust`'s
-  `hello_std` std payload (no 9955 listener, no toast seen from the PC).
-  Payloads launched by the console's own Payload Manager earlier (`ps5upload`,
-  `kstuff-mja00`, `shadowmountplus`) are alive, so the loader works for those.
-- Open question: what breaks fresh payloads on this 14.42 chain — the loader
-  version the ElNino chain injects, the 9021 push path, or SDK-v0.50 linkage
-  against 14.42 modules. Next probes: launch a known-good repo payload (e.g.
-  `ps5-smbd`) through PM and confirm it binds its port; compare the running
-  `elfldr.elf` with repo elfldr v0.28; bisect a payload down to a bare `_exit(0)`
-  and look for a marker file under `/data`.
+- The console runs elfldr on 9021, Payload Manager 0.6.6 on 8084 and ShadowMountPlus on
+  10101. Pushing `nightjar-ps5.elf` to 9021 or launching it through PM reaches the
+  loader, but at first every new payload — ours, the SDK v0.50 `samples/hello_world`
+  ELF, `neokuze/ps5-rust`'s `hello_std` and even repo payloads like `ps5-smbd` — died
+  after ~1–10 ms with no output.
+- Kernel log (`/api/v1/kernel-log` on 10101): `signal: 4 (SIGILL)`, `reason:
+  privileged instruction fault`, `rbx: 0xffffffb2`, thread `SceSpZeroConfMain`, a
+  coredump for the payload. `0xffffffb2` is `-78` = `-ENOSYS`.
+- Root cause (also written up in `ps5-payload-dev/sdk#96` and
+  `Fenix46/kstuff-ng-14.23#2`): the **v0.50 release ZIP's `target/lib/crt1.o` has no
+  `__kernel_init` case for 14.23/14.40/14.42**, so the CRT's `__kernel_init` returns
+  `-ENOSYS`, `payload_init` fails and `payload_terminate` executes `ud2` before
+  `main()`. SDK master (`dfcd88c "Added 14.42 Support"`, 2026-12-23) has the cases.
+- Fix (shipped as `protocol/ps5/scripts/fix-sdk-crt.sh`): build `crt1.o` from SDK
+  master (`make -C crt DESTDIR=…`), install it as
+  `$PS5_PAYLOAD_SDK/target/lib/crt1.o`, then **force a relink** — cargo does not track
+  `crt1.o`, so `cargo clean -p nightjar-ps5` or touching a source file is required.
+  `__kernel_init` grows from `0xb68` to `0xb80` bytes and the payload runs.
+- Host toolchain for reference: WSL Ubuntu 26.04 with the SDK at `~/ps5-payload-sdk`,
+  LLVM 23.1.8 at `~/llvm-23` (`LLVM_CONFIG=~/llvm-23/bin/llvm-config`), rustup nightly
+  + `rust-src`; the SDK wrapper scripts need `llvm-config` (LLVM 18–23).
 
 ## Why this is worth doing and can work
 

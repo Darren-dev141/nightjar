@@ -24,6 +24,24 @@ rustup toolchain install nightly --component rust-src
 protocol/ps5/build.sh                  # -> protocol/ps5/build/nightjar-ps5.elf
 ```
 
+## Firmware 14.23 / 14.40 / 14.42: fix the SDK's `crt1.o` first
+
+The v0.50 release ZIP's `target/lib/crt1.o` has no `__kernel_init` case for firmware
+14.23, 14.40 or 14.42. On those consoles `__kernel_init` returns `-ENOSYS`
+(`rbx=0xffffffb2`), the CRT calls `__builtin_trap()` (`ud2`), and the payload dies
+~3 ms after launch with `SIGILL / privileged instruction fault` before `main()` —
+nothing on stdout, no toast. SDK master has the cases; rebuild `crt1.o` from it:
+
+```sh
+PS5_PAYLOAD_SDK=~/ps5-payload-sdk LLVM_CONFIG=~/llvm-23/bin/llvm-config \
+    protocol/ps5/scripts/fix-sdk-crt.sh
+cargo clean -p nightjar-ps5     # cargo does not track crt1.o; force the relink
+protocol/ps5/build.sh
+```
+
+(`fix-sdk-crt.sh` prints the new `__kernel_init` size: 0xb80 with the 14.42 case,
+0xb68 for the shipped v0.50 one.)
+
 ## Run on the console
 
 The console needs a working ELF loader (elfldr on port 9021, etaHEN, Payload Manager,
@@ -61,4 +79,5 @@ curl http://<ps5-ip>:9955
 | `targets/x86_64-sie-ps5-std.json` | Rust target: FreeBSD `std` over the PS5 Payload SDK libc |
 | `.cargo/config.toml` | Target, `build-std`, linker and SDK defaults |
 | `build.sh` | Sets up env and builds `build/nightjar-ps5.elf` |
+| `scripts/fix-sdk-crt.sh` | Rebuilds `crt1.o` from SDK master so payloads start on firmware 14.23/14.40/14.42 |
 | `vendor/ps5-std-rt/` | Unmodified `neokuze/ps5-rust` std glue (FreeBSD 11 gaps); GPL-3.0-or-later, see its `NOTICE.md` |
