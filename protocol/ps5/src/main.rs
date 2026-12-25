@@ -175,6 +175,13 @@ fn serve(report: Arc<Mutex<String>>, config_path: PathBuf, say: Say, ready: mpsc
                         .and_then(|_| std::fs::write(&dst, &body));
                     match saved {
                         Ok(()) => {
+                            // /data/homebrew app folders are mounted as-is: eboot.bin must carry
+                            // the execute bit or Syscore exits EACCES (0x80aa001a), as on exFAT/FTP.
+                            #[cfg(unix)]
+                            {
+                                use std::os::unix::fs::PermissionsExt;
+                                let _ = std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o777));
+                            }
                             (say)(&format!("put {dst} ({} bytes)", body.len()));
                             reply(&mut stream, "200 OK", "OK\n");
                         }
