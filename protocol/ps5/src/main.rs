@@ -156,6 +156,31 @@ fn serve(report: Arc<Mutex<String>>, config_path: PathBuf, say: Say, ready: mpsc
                 (say)("display test requested");
                 reply(&mut stream, "200 OK", "OK\n");
                 let _ = ready.send(Trigger::Display);
+            } else if head.starts_with("POST /put/") {
+                // Bring-up file drop: POST /put/data/homebrew/<path> with the file as body.
+                // ponytail: LAN-open write, bring-up only; remove when the console UI can do it.
+                let target = head
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|p| p.strip_prefix("/put/"))
+                    .unwrap_or("");
+                if !(target.starts_with("data/homebrew/") || target.starts_with("data/nightjar/")) {
+                    reply(&mut stream, "403 Forbidden", "only data/homebrew/ or data/nightjar/\n");
+                } else {
+                    let dst = format!("/{target}");
+                    let saved = std::path::Path::new(&dst)
+                        .parent()
+                        .ok_or_else(|| std::io::Error::other("no parent"))
+                        .and_then(std::fs::create_dir_all)
+                        .and_then(|_| std::fs::write(&dst, &body));
+                    match saved {
+                        Ok(()) => {
+                            (say)(&format!("put {dst} ({} bytes)", body.len()));
+                            reply(&mut stream, "200 OK", "OK\n");
+                        }
+                        Err(e) => reply(&mut stream, "500 Internal Server Error", &format!("{e}\n")),
+                    }
+                }
             } else {
                 let body = report.lock().map(|r| r.clone()).unwrap_or_default();
                 reply(&mut stream, "200 OK", &body);
