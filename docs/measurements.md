@@ -98,25 +98,25 @@ On a Radeon 780M laptop with a stream its decoder could not keep up with (7168x4
 
 ## Low latency and Ultra low latency
 
-Measured on 2026-12-24 with debug builds of the state before **Ultra low latency** (Low latency as in 8.1.2)
-and of its pacing: HEVC 1080p at 32 Mbps over Wi-Fi from a Rubylight 8.1.2 host to a Retroid with a 120 Hz
-screen, a test animation at the stream's rate, 60 s a run, two runs each in the order low, ultra, ultra,
-low (with others between). At 120 fps on 120 Hz Low latency has four runs, two of them with the finished
-build, around the two of the finished Ultra low latency. Shown is when the picture reached the screen
-(SurfaceFlinger).
+Measured on 2026-12-24 with debug builds on a Retroid Pocket 6 (120 Hz screen): HEVC 1080p at 32 Mbps over
+Wi-Fi from a Rubylight 8.1.2 host, a test animation at the stream's rate, 60 s a run, two runs each. The
+rows at 120 fps come from one round in the order 8.1.2, low, ultra, ultra, low, 8.1.2; in the others Low
+latency ran as in 8.1.2. Shown is when the picture reached the screen (SurfaceFlinger).
 
 | Stream and screen | Frame pacing | Received to shown, median | 95 % | Shown again, a minute | Never seen, a minute |
 |---|---|---|---|---|---|
-| 120 fps, 120 Hz | Low latency | 21.6 ms | 26.0 ms | 179 | 179 |
+| 120 fps, 120 Hz | Low latency, 8.1.2 (then called Lowest latency) | 22.2 ms | 26.1 ms | 148 | 149 |
+| | Low latency | 21.0 ms | 26.0 ms | 210 | 210 |
 | | Ultra low latency | 17.8 ms | 21.5 ms | 491 | 490 |
 | 60 fps, 60 Hz | Low latency | 31.0 ms | 39.2 ms | 138 | 143 |
 | | Ultra low latency | 30.6 ms | 38.2 ms | 149 | 154 |
 | 60 fps, 120 Hz | Low latency, Fractional V-Sync on | 27.2 ms | 30.9 ms | 43 | 5 |
 | | Ultra low latency | 24.8 ms | 30.8 ms | 72 | 22 |
 
-At 120 fps it saves 3.8 ms for almost three times the uneven pictures, and at 60 fps on 120 Hz 2.4 ms. When
-fewer pictures arrived late, the same evening, it was 3.1 ms for four times as many (one run against two). On a
-60 Hz screen the two hardly differ: there Low latency holds a picture only after repeated conflicts.
+The two rows of Low latency differ by the runs, not by the app: the arrivals of 13 recorded runs, played
+through the pacing of 8.1.2 and of this version, give the same decision for every picture. At 120 fps Ultra
+low latency saves 3 to 4 ms for two to three times the uneven pictures, and at 60 fps on 120 Hz 2.4 ms. On
+a 60 Hz screen the two hardly differ: there Low latency holds a picture only after repeated conflicts.
 
 On Windows and Linux only a replay of recorded arrivals compares them so far, at the display's own rate. In
 a composed window Ultra low latency took 3.5 ms less on average at 60 Hz and 1.6 ms at 120 Hz, for 2.4 and

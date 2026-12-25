@@ -58,7 +58,12 @@ fn without_vrr_honors_explicit_vsync_override_across_frame_pacing_modes() {
 fn a_stream_with_no_refreshes_to_spare_skips_instead_of_waiting() {
     let skips =
         |pacing, fps, hz| skips_instead_of_waiting(PacingMode::Vsync, pacing, frame_us(fps), hz);
-    for pacing in [FramePacing::Latency, FramePacing::Balanced] {
+    // Ultra low latency too: where the display has refreshes to spare, skipping would lose pictures.
+    for pacing in [
+        FramePacing::Ultra,
+        FramePacing::Latency,
+        FramePacing::Balanced,
+    ] {
         for (fps, hz) in [
             (120, 120.0),
             (60, 60.0),

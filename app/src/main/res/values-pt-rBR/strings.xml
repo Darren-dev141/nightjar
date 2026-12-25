@@ -483,7 +483,7 @@
     <string name="game_info_length_very_long">Mais de 40 horas</string>
     <string name="game_info_credits">Capas do SteamGridDB. Dados dos jogos vêm do IGDB.com.</string>
     <string name="title_simple_smoothness">Fluidez da transmissão</string>
-    <string name="summary_simple_smoothness">Automático usa VRR quando disponível e mantém cadência uniforme em telas com taxa de atualização mais alta. Equilibrado acompanha a taxa da transmissão com o quadro mais recente. Mais fluido prioriza movimento uniforme com atraso extra; Pouco atraso desativa o VRR e a retenção de quadros para exibi-los imediatamente.</string>
+    <string name="summary_simple_smoothness">Automático usa VRR quando disponível e mantém cadência uniforme em telas com taxa de atualização mais alta. Equilibrado acompanha a taxa da transmissão com o quadro mais recente. Mais fluido prioriza movimento uniforme com atraso extra; Pouco atraso desativa o VRR e o V-Sync fracionado para reduzir o atraso.</string>
     <string name="simple_smoothest">Mais fluido</string>
     <string name="simple_balanced">Equilibrado</string>
     <string name="simple_lowest_delay">Pouco atraso</string>

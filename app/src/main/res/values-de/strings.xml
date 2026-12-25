@@ -483,7 +483,7 @@
     <string name="game_info_length_very_long">Über 40 Stunden</string>
     <string name="game_info_credits">Cover von SteamGridDB. Spieldaten von IGDB.com.</string>
     <string name="title_simple_smoothness">Flüssige Bewegung</string>
-    <string name="summary_simple_smoothness">„Auto“ nutzt VRR, wenn verfügbar, und hält auf schnelleren Displays einen gleichmäßigen Takt. „Ausgewogen“ richtet sich mit dem neuesten Bild nach der Bildrate des Streams. „Am gleichmäßigsten“ bevorzugt ruhige Bewegung mit zusätzlicher Verzögerung; „Geringe Verzögerung“ schaltet VRR und das Halten von Bildern aus, um Bilder sofort zu zeigen.</string>
+    <string name="summary_simple_smoothness">„Auto“ nutzt VRR, wenn verfügbar, und hält auf schnelleren Displays einen gleichmäßigen Takt. „Ausgewogen“ richtet sich mit dem neuesten Bild nach der Bildrate des Streams. „Am gleichmäßigsten“ bevorzugt ruhige Bewegung mit zusätzlicher Verzögerung; „Geringe Verzögerung“ schaltet VRR und Fraktionales V-Sync aus und verringert so die Verzögerung.</string>
     <string name="simple_smoothest">Am gleichmäßigsten</string>
     <string name="simple_balanced">Ausgewogen</string>
     <string name="simple_lowest_delay">Geringe Verzögerung</string>

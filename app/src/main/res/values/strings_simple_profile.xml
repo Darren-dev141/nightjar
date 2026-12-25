@@ -10,7 +10,7 @@
     <string name="settings_section_simple">Recommended</string>
     <string name="settings_section_simple_summary">Quick presets for smoothness, quality, and HDR.</string>
     <string name="title_simple_smoothness">Stream smoothness</string>
-    <string name="summary_simple_smoothness">Auto uses VRR when available and keeps even cadence on higher-refresh screens. Balanced paces to the stream\'s rate with the newest frame. Smoothest prioritizes even motion with extra delay; Low delay turns VRR and frame holds off to show frames immediately.</string>
+    <string name="summary_simple_smoothness">Auto uses VRR when available and keeps even cadence on higher-refresh screens. Balanced paces to the stream\'s rate with the newest frame. Smoothest prioritizes even motion with extra delay; Low delay turns VRR and Fractional V-Sync off for less delay.</string>
     <string name="simple_smoothest">Smoothest</string>
     <string name="simple_balanced">Balanced</string>
     <string name="simple_lowest_delay">Low delay</string>
