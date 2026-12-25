@@ -4,6 +4,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Handler;
@@ -74,6 +75,7 @@ public final class CompositorHeartbeat {
     private volatile Handler scHandler;
     private SurfaceControl scLayer;
     private volatile Surface scSurface;
+    private Rect placed = new Rect(0, 0, 1, 1);
 
     private volatile boolean running;
     private volatile boolean stopped;
@@ -135,7 +137,7 @@ public final class CompositorHeartbeat {
     }
 
     /**
-     * Manual "Keep TV video smooth" or escalated compositor keepalive: uses the proven 1 dp
+     * Escalated compositor keepalive ({@code debug.nightjar.compositor=view10} forces it): uses the proven 1 dp
      * opaque top-left {@link View} alternating {@link #COLOR_PHASE_ONE} ({@code #FF000000}) and
      * {@link #COLOR_PHASE_TWO} ({@code #FF010101}) every {@link #INTERVAL_MS} (100 ms) so
      * Android TV 14+ HWC devices (such as Google TV Streamer 4K, Nightjar #219) keep
@@ -361,6 +363,7 @@ public final class CompositorHeartbeat {
             final Surface surface = new Surface(child);
             scLayer = child;
             scSurface = surface;
+            placed = new Rect(0, 0, 1, 1);
             scThread = new HandlerThread("CompositorKeepalive");
             scThread.start();
             final Handler handler = new Handler(scThread.getLooper());
@@ -407,6 +410,49 @@ public final class CompositorHeartbeat {
             scHandler = null;
             return false;
         }
+    }
+
+    /**
+     * Moves the transparent layer to the first part of the video that is on screen. It starts at the video's own
+     * corner, which Fill, an oversized 1:1 and desktop zoom can push off the screen, and nothing composes a layer
+     * out there. Cheap to ask again whenever the video may have moved. Main thread only.
+     */
+    public void keepOnScreen() {
+        SurfaceControl layer = scLayer;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !running || layer == null || !layer.isValid()) {
+            return;
+        }
+        Rect spot = visibleSpot(targetSurfaceView, targetSurfaceView.getHolder().getSurfaceFrame());
+        if (spot == null || spot.equals(placed)) {
+            return;
+        }
+        try (SurfaceControl.Transaction tx = new SurfaceControl.Transaction()) {
+            tx.setGeometry(layer, new Rect(0, 0, 1, 1), spot, Surface.ROTATION_0).apply();
+            placed = spot;
+        } catch (RuntimeException e) {
+            LimeLog.warning("Compositor keepalive could not follow the video: " + e);
+        }
+    }
+
+    /**
+     * The first visible pixel of {@code video} in the coordinates of its surface, whose size is {@code frame}, or
+     * {@code null} while none of it is on screen. Children of a SurfaceView's layer are placed in surface pixels.
+     */
+    static Rect visibleSpot(View video, Rect frame) {
+        Rect visible = new Rect();
+        float width = video.getWidth() * video.getScaleX();
+        float height = video.getHeight() * video.getScaleY();
+        if (frame == null || frame.isEmpty() || !(width > 0) || !(height > 0) || !video.getLocalVisibleRect(visible)) {
+            return null;
+        }
+        float scaleX = frame.width() / width;
+        float scaleY = frame.height() / height;
+        int left = (int) Math.ceil(Math.max(0, visible.left) * scaleX);
+        int top = (int) Math.ceil(Math.max(0, visible.top) * scaleY);
+        // At the video's own corner the layer stays one surface pixel; elsewhere it covers a whole screen pixel.
+        int wide = left == 0 && top == 0 ? 1 : (int) Math.ceil(Math.max(1, scaleX));
+        int high = left == 0 && top == 0 ? 1 : (int) Math.ceil(Math.max(1, scaleY));
+        return new Rect(left, top, left + wide, top + high);
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)

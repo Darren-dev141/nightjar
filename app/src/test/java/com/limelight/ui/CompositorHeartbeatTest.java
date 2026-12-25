@@ -1,9 +1,13 @@
 package com.limelight.ui;
 
 import android.app.Application;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Looper;
+import android.view.SurfaceControl;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import android.view.View;
 import android.widget.FrameLayout;
 
@@ -12,7 +16,9 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 
+import java.lang.reflect.Proxy;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.*;
@@ -61,6 +67,61 @@ public class CompositorHeartbeatTest {
         int stopped = color(dot);
         idle(CompositorHeartbeat.INTERVAL_MS * 3);
         assertEquals("no tick after stop", stopped, color(dot));
+    }
+
+    @Test
+    @Config(sdk = 29)
+    public void theTransparentLayerSitsWhereTheVideoIsOnScreen() {
+        FrameLayout window = new FrameLayout(RuntimeEnvironment.getApplication());
+        window.layout(0, 0, 1920, 1080);
+        Rect frame = new Rect(0, 0, 1920, 1080);
+        SurfaceView video = new SurfaceView(RuntimeEnvironment.getApplication()) {
+            @Override public SurfaceHolder getHolder() {
+                return (SurfaceHolder) Proxy.newProxyInstance(SurfaceHolder.class.getClassLoader(),
+                        new Class<?>[] {SurfaceHolder.class},
+                        (proxy, method, args) -> method.getName().equals("getSurfaceFrame") ? frame : null);
+            }
+        };
+        window.addView(video);
+        ReflectionHelpers.setField(SurfaceView.class, video, "mSurfaceControl",
+                new SurfaceControl.Builder().setName("video").build());
+
+        video.layout(0, 0, 1920, 1080);
+        assertEquals("at its own corner", new Rect(0, 0, 1, 1), CompositorHeartbeat.visibleSpot(video, frame));
+        // Fill with an ultrawide stream: the sides are cut off.
+        video.layout(-320, 0, 2240, 1080);
+        assertEquals("a surface of the view's size", new Rect(320, 0, 321, 1),
+                CompositorHeartbeat.visibleSpot(video, new Rect(0, 0, 2560, 1080)));
+        assertEquals("a surface of twice the view's size", new Rect(640, 0, 642, 2),
+                CompositorHeartbeat.visibleSpot(video, new Rect(0, 0, 5120, 2160)));
+        // A 1:1 picture larger than the screen, then a desktop zoom.
+        video.layout(-960, -540, 2880, 1620);
+        assertEquals(new Rect(960, 540, 961, 541), CompositorHeartbeat.visibleSpot(video, new Rect(0, 0, 3840, 2160)));
+        video.layout(0, 0, 1920, 1080);
+        video.setPivotX(0);
+        video.setPivotY(0);
+        video.setScaleX(2);
+        video.setScaleY(2);
+        video.setTranslationX(-500);
+        assertEquals(new Rect(250, 0, 251, 1), CompositorHeartbeat.visibleSpot(video, frame));
+        video.setTranslationX(-4000);
+        assertNull("nothing of it on screen", CompositorHeartbeat.visibleSpot(video, frame));
+
+        // The running layer follows, and only when there is something to follow.
+        CompositorHeartbeat heartbeat = CompositorHeartbeat.forStream(window, video);
+        heartbeat.keepOnScreen();
+        heartbeat.start();
+        assertTrue(heartbeat.usesSurfaceControl());
+        heartbeat.keepOnScreen();
+        assertEquals(new Rect(0, 0, 1, 1), ReflectionHelpers.getField(heartbeat, "placed"));
+        video.setTranslationX(-500);
+        heartbeat.keepOnScreen();
+        assertEquals(new Rect(250, 0, 251, 1), ReflectionHelpers.getField(heartbeat, "placed"));
+        video.setTranslationX(0);
+        heartbeat.keepOnScreen();
+        assertEquals(new Rect(0, 0, 1, 1), ReflectionHelpers.getField(heartbeat, "placed"));
+        heartbeat.stop();
+        heartbeat.keepOnScreen();
     }
 
     @Test

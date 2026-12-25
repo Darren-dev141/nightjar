@@ -66,7 +66,7 @@ final class GameVideoOutput {
 
     boolean orientationNoticeShown;
     private Boolean television;
-    // Keep TV video smooth (manual setting or automatic CompositorWatch probe/lock-on); null otherwise.
+    // The layer or dot over the video, from keepsLayerOverVideo or the CompositorWatch; null while there is none.
     com.limelight.ui.CompositorHeartbeat compositorHeartbeat;
     boolean autoCompositorKeepalive;
     boolean autoCompositorPulse;
@@ -426,9 +426,10 @@ final class GameVideoOutput {
     }
 
     /**
-     * Settings › Keep TV video smooth: the dot runs while the stream is shown in the foreground, in the window
-     * that holds the video (an external display's while the video is there). Paused, in picture-in-picture, input
-     * only, after the stream or with the setting off it is gone. Read from the stored value on any device.
+     * Starts, moves or ends the layer over the video: kept for the whole stream on the TVs of
+     * {@link #keepsLayerOverVideo}, elsewhere while the CompositorWatch asks for it. It sits in the window that
+     * holds the video (an external display's while the video is there). Paused, in picture-in-picture, input only
+     * or after the stream it is gone.
      */
     void updateCompositorHeartbeat() {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
@@ -458,8 +459,9 @@ final class GameVideoOutput {
         boolean debugSc10 = "sc10".equals(debugMode);
         boolean debugView10 = "view10".equals(debugMode);
         boolean debugForced = debugSc1 || debugSc10 || debugView10;
-        boolean keepalive = !debugOff && (debugForced || autoCompositorKeepalive || autoCompositorPulse);
-        boolean preferView = debugView10 || (!debugForced && autoCompositorViewFallback);
+        boolean steady = keepsLayerOverVideo();
+        boolean keepalive = !debugOff && (debugForced || steady || autoCompositorKeepalive || autoCompositorPulse);
+        boolean preferView = debugView10 || (!debugForced && !steady && autoCompositorViewFallback);
         long intervalMs = debugSc10
                 ? com.limelight.ui.CompositorHeartbeat.INTERVAL_MS
                 : com.limelight.ui.CompositorHeartbeat.STREAM_INTERVAL_MS;
@@ -478,6 +480,8 @@ final class GameVideoOutput {
             compositorHeartbeat.start();
             String trigger = debugForced
                     ? "debug:" + debugMode
+                    : steady
+                    ? "tv:steady"
                     : autoCompositorViewFallback
                     ? "auto:view_fallback"
                     : autoCompositorKeepalive
@@ -486,12 +490,33 @@ final class GameVideoOutput {
             LimeLog.info("Compositor keepalive active: layer=" + compositorHeartbeat.describe()
                     + ", trigger=" + trigger);
         }
+        if (steady && compositorHeartbeat != null) {
+            compositorHeartbeat.keepOnScreen();
+        }
         if (show && !debugForced && autoCompositorKeepalive && !preferView && compositorHeartbeat != null) {
             surfaceControlKeepaliveTried = true;
         }
         if (refresh.refreshHeartbeat != null && !refresh.canKeepRefreshHeartbeat()) {
             refresh.stopRefreshHeartbeat();
         }
+    }
+
+    /**
+     * TCL's TVs with MediaTek's MT5896 chip, such as the C6K, keep the transparent layer from the stream's start
+     * to its end. While the video is their only layer the display driver can queue empty overlay frames; the next
+     * new layer, whatever it is, waits until that queue is worked off, and the picture stands still with it. Other
+     * makers' TVs with the chip bring their own display software and keep the watch.
+     */
+    boolean keepsLayerOverVideo() {
+        return "mt5896".equalsIgnoreCase(Build.HARDWARE) && "TCL".equalsIgnoreCase(Build.MANUFACTURER)
+                && isTelevision() && "auto".equals(compositorDebugMode());
+    }
+
+    /** The stream report's line about that layer, empty on every other device. */
+    String steadyLayerSummary() {
+        if (!keepsLayerOverVideo()) return "";
+        return "TV display: " + (compositorHeartbeat == null ? "no layer over the video right now"
+                : "layer over the video for the whole stream, " + compositorHeartbeat.describe()) + " (TCL MT5896)";
     }
 
     /**

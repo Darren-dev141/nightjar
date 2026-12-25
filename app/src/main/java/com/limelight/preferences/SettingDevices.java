@@ -33,7 +33,7 @@ interface SettingDevices {
     /** A hinge (Android 11 and later): its panels are what Ready the decoder for folding sizes for (GameVideoOutput.coveringStreamSize). */
     boolean folds();
 
-    /** A TV (FEATURE_LEANBACK), whose firmware TV display compatibility is for (GameVideoOutput.updateCompositorHeartbeat). */
+    /** A TV, Android TV or Fire TV: its MediaTek decoders know Full frame rate (StreamSettingsRowBindings.updateMtkTuningEntries). */
     boolean television();
 
     /**
@@ -81,7 +81,8 @@ interface SettingDevices {
             }
 
             @Override public boolean television() {
-                return app.getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+                PackageManager pm = app.getPackageManager();
+                return pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || pm.hasSystemFeature("amazon.hardware.fire_tv");
             }
         };
     }

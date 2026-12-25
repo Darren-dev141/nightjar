@@ -678,9 +678,9 @@ public class SettingsStructureTest {
     @Test
     public void fullFrameRateOfMediaTekTuningIsOfferedOnTvsOnly() {
         touchscreen();
-        for (boolean tv : new boolean[] {false, true}) {
-            shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
-                    .setSystemFeature(PackageManager.FEATURE_LEANBACK, tv);
+        for (String feature : new String[] {"", PackageManager.FEATURE_LEANBACK, "amazon.hardware.fire_tv"}) {
+            boolean tv = !feature.isEmpty();
+            shadowOf(RuntimeEnvironment.getApplication().getPackageManager()).setSystemFeature(feature, tv);
             try (ActivityController<StreamSettings> controller = Robolectric.buildActivity(StreamSettings.class).setup()) {
                 StreamSettings.SettingsFragment fragment = open(controller.get(), "advanced");
                 controller.get().hasMediaTekDecoder = true;
@@ -693,12 +693,11 @@ public class SettingsStructureTest {
                 assertEquals("imported from a TV", tv ? "tv_full_rate" : "auto", list.getValue());
                 assertNotNull("the row names its choice", list.getEntry());
                 List<CharSequence> values = java.util.Arrays.asList(list.getEntryValues());
-                assertEquals("tv " + tv, tv, values.contains("tv_full_rate"));
+                assertEquals("tv " + feature, tv, values.contains("tv_full_rate"));
                 assertEquals(list.getEntries().length, values.size());
                 assertTrue(values.containsAll(java.util.Arrays.asList("auto", "boost", "off")));
             } finally {
-                shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
-                        .setSystemFeature(PackageManager.FEATURE_LEANBACK, false);
+                shadowOf(RuntimeEnvironment.getApplication().getPackageManager()).setSystemFeature(feature, false);
             }
         }
     }

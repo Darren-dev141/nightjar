@@ -310,7 +310,7 @@ final class GameVideoRefresh {
         // Only retry at startup after this exact output has already recovered in two streams.
         // Exclude recoveries that follow a later mode switch or judder episode.
         startupDeadlineMs = SystemClock.uptimeMillis() + 15_000;
-        if ("auto".equals(output.compositorDebugMode())) {
+        if ("auto".equals(output.compositorDebugMode()) && !output.keepsLayerOverVideo()) {
             String target = tvCompositorTarget();
             if (target != null && TvCompositorHistory.proven(game.tombstonePrefs, target, System.currentTimeMillis())
                     && game.decoderRenderer.startRememberedCompositorProbe()) {
@@ -623,7 +623,7 @@ final class GameVideoRefresh {
         }
         boolean overlayVisible = (game.overlays != null && game.overlays.isPerformanceOverlayVisible())
                 || refreshHeartbeat != null;
-        if (!"auto".equals(output.compositorDebugMode())) {
+        if (!"auto".equals(output.compositorDebugMode()) || output.keepsLayerOverVideo()) {
             game.decoderRenderer.pollCompositorKeepaliveAction(overlayVisible, true);
             output.updateCompositorHeartbeat();
             return;

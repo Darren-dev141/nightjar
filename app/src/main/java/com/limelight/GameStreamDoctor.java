@@ -333,6 +333,10 @@ final class GameStreamDoctor implements StreamDoctorController.Host {
                 technical.append('\n').append(signal.technicalSummary());
             }
         }
+        String layer = game.videoOutput == null ? "" : game.videoOutput.steadyLayerSummary();
+        if (!layer.isEmpty()) {
+            technical.append('\n').append(layer);
+        }
         String decoderSummary = game.decoderRenderer.diagnosticSummary();
         if (!decoderSummary.isEmpty()) {
             technical.append('\n').append(decoderSummary);
