@@ -45,6 +45,14 @@ nightjar-core ok: now_us=...
 phase 0 done
 ```
 
+The payload also shows the same report as a system toast, and serves it for 60 s on
+`http://<ps5-ip>:9955` so it can be read from a PC when the loader gives it no stdout
+socket:
+
+```sh
+curl http://<ps5-ip>:9955
+```
+
 ## Layout
 
 | Path | What |

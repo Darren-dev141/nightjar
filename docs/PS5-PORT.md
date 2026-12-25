@@ -21,9 +21,28 @@ build/deploy runbook.
   `nightjar-ps5.elf` — ELF 64-bit LSB PIE, x86-64 FreeBSD, 1.42 MB, 3 LOAD segments,
   ~460 engine/crypto symbols — on WSL Ubuntu 26.04, rustc 1.103.0-nightly
   (2026-12-24), ps5-payload-sdk v0.50, LLVM 23.1.8.
-- **Next**: run the ELF on a jailbroken PS5 with an ELF loader (not yet tested on
-  hardware; the WSL build box has not seen a console) and start Phase 1 (host HTTPS +
-  session with a counting decoder).
+- **Next**: get fresh payloads running on the 14.42 chain (see the console section
+  below), then Phase 1 (host HTTPS + session with a counting decoder).
+
+### First console run (2026-12-25, PS5 on firmware 14.42, ElNino jailbreak)
+
+- Console found on the LAN with elfldr on 9021, Payload Manager 0.6.6 on 8084 and
+  ShadowMountPlus on 10101. `nightjar-ps5.elf` (phase 0, and the toast + TCP 9955
+  report version) uploads and the loader transfers it (`Loader transfer complete`,
+  1.45 MB), then the kernel log shows `[NPTXO] proc_name: payload.elf, exit_time:
+  ~2800 usec` plus a coredump for the payload. No stdout reached the sender's socket
+  and nothing answered on 9955.
+- The same happens with two known-good references pushed the same way: the SDK
+  v0.50 `samples/hello_world` ELF (exit ~1300 usec) and `neokuze/ps5-rust`'s
+  `hello_std` std payload (no 9955 listener, no toast seen from the PC).
+  Payloads launched by the console's own Payload Manager earlier (`ps5upload`,
+  `kstuff-mja00`, `shadowmountplus`) are alive, so the loader works for those.
+- Open question: what breaks fresh payloads on this 14.42 chain — the loader
+  version the ElNino chain injects, the 9021 push path, or SDK-v0.50 linkage
+  against 14.42 modules. Next probes: launch a known-good repo payload (e.g.
+  `ps5-smbd`) through PM and confirm it binds its port; compare the running
+  `elfldr.elf` with repo elfldr v0.28; bisect a payload down to a bare `_exit(0)`
+  and look for a marker file under `/data`.
 
 ## Why this is worth doing and can work
 
