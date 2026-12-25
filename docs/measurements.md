@@ -96,38 +96,36 @@ Measured on a Retroid Pocket 6 (1080p60, 400 Mbps, Low latency pacing, 50 s per 
 
 On a Radeon 780M laptop with a stream its decoder could not keep up with (7168x4032 at 120 fps), the median delay from the PC's frame to the present fell from 88 to 90 ms to 34 ms. Skipped frames count as **Decoder drops**.
 
-## Low latency and Ultra low latency
+## Low latency, Ultra low latency and Balanced
 
-Measured on 2026-12-24 with debug builds on a Retroid Pocket 6 (120 Hz screen): HEVC 1080p at 32 Mbps over
-Wi-Fi from a Rubylight 8.1.2 host, a test animation at the stream's rate, 60 s a run, two runs each. The
-rows at 120 fps come from one round in the order 8.1.2, low, ultra, ultra, low, 8.1.2; in the others Low
-latency ran as in 8.1.2. Shown is when the picture reached the screen (SurfaceFlinger).
+Measured on 2026-12-25 with release builds on a Retroid Pocket 6 (120 Hz screen): HEVC 1080p at 32 Mbps over
+Wi-Fi from a Rubylight 8.1.2 host with a Radeon RX 7900 XT, a test animation at the stream's rate, 60 s a run,
+two runs each. One round a rate, in the order 8.1.2 (at 120 fps only), low, ultra, balanced and back again.
+Shown is when the picture reached the screen (SurfaceFlinger).
 
 | Stream and screen | Frame pacing | Received to shown, median | 95 % | Shown again, a minute | Never seen, a minute |
 |---|---|---|---|---|---|
-| 120 fps, 120 Hz | Low latency, 8.1.2 (then called Lowest latency) | 22.2 ms | 26.1 ms | 148 | 149 |
-| | Low latency | 21.0 ms | 26.0 ms | 210 | 210 |
-| | Ultra low latency | 17.8 ms | 21.5 ms | 491 | 490 |
-| 60 fps, 60 Hz | Low latency | 31.0 ms | 39.2 ms | 138 | 143 |
-| | Ultra low latency | 30.6 ms | 38.2 ms | 149 | 154 |
-| 60 fps, 120 Hz | Low latency, Fractional V-Sync on | 27.2 ms | 30.9 ms | 43 | 5 |
-| | Ultra low latency | 24.8 ms | 30.8 ms | 72 | 22 |
+| 120 fps, 120 Hz | Low latency, 8.1.2 (then called Lowest latency) | 21.6 ms | 27.2 ms | 351 | 346 |
+| | Low latency | 21.8 ms | 27.5 ms | 358 | 353 |
+| | Ultra low latency | 17.4 ms | 21.9 ms | 750 | 747 |
+| | Balanced | 25.5 ms | 30.7 ms | 94 | 52 |
+| 60 fps, 60 Hz | Low latency | 30.9 ms | 38.7 ms | 184 | 189 |
+| | Ultra low latency | 30.7 ms | 38.0 ms | 206 | 211 |
+| | Balanced | 37.4 ms | 49.9 ms | 48 | 45 |
 
-The two rows of Low latency differ by the runs, not by the app: the arrivals of 13 recorded runs, played
-through the pacing of 8.1.2 and of this version, give the same decision for every picture. At 120 fps Ultra
-low latency saves 3 to 4 ms for two to three times the uneven pictures, and at 60 fps on 120 Hz 2.4 ms. On
-a 60 Hz screen the two hardly differ: there Low latency holds a picture only after repeated conflicts.
+At 120 fps Ultra low latency saves 4.4 ms for about twice the uneven pictures. On a 60 Hz screen it hardly
+differs from Low latency, which holds a picture there only after repeated conflicts. Balanced has a fifth of
+Low latency's uneven pictures at 120 fps for 3.7 ms more, and a quarter at 60 fps for 6.5 ms more.
 
-**Balanced**, measured between runs with Low latency. At 60 fps on 60 Hz it has about a third of its uneven
-pictures for 3.4 ms more. At 120 fps on 120 Hz (table: the first of two rounds) it had 142 uneven pictures a
-minute against 197, for 1.0 ms more. In a second round, with more late arrivals, it was 140 against 363 for
-3.3 ms more, and no better, 567 against 532, while single packets came 10 to 60 ms late:
+Single runs differ a lot: at 120 fps Low latency had 452 and 969 uneven pictures, and 1043 and 351 in 8.1.2.
+That it is the same mode is shown by a replay instead: the arrivals of 13 recorded runs, played through the
+pacing of 8.1.2 and of this version, give the same decision for every picture.
 
-| Stream and screen | Received to shown, median | 95 % | Shown again, a minute | Never seen, a minute |
-|---|---|---|---|---|
-| 60 fps, 60 Hz | 34.4 ms | 47.7 ms | 64 | 36 |
-| 120 fps, 120 Hz | 21.5 ms | 29.1 ms | 89 | 53 |
-| 60 fps, 120 Hz | 30.6 ms | 35.7 ms | 46 | 23 |
+At 60 fps on 120 Hz there are runs with debug builds only, from the day before and with another PC. Low latency
+with Fractional V-Sync took 27.2 ms (95 %: 30.9 ms), with 43 pictures a minute shown again and 5 never seen;
+Ultra low latency 24.8 ms (30.8 ms), with 72 and 22; Balanced 30.6 ms (35.7 ms), with 46 and 23. While single
+packets came 10 to 60 ms late at 120 fps, Balanced was no more even than Low latency there: 567 uneven pictures
+a minute against 532.
 
 On Windows and Linux only a replay of recorded arrivals compares them so far, at the display's own rate. In
 a composed window Ultra low latency took 3.5 ms less on average at 60 Hz and 1.6 ms at 120 Hz, for 2.4 and
