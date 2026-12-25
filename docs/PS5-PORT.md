@@ -89,6 +89,25 @@ build/deploy runbook.
   `docs/PS5-PLATFORM-NOTES.md` (extracted 2026-12-25 from ProsperoLight,
   ps5-moonlight, EVO docs and the engine source).
 
+### Phase 2 milestone: native app module runs on firmware 14.42 (2026-12-25)
+
+- Base: `BlackBearRevived/ps5-native-app-boilerplate` (C++20, GPL-3.0-or-later, the
+  same tooling EVO ships), cloned to WSL `~/ps5-app-src`. Title `PPSA99999`.
+- WSL build needs: `PS5_CLANG=clang` (the script defaults to `clang-18`, otherwise
+  `app.ninja` comes out empty and ninja reports "no work to do"), `USE_CCACHE=0`,
+  `LLVM_CONFIG=~/llvm-23/bin/llvm-config`, and `ninja` on PATH (`~/.local/bin`).
+  Output: `dist/PPSA99999/` (signed `eboot.bin` 16.7 KB, `sce_module/libc.prx`,
+  `sce_sys/*`) and `dist/PPSA99999.zip`.
+- Deploy: uploaded to `/data/homebrew/PPSA99999` with the payload's `POST /put/`
+  (9955; files chmod 0777). ftpsrv v0.23 died on 14.42 with the old-`crt1.o` SIGILL.
+  First launch gave "Can't start game or app": `launchApp 0x80aa001a`, `errno=13` —
+  the folder is mounted as-is and `eboot.bin` must be executable (same cause as
+  playden-ps5 issue 590). After chmod 0777, **the home-screen tile "Native Hello
+  World" starts and draws the Hello World shapes**: the game-category title context,
+  ShadowMountPlus mount and boilerplate AGC present all work on 14.42.
+- Next: put the streaming frontend into this title (engine -> decoder -> present),
+  keeping the boilerplate's runtime/present layer.
+
 ### Console bring-up notes (2026-12-25, firmware 14.42, ElNino jailbreak)
 
 - The console runs elfldr on 9021, Payload Manager 0.6.6 on 8084 and ShadowMountPlus on
