@@ -48,6 +48,8 @@ public class FocusRingPreviewTest {
             // The state of the stream that has the bitrate's tile on Picture (ControlCenterTest's TV picture tab).
             StreamMenu.Options state = StreamMenuTestSupport.options(StreamMenuTestSupport.nativeApiHost(), NvApp.Role.STREAM);
             state.appName = "Skybound";
+            // Without a rate change the PC offers no bitrate, and Picture has no slider.
+            state.rateChange = true;
             state.bitrateKbps = 20000;
             state.bitrateChange = kbps -> kbps;
             StreamMenu menu = ControlCenterTest.open(activity, state, new ArrayList<>(), null);
@@ -93,6 +95,9 @@ public class FocusRingPreviewTest {
                     list.getChildAt(0).getTop() >= PageMetrics.ringReach(dialog.getContext()));
             ControlCenterTest.byKeys(list);
             list.requestFocus();
+            // The row's look is placed by a selection, which a window that opens under keys has from the start.
+            list.setSelection(0);
+            ScreenShots.fit(activity, 1920, 1080);
             capture(activity, dialog, "dialog-first");
             dialog.dismiss();
         }
