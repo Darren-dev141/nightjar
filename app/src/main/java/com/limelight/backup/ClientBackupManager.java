@@ -25,7 +25,9 @@ import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.GamepadStickCalibration;
 import com.limelight.files.FileShareIntents;
+import com.limelight.preferences.BalancedPacingNotice;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.update.SemVer;
 import com.limelight.utils.ImportedJson;
 
 import org.json.JSONArray;
@@ -833,6 +835,8 @@ public final class ClientBackupManager {
             Map<String, Object> incomingDefaults = decodePreferences(sections.optJSONObject("defaultPreferences"));
             int prefCount = applyPreferenceMap(
                     PreferenceManager.getDefaultSharedPreferences(context), incomingDefaults, EXCLUDED_DEFAULT_KEYS);
+            // Its Low latency may be the old default, like that of any install from before 8.1.3.
+            if (SemVer.isNewer("8.1.3", root.optString("appVersionName"))) BalancedPacingNotice.askAgain(context);
             PreferenceConfiguration.keepPacingOfSettings(context);
 
             int profileCount = applyNamedStores(sections.optJSONObject("profileStores"), PROFILE_STORES);
