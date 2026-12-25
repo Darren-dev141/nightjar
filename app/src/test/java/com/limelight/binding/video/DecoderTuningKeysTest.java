@@ -632,6 +632,24 @@ public class DecoderTuningKeysTest {
     }
 
     @Test
+    @Config(sdk = 34)
+    public void theExynos1380GetsTheLowLatencySwitchAlone() {
+        for (String[] c : new String[][] {{"s5e8835", "false"}, {"S5E8835", "false"}, {"s5e8845", "true"}, {"unknown", "true"}}) {
+            ReflectionHelpers.setStaticField(Build.class, "SOC_MODEL", c[0]);
+            boolean whole = Boolean.parseBoolean(c[1]);
+            for (int attempt = 0; attempt <= 5; attempt++) {
+                MediaFormat format = MediaFormat.createVideoFormat(HEVC, 1920, 1080);
+                MediaCodecHelper.setDecoderLowLatencyOptions(format,
+                        decoder("c2.exynos.hevc.decoder", "vendor.acme.unrelated.value"), attempt, true, true, false, false);
+                String at = c[0] + " try " + attempt;
+                assertEquals(at, attempt < 4, format.containsKey("vendor.rtc-ext-dec-low-latency.enable"));
+                assertEquals(at, whole && attempt < 2, format.containsKey("vendor.rtc-ext-dec-output-queue-depth.value"));
+                assertEquals(at, whole && attempt < 2, format.containsKey("vendor.sec-dec-output.delay"));
+            }
+        }
+    }
+
+    @Test
     public void exynosPresetFollowsTheFallbackLadderAndTheVendorSwitch() {
         for (int attempt = 0; attempt <= 5; attempt++) {
             MediaFormat format = tune("c2.exynos.hevc.decoder", attempt, false);

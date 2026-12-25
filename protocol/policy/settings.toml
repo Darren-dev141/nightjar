@@ -4892,6 +4892,14 @@ scope = "layer"
 override_allowed = true
 
 [[desktop_setting]]
+key = "shift_wheel_vertical"
+search = ["shift scroll", "horizontal scroll", "scroll wheel"]
+rust_type = "bool"
+default_expr = "false"
+scope = "layer"
+override_allowed = true
+
+[[desktop_setting]]
 key = "capture_system_keys"
 rust_type = "bool"
 default_expr = "true"

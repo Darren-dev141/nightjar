@@ -180,6 +180,7 @@ const PRESENTING: Rules = Rules {
     keys: Some(KEYS),
     clicks: Some(ClickRules {
         nav_buttons: true,
+        shift_wheel_vertical: false,
         pointer: None,
     }),
     pads: true,
@@ -1119,6 +1120,7 @@ fn pointing() -> Rules {
     Rules {
         clicks: Some(ClickRules {
             nav_buttons: true,
+            shift_wheel_vertical: false,
             pointer: Some(PointerMap {
                 rect: (0.0, 0.0, 1920.0, 1080.0),
                 flipped: false,

@@ -411,6 +411,19 @@ pub(super) fn draw_controls_sections(
             |ui, s| toggle(ui, &mut s.swap_macos_modifiers),
         );
     }
+    if cfg!(target_os = "macos") {
+        setting_row(
+            ui,
+            s,
+            rows,
+            &["shift_wheel_vertical"],
+            en("Keep the mouse wheel vertical with Shift"),
+            en(
+                "macOS scrolls sideways while Shift is held. Turn on for games that use Shift with the mouse wheel; programs on the PC then decide what Shift and the wheel do.",
+            ),
+            |ui, s| toggle(ui, &mut s.shift_wheel_vertical),
+        );
+    }
 
     rows.section(ui, en("Audio"));
     setting_row(

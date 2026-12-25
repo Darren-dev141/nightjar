@@ -55,6 +55,35 @@ fn a_wheel_turn_keeps_sdls_values_on_every_platform() {
 }
 
 #[test]
+fn a_mouse_wheel_turned_under_shift_on_macos_stays_vertical() {
+    assert_eq!(
+        wheel_turn_under_shift((-1.0, 0.0)),
+        (0.0, 1.0),
+        "a notch up, which macOS turned sideways"
+    );
+    assert_eq!(
+        wheel_turn_under_shift((3.0, 0.0)),
+        (0.0, -3.0),
+        "three notches down"
+    );
+    assert_eq!(
+        wheel_turn_under_shift((0.4, 0.0)),
+        (0.4, 0.0),
+        "a trackpad's sideways swipe stays sideways"
+    );
+    assert_eq!(
+        wheel_turn_under_shift((0.0, 2.0)),
+        (0.0, 2.0),
+        "a vertical turn macOS left alone"
+    );
+    assert_eq!(
+        wheel_turn_under_shift((1.0, 1.0)),
+        (1.0, 1.0),
+        "a diagonal turn is no Shift shortcut"
+    );
+}
+
+#[test]
 fn the_hdr10_swapchain_gets_the_hosts_metadata_capped_at_the_output_peak() {
     // BT.2020 primaries and D65 in 1/50000 units, a 1000-nit mastering display at 0.005 nits.
     let host = nightjar_core::control::HdrMetadata {

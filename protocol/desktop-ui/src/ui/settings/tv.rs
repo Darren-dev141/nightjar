@@ -51,6 +51,7 @@ const HIDDEN: &[&str] = &[
     "controller_combos",
     "right_alt_as_meta",
     "swap_macos_modifiers",
+    "shift_wheel_vertical",
     // The TV's app has no PC keyboard.
     "pc_keyboard_function_keys",
     "pc_keyboard_number_row",
@@ -155,6 +156,7 @@ const APPLE_TV_HIDDEN: &[&str] = &[
     "system_keys_fullscreen_only",
     "right_alt_as_meta",
     "swap_macos_modifiers",
+    "shift_wheel_vertical",
     "pc_keyboard_function_keys",
     "pc_keyboard_number_row",
     "pc_keyboard_navigation_keys",

@@ -32,6 +32,20 @@ pub fn wheel_turn(w: &SDL_MouseWheelEvent) -> (f32, f32) {
     (w.x, w.y)
 }
 
+/// A wheel turn made while Shift is held on macOS, as the wheel was turned. macOS turns a mouse
+/// wheel's vertical notches into horizontal ones while Shift is held, its own shortcut for
+/// sideways scrolling, so the PC would see no vertical turn at all: a game with Shift as walk or
+/// sprint loses every wheel turn meanwhile, and a Windows program never gets the Shift+wheel it
+/// handles itself. SDL negates the horizontal axis, so the notches come back negated. A trackpad's
+/// sideways swipe arrives in fractions of a notch and stays sideways.
+pub fn wheel_turn_under_shift((x, y): (f32, f32)) -> (f32, f32) {
+    if y == 0.0 && x != 0.0 && x.fract() == 0.0 {
+        (0.0, -x)
+    } else {
+        (x, y)
+    }
+}
+
 #[cfg(any(test, feature = "test-support"))]
 pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

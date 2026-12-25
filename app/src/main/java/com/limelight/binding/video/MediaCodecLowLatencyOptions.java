@@ -362,10 +362,12 @@ final class MediaCodecLowLatencyOptions {
         // declared-keys path below sends only what a decoder lists, and Exynos H.264 decoders list
         // just the low-latency switch while HEVC and AV1 list none (issue 26). The preset leaves
         // after the second try; the low-latency switch alone stays through the fourth.
+        // The Exynos 1380 gets the switch alone (VendorLowLatencyKeys.exynosKeys).
         // Experimental: we have no Exynos device to run the preset on.
         if (useVendorOptions && tryNumber < 4 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 MediaCodecHelper.isDecoderInList(MediaCodecCapabilities.exynosDecoderPrefixes, decoderInfo.getName())) {
-            for (Map.Entry<String, Integer> key : VendorLowLatencyKeys.EXYNOS.entrySet()) {
+            String soc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? Build.SOC_MODEL : null;
+            for (Map.Entry<String, Integer> key : VendorLowLatencyKeys.exynosKeys(soc).entrySet()) {
                 if (tryNumber < 2 || VendorLowLatencyKeys.isCoreSwitch(key.getKey())) {
                     videoFormat.setInteger(key.getKey(), key.getValue());
                     setNewOption = true;

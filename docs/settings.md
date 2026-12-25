@@ -663,6 +663,7 @@ Defaults are those of a fresh installation. **Main** rows show when a section op
 | Show number row<br>`pc_keyboard_number_row` | More | On | On, Off | Main settings only. Numbers and symbols above the letters. When off, the other keys are larger and Backspace moves to the end of the bottom letter row. |
 | Show navigation keys and arrows<br>`pc_keyboard_navigation_keys` | More | On | On, Off | Main settings only. Arrows, Home, End, Page Up, Page Down and Delete. When off, the other keys are larger. |
 | Swap Command and Option keys<br>`swap_macos_modifiers` | More | Off | On, Off | macOS only. Send Command as Alt and Option as the Windows key so Mac keys match a Windows keyboard. Option as Windows key requires Send system keys. |
+| Keep the mouse wheel vertical with Shift<br>`shift_wheel_vertical` | More | Off | On, Off | macOS only. macOS scrolls sideways while Shift is held. Turn on for games that use Shift with the mouse wheel; programs on the PC then decide what Shift and the wheel do. |
 
 ### Audio
 
