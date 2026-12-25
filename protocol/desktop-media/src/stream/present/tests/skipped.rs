@@ -856,7 +856,8 @@ fn refusals_never_make_ultra_low_latency_wait_for_each_pictures_turn() {
     for (pacing, waits) in [
         (FramePacing::Latency, true),
         (FramePacing::Balanced, true),
-        (FramePacing::Ultra, false),
+        // Apple devices don't offer it: a setting brought along from elsewhere is Low latency there.
+        (FramePacing::Ultra, cfg!(target_vendor = "apple")),
     ] {
         let mut skipped = SkippedPicture::new(REFUSED_HOLD).with_frame_pacing(pacing);
         let (frame, refresh) = (8_333, 6_060);
