@@ -1,15 +1,17 @@
-/** Local pictures of the focus ring where a TV's player meets it: the Control Center and a choice dialog. */
+/** The focus ring where a TV's player meets it: nothing cuts it, and with NIGHTJAR_PREVIEW_OUTPUT set, its picture. */
 package com.limelight.ui;
 
 import android.app.Activity;
 import android.app.Application;
-import android.view.KeyEvent;
 import android.view.View;
 
 import androidx.appcompat.app.AlertDialog;
 
 import com.limelight.R;
 import com.limelight.nvstream.http.NvApp;
+
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.After;
 import org.junit.Before;
@@ -37,41 +39,60 @@ public class FocusRingPreviewTest {
         ControlCenterTest.forgetDevice();
     }
 
+    /** nightjar#445: the first name's ring lost its top and left edge, a slider's tile all but the corners. */
     @Test
-    public void controlCenter() throws Exception {
-        File directory = ScreenShots.directory("focus");
+    public void nothingCutsTheRingInTheControlCenter() throws Exception {
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
             Activity activity = controller.get();
             StreamMenu menu = ControlCenterTest.open(activity, ControlCenterTest.everything(NvApp.Role.STREAM),
                     new ArrayList<>(), null);
             ControlCenterTest.layOut(activity, menu);
             ControlCenterTest.byKeys(menu.sheet().panel());
-            menu.sheet().railEntry(menu.modules().get(0)).requestFocus();
+            View tab = menu.sheet().railEntry(menu.modules().get(0));
+            assertTrue(tab.requestFocus());
             ControlCenterTest.layOut(activity, menu);
-            ScreenShots.capture(activity, menu.sheet(), 1920, 1080, new File(directory, "cc-tab.png"));
+            FocusRingReach.assertWhole(tab);
+            capture(activity, menu.sheet(), "cc-tab");
             menu.select(ControlCenterModel.PICTURE);
             ControlCenterTest.layOut(activity, menu);
             View slider = find(menu.sheet().page().content(), StepSlider.class);
-            slider.requestFocus();
+            assertTrue(slider.requestFocus());
             ControlCenterTest.layOut(activity, menu);
-            ScreenShots.capture(activity, menu.sheet(), 1920, 1080, new File(directory, "cc-bitrate.png"));
+            View tile = (View) slider.getParent().getParent();
+            assertTrue("the tile has the slider's ring", ((ControlCenterCards.Tint) tile.getBackground()).ringShown());
+            assertNull("and the row inside it has none of its own", ((View) slider.getParent()).getBackground());
+            FocusRingReach.assertWhole(tile);
+            capture(activity, menu.sheet(), "cc-bitrate");
             menu.sheet().dismiss();
         }
     }
 
+    /** nightjar#445: the chosen entry, first in its list, had no room for its ring's top. */
     @Test
-    public void choiceDialog() throws Exception {
-        File directory = ScreenShots.directory("focus");
+    public void theChosenFirstEntryOfAChoiceHasRoomForItsRing() throws Exception {
         try (var controller = Robolectric.buildActivity(UiNavigationTest.Screen.class).setup().visible()) {
             Activity activity = controller.get();
             AlertDialog dialog = new NavigationDialogBuilder(activity).setTitle("Resolution")
                     .setSingleChoiceItems(new String[] {"4K", "1440p", "1080p", "720p"}, 0, null)
                     .setPositiveButton("Custom...", null).setNegativeButton(android.R.string.cancel, null).show();
-            ScreenShots.capture(activity, dialog, 1920, 1080, new File(directory, "dialog-first.png"));
-            ControlCenterTest.byKeys(dialog.getListView());
-            dialog.getListView().requestFocus();
-            ScreenShots.capture(activity, dialog, 1920, 1080, new File(directory, "dialog-first.png"));
+            ScreenShots.fit(activity, 1920, 1080);
+            android.widget.ListView list = dialog.getListView();
+            // Nothing here scrolls the list again: what the dialog shows as it opens is what counts.
+            capture(activity, dialog, "dialog-first");
+            View root = dialog.getWindow().getDecorView();
+            root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.AT_MOST));
+            root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
+            assertTrue("row at " + list.getChildAt(0).getTop(),
+                    list.getChildAt(0).getTop() >= PageMetrics.ringReach(dialog.getContext()));
             dialog.dismiss();
+        }
+    }
+
+    private static void capture(Activity activity, android.app.Dialog dialog, String name) throws java.io.IOException {
+        String output = System.getenv("NIGHTJAR_PREVIEW_OUTPUT");
+        if (output != null && !output.isBlank()) {
+            ScreenShots.capture(activity, dialog, 1920, 1080, new File(ScreenShots.directory("focus"), name + ".png"));
         }
     }
 

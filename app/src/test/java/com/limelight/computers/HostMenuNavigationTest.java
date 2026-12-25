@@ -169,6 +169,8 @@ public class HostMenuNavigationTest {
                 open(sheet, R.string.control_center_power);
                 settle();
                 assertSame(sheet.findViewById(R.id.action_sheet_back), sheet.getCurrentFocus());
+                // nightjar#445: the header clipped the way back to its own bounds, and only the ring's corners showed.
+                com.limelight.ui.FocusRingReach.assertWhole(sheet.getCurrentFocus());
                 assertTrue(sheet.getCurrentFocus().getHeight() >= minimum);
                 MaterialButton shutdown = button(sheet, R.string.host_menu_shutdown);
                 assertNotNull(shutdown);

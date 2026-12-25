@@ -150,7 +150,9 @@ public final class PcKeyboardOverlay extends LinearLayout {
     private GradientDrawable ring(int shape, float density) {
         GradientDrawable ring = new GradientDrawable();
         ring.setShape(shape);
-        ring.setStroke(Math.max(2, Math.round(2 * density)), keys.focusRing(false));
+        // As thick as every other focus ring of the app.
+        ring.setStroke(getResources().getDimensionPixelSize(AppTheme.isHighContrast(getContext())
+                ? R.dimen.nj_hc_focus_ring_width : R.dimen.glass_ring_width), keys.focusRing(false));
         return ring;
     }
 

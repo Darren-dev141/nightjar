@@ -314,19 +314,37 @@ public class HomeViewScreenTest {
         assertTrue(smallColumns + " small against " + largeColumns + " large", smallColumns > largeColumns);
     }
 
-    /** Local pictures of the shelf heading and the View button under focus. */
+    /** nightjar#445: the rings around a shelf's heading and the View button lay over their neighbours. */
     @Test
     @Config(sdk = 34, qualifiers = "w960dp-h540dp-land-television-night-xhdpi")
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    public void previewTheFocusRingOnHome() throws Exception {
-        File directory = com.limelight.ui.ScreenShots.directory("focus");
+    public void theHeadingAndTheViewButtonKeepTheirRingsToThemselves() throws Exception {
         HomeShellTest.Home home = home().get();
         View view = viewButton(home);
-        home.getWindow().getDecorView().getViewTreeObserver().dispatchOnPreDraw();
+        android.content.res.Resources res = home.getResources();
+        float outset = res.getDimension(R.dimen.glass_ring_gap) + res.getDimension(R.dimen.glass_ring_width);
+        assertTrue("the heading's ring ends 2 dp inside its own bounds",
+                res.getDimension(R.dimen.shelf_head_ring_edge) - outset >= 2 * res.getDisplayMetrics().density - 1);
+        String output = System.getenv("NIGHTJAR_PREVIEW_OUTPUT");
         assertTrue(view.requestFocusFromTouch());
-        com.limelight.ui.ScreenShots.capture(home, 1920, 1080, new File(directory, "home-view-button.png"));
-        assertTrue(home.findViewById(R.id.shelf_head).requestFocusFromTouch());
-        com.limelight.ui.ScreenShots.capture(home, 1920, 1080, new File(directory, "home-shelf-head.png"));
+        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(view.getWidth() * 2, view.getHeight() * 2,
+                android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+        canvas.translate(view.getWidth() / 2f, view.getHeight() / 2f);
+        view.draw(canvas);
+        for (int x = 0; x < bitmap.getWidth(); x++) {
+            for (int y = 0; y < bitmap.getHeight(); y++) {
+                boolean inside = x >= view.getWidth() / 2 && x < view.getWidth() * 3 / 2
+                        && y >= view.getHeight() / 2 && y < view.getHeight() * 3 / 2;
+                if (!inside) assertEquals("drawn outside the button at " + x + ", " + y, 0, bitmap.getPixel(x, y));
+            }
+        }
+        if (output != null && !output.isBlank()) {
+            File directory = com.limelight.ui.ScreenShots.directory("focus");
+            com.limelight.ui.ScreenShots.capture(home, 1920, 1080, new File(directory, "home-view-button.png"));
+            assertTrue(home.findViewById(R.id.shelf_head).requestFocusFromTouch());
+            com.limelight.ui.ScreenShots.capture(home, 1920, 1080, new File(directory, "home-shelf-head.png"));
+        }
     }
 
     /** Each List line under Home's library, top to bottom, with the line under its title. */

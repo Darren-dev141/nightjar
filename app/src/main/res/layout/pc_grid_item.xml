@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- A PC, the same card on every form: the running game's cover or the PC's glyph, its name and state, then its one action, its
      settings and More. Tapping the card does the state's main action; PcGridAdapter fills it and PcView handles the tap. The
-     action is ruby on the PC that leads the page. The card is one stop for keys: the grid keeps the focus (PcRow). -->
+     action is ruby on every PC that is up. The card is one stop for keys: the grid keeps the focus (PcRow). -->
 <com.limelight.ui.PcRow xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/grid_card" android:layout_width="match_parent" android:layout_height="wrap_content"
     android:padding="@dimen/pc_card_padding" android:descendantFocusability="blocksDescendants">

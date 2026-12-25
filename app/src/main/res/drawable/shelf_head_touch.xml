@@ -2,6 +2,6 @@
 <!-- A shelf heading's touch and focus look, lower than its target: the ring around it ends before the stage's buttons over it and the
      covers under it. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:left="@dimen/shelf_head_look_side" android:right="@dimen/shelf_head_look_side" android:top="@dimen/shelf_head_look_edge"
-        android:bottom="@dimen/shelf_head_look_edge" android:drawable="@drawable/row_touch" />
+    <item android:left="@dimen/shelf_head_look_side" android:right="@dimen/shelf_head_look_side" android:top="@dimen/shelf_head_ring_edge"
+        android:bottom="@dimen/shelf_head_ring_edge" android:drawable="@drawable/row_touch" />
 </layer-list>

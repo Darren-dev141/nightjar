@@ -18,6 +18,13 @@ public class GlassIconButton extends AppCompatImageButton {
     private final int press;
     private final float radius;
 
+    private boolean ringInside;
+
+    /** The ring stands inside the button's bounds, for one with neighbours as close as its ring would reach. */
+    public void setRingInside() {
+        ringInside = true;
+    }
+
     public GlassIconButton(Context context, AttributeSet attrs) {
         super(context, attrs);
         // Its own fill and ring are all it draws behind its icon, whatever the theme gives an image button.
@@ -44,6 +51,8 @@ public class GlassIconButton extends AppCompatImageButton {
             canvas.drawRoundRect(0, 0, w, h, radius, radius, lift);
         }
         super.draw(canvas);
-        if (isFocused()) focusRing.drawRing(canvas, 0, 0, w, h, radius);
+        if (!isFocused()) return;
+        float in = ringInside ? focusRing.outset() : 0f;
+        focusRing.drawRing(canvas, in, in, w - in, h - in, Math.max(0f, radius - in));
     }
 }
