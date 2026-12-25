@@ -38,8 +38,8 @@ import java.util.concurrent.CountDownLatch;
 
 /**
  * First run on the PCs page: the scan's bird stands over the words while PCs are looked for and rests the moment discovery stops
- * or a PC is found; the first PCs stand under the words until one is paired, and the page has one ruby control: Add PC, then the
- * first PC's action.
+ * or a PC is found; the first PCs stand under the words until one is paired, and Add PC is ruby only until a PC is found: then
+ * the action of each PC that is up is.
  * With NIGHTJAR_PREVIEW_OUTPUT set, the pictures of both states go to {@code first-run/}.
  */
 @RunWith(RobolectricTestRunner.class)
@@ -281,7 +281,7 @@ public class PcViewFirstRunTest {
 
     @Test
     @Config(qualifiers = PHONE + "-night-xhdpi")
-    public void theFirstPcsActionIsThePagesOneAmberControl() {
+    public void everyPcThatIsUpHasTheRubyActionAndAnAwayOneNever() {
         ActivityController<Library> controller = support.emptyScreen(new CountDownLatch(0));
         try {
             Library screen = controller.get();
@@ -294,7 +294,7 @@ public class PcViewFirstRunTest {
             assertEquals(View.GONE, quiet(only).getVisibility());
             assertFalse("Add PC steps down", org.robolectric.util.ReflectionHelpers.<Boolean>getField(screen.findViewById(R.id.discovery_add), "moon"));
 
-            // A paired PC that is up sorts before one that is not paired, and leads.
+            // A paired PC that is up sorts before one that is not paired; both are up, so both actions are ruby.
             support.report(ready("r", "Desk"));
             support.report(away("o", "Attic"));
             ScreenShots.fit(screen, 824, 1830);
@@ -304,9 +304,9 @@ public class PcViewFirstRunTest {
             assertEquals(screen.getString(R.string.console_hint_open), amber(first).getText().toString());
             View second = card(screen, 1);
             assertEquals("Laptop", name(second));
-            assertEquals(View.GONE, amber(second).getVisibility());
-            assertEquals(View.VISIBLE, quiet(second).getVisibility());
-            assertEquals(screen.getString(R.string.pcview_menu_pair_pc), quiet(second).getText().toString());
+            assertEquals(View.VISIBLE, amber(second).getVisibility());
+            assertEquals(View.GONE, quiet(second).getVisibility());
+            assertEquals(screen.getString(R.string.pcview_menu_pair_pc), amber(second).getText().toString());
             assertEquals("an away PC is never amber", View.GONE, amber(card(screen, 2)).getVisibility());
         } finally {
             controller.pause().stop().destroy();

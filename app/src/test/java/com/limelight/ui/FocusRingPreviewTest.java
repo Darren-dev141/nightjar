@@ -10,6 +10,7 @@ import androidx.appcompat.app.AlertDialog;
 import com.limelight.R;
 import com.limelight.nvstream.http.NvApp;
 
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -44,8 +45,12 @@ public class FocusRingPreviewTest {
     public void nothingCutsTheRingInTheControlCenter() throws Exception {
         try (var controller = Robolectric.buildActivity(Activity.class).setup().visible()) {
             Activity activity = controller.get();
-            StreamMenu menu = ControlCenterTest.open(activity, ControlCenterTest.everything(NvApp.Role.STREAM),
-                    new ArrayList<>(), null);
+            // The state of the stream that has the bitrate's tile on Picture (ControlCenterTest's TV picture tab).
+            StreamMenu.Options state = StreamMenuTestSupport.options(StreamMenuTestSupport.nativeApiHost(), NvApp.Role.STREAM);
+            state.appName = "Skybound";
+            state.bitrateKbps = 20000;
+            state.bitrateChange = kbps -> kbps;
+            StreamMenu menu = ControlCenterTest.open(activity, state, new ArrayList<>(), null);
             ControlCenterTest.layOut(activity, menu);
             ControlCenterTest.byKeys(menu.sheet().panel());
             View tab = menu.sheet().railEntry(menu.modules().get(0));
@@ -55,7 +60,8 @@ public class FocusRingPreviewTest {
             capture(activity, menu.sheet(), "cc-tab");
             menu.select(ControlCenterModel.PICTURE);
             ControlCenterTest.layOut(activity, menu);
-            View slider = find(menu.sheet().page().content(), StepSlider.class);
+            View slider = menu.bitrateSlider();
+            assertNotNull("the bitrate's slider on Picture", slider);
             assertTrue(slider.requestFocus());
             ControlCenterTest.layOut(activity, menu);
             View tile = (View) slider.getParent().getParent();
@@ -122,17 +128,5 @@ public class FocusRingPreviewTest {
         if (output != null && !output.isBlank()) {
             ScreenShots.capture(activity, dialog, 1920, 1080, new File(ScreenShots.directory("focus"), name + ".png"));
         }
-    }
-
-    private static <T extends View> View find(View view, Class<T> type) {
-        if (type.isInstance(view)) return view;
-        if (view instanceof android.view.ViewGroup) {
-            android.view.ViewGroup group = (android.view.ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) {
-                View found = find(group.getChildAt(i), type);
-                if (found != null) return found;
-            }
-        }
-        return null;
     }
 }

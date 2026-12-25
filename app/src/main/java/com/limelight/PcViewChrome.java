@@ -433,7 +433,7 @@ final class PcViewChrome {
         noPcFoundLayout.setVisibility(words ? View.VISIBLE : View.GONE);
         pulse.setVisibility(words ? View.VISIBLE : View.GONE);
         view.findViewById(R.id.first_run_found).setVisibility(next == Page.FOUND ? View.VISIBLE : View.GONE);
-        // The page's one ruby is the first PC's Pair once there is one.
+        // Once there is a PC its Pair is ruby, and Add PC steps down.
         discoveryAdd.setMoon(next == Page.SEARCHING);
         head.setVisibility(words ? View.GONE : View.VISIBLE);
         add.setVisibility(words ? View.GONE : View.VISIBLE);
