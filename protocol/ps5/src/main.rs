@@ -14,6 +14,7 @@
 use std::io::Write;
 
 use ps5_std_rt as _;
+use ring::rand::SecureRandom;
 
 fn say(line: &str) {
     let _ = writeln!(std::io::stdout(), "{line}");

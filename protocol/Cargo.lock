@@ -1828,6 +1828,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nightjar-ps5"
+version = "0.1.0"
+dependencies = [
+ "nightjar-core",
+ "ps5-std-rt",
+ "ring",
+ "rustls",
+ "webpki-roots",
+]
+
+[[package]]
 name = "nightjar-webos"
 version = "0.1.0"
 dependencies = [
@@ -2417,6 +2428,10 @@ dependencies = [
  "regex-syntax",
  "unarray",
 ]
+
+[[package]]
+name = "ps5-std-rt"
+version = "0.1.0"
 
 [[package]]
 name = "pxfm"

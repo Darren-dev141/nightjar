@@ -10,8 +10,11 @@
   "max-atomic-width": 64,
   "metadata": {
     "description": "PS5 payloads with std: FreeBSD std over the ps5-payload-sdk libc",
-    "std": true,
-    "host_tools": false
+    "host_tools": false,
+    "standard_library_support": {
+      "default": ["core", "alloc", "std"],
+      "supported": ["core", "alloc", "std"]
+    }
   },
   "linker-flavor": "gnu-cc",
   "linker": "prospero-clang",
