@@ -29,8 +29,10 @@ import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.MediaCodecInfoBuilder;
 import org.robolectric.shadows.MediaCodecInfoBuilder.CodecCapabilitiesBuilder;
 import org.robolectric.shadows.ShadowMediaCodec;
+import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -61,12 +63,16 @@ public class MediaTekDecoderTest {
         static String[] refused = {};
         static int released;
         static boolean refusesParameters;
+        static RuntimeException probeFailure;
+        static int probes;
         static final List<Bundle> parameters = new ArrayList<>();
 
         static void reset() {
             configured.clear();
             parameters.clear();
             refusesParameters = false;
+            probeFailure = null;
+            probes = 0;
             refused = new String[0];
             released = 0;
         }
@@ -80,6 +86,11 @@ public class MediaTekDecoderTest {
         @Implementation public void setParameters(Bundle params) {
             parameters.add(params);
             if (refusesParameters) throw new IllegalStateException("parameters");
+        }
+        @Implementation public List<String> getSupportedVendorParameters() {
+            probes++;
+            if (probeFailure != null) throw probeFailure;
+            return Collections.emptyList();
         }
         @Implementation public String getName() {
             return C2;
@@ -116,6 +127,7 @@ public class MediaTekDecoderTest {
     private static void forgetProbes() {
         ReflectionHelpers.<Map<String, List<String>>>getStaticField(MediaCodecHelper.class, "vendorParameterCache").clear();
         ReflectionHelpers.<Set<String>>getStaticField(MediaCodecHelper.class, "unprobeableDecoders").clear();
+        ReflectionHelpers.<Map<String, Long>>getStaticField(MediaCodecHelper.class, "busyUntilMs").clear();
     }
 
     @Test
@@ -209,6 +221,36 @@ public class MediaTekDecoderTest {
                 }
             }
         }
+    }
+
+    @Test
+    public void aBusyDecoderIsAskedForItsKeysAgainABrokenOneIsNot() {
+        for (int error : new int[] {MediaCodec.CodecException.ERROR_INSUFFICIENT_RESOURCE, MediaCodec.CodecException.ERROR_RECLAIMED}) {
+            forgetProbes();
+            FakeCodec.probes = 0;
+            FakeCodec.probeFailure = codecException(error);
+            assertNull(MediaCodecHelper.getIntegerVendorParameters(C2));
+            assertNull(MediaCodecHelper.getIntegerVendorParameters(C2));
+            assertEquals("not again for every key of one start", 1, FakeCodec.probes);
+            FakeCodec.probeFailure = null;
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(11));
+            assertNotNull("asked again later", MediaCodecHelper.getIntegerVendorParameters(C2));
+        }
+        for (RuntimeException failure : new RuntimeException[] {codecException(-1), new IllegalStateException("broken")}) {
+            forgetProbes();
+            FakeCodec.probes = 0;
+            FakeCodec.probeFailure = failure;
+            assertNull(MediaCodecHelper.getIntegerVendorParameters(C2));
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(11));
+            assertNull(MediaCodecHelper.getIntegerVendorParameters(C2));
+            assertEquals("a broken one stays out", 1, FakeCodec.probes);
+        }
+    }
+
+    private static MediaCodec.CodecException codecException(int error) {
+        return ReflectionHelpers.callConstructor(MediaCodec.CodecException.class,
+                ReflectionHelpers.ClassParameter.from(int.class, error), ReflectionHelpers.ClassParameter.from(int.class, 0),
+                ReflectionHelpers.ClassParameter.from(String.class, "test"));
     }
 
     private static MediaCodecDecoderRenderer stream(Activity activity, int mode, int fps) {

@@ -12,6 +12,7 @@ import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
 import android.os.Build;
+import android.os.SystemClock;
 
 import androidx.annotation.VisibleForTesting;
 
@@ -45,6 +46,9 @@ public class MediaCodecHelper {
 
     private static final Map<String, List<String>> vendorParameterCache = new ConcurrentHashMap<>();
     private static final Set<String> unprobeableDecoders = ConcurrentHashMap.newKeySet();
+    // A decoder that was only busy is asked again, but not for every key of the same start.
+    private static final long BUSY_PROBE_RETRY_MS = 10_000;
+    private static final Map<String, Long> busyUntilMs = new ConcurrentHashMap<>();
 
     static boolean isInitialized() {
         return initialized;
@@ -190,6 +194,10 @@ public class MediaCodecHelper {
         if (cached != null) {
             return cached;
         }
+        Long busyUntil = busyUntilMs.get(decoderName);
+        if (busyUntil != null && SystemClock.elapsedRealtime() < busyUntil) {
+            return null;
+        }
         MediaCodec testCodec = null;
         List<String> params = new ArrayList<>();
         try {
@@ -206,7 +214,11 @@ public class MediaCodecHelper {
             // Tolerate buggy codecs
             LimeLog.severe("Vendor parameter probe failed for " + decoderName + ": " +
                     e.getClass().getSimpleName() + ": " + e.getMessage());
-            unprobeableDecoders.add(decoderName);
+            if (isPassingFailure(e)) {
+                busyUntilMs.put(decoderName, SystemClock.elapsedRealtime() + BUSY_PROBE_RETRY_MS);
+            } else {
+                unprobeableDecoders.add(decoderName);
+            }
             return null;
         } finally {
             if (testCodec != null) {
@@ -216,6 +228,14 @@ public class MediaCodecHelper {
         params = Collections.unmodifiableList(params);
         vendorParameterCache.put(decoderName, params);
         return params;
+    }
+
+    /** Another app held the decoder, or Android took it away: nothing about the decoder itself. */
+    private static boolean isPassingFailure(Exception e) {
+        if (!(e instanceof MediaCodec.CodecException)) return false;
+        MediaCodec.CodecException failure = (MediaCodec.CodecException) e;
+        return failure.isTransient() || failure.getErrorCode() == MediaCodec.CodecException.ERROR_INSUFFICIENT_RESOURCE
+                || failure.getErrorCode() == MediaCodec.CodecException.ERROR_RECLAIMED;
     }
 
     static boolean usesVdecLowLatency(String decoderName) {
