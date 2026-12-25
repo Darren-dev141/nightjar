@@ -15,6 +15,8 @@
 //! ponytail: LAN-open config write; replace with a console UI / USB import in phase 3.
 
 mod phase1;
+#[cfg(target_os = "freebsd")]
+mod bridge;
 
 #[cfg(target_os = "freebsd")]
 mod video;
@@ -244,6 +246,7 @@ fn main() {
         let config_path = dir.join(CONFIG_FILE);
         let (ready_tx, ready_rx) = mpsc::channel::<Trigger>();
         serve(Arc::clone(&report), config_path.clone(), Arc::clone(&say), ready_tx);
+        let _bridge = bridge::start(&say);
         phase0(&say);
         if !config_path.exists() {
             (say)(&format!(
@@ -269,8 +272,14 @@ fn main() {
         if let Ok(r) = report.lock() {
             toast(&r);
         }
-        // Keep the report and POST /display alive a little longer before the payload exits.
-        let deadline = Instant::now() + Duration::from_secs(60);
+        // Keep the report, POST /display and the bridge alive a little longer before the
+        // payload exits; `/data/nightjar/stay` keeps it up indefinitely for bring-up.
+        let stay = if dir.join("stay").exists() {
+            Duration::from_secs(24 * 3600)
+        } else {
+            Duration::from_secs(60)
+        };
+        let deadline = Instant::now() + stay;
         while Instant::now() < deadline {
             if let Ok(Trigger::Display) = ready_rx.recv_timeout(Duration::from_millis(500)) {
                 video::display_test(&say, 8);
