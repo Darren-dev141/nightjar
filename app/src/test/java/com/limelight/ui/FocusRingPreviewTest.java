@@ -89,6 +89,34 @@ public class FocusRingPreviewTest {
         }
     }
 
+    /** The header lets the ring of its way back out; the sheet still cuts the rows that scroll up under the header. */
+    @Test
+    public void aScrolledSheetKeepsItsRowsUnderTheHeader() throws Exception {
+        try (var controller = Robolectric.buildActivity(UiNavigationTest.Screen.class).setup().visible()) {
+            Activity activity = controller.get();
+            ActionSheet sheet = new ActionSheet(activity, "Long sheet");
+            for (int i = 0; i < 30; i++) sheet.addAction(R.drawable.ic_power, "Entry " + i);
+            sheet.setBackHandler(() -> { });
+            sheet.show();
+            ScreenShots.fit(activity, 1920, 1080);
+            View root = sheet.getWindow().getDecorView();
+            root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, 1920, 1080);
+            capture(activity, sheet, "sheet-top");
+            View back = sheet.findViewById(R.id.action_sheet_back);
+            android.view.ViewGroup body = (android.view.ViewGroup) back.getParent().getParent();
+            assertTrue("the sheet cuts its scroll", body.getClipChildren());
+            assertTrue(back.requestFocusFromTouch());
+            FocusRingReach.assertWhole(back);
+            View scroll = body.getChildAt(1);
+            assertTrue(scroll.canScrollVertically(1));
+            scroll.scrollTo(0, 400);
+            capture(activity, sheet, "sheet-scrolled");
+            sheet.dismiss();
+        }
+    }
+
     private static void capture(Activity activity, android.app.Dialog dialog, String name) throws java.io.IOException {
         String output = System.getenv("NIGHTJAR_PREVIEW_OUTPUT");
         if (output != null && !output.isBlank()) {

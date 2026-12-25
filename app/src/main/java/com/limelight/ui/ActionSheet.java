@@ -115,8 +115,6 @@ public final class ActionSheet extends BottomSheetDialog {
         edge = panel ? context.getResources().getDimensionPixelSize(R.dimen.stream_menu_edge) : spacing * 3;
         body = new LinearLayout(context);
         body.setOrientation(LinearLayout.VERTICAL);
-        // The ring of the way back stands outside it.
-        body.setClipChildren(false);
         ViewCompat.setAccessibilityPaneTitle(body, title);
         content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
