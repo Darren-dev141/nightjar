@@ -215,13 +215,21 @@ fn run_inner(dir: &Path, say: &Say) -> Result<(), String> {
     let app = pick_app(&apps, cfg.app.as_deref())?;
     (say)(&format!("launching {} [{}]", app.name, app.id));
 
+    let ri_key = random_ri_key();
+    let mut id_bytes = [0u8; 4];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut id_bytes)
+        .map_err(|_| "random key id failed".to_string())?;
+    let ri_key_id = i32::from_be_bytes(id_bytes) & 0x7FFF_FFFF;
+    let mut iv = [0u8; 16];
+    iv[..4].copy_from_slice(&ri_key_id.to_be_bytes());
     let request = LaunchRequest {
         app_id: app.id,
         app_uuid: app.uuid.clone(),
         width: cfg.width as u32,
         height: cfg.height as u32,
         fps: cfg.fps as u32,
-        ri_key: random_ri_key(),
+        ri_key,
+        ri_key_id,
         ..Default::default()
     };
     let launched = client
@@ -244,6 +252,10 @@ fn run_inner(dir: &Path, say: &Say) -> Result<(), String> {
         color_space: COLORSPACE_REC_709,
         color_range: COLOR_RANGE_LIMITED,
         encryption_flags: ENCFLG_ALL,
+        // The launch's rikey/rikeyid; the engine uses them for the encrypted RTSP
+        // handshake (the IV is the key id, big-endian, then zeros).
+        remote_input_aes_key: ri_key,
+        remote_input_aes_iv: iv,
         ..Default::default()
     };
     let host = HostInfo {

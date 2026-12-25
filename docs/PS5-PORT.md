@@ -32,17 +32,25 @@ build/deploy runbook.
   ```
   `ring::SystemRandom` fills through ps5-std-rt's `getrandom`, a rustls client config
   with the webpki roots builds, and `std`'s TCP listener serves LAN clients.
-- **Phase 1 (code landed, not yet run on the console)**: `protocol/ps5/src/phase1.rs`
-  reads `/data/nightjar/host.json`, pairs through the engine's PIN flow, lists apps,
-  launches one, and runs a `Session` with a counting decoder, counting audio renderer
-  and logging listener; the report streams over `http://<ps5-ip>:9955`. The crate is
-  platform-neutral outside `cfg(target_os = "freebsd")`, so it passes `cargo test -p
-  nightjar-ps5` and runs as a PC binary against the same config. Target JSON now links
-  `-lunwind` (std's backtrace needs it). Verified in this round: 6/6 host tests, PC
-  binary fails cleanly on an unreachable host, payload links to a 3.98 MB ELF.
-- **Next**: run Phase 1 on the console against a Moonlight host (User's Guide: put
-  `host.json` in `/data/nightjar`), then Phase 2 (VideoDec2 decode + AGC present,
-  `sceAudioOut`, `scePad` input).
+- **Phase 1 (verified end to end on a PC, not yet run on the console)**:
+  `protocol/ps5/src/phase1.rs` reads `/data/nightjar/host.json`, pairs through the
+  engine's PIN flow, lists apps, launches one, and runs a `Session` with a counting
+  decoder, counting audio renderer and logging listener; the report streams over
+  `http://<ps5-ip>:9955`. The crate is platform-neutral outside
+  `cfg(target_os = "freebsd")`, so it passes `cargo test -p nightjar-ps5` and runs as a
+  PC binary against the same config.
+  - PC run against Sunshine portable 2026.914 (NVENC, 127.0.0.1): pair via
+    `/api/pin` (`pairing_id`), pinned revisit, apps (Desktop, Steam Big Picture),
+    launch, all stages to `connected`, 8 s at 30 fps: 229 frames, 1 IDR, 318 audio
+    packets, RTT 1.0 ms, `need_idr 0`.
+  - Fix found by that run: `StreamConfig` must carry the launch's
+    `remote_input_aes_key` / `remote_input_aes_iv` (key id big-endian, then zeros);
+    without them encrypted RTSP failed at stage `rtsp handshake` (-110).
+  - Payload links to a 3.98 MB ELF (target JSON now links `-lunwind` for std's
+    backtrace).
+- **Next**: run Phase 1 on the console against a Moonlight host (put `host.json` in
+  `/data/nightjar`), then Phase 2 (VideoDec2 decode + AGC present, `sceAudioOut`,
+  `scePad` input).
 
 ### Console bring-up notes (2026-12-25, firmware 14.42, ElNino jailbreak)
 

@@ -116,6 +116,14 @@ NIGHTJAR_PS5_DIR=/path/to/cfg cargo run -p nightjar-ps5   # from protocol/
 cargo test -p nightjar-ps5                                 # config, app pick, identity
 ```
 
+Verified end to end on a PC against Sunshine (portable 2026.914, NVENC, 127.0.0.1) on
+2026-12-25: pairing through `/api/pin` with the `pairing_id` Sunshine now requires, the
+pinned revisit, app list (Desktop, Steam Big Picture), launch, every session stage
+through `connected`, and 8 s at 30 fps (229 frames, 1 IDR, 318 audio packets, RTT
+1.0 ms). Pairing by hand: run the client, read the pending request with
+`curl -sk -u user:pass https://127.0.0.1:47990/api/pin`, then POST the same pin and
+`pairing_id` back to `/api/pin`.
+
 ## Layout
 
 | Path | What |
