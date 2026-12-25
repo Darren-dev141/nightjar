@@ -109,6 +109,20 @@ Every line goes to stdout (the loader socket), the report server on
 `http://<ps5-ip>:9955` (serve while the payload runs, so pairing progress can be read
 from a PC), and a toast at the end.
 
+On the console, if `/data/nightjar/host.json` is missing the payload waits up to 3
+minutes for the config to arrive over LAN, so no file tool on the console is needed:
+
+```sh
+curl -s --data-binary '{"address":"192.168.1.183","pin":"1234","app":"desktop","duration_s":8}' \
+    http://<ps5-ip>:9955/config
+```
+
+It writes the file, generates `identity.json` on the console, and starts pairing.
+Verified on a retail PS5 (fw 14.42) against Sunshine portable 2026.914 on 2026-12-25:
+paired, launched Desktop, all stages ok, 8 s at 1280x720x30 = 226 frames, 1 IDR, 318
+audio packets, `need_idr 0`, RTT 1.0 ms. Warnings seen and harmless: video receive
+buffer granted 512 KiB of 4160 KiB asked, thread nice not supported on this platform.
+
 Same code on a PC, no PS5 involved:
 
 ```sh

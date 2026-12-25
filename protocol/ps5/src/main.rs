@@ -5,9 +5,14 @@
 //! Phase 1 (`phase1.rs`) pairs with a Moonlight host, launches an app and runs a
 //! counting session.
 //!
-//! Every line goes to stdout (the ELF loader's socket), to the report served on
+//! Output goes to stdout (the ELF loader's socket), to the report served on
 //! `http://<ps5-ip>:9955`, and, at the end, to a system toast. On a PC the same
 //! binary runs phase 1 only, with `NIGHTJAR_PS5_DIR` pointing at the config folder.
+//!
+//! Config bootstrap on the PS5: if `<dir>/host.json` is missing, the payload waits
+//! (up to 3 minutes) for `POST http://<ps5-ip>:9955/config` with the host.json body,
+//! so no file tool on the console is needed during bring-up.
+//! ponytail: LAN-open config write; replace with a console UI / USB import in phase 3.
 
 mod phase1;
 
@@ -20,16 +25,24 @@ use phase1::Say;
 #[cfg(target_os = "freebsd")]
 use std::io::Read;
 #[cfg(target_os = "freebsd")]
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
+#[cfg(target_os = "freebsd")]
+use std::sync::mpsc;
 #[cfg(target_os = "freebsd")]
 use std::thread;
+#[cfg(target_os = "freebsd")]
+use std::time::{Duration, Instant};
 
 #[cfg(target_os = "freebsd")]
 use ps5_std_rt as _;
 
 const CONFIG_DIR: &str = "/data/nightjar";
 #[cfg(target_os = "freebsd")]
+const CONFIG_FILE: &str = "host.json";
+#[cfg(target_os = "freebsd")]
 const REPORT_PORT: u16 = 9955;
+#[cfg(target_os = "freebsd")]
+const CONFIG_WAIT: Duration = Duration::from_secs(180);
 
 #[cfg(target_os = "freebsd")]
 #[repr(C)]
@@ -57,9 +70,51 @@ fn toast(text: &str) {
     }
 }
 
-/// Serve the current report to every LAN client until the payload exits.
 #[cfg(target_os = "freebsd")]
-fn serve(report: Arc<Mutex<String>>) {
+fn reply(stream: &mut TcpStream, status: &str, body: &str) {
+    let head = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(body.as_bytes());
+}
+
+/// One HTTP request: head text and up to Content-Length body bytes.
+#[cfg(target_os = "freebsd")]
+fn read_request(stream: &mut TcpStream) -> Option<(String, Vec<u8>)> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        let n = stream.read(&mut chunk).ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&buf[..pos]).into_owned();
+            let want = phase1::content_length(&head).unwrap_or(0);
+            let mut body = buf[pos + 4..].to_vec();
+            while body.len() < want {
+                let n = stream.read(&mut chunk).ok()?;
+                if n == 0 {
+                    break;
+                }
+                body.extend_from_slice(&chunk[..n]);
+            }
+            body.truncate(want);
+            return Some((head, body));
+        }
+        if buf.len() > 64 * 1024 {
+            return None;
+        }
+    }
+}
+
+/// GET returns the current report. POST /config saves a host.json and wakes the main
+/// thread, which then runs phase 1. Keeps serving until the payload exits.
+#[cfg(target_os = "freebsd")]
+fn serve(report: Arc<Mutex<String>>, config_path: PathBuf, say: Say, ready: mpsc::Sender<()>) {
     let _ = thread::Builder::new().name("report".into()).spawn(move || {
         let Ok(listener) = TcpListener::bind(("0.0.0.0", REPORT_PORT)) else {
             return;
@@ -68,15 +123,27 @@ fn serve(report: Arc<Mutex<String>>) {
             let Ok(mut stream) = stream else {
                 continue;
             };
-            let mut req = [0u8; 512];
-            let _ = stream.read(&mut req);
-            let body = report.lock().map(|r| r.clone()).unwrap_or_default();
-            let head = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            let _ = stream.write_all(head.as_bytes());
-            let _ = stream.write_all(body.as_bytes());
+            let Some((head, body)) = read_request(&mut stream) else {
+                continue;
+            };
+            if head.starts_with("POST /config") {
+                let saved = config_path
+                    .parent()
+                    .ok_or_else(|| std::io::Error::other("no config dir"))
+                    .and_then(|dir| std::fs::create_dir_all(dir))
+                    .and_then(|_| std::fs::write(&config_path, &body));
+                match saved {
+                    Ok(()) => {
+                        (say)(&format!("config received: {} bytes", body.len()));
+                        reply(&mut stream, "200 OK", "OK\n");
+                        let _ = ready.send(());
+                    }
+                    Err(e) => reply(&mut stream, "500 Internal Server Error", &format!("{e}\n")),
+                }
+            } else {
+                let body = report.lock().map(|r| r.clone()).unwrap_or_default();
+                reply(&mut stream, "200 OK", &body);
+            }
         }
     });
 }
@@ -126,8 +193,22 @@ fn main() {
     (say)(&format!("nightjar-ps5 {} (phase 1)", env!("CARGO_PKG_VERSION")));
     #[cfg(target_os = "freebsd")]
     {
-        serve(Arc::clone(&report));
+        let config_path = dir.join(CONFIG_FILE);
+        let (ready_tx, ready_rx) = mpsc::channel::<()>();
+        serve(Arc::clone(&report), config_path.clone(), Arc::clone(&say), ready_tx);
         phase0(&say);
+        if !config_path.exists() {
+            (say)(&format!(
+                "waiting for config: POST host.json to http://<ps5-ip>:{REPORT_PORT}/config or write {}",
+                config_path.display()
+            ));
+            let deadline = Instant::now() + CONFIG_WAIT;
+            while !config_path.exists() && Instant::now() < deadline {
+                if ready_rx.recv_timeout(Duration::from_millis(500)).is_ok() {
+                    break;
+                }
+            }
+        }
     }
 
     phase1::run(&dir, &say);
@@ -138,6 +219,6 @@ fn main() {
             toast(&r);
         }
         // Leave the report readable on 9955 a little longer before the payload exits.
-        thread::sleep(std::time::Duration::from_secs(30));
+        thread::sleep(Duration::from_secs(30));
     }
 }

@@ -32,7 +32,7 @@ build/deploy runbook.
   ```
   `ring::SystemRandom` fills through ps5-std-rt's `getrandom`, a rustls client config
   with the webpki roots builds, and `std`'s TCP listener serves LAN clients.
-- **Phase 1 (verified end to end on a PC, not yet run on the console)**:
+- **Phase 1 (verified on a PC and on the console)**:
   `protocol/ps5/src/phase1.rs` reads `/data/nightjar/host.json`, pairs through the
   engine's PIN flow, lists apps, launches one, and runs a `Session` with a counting
   decoder, counting audio renderer and logging listener; the report streams over
@@ -48,9 +48,17 @@ build/deploy runbook.
     without them encrypted RTSP failed at stage `rtsp handshake` (-110).
   - Payload links to a 3.98 MB ELF (target JSON now links `-lunwind` for std's
     backtrace).
-- **Next**: run Phase 1 on the console against a Moonlight host (put `host.json` in
-  `/data/nightjar`), then Phase 2 (VideoDec2 decode + AGC present, `sceAudioOut`,
-  `scePad` input).
+  - **Console run, 2026-12-25, PS5 fw 14.42 at 192.168.1.179 against Sunshine
+    portable 2026.914 on the PC at 192.168.1.183**: ELF pushed to 9021; `host.json`
+    POSTed to `http://192.168.1.179:9955/config` (LAN config bootstrap in `main.rs`,
+    writes `/data/nightjar/host.json`); identity generated on the console
+    (`F12A8024F24C5842`); serverinfo over LAN HTTPS; PIN `1234` approved via
+    Sunshine `/api/pin`; paired and verified `Pinned`; apps listed; Desktop launched;
+    every stage `ok`; 8 s at 1280x720x30 = **226 frames, 1 IDR, 318 audio packets,
+    `need_idr 0`, RTT 1.0 ms, status Okay**. Two harmless warnings: video receive
+    buffer granted 512 KiB of 4160 KiB asked, thread nice not supported on this
+    platform (priority.rs).
+- **Next**: Phase 2 (VideoDec2 decode + AGC present, `sceAudioOut`, `scePad` input).
 
 ### Console bring-up notes (2026-12-25, firmware 14.42, ElNino jailbreak)
 

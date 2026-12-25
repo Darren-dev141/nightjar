@@ -327,6 +327,18 @@ fn run_inner(dir: &Path, say: &Say) -> Result<(), String> {
     Ok(())
 }
 
+/// `Content-Length` of an HTTP request head, if present.
+pub fn content_length(head: &str) -> Option<usize> {
+    head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        if name.trim().eq_ignore_ascii_case("content-length") {
+            value.trim().parse().ok()
+        } else {
+            None
+        }
+    })
+}
+
 /// Load `<dir>/identity.json` or generate a client identity (RSA-2048, one time).
 fn load_or_create_identity(dir: &Path, say: &Say) -> Result<nightjar_core::http::ClientIdentity, String> {
     let path = dir.join(IDENTITY_FILE);
@@ -380,6 +392,13 @@ fn pick_app(apps: &[App], want: Option<&str>) -> Result<App, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn content_length_reads_the_header_case_insensitively() {
+        let head = "POST /config HTTP/1.1\r\nHost: ps5\r\ncontent-length: 74\r\n\r\n";
+        assert_eq!(content_length(head), Some(74));
+        assert_eq!(content_length("GET / HTTP/1.0\r\n\r\n"), None);
+    }
 
     fn app(name: &str, id: i32, control: AppControl) -> App {
         App {
