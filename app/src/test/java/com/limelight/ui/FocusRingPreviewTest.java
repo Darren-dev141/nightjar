@@ -94,7 +94,7 @@ public class FocusRingPreviewTest {
             root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.AT_MOST));
             root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
-            assertTrue("row at " + list.getChildAt(0).getTop() + " padding " + list.getPaddingTop() + " reach " + PageMetrics.ringReach(dialog.getContext()) + " first " + list.getFirstVisiblePosition() + " shown " + list.getChildCount() + " height " + list.getHeight(),
+            assertTrue("row at " + list.getChildAt(0).getTop(),
                     list.getChildAt(0).getTop() >= PageMetrics.ringReach(dialog.getContext()));
             ControlCenterTest.byKeys(list);
             list.requestFocus();
