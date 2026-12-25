@@ -348,6 +348,9 @@ fn a_request_for_new_ports_ends_when_the_host_is_heard_again() {
     assert!(handle.take_rebind_wanted(), "the host is still silent");
     assert!(!handle.take_rebind_wanted(), "once per silence");
 
+    // Three seconds of resends fill the 64 KiB a Windows socket holds: with them unread, the
+    // goodbye would find no room.
+    host.pump();
     handle.stop();
     host.until("disconnect", |h| h.disconnected);
     assert_eq!(running.join().unwrap(), Outcome::Stopped);
