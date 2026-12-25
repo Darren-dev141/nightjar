@@ -216,6 +216,23 @@ public class BalancedPacingNoticeTest {
         assertNull(ask());
     }
 
+    /** Settings stay before the native defaults as long as the display can't be read: a choice made since stays too. */
+    @Test
+    public void aPacingChosenBeforeTheDisplayCanBeReadStays() {
+        for (boolean newInstall : new boolean[] {true, false}) {
+            for (String chosen : new String[] {"smoothness", "cap-fps", "ultra"}) {
+                clear();
+                if (newInstall) PreferenceConfiguration.keepEarlierPacing(context);
+                prefs.edit().putString("frame_pacing", chosen).commit();
+                for (int read = 0; read < 2; read++) PreferenceConfiguration.keepEarlierPacing(context);
+                assertEquals("no rewrite without the native defaults", chosen, pacing());
+                PreferenceConfiguration.migrateToNativeDefaults(context);
+                assertTrue(prefs.contains(PreferenceConfiguration.PREFS_VERSION_PREF_STRING));
+                assertEquals("older settings got Low latency with them", newInstall ? chosen : "latency", pacing());
+            }
+        }
+    }
+
     /** While the question waits, Low latency picked in Settings is the answer. */
     @Test
     public void aPacingPickedInSettingsIsTheAnswer() {

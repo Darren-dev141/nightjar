@@ -40,6 +40,16 @@ public final class BalancedPacingNotice {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DONE, true).apply();
     }
 
+    /** Whether the question is answered, or never came up. */
+    static boolean settled(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(DONE, false);
+    }
+
+    /** Settings of a version before 8.1.3 came back from a backup: their Low latency may be its default again. */
+    public static void askAgain(Context context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(DONE).apply();
+    }
+
     /** A screen of the app's own is in front: ask here if there is still something to ask. */
     public static void show(Activity activity) {
         SharedPreferences state = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);

@@ -51,7 +51,7 @@ final class PreferenceMigrations {
         AppStreamSettings.clearVideoOverrides(context, crashHostUuid);
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         // Who has either low latency mode, or answered to keep it, doesn't get Balanced from a crash.
-        boolean lowLatency = PreferenceResolution.framePacingValue(PreferenceResolution.storedFramePacing(context))
+        boolean lowLatency = PreferenceResolution.framePacingValue(pacingAfterNativeDefaults(context))
                 == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
         prefs.edit()
                 // Keep migration version at or above native defaults so readPreferences() won't undo the crash reset.
@@ -159,10 +159,10 @@ final class PreferenceMigrations {
     }
 
     /**
-     * Before 8.1.3 a missing frame pacing meant Low latency (a reset after crashes removed it), and settings older than
-     * the native defaults got it with them, whatever they held. Both keep that, and {@link BalancedPacingNotice} asks. Such
-     * old ones with Balanced have it by choice, or from the defaults this version just stored: nothing to ask. A
-     * restored backup goes through this too, before anything stores the new default for what it doesn't hold.
+     * Before 8.1.3 a missing frame pacing meant Low latency (a reset after crashes removed it): it keeps that, and
+     * {@link BalancedPacingNotice} asks. Settings older than the native defaults with Balanced have it by choice, or from
+     * the defaults this version just stored: nothing to ask. A restored backup goes through this too, before anything
+     * stores the new default for what it doesn't hold.
      */
     static void keepPacingOfSettings(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
@@ -172,9 +172,20 @@ final class PreferenceMigrations {
         boolean beforeNativeDefaults = prefs.getInt(PREFS_VERSION_PREF_STRING, 0) < NATIVE_DEFAULTS_VERSION;
         if (beforeNativeDefaults && FramePacingChoice.BALANCED.equals(stored)) {
             BalancedPacingNotice.nothingToAsk(context);
-        } else if (stored == null || beforeNativeDefaults) {
+        } else if (stored == null) {
             prefs.edit().putString(FRAME_PACING_PREF_STRING, FramePacingChoice.LATENCY).apply();
         }
+    }
+
+    /**
+     * The pacing the native defaults leave. They gave older settings Low latency, whatever those held but Balanced. On
+     * an install that is new or has answered {@link BalancedPacingNotice}, the stored one is a choice and stays.
+     */
+    private static String pacingAfterNativeDefaults(Context context) {
+        String stored = PreferenceResolution.storedFramePacing(context);
+        boolean older = PreferenceManager.getDefaultSharedPreferences(context).getInt(PREFS_VERSION_PREF_STRING, 0)
+                < NATIVE_DEFAULTS_VERSION && !BalancedPacingNotice.settled(context);
+        return older && !FramePacingChoice.BALANCED.equals(stored) ? FramePacingChoice.LATENCY : stored;
     }
 
     static void migrateToNativeDefaults(Context context) {
@@ -184,7 +195,10 @@ final class PreferenceMigrations {
         if (version < FOLLOW_SCREEN_VERSION) {
             String nativeResolution = PreferenceResolution.nativeResolution(context);
             float maxHz = version < NATIVE_DEFAULTS_VERSION ? PreferenceResolution.panelMaxRefreshRate(context) : 60f;
-            migrateToNativeDefaults(prefs, nativeResolution, maxHz);
+            String pacing = pacingAfterNativeDefaults(context);
+            if (migrateToNativeDefaults(prefs, nativeResolution, maxHz)) {
+                prefs.edit().putString(FRAME_PACING_PREF_STRING, pacing).apply();
+            }
             version = prefs.getInt(PREFS_VERSION_PREF_STRING, 0);
         }
         if (version == FOLLOW_SCREEN_VERSION) {

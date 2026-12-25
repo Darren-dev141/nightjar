@@ -382,6 +382,26 @@ public class ClientBackupTest {
         assertEquals("latency", prefs.getString("frame_pacing", null));
     }
 
+    /** Low latency from 8.1.2 may be its default, on a new install too; one from 8.1.3 is a choice. */
+    @Test
+    public void onlyABackupFromBeforeBalancedAsksAboutThePacing() throws Exception {
+        char[] password = "pass".toCharArray();
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        SharedPreferences notice = context.getSharedPreferences("balanced_pacing_notice", Context.MODE_PRIVATE);
+        prefs.edit().clear().putString("frame_pacing", "latency")
+                .putInt(PreferenceConfiguration.PREFS_VERSION_PREF_STRING, PreferenceConfiguration.PROFILE_NATIVE_VERSION).commit();
+        JSONObject root = new JSONObject(new String(BackupCrypto.decrypt(
+                manager.exportEncrypted(password, false, FAST_TEST_ITERATIONS), password), StandardCharsets.UTF_8));
+        for (String version : new String[] {"8.1.2", "8.1.3", "8.2.0"}) {
+            root.put("appVersionName", version);
+            String backup = BackupCrypto.encrypt(root.toString().getBytes(StandardCharsets.UTF_8), password, FAST_TEST_ITERATIONS);
+            notice.edit().putBoolean("done", true).commit();
+            manager.restoreEncrypted(backup, password, false);
+            assertEquals(version, !"8.1.2".equals(version), notice.getBoolean("done", false));
+            assertEquals("latency", prefs.getString("frame_pacing", null));
+        }
+    }
+
     @Test
     public void incompleteSectionsCannotClearSettings() throws Exception {
         char[] password = "pass".toCharArray();

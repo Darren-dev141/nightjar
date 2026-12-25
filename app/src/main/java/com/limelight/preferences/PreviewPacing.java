@@ -30,7 +30,7 @@ final class PreviewPacing {
 
     private PreviewPacing() { }
 
-    /** The picture's choice for a stored value; an unknown one draws as Low latency, the default. */
+    /** The picture's choice for a stored value; an unknown one draws as Low latency, which it streams as. */
     static int choice(String value) {
         for (int i = 0; i < VALUES.length; i++) if (VALUES[i].equals(value)) return i;
         return LATENCY;
