@@ -337,19 +337,22 @@ public class GameTvDisplayCompatibilityTest {
     }
 
     @Test
-    public void aTvWithMediaTeksMt5896KeepsTheLayerFromTheStreamsStartToItsEnd() {
-        String hardware = android.os.Build.HARDWARE;
+    public void aTclTvWithMediaTeksMt5896KeepsTheLayerFromTheStreamsStartToItsEnd() {
+        String hardware = android.os.Build.HARDWARE, maker = android.os.Build.MANUFACTURER;
         try {
-            for (String chip : new String[] {"mt5896", "mt5895", "mt8696", "amlogic"}) {
+            for (String device : new String[] {"mt5896 TCL", "mt5896 Hisense", "mt5895 TCL", "mt8696 Amazon", "amlogic TCL"}) {
                 for (boolean tv : new boolean[] {true, false}) {
-                    org.robolectric.shadows.ShadowBuild.setHardware(chip);
+                    org.robolectric.shadows.ShadowBuild.setHardware(device.split(" ")[0]);
+                    org.robolectric.shadows.ShadowBuild.setManufacturer(device.split(" ")[1]);
                     shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
                             .setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, tv);
                     Game game = connecting();
                     start(game);
-                    boolean kept = tv && chip.equals("mt5896");
-                    assertEquals(chip + " tv " + tv, kept, game.videoOutput.compositorHeartbeat != null);
+                    boolean kept = tv && device.equals("mt5896 TCL");
+                    assertEquals(device + " tv " + tv, kept, game.videoOutput.compositorHeartbeat != null);
+                    assertEquals(device + " tv " + tv, kept, !game.videoOutput.steadyLayerSummary().isEmpty());
                     if (!kept) continue;
+                    assertTrue(game.videoOutput.steadyLayerSummary().contains("for the whole stream"));
                     CompositorHeartbeat layer = game.videoOutput.compositorHeartbeat;
 
                     // A decoder set up anew, a changed display and the watch's own verdicts leave it alone.
@@ -374,7 +377,76 @@ public class GameTvDisplayCompatibilityTest {
             }
         } finally {
             org.robolectric.shadows.ShadowBuild.setHardware(hardware);
+            org.robolectric.shadows.ShadowBuild.setManufacturer(maker);
         }
+    }
+
+    @Test
+    public void theLayerOfATclTvFollowsItsSurfaceAndNeverTheWatch() {
+        String hardware = android.os.Build.HARDWARE, maker = android.os.Build.MANUFACTURER;
+        try {
+            org.robolectric.shadows.ShadowBuild.setHardware("mt5896");
+            org.robolectric.shadows.ShadowBuild.setManufacturer("TCL");
+            shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
+                    .setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, true);
+            Game game = connecting();
+            game.streamView.initializeSurface(false);
+            game.surfaceCreated = true;
+            surfaceControl(game, true);
+            // Two recoveries on record: the watch would start its own trial with this stream.
+            game.tombstonePrefs = game.getSharedPreferences("DecoderTombstone", 0);
+            ReflectionHelpers.setField(game.decoderRenderer, "activeDecoderName", "c2.test.hevc");
+            ReflectionHelpers.setField((Object) ReflectionHelpers.getField(game.decoderRenderer, "session"),
+                    "frameRenderedListenerSet", true);
+            GameVideoRefresh refresh = game.videoOutput.refresh;
+            game.connected = true;
+            String target = ReflectionHelpers.callInstanceMethod(refresh, "tvCompositorTarget");
+            game.connected = false;
+            assertNotNull("this output can have a record", target);
+            long now = System.currentTimeMillis();
+            TvCompositorHistory.recordRecovery(game.tombstonePrefs, target, now - 2);
+            TvCompositorHistory.recordRecovery(game.tombstonePrefs, target, now - 1);
+
+            start(game);
+            CompositorHeartbeat layer = game.videoOutput.compositorHeartbeat;
+            assertTrue("the transparent layer, not a view", layer.usesSurfaceControl());
+            assertFalse("no trial beside it", ReflectionHelpers.<Boolean>getField(refresh, "rememberedProbe"));
+            assertFalse(game.videoOutput.autoCompositorKeepalive);
+
+            // Its surface goes and comes back, without the screen being told: the once-a-second look finds it.
+            surfaceControl(game, false);
+            idle(1_100);
+            CompositorHeartbeat meanwhile = game.videoOutput.compositorHeartbeat;
+            assertNotSame(layer, meanwhile);
+            assertFalse(layer.running());
+            assertFalse("nothing to hang the layer on", meanwhile.usesSurfaceControl());
+            surfaceControl(game, true);
+            idle(1_100);
+            CompositorHeartbeat again = game.videoOutput.compositorHeartbeat;
+            assertTrue("back on the new surface", again.usesSurfaceControl());
+            assertFalse(meanwhile.running());
+
+            // The same with the callbacks a real loss brings.
+            game.surfaceCreated = false;
+            game.videoOutput.updatePlaybackState();
+            assertNull(game.videoOutput.compositorHeartbeat);
+            assertTrue(game.videoOutput.steadyLayerSummary().contains("no layer"));
+            game.surfaceCreated = true;
+            game.videoOutput.updatePlaybackState();
+            assertTrue(game.videoOutput.compositorHeartbeat.usesSurfaceControl());
+            assertTrue("the record stays as it was", TvCompositorHistory.proven(game.tombstonePrefs, target, now));
+            ReflectionHelpers.callInstanceMethod(game.streamConnection, "stopConnection");
+            assertNull(game.videoOutput.compositorHeartbeat);
+        } finally {
+            org.robolectric.shadows.ShadowBuild.setHardware(hardware);
+            org.robolectric.shadows.ShadowBuild.setManufacturer(maker);
+        }
+    }
+
+    /** Robolectric draws nothing, so a SurfaceView never gets its layer by itself. */
+    private static void surfaceControl(Game game, boolean there) {
+        ReflectionHelpers.setField(android.view.SurfaceView.class, game.streamView.getSurfaceView(), "mSurfaceControl",
+                there ? new android.view.SurfaceControl.Builder().setName("video").build() : null);
     }
 
     @Test

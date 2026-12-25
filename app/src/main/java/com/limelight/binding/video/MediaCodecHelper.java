@@ -1,5 +1,6 @@
 package com.limelight.binding.video;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -230,8 +231,12 @@ public class MediaCodecHelper {
         return params;
     }
 
-    /** Another app held the decoder, or Android took it away: nothing about the decoder itself. */
+    /**
+     * Another app held the decoder, or Android took it away: nothing about the decoder itself. An IOException is
+     * Android's word for a decoder it could not open just then.
+     */
     private static boolean isPassingFailure(Exception e) {
+        if (e instanceof IOException) return true;
         if (!(e instanceof MediaCodec.CodecException)) return false;
         MediaCodec.CodecException failure = (MediaCodec.CodecException) e;
         return failure.isTransient() || failure.getErrorCode() == MediaCodec.CodecException.ERROR_INSUFFICIENT_RESOURCE

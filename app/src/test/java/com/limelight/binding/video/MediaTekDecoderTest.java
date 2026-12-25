@@ -63,7 +63,7 @@ public class MediaTekDecoderTest {
         static String[] refused = {};
         static int released;
         static boolean refusesParameters;
-        static RuntimeException probeFailure;
+        static Exception probeFailure;
         static int probes;
         static final List<Bundle> parameters = new ArrayList<>();
 
@@ -89,8 +89,13 @@ public class MediaTekDecoderTest {
         }
         @Implementation public List<String> getSupportedVendorParameters() {
             probes++;
-            if (probeFailure != null) throw probeFailure;
+            if (probeFailure != null) FakeCodec.<RuntimeException>raise(probeFailure);
             return Collections.emptyList();
+        }
+        /** Android throws a decoder it cannot open as an IOException, which this method does not declare. */
+        @SuppressWarnings("unchecked")
+        private static <E extends Exception> void raise(Exception failure) throws E {
+            throw (E) failure;
         }
         @Implementation public String getName() {
             return C2;
@@ -225,10 +230,11 @@ public class MediaTekDecoderTest {
 
     @Test
     public void aBusyDecoderIsAskedForItsKeysAgainABrokenOneIsNot() {
-        for (int error : new int[] {MediaCodec.CodecException.ERROR_INSUFFICIENT_RESOURCE, MediaCodec.CodecException.ERROR_RECLAIMED}) {
+        for (Exception failure : new Exception[] {codecException(MediaCodec.CodecException.ERROR_INSUFFICIENT_RESOURCE),
+                codecException(MediaCodec.CodecException.ERROR_RECLAIMED), new java.io.IOException("could not open")}) {
             forgetProbes();
             FakeCodec.probes = 0;
-            FakeCodec.probeFailure = codecException(error);
+            FakeCodec.probeFailure = failure;
             assertNull(MediaCodecHelper.getIntegerVendorParameters(C2));
             assertNull(MediaCodecHelper.getIntegerVendorParameters(C2));
             assertEquals("not again for every key of one start", 1, FakeCodec.probes);

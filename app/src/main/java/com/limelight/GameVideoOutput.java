@@ -489,6 +489,9 @@ final class GameVideoOutput {
             LimeLog.info("Compositor keepalive active: layer=" + compositorHeartbeat.describe()
                     + ", trigger=" + trigger);
         }
+        if (steady && compositorHeartbeat != null) {
+            compositorHeartbeat.keepOnScreen();
+        }
         if (show && !debugForced && autoCompositorKeepalive && !preferView && compositorHeartbeat != null) {
             surfaceControlKeepaliveTried = true;
         }
@@ -498,12 +501,21 @@ final class GameVideoOutput {
     }
 
     /**
-     * TVs with MediaTek's MT5896 chip, such as TCL's C6K, keep the transparent layer from the stream's start to
-     * its end. While the video is their only layer the display driver can queue empty overlay frames; the next new
-     * layer, whatever it is, waits until that queue is worked off, and the picture stands still with it.
+     * TCL's TVs with MediaTek's MT5896 chip, such as the C6K, keep the transparent layer from the stream's start
+     * to its end. While the video is their only layer the display driver can queue empty overlay frames; the next
+     * new layer, whatever it is, waits until that queue is worked off, and the picture stands still with it. Other
+     * makers' TVs with the chip bring their own display software and keep the watch.
      */
     boolean keepsLayerOverVideo() {
-        return "mt5896".equalsIgnoreCase(Build.HARDWARE) && isTelevision() && "auto".equals(compositorDebugMode());
+        return "mt5896".equalsIgnoreCase(Build.HARDWARE) && "TCL".equalsIgnoreCase(Build.MANUFACTURER)
+                && isTelevision() && "auto".equals(compositorDebugMode());
+    }
+
+    /** The stream report's line about that layer, empty on every other device. */
+    String steadyLayerSummary() {
+        if (!keepsLayerOverVideo()) return "";
+        return "TV display: " + (compositorHeartbeat == null ? "no layer over the video right now"
+                : "layer over the video for the whole stream, " + compositorHeartbeat.describe()) + " (TCL MT5896)";
     }
 
     /**
