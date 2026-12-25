@@ -1,0 +1,5 @@
+[toolchain]
+# build-std needs nightly with rust-src. Run cargo from protocol/ps5 (or build.sh) so
+# this file is the one rustup picks up.
+channel = "nightly"
+components = ["rust-src"]

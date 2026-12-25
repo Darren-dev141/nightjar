@@ -1,0 +1,28 @@
+[package]
+name = "nightjar-ps5"
+description = "Nightjar PS5 homebrew frontend on nightjar-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "nightjar-ps5"
+path = "src/main.rs"
+
+# Built only for the PS5 target (see docs/PS5-PORT.md); never part of default-members.
+[dependencies]
+nightjar-core = { path = "../client" }
+# Direct so phase 0 can exercise the engine's crypto stack on the console: ring's
+# SystemRandom is getrandom(), which ps5-std-rt emulates; rustls + webpki-roots are the
+# engine's TLS client path.
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+# Vendored unmodified from neokuze/ps5-rust: makes Rust's FreeBSD std link and run as a
+# PS5 payload. GPL-3.0-or-later; see vendor/ps5-std-rt/NOTICE.md.
+ps5-std-rt = { path = "vendor/ps5-std-rt" }
+
+[lints]
+workspace = true

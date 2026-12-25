@@ -1,0 +1,21 @@
+[build]
+target = "targets/x86_64-sie-ps5-std.json"
+
+# prospero-clang links the payload the way the SDK's C samples are linked (crt1.o,
+# linker script, PIE, Sony library stubs). It must be on PATH; protocol/ps5/build.sh
+# puts $PS5_PAYLOAD_SDK/bin there.
+[target.x86_64-sie-ps5-std]
+linker = "prospero-clang"
+rustflags = ["-Zunstable-options", "--cfg", "mio_unsupported_force_waker_pipe"]
+
+[unstable]
+build-std = ["std", "panic_abort"]
+json-target-spec = true
+
+# Defaults for a Linux/WSL box that keeps the SDK and an LLVM (18-23) at /opt. Existing
+# environment variables win, so build.sh can point at ~/ps5-payload-sdk instead.
+[env]
+PS5_PAYLOAD_SDK = { value = "/opt/ps5-payload-sdk", relative = false }
+LLVM_CONFIG = { value = "/opt/llvm-23/bin/llvm-config", relative = false }
+CC_x86_64-sie-ps5-std = { value = "/opt/ps5-payload-sdk/bin/prospero-clang", relative = false }
+AR_x86_64-sie-ps5-std = { value = "/opt/ps5-payload-sdk/bin/prospero-ar", relative = false }
