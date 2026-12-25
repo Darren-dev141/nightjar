@@ -352,7 +352,7 @@ fn the_old_default_zoom_moves_to_auto_once() {
     std::fs::write(dir.join("settings.json"), r#"{"ui_zoom":100}"#).unwrap();
     let mut old = store.settings();
     assert_eq!(old.ui_zoom, 0, "the old default 100 % becomes Auto");
-    assert_eq!(old.settings_version, 5);
+    assert_eq!(old.settings_version, 6);
     old.ui_zoom = 100;
     store.save_settings(&old).unwrap();
     assert_eq!(
@@ -378,7 +378,7 @@ fn the_old_default_zoom_moves_to_auto_once() {
     assert_eq!(Settings::default().ui_zoom, 0, "new installs start on Auto");
     assert_eq!(
         Settings::default().settings_version,
-        5,
+        6,
         "and do not migrate their choice later"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -403,7 +403,7 @@ fn the_old_default_captured_mouse_mode_moves_to_automatic_once() {
         MouseMode::Automatic,
         "the old default Captured becomes Automatic"
     );
-    assert_eq!(old.settings_version, 5);
+    assert_eq!(old.settings_version, 6);
     old.mouse_mode = MouseMode::Capture;
     store.save_settings(&old).unwrap();
     assert_eq!(
@@ -449,7 +449,7 @@ fn the_old_default_hide_connection_warnings_moves_to_on_once() {
         old.hide_connection_warnings,
         "the old default false becomes true once on upgrade"
     );
-    assert_eq!(old.settings_version, 5);
+    assert_eq!(old.settings_version, 6);
     old.hide_connection_warnings = false;
     store.save_settings(&old).unwrap();
     assert!(
@@ -461,7 +461,7 @@ fn the_old_default_hide_connection_warnings_moves_to_on_once() {
         Settings::default().hide_connection_warnings,
         "new installs hide automatic stream warnings by default"
     );
-    assert_eq!(Settings::default().settings_version, 5);
+    assert_eq!(Settings::default().settings_version, 6);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -488,7 +488,7 @@ fn a_saved_lowest_latency_stays_and_is_asked_about_once_unless_it_was_chosen() {
     let load = |json: &str| {
         std::fs::write(dir.join("settings.json"), json).unwrap();
         let settings = store.settings();
-        assert_eq!(settings.settings_version, 5, "{json}");
+        assert_eq!(settings.settings_version, 6, "{json}");
         (settings.frame_pacing, settings.balanced_pacing_notice)
     };
     let latency = FramePacing::Latency;
@@ -665,7 +665,7 @@ fn retired_beam_race_fields_are_ignored_on_load_and_omitted_on_save() {
 
 #[test]
 fn pyrowave_decoder_uses_the_platform_default_and_reads_from_the_file() {
-    let default = if cfg!(target_os = "macos") {
+    let default = if cfg!(all(target_os = "macos", not(target_arch = "aarch64"))) {
         PyroWaveDecoder::Cpu
     } else {
         PyroWaveDecoder::Gpu
@@ -692,6 +692,60 @@ fn pyrowave_decoder_uses_the_platform_default_and_reads_from_the_file() {
         overrides.apply(&Settings::default()).pyrowave_decoder,
         PyroWaveDecoder::Gpu
     );
+}
+
+#[test]
+fn a_mac_with_apple_silicon_moves_pyrowave_to_the_gpu_once() {
+    let dir = std::env::temp_dir().join(format!("nightjar-mac-pyrowave-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = Store::at(dir.clone()).unwrap();
+    let load = |json: &str| {
+        std::fs::write(dir.join("settings.json"), json).unwrap();
+        store.settings().pyrowave_decoder
+    };
+    let moved = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        PyroWaveDecoder::Gpu
+    } else {
+        PyroWaveDecoder::Cpu
+    };
+    // 8.1.2 saved its default with every other setting.
+    assert_eq!(
+        load(r#"{"settings_version":5,"pyrowave_decoder":"Cpu"}"#),
+        moved
+    );
+    assert_eq!(
+        load(r#"{"settings_version":5,"pyrowave_decoder":"Gpu"}"#),
+        PyroWaveDecoder::Gpu
+    );
+    // Chosen again, the CPU stays over every later start.
+    let mut settings = store.settings();
+    settings.pyrowave_decoder = PyroWaveDecoder::Cpu;
+    store.save_settings(&settings).unwrap();
+    for _ in 0..2 {
+        settings = store.settings();
+        assert_eq!(settings.pyrowave_decoder, PyroWaveDecoder::Cpu);
+        store.save_settings(&settings).unwrap();
+    }
+    // What one PC was given is a choice of its own.
+    let host: HostRecord =
+        serde_json::from_str(r#"{"address":"pc.local","settings":{"pyrowave_decoder":"Cpu"}}"#)
+            .unwrap();
+    assert_eq!(
+        host.settings(&Settings::default()).pyrowave_decoder,
+        PyroWaveDecoder::Cpu
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // The rule itself, on every platform's tests.
+    for (saved, wanted) in [("Cpu", "Gpu"), ("Gpu", "Gpu")] {
+        let mut values = serde_json::Map::new();
+        values.insert("pyrowave_decoder".into(), saved.into());
+        super::super::migrate::pyrowave_on_the_gpu(&mut values);
+        assert_eq!(values["pyrowave_decoder"], wanted);
+    }
+    let mut none = serde_json::Map::new();
+    super::super::migrate::pyrowave_on_the_gpu(&mut none);
+    assert!(none.is_empty(), "no decoder saved, the default counts");
 }
 
 #[test]
@@ -923,7 +977,7 @@ fn files_round_trip() {
     // A settings file from an older version keeps the new fields' defaults.
     std::fs::write(dir.join("settings.json"), r#"{"fps": 90}"#).unwrap();
     assert_eq!(store.settings().fps, 90);
-    assert_eq!(store.settings().settings_version, 5);
+    assert_eq!(store.settings().settings_version, 6);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

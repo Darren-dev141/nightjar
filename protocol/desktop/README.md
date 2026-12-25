@@ -20,8 +20,9 @@ some hours after its other packages,
 for both Apple Silicon and Intel Macs running macOS 13 or later. Open the `.dmg` and drag
 `Nightjar.app` into the `Applications` folder shortcut inside the disk image.
 
-PyroWave defaults to **CPU**. On Apple silicon, set **PyroWave decoder** to **GPU** in
-**Settings → Debug** to use native Metal. Intel Macs use the CPU decoder.
+On Apple silicon, PyroWave decodes on the **GPU** through native Metal. If that can't start, the CPU
+decodes and the stream says why. To choose the CPU, set **PyroWave decoder** in **Settings → Debug**.
+Intel Macs use the CPU decoder.
 
 The app has an ad-hoc signature and is not notarized by Apple, so macOS asks once before the first
 start. On macOS 15 or later, open Nightjar, close the warning with **Done**, then choose **Open Anyway**

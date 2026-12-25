@@ -184,9 +184,10 @@ pub enum DecoderPreference {
     Software,
 }
 
-/// PyroWave defaults to `Cpu` on macOS. On Apple silicon, choosing `Gpu` uses the SDK's
-/// native Metal decoder in release builds. If the GPU is unavailable, the stream falls
-/// back to `Cpu` with a notice (`pyrowave_mode::mac_choice`).
+/// PyroWave defaults to `Gpu` on a Mac with Apple silicon, the SDK's native Metal decoder in
+/// release builds: less than a third of the CPU decoder's delay at 4K (docs/pyrowave-decode.md). If
+/// the GPU is unavailable, the stream falls back to `Cpu` with a notice (`pyrowave_mode::mac_choice`).
+/// Intel Macs, iOS and tvOS have no GPU decoder and default to `Cpu`.
 /// On Windows and Linux, `Gpu` uses Vulkan and is the default (the ABBAs in docs/pyrowave-decode.md:
 /// lower `receive_to_present_ms` at p50 and p95 and no lower fps on every leg). A Linux client
 /// without `libpyrowave-shared.so` (a source build; `package-linux.sh -s` ships it) fails the probe
@@ -195,12 +196,20 @@ pub enum DecoderPreference {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PyroWaveDecoder {
     #[cfg_attr(
-        any(target_os = "macos", target_os = "ios", target_os = "tvos"),
+        any(
+            all(target_os = "macos", not(target_arch = "aarch64")),
+            target_os = "ios",
+            target_os = "tvos"
+        ),
         default
     )]
     Cpu,
     #[cfg_attr(
-        not(any(target_os = "macos", target_os = "ios", target_os = "tvos")),
+        not(any(
+            all(target_os = "macos", not(target_arch = "aarch64")),
+            target_os = "ios",
+            target_os = "tvos"
+        )),
         default
     )]
     Gpu,

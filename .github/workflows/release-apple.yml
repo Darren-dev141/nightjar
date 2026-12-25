@@ -87,7 +87,7 @@ jobs:
     # arm64 is launched and verified, x86_64 is cross-compiled and verified with --inspect-only.
     # The app carries an ad-hoc signature only (no Developer ID, not notarized): Gatekeeper asks
     # once on first start, as protocol/desktop/README.md#macos describes.
-    # PyroWave defaults to CPU on both. Choosing GPU on Apple silicon uses native Metal.
+    # PyroWave defaults to the GPU (native Metal) on Apple silicon and to the CPU on Intel.
     needs: plan
     if: needs.plan.outputs.mac == 'true'
     runs-on: macos-26

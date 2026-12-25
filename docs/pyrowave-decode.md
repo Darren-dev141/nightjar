@@ -9,10 +9,12 @@ error text, "Switch the PyroWave decoder to CPU ..."); with `Cpu` the DLL is nev
 The default is `Gpu` on Windows (every leg of the ABBA below keeps, on this PC and on the 780M
 laptop, and on the NUC under Linux, [below](#linux-brief-g3)). A settings file that says `Cpu` keeps it.
 
-On macOS the default is **CPU**. On Apple silicon, choosing **GPU** uses the SDK's
-[native Metal decoder](../protocol/desktop/README.md#connect-to-a-pc) in the release app.
-This also applies to a saved **GPU** selection. If the GPU probe or decoder startup fails,
-Nightjar uses the CPU and shows the reason.
+On a Mac with Apple silicon the default is **GPU** too, from 8.1.3 on: the SDK's
+[native Metal decoder](../protocol/desktop/README.md#connect-to-a-pc) in the release app. In the
+[measurements below](#apple-silicon-with-native-metal) it needed less than a third of the CPU decoder's
+time per picture. A CPU saved by an earlier version, whose default it was, becomes GPU once; chosen
+again, it stays. If the GPU probe or decoder startup fails, Nightjar uses the CPU and shows the
+reason. Intel Macs have no GPU decoder and default to **CPU**.
 
 ## Apple silicon with native Metal
 

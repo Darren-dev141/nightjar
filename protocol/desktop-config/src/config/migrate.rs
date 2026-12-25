@@ -41,7 +41,7 @@ pub(super) fn mcp_max_actions_per_sec<'de, D: serde::Deserializer<'de>>(
 impl Settings {
     /// What every load does to settings saved by an earlier version. Idempotent.
     pub(crate) fn migrate(&mut self) {
-        self.settings_version = self.settings_version.max(5);
+        self.settings_version = self.settings_version.max(6);
         normalize_values(&mut SettingsValues(self));
     }
 }
@@ -51,9 +51,10 @@ impl Settings {
 /// -> `lower_bitrate`, `experimental_packed_444` -> `prefer_yuv444`) and the overlay's opacity up to
 /// 8.1.1 (`overlay_opacity` -> `overlay_panel_opacity`), runs one-time default
 /// transitions (`auto_reconnect`, `ui_zoom` 100% -> Auto, `mouse_mode` Capture -> Automatic, and
-/// `hide_connection_warnings` false -> true, `wifi_keepawake` true -> false) using
-/// `settings_version`, notes a Low latency frame pacing that may only be the old default, and
-/// drops retired keys so old files load cleanly without `.bad` backups.
+/// `hide_connection_warnings` false -> true, `wifi_keepawake` true -> false, and on a Mac with Apple
+/// silicon `pyrowave_decoder` Cpu -> Gpu) using `settings_version`, notes a Low latency frame pacing
+/// that may only be the old default, and drops retired keys so old files load cleanly without
+/// `.bad` backups.
 pub(super) fn migrate_raw_settings(values: &mut serde_json::Map<String, serde_json::Value>) {
     let version = values
         .get("settings_version")
@@ -125,7 +126,22 @@ pub(super) fn migrate_raw_settings(values: &mut serde_json::Map<String, serde_js
         }
         values.insert("settings_version".to_owned(), 5.into());
     }
+    if version < 6 {
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            pyrowave_on_the_gpu(values);
+        }
+        values.insert("settings_version".to_owned(), 6.into());
+    }
     fold_earlier_keys(values);
+}
+
+/// The CPU was a Mac's PyroWave decoder up to 8.1.2 and every save wrote it with all settings, so a
+/// saved CPU becomes the GPU once. Where the GPU decoder cannot start, the CPU decodes as before.
+/// A PC's, game's or profile's own decoder stays.
+pub(super) fn pyrowave_on_the_gpu(values: &mut serde_json::Map<String, serde_json::Value>) {
+    if let Some(decoder) = values.get_mut("pyrowave_decoder").filter(|d| *d == "Cpu") {
+        *decoder = "Gpu".into();
+    }
 }
 
 /// Whether the file holds Low latency without another setting that shows it was chosen: V-Sync
