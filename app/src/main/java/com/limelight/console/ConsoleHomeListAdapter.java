@@ -417,6 +417,7 @@ final class ConsoleHomeListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
             title = line.findViewById(R.id.section_title);
             count = line.findViewById(R.id.section_count);
             view = line.findViewById(R.id.shelf_view);
+            ((com.limelight.ui.GlassIconButton) view).setRingInside();
         }
 
         void bind(Row row, boolean first) {

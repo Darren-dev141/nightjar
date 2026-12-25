@@ -295,6 +295,10 @@ final class ControlCenterCards {
         card.setClipChildren(false);
         card.setBackground(new Tint(context, Tint.Kind.CARD, res.getDimension(R.dimen.nj_radius_tile)));
         TextView shown = ActionSheetRows.addSliderRow(context, card, label, value, slider, gap);
+        // The tile is the one surface here: it takes the slider's focus and its ring, not the row inside it, whose ring lay on the
+        // tile's own edge.
+        card.setAddStatesFromChildren(true);
+        card.getChildAt(card.getChildCount() - 1).setBackground(null);
         // The tile's own inset, less what the slider's row brings.
         int side = res.getDimensionPixelSize(R.dimen.control_center_card_pad) - gap;
         card.setPadding(side, 0, side, 0);

@@ -380,15 +380,15 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
     }
 
     /**
-     * Whether a PC's action is the page's one ruby control. The list is sorted with the PCs that are up first, so it is the
-     * first PC's while that PC is up: Resume, Open or Pair. Every other action is quiet, and so are Wake and Check again.
+     * Whether a PC's action is ruby: it is on every PC that is up (Resume, Open or Pair), wherever it stands in the list
+     * (nightjar#445). Wake and Check again, on a PC that is away, are quiet.
      */
-    static boolean leads(int position, RowState state) {
-        return position == 0 && (state == RowState.RUNNING || state == RowState.READY || state == RowState.NOT_PAIRED);
+    static boolean leads(RowState state) {
+        return state == RowState.RUNNING || state == RowState.READY || state == RowState.NOT_PAIRED;
     }
 
     /**
-     * One action on a PC: the ruby fill on the PC that leads the page, the quiet control on the rest. Resume resumes the
+     * One action on a PC: the ruby fill while it is up, the quiet control while it is away. Resume resumes the
      * running game; every other word does what a tap on the PC does.
      */
     private void bindActions(View parent, PcView.ComputerObject obj) {
@@ -407,7 +407,7 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
             if (actions != null) actions.onSettings(obj);
         });
         int word = actionWord(context, obj);
-        boolean leading = word != 0 && leads(itemList.indexOf(obj), state);
+        boolean leading = word != 0 && leads(state);
         primary.setVisibility(leading ? View.VISIBLE : View.GONE);
         quiet.setVisibility(!leading && word != 0 ? View.VISIBLE : View.GONE);
         if (word == 0) return;

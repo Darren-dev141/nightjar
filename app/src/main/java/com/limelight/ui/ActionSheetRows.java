@@ -36,6 +36,8 @@ final class ActionSheetRows {
     static HeaderViews buildHeader(Context context, CharSequence title, boolean panel, int spacing, int edge,
                                    Runnable onBack, Runnable onDismiss) {
         LinearLayout header = new LinearLayout(context);
+        header.setClipChildren(false);
+        header.setClipToPadding(false);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(edge, panel ? edge : spacing, panel ? edge : spacing * 3 / 2, spacing);
         TextView heading = new TextView(context);

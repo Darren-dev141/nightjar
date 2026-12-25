@@ -680,6 +680,8 @@ final class ConsoleHomeAdapter extends RecyclerView.Adapter<ConsoleHomeAdapter.S
             more = row.findViewById(R.id.shelf_more);
             head = row.findViewById(R.id.shelf_head);
             view = row.findViewById(R.id.shelf_view);
+            // The cover above stands where a ring around the button would be.
+            ((com.limelight.ui.GlassIconButton) view).setRingInside();
             // Moving down into a shelf announces it by its name.
             title.setLabelFor(R.id.shelf_cards);
             adapter = new ShelfAdapter(env);

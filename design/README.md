@@ -13,7 +13,7 @@ The generator writes Android resources and desktop Rust constants. Android looks
 ## Principles
 
 1. **The game's own art is the interface.** No drawings of monitors, no filler illustrations, no empty frames. A page without art shows its data.
-2. **One ruby per screen**: the primary action, plus whatever is on or live (a switch, a slider's fill, an active tile). Selected tabs, categories and rows are neutral: `tint.selected.fill` with full ink. Links and icons are neutral too.
+2. **One ruby per screen**: the primary action, plus whatever is on or live (a switch, a slider's fill, an active tile). On Android's PCs page each PC that is up has its action in ruby. Selected tabs, categories and rows are neutral: `tint.selected.fill` with full ink. Links and icons are neutral too.
 3. **Space before lines, lines before boxes.** Text and covers stand on the canvas. A surface holds a group of rows, never another surface. Buttons are filled (`tint.control.fill`) and have no outline.
 4. **Every page has the same frame.** Navigation, search and the PC picker never move, change shape or disappear between pages.
 5. **Text reads over the worst cover.** 4.5:1 comes from the scrim, not from the art: check a white cover at night and a black one by day.

@@ -1,10 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <dimen name="glass_cover_radius">@dimen/nj_radius_cover_tv</dimen>
-    <dimen name="glass_ring_width">@dimen/nj_focus_ring_width_tv</dimen>
     <dimen name="glass_ring_gap">@dimen/nj_focus_gap_tv</dimen>
-    <dimen name="focus_ring_outset">-7dp</dimen>
-    <dimen name="focus_ring_radius">17dp</dimen>
     <dimen name="glass_status_disc">18dp</dimen>
     <dimen name="glass_status_dot">7dp</dimen>
 </resources>

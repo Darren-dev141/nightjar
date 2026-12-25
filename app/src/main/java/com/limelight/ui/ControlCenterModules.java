@@ -56,6 +56,8 @@ final class ControlCenterModules {
         scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroller.setFocusable(false);
         scroller.setClipToPadding(false);
+        // The ring around an outer cell lies outside the grid; draw() cuts what the one row scrolls out of sight.
+        scroller.setClipChildren(false);
         grid = new Grid(context);
         scroller.addView(grid, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         surface.addView(scroller, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));

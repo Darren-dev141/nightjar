@@ -63,6 +63,8 @@ public final class NavigationDialogBuilder extends MaterialAlertDialogBuilder {
             list.setPadding(list.getPaddingLeft(), Math.max(list.getPaddingTop(), ring),
                     list.getPaddingRight(), Math.max(list.getPaddingBottom(), ring));
             list.setClipToPadding(false);
+            // The builder scrolled to the chosen entry before there was any padding, which left it flush with the list's edge.
+            if (list.getCheckedItemPosition() >= 0) list.setSelectionFromTop(list.getCheckedItemPosition(), list.getPaddingTop());
             if (list.getParent() instanceof ViewGroup) {
                 ViewGroup contentPanel = (ViewGroup) list.getParent();
                 contentPanel.setClipChildren(true);
