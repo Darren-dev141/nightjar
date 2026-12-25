@@ -9,12 +9,19 @@
   "target-pointer-width": 64,
   "max-atomic-width": 64,
   "metadata": {
+
     "description": "PS5 payloads with std: FreeBSD std over the ps5-payload-sdk libc",
+
     "host_tools": false,
+
     "standard_library_support": {
+
       "default": ["core", "alloc", "std"],
+
       "supported": ["core", "alloc", "std"]
+
     }
+
   },
   "linker-flavor": "gnu-cc",
   "linker": "prospero-clang",
@@ -27,7 +34,7 @@
   "relro-level": "full",
   "post-link-args": { "gnu-cc": ["-Wl,--no-as-needed"] },
   "no-default-libraries": true,
-  "late-link-args": { "gnu-cc": ["-lSceLibcInternal", "-lSceNet", "-lkernel_web"] },
+  "late-link-args": { "gnu-cc": ["-lSceLibcInternal", "-lSceNet", "-lkernel_web", "-lunwind"] },
   "crt-objects-fallback": "false",
   "has-thread-local": false,
   "panic-strategy": "abort",

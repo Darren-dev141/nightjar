@@ -1,35 +1,44 @@
-//! Nightjar for PS5 — phase 0 payload.
+//! Nightjar for PS5: the payload entry point.
 //!
-//! Links the streaming engine for `x86_64-sie-ps5-std` and proves the pieces the engine
-//! depends on start on the console before any PS5 platform code exists:
-//! - Rust's FreeBSD `std` starts and gives working threads (ps5-std-rt glue is linked);
-//! - `ring::SystemRandom` fills through `getrandom`, which the PS5 kernel lacks and
-//!   ps5-std-rt provides over `arc4random_buf`;
-//! - a rustls `ClientConfig` with the webpki root store builds (the engine's HTTPS path);
-//! - `nightjar_core::session::now_us()` is callable.
+//! Phase 0 proves the pieces the engine needs start on the console (std threads,
+//! ring's SystemRandom through ps5-std-rt's getrandom, a rustls client config).
+//! Phase 1 (`phase1.rs`) pairs with a Moonlight host, launches an app and runs a
+//! counting session.
 //!
-//! Results go three ways: to stdout (the ELF loader's socket when there is one), to a
-//! system toast, and to a one-shot HTTP server on port 9955 so a PC on the LAN can read
-//! them even when the loader gives the payload no usable socket:
-//!   curl http://<ps5-ip>:9955
+//! Every line goes to stdout (the ELF loader's socket), to the report served on
+//! `http://<ps5-ip>:9955`, and, at the end, to a system toast. On a PC the same
+//! binary runs phase 1 only, with `NIGHTJAR_PS5_DIR` pointing at the config folder.
 
-use std::fmt::Write as _;
-use std::io::{Read, Write};
-use std::net::TcpListener;
+mod phase1;
+
+use std::io::Write;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+
+use phase1::Say;
+
+#[cfg(target_os = "freebsd")]
+use std::io::Read;
+#[cfg(target_os = "freebsd")]
+use std::net::TcpListener;
+#[cfg(target_os = "freebsd")]
 use std::thread;
 
+#[cfg(target_os = "freebsd")]
 use ps5_std_rt as _;
-use ring::rand::SecureRandom;
 
+const CONFIG_DIR: &str = "/data/nightjar";
+#[cfg(target_os = "freebsd")]
 const REPORT_PORT: u16 = 9955;
 
+#[cfg(target_os = "freebsd")]
 #[repr(C)]
 struct NotifyRequest {
     useless1: [u8; 45],
     message: [u8; 3075],
 }
 
+#[cfg(target_os = "freebsd")]
 fn toast(text: &str) {
     unsafe extern "C" {
         fn sceKernelSendNotificationRequest(
@@ -48,72 +57,87 @@ fn toast(text: &str) {
     }
 }
 
-fn say(report: &mut String, line: &str) {
-    let _ = writeln!(std::io::stdout(), "{line}");
-    report.push_str(line);
-    report.push('\n');
+/// Serve the current report to every LAN client until the payload exits.
+#[cfg(target_os = "freebsd")]
+fn serve(report: Arc<Mutex<String>>) {
+    let _ = thread::Builder::new().name("report".into()).spawn(move || {
+        let Ok(listener) = TcpListener::bind(("0.0.0.0", REPORT_PORT)) else {
+            return;
+        };
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else {
+                continue;
+            };
+            let mut req = [0u8; 512];
+            let _ = stream.read(&mut req);
+            let body = report.lock().map(|r| r.clone()).unwrap_or_default();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(body.as_bytes());
+        }
+    });
 }
 
-fn main() {
-    let mut report = String::new();
-    say(&mut report, &format!("nightjar-ps5 {} (phase 0)", env!("CARGO_PKG_VERSION")));
+/// Phase 0 checks: std threads, ring's SystemRandom, a rustls client config.
+#[cfg(target_os = "freebsd")]
+fn phase0(say: &Say) {
+    use ring::rand::SecureRandom;
 
-    // 1. std and threads through ps5-std-rt.
     let sum: u64 = (0..1_000_000u64).sum();
-    say(&mut report, &format!("std ok: sum={sum}"));
+    (say)(&format!("std ok: sum={sum}"));
 
-    // 2. ring's SystemRandom (getrandom over arc4random_buf).
     let rng = ring::rand::SystemRandom::new();
     let mut buf = [0u8; 16];
     match rng.fill(&mut buf) {
-        Ok(()) => say(
-            &mut report,
-            &format!(
-                "ring SystemRandom ok: {:02x}{:02x}{:02x}{:02x}...",
-                buf[0], buf[1], buf[2], buf[3]
-            ),
-        ),
-        Err(e) => say(&mut report, &format!("ring SystemRandom FAILED: {e:?}")),
+        Ok(()) => (say)(&format!(
+            "ring SystemRandom ok: {:02x}{:02x}{:02x}{:02x}...",
+            buf[0], buf[1], buf[2], buf[3]
+        )),
+        Err(e) => (say)(&format!("ring SystemRandom FAILED: {e:?}")),
     }
 
-    // 3. rustls client config with the engine's root store.
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let _cfg = rustls::ClientConfig::builder()
         .with_root_certificates(roots)
         .with_no_client_auth();
-    say(&mut report, "rustls client config ok");
+    (say)("rustls client config ok");
+}
 
-    // 4. the engine itself: clock.
-    let now = nightjar_core::session::now_us();
-    say(&mut report, &format!("nightjar-core ok: now_us={now}"));
-
-    say(&mut report, "phase 0 done");
-    toast(&report);
-
-    // 5. Serve the report to the first LAN client; exit after 60 s either way.
-    let shared = Arc::new(Mutex::new(report));
-    let for_thread = Arc::clone(&shared);
-    thread::spawn(move || {
-        let listener = match TcpListener::bind(("0.0.0.0", REPORT_PORT)) {
-            Ok(l) => l,
-            Err(e) => {
-                let mut r = for_thread.lock().unwrap();
-                let _ = writeln!(r, "report server bind failed: {e}");
-                return;
+fn main() {
+    let dir = std::env::var_os("NIGHTJAR_PS5_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(CONFIG_DIR));
+    let report = Arc::new(Mutex::new(String::new()));
+    let say: Say = {
+        let report = Arc::clone(&report);
+        Arc::new(move |line: &str| {
+            let _ = writeln!(std::io::stdout(), "{line}");
+            if let Ok(mut r) = report.lock() {
+                r.push_str(line);
+                r.push('\n');
             }
-        };
-        if let Ok((mut stream, _peer)) = listener.accept() {
-            let mut req = [0u8; 512];
-            let _ = stream.read(&mut req);
-            let body = for_thread.lock().unwrap().clone();
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
+        })
+    };
+
+    (say)(&format!("nightjar-ps5 {} (phase 1)", env!("CARGO_PKG_VERSION")));
+    #[cfg(target_os = "freebsd")]
+    {
+        serve(Arc::clone(&report));
+        phase0(&say);
+    }
+
+    phase1::run(&dir, &say);
+
+    #[cfg(target_os = "freebsd")]
+    {
+        if let Ok(r) = report.lock() {
+            toast(&r);
         }
-    });
-    thread::sleep(std::time::Duration::from_secs(60));
+        // Leave the report readable on 9955 a little longer before the payload exits.
+        thread::sleep(std::time::Duration::from_secs(30));
+    }
 }

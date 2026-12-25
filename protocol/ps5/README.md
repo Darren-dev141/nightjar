@@ -71,11 +71,57 @@ socket:
 curl http://<ps5-ip>:9955
 ```
 
+## Phase 1: stream from a host (counting decoder, no picture)
+
+`phase1.rs` reads `<dir>/host.json`, pairs if needed, lists the host's apps, launches
+one, and runs a `Session` with a counting `VideoDecoder` and `AudioRenderer` that only
+counts frames, IDR frames and audio packets. Pairing uses the engine's PIN flow: the
+client picks the PIN, the host shows its dialog, enter the same PIN there while the
+payload waits.
+
+```json
+{
+  "address": "192.168.1.10",
+  "pin": "1234",
+  "app": "desktop",
+  "duration_s": 8
+}
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `address` | (required) | host name or IP |
+| `http_port` | 47989 | plain-HTTP port of the host |
+| `pin` | none | PIN for the first pairing (enter the same on the host) |
+| `app` | first app | app name fragment, case-insensitive |
+| `width`, `height` | 1280, 720 | stream size |
+| `fps` | 30 | stream fps |
+| `bitrate_kbps` | 4000 | target bitrate |
+| `duration_s` | 8 | counting session length |
+
+State next to `host.json` (all in `/data/nightjar` on the console):
+
+- `identity.json`: client unique ID, certificate and private key (RSA-2048 generated on
+  first run, one time)
+- `host_cert.pem`: the pinned host certificate, saved after pairing
+
+Every line goes to stdout (the loader socket), the report server on
+`http://<ps5-ip>:9955` (serve while the payload runs, so pairing progress can be read
+from a PC), and a toast at the end.
+
+Same code on a PC, no PS5 involved:
+
+```sh
+NIGHTJAR_PS5_DIR=/path/to/cfg cargo run -p nightjar-ps5   # from protocol/
+cargo test -p nightjar-ps5                                 # config, app pick, identity
+```
+
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `src/main.rs` | Phase 0 payload |
+| `src/main.rs` | Payload entry: phase 0 checks, report server, toast |
+| `src/phase1.rs` | Host config, pairing, launch, counting session, tests |
 | `targets/x86_64-sie-ps5-std.json` | Rust target: FreeBSD `std` over the PS5 Payload SDK libc |
 | `.cargo/config.toml` | Target, `build-std`, linker and SDK defaults |
 | `build.sh` | Sets up env and builds `build/nightjar-ps5.elf` |

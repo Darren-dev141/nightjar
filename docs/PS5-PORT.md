@@ -32,9 +32,17 @@ build/deploy runbook.
   ```
   `ring::SystemRandom` fills through ps5-std-rt's `getrandom`, a rustls client config
   with the webpki roots builds, and `std`'s TCP listener serves LAN clients.
-- **Next**: Phase 1 — host config from `/data/nightjar/`, paired-host HTTPS GET of
-  `/serverinfo`, then a `Session` against a host with a counting decoder and logging
-  listener, observed over the 9955 report.
+- **Phase 1 (code landed, not yet run on the console)**: `protocol/ps5/src/phase1.rs`
+  reads `/data/nightjar/host.json`, pairs through the engine's PIN flow, lists apps,
+  launches one, and runs a `Session` with a counting decoder, counting audio renderer
+  and logging listener; the report streams over `http://<ps5-ip>:9955`. The crate is
+  platform-neutral outside `cfg(target_os = "freebsd")`, so it passes `cargo test -p
+  nightjar-ps5` and runs as a PC binary against the same config. Target JSON now links
+  `-lunwind` (std's backtrace needs it). Verified in this round: 6/6 host tests, PC
+  binary fails cleanly on an unreachable host, payload links to a 3.98 MB ELF.
+- **Next**: run Phase 1 on the console against a Moonlight host (User's Guide: put
+  `host.json` in `/data/nightjar`), then Phase 2 (VideoDec2 decode + AGC present,
+  `sceAudioOut`, `scePad` input).
 
 ### Console bring-up notes (2026-12-25, firmware 14.42, ElNino jailbreak)
 
