@@ -68,12 +68,13 @@
     </screenshot>
   </screenshots>
   <releases>
-    <release version="8.1.3" date="2026-12-24">
+    <release version="8.1.3" date="2026-12-25">
       <url type="details">https://github.com/RamazanKara/nightjar/releases/tag/v8.1.3</url>
       <description>
         <p>
-          Sound starts sooner on a live stream. On computers, playback has less to wait for when
-          several pictures arrive at once.
+          Ultra low latency sends each picture to your screen the moment it is ready. Nightjar
+          can tell you when 5.1 or 7.1 sound ends up in stereo, and the bass is back on a controller's
+          headset. Your streaming PC can run Linux now, and Nightjar updates Rubylight there, too.
         </p>
       </description>
     </release>
