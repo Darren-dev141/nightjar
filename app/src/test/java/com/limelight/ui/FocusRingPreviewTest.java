@@ -81,8 +81,11 @@ public class FocusRingPreviewTest {
     public void theChosenFirstEntryOfAChoiceHasRoomForItsRing() throws Exception {
         try (var controller = Robolectric.buildActivity(UiNavigationTest.Screen.class).setup().visible()) {
             Activity activity = controller.get();
+            // Longer than the screen: a list that fits is pushed into its ring room by Android itself.
+            String[] entries = new String[20];
+            for (int i = 0; i < entries.length; i++) entries[i] = "Choice " + (i + 1);
             AlertDialog dialog = new NavigationDialogBuilder(activity).setTitle("Resolution")
-                    .setSingleChoiceItems(new String[] {"4K", "1440p", "1080p", "720p"}, 0, null)
+                    .setSingleChoiceItems(entries, 0, null)
                     .setPositiveButton("Custom...", null).setNegativeButton(android.R.string.cancel, null).show();
             ScreenShots.fit(activity, 1920, 1080);
             android.widget.ListView list = dialog.getListView();
@@ -91,7 +94,7 @@ public class FocusRingPreviewTest {
             root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.AT_MOST));
             root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
-            assertTrue("row at " + list.getChildAt(0).getTop(),
+            assertTrue("row at " + list.getChildAt(0).getTop() + " padding " + list.getPaddingTop() + " reach " + PageMetrics.ringReach(dialog.getContext()) + " first " + list.getFirstVisiblePosition() + " shown " + list.getChildCount() + " height " + list.getHeight(),
                     list.getChildAt(0).getTop() >= PageMetrics.ringReach(dialog.getContext()));
             ControlCenterTest.byKeys(list);
             list.requestFocus();
