@@ -17,5 +17,5 @@ json-target-spec = true
 [env]
 PS5_PAYLOAD_SDK = { value = "/opt/ps5-payload-sdk", relative = false }
 LLVM_CONFIG = { value = "/opt/llvm-23/bin/llvm-config", relative = false }
-CC_x86_64-sie-ps5-std = { value = "/opt/ps5-payload-sdk/bin/prospero-clang", relative = false }
-AR_x86_64-sie-ps5-std = { value = "/opt/ps5-payload-sdk/bin/prospero-ar", relative = false }
+CC_x86_64_sie_ps5_std = { value = "/opt/ps5-payload-sdk/bin/prospero-clang", relative = false }
+AR_x86_64_sie_ps5_std = { value = "/opt/ps5-payload-sdk/bin/prospero-ar", relative = false }

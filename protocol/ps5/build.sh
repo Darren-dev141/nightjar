@@ -25,12 +25,15 @@ if [ ! -x "$LLVM_CONFIG" ]; then
 fi
 llvm_bin="$(dirname "$LLVM_CONFIG")"
 export PATH="$PS5_PAYLOAD_SDK/bin:$llvm_bin:$PATH"
-export CC_x86_64-sie-ps5-std="$PS5_PAYLOAD_SDK/bin/prospero-clang"
-export AR_x86_64-sie-ps5-std="$PS5_PAYLOAD_SDK/bin/prospero-ar"
+# cc-rs reads these for the PS5 target; bash cannot export names with dashes, so they
+# are passed to cargo through env(1). (The underscored spelling is equivalent.)
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/nightjar-ps5-target}"
 
 cd "$here"
-cargo build --release -p nightjar-ps5 "$@"
+env \
+    "CC_x86_64-sie-ps5-std=$PS5_PAYLOAD_SDK/bin/prospero-clang" \
+    "AR_x86_64-sie-ps5-std=$PS5_PAYLOAD_SDK/bin/prospero-ar" \
+    cargo build --release -p nightjar-ps5 "$@"
 
 mkdir -p build
 cp "$CARGO_TARGET_DIR/x86_64-sie-ps5-std/release/nightjar-ps5" build/nightjar-ps5.elf
