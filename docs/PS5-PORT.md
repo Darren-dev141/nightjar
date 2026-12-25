@@ -82,9 +82,12 @@ build/deploy runbook.
 - Decision: nightjar-ps5 ships as an app module (this is also the only shape a
   homebrew store lists as an app). The payload build stays as the bring-up
   harness, since the engine, pairing and network path are already proven there.
-- Next unit: prove a minimal Rust app module on the title context (VideoOut
-  colour test as `PPSA99xxx` folder, launched from the home screen), then port
-  VideoDec2 decode, `sceAudioOut` and `scePad`.
+- Next unit: build a minimal Rust app module (`PPSA99xxx` folder, `sce_sys/param.json`,
+  `eboot.bin` through the native-app converter) and prove the title context with the
+  VideoOut colour test (launched from the home screen), then port VideoDec2 decode,
+  `sceAudioOut` and `scePad`. Platform reference for those units is
+  `docs/PS5-PLATFORM-NOTES.md` (extracted 2026-12-25 from ProsperoLight,
+  ps5-moonlight, EVO docs and the engine source).
 
 ### Console bring-up notes (2026-12-25, firmware 14.42, ElNino jailbreak)
 
