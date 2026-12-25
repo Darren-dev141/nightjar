@@ -40,6 +40,8 @@ final class PreferenceMigrations {
     private PreferenceMigrations() {}
 
     static void resetStreamingSettings(Context context) {
+        // The first thing this version does may be this reset: a missing pacing is still Low latency then.
+        keepEarlierPacing(context);
         String crashHostUuid = context.getSharedPreferences("DecoderTombstone", Context.MODE_PRIVATE)
                 .getString("CrashHostUuid", null);
         if (crashHostUuid != null) {
@@ -143,11 +145,13 @@ final class PreferenceMigrations {
     }
 
     /**
-     * Balanced is the default of new installs alone. One without any settings is new, and there is nothing to ask;
-     * every other keeps the Low latency it streamed with ({@link #keepPacingOfSettings}).
+     * Balanced is the default of new installs alone. One without any settings is new: it gets Balanced here, whatever
+     * else can't be read yet, and there is nothing to ask. Every other keeps the Low latency it streamed with ({@link #keepPacingOfSettings}).
      */
     static void keepEarlierPacing(Context context) {
-        if (PreferenceManager.getDefaultSharedPreferences(context).getAll().isEmpty()) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        if (prefs.getAll().isEmpty()) {
+            prefs.edit().putString(FRAME_PACING_PREF_STRING, DEFAULT_FRAME_PACING).apply();
             BalancedPacingNotice.nothingToAsk(context);
         } else {
             keepPacingOfSettings(context);

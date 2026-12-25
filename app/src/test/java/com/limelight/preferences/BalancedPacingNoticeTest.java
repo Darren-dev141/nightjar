@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
 import android.app.Application;
@@ -175,7 +176,7 @@ public class BalancedPacingNoticeTest {
 
     @Test
     public void aResetAfterCrashesGivesNobodyBalancedWhoKeptLowLatency() {
-        for (String[] beforeAndAfter : new String[][] {{"latency", "latency"}, {"ultra", "latency"},
+        for (String[] beforeAndAfter : new String[][] {{"latency", "latency"}, {"ultra", "latency"}, {null, "latency"},
                 {"balanced", "balanced"}, {"smoothness", "balanced"}}) {
             clear();
             prefs.edit().putInt(PreferenceConfiguration.PREFS_VERSION_PREF_STRING, 4)
@@ -187,6 +188,51 @@ public class BalancedPacingNoticeTest {
             PreferenceConfiguration.readPreferences(context);
             assertEquals(beforeAndAfter[1], pacing());
             assertNull(ask());
+        }
+    }
+
+    /** A crash can be the first thing the new version hears of, before any screen has kept the earlier pacing. */
+    @Test
+    public void aResetBeforeAnythingElseKeepsAMissingPacingAndAsks() {
+        for (int version : new int[] {1, 4}) {
+            clear();
+            prefs.edit().putInt(PreferenceConfiguration.PREFS_VERSION_PREF_STRING, version).commit();
+            PreferenceConfiguration.resetStreamingSettings(context);
+            assertEquals("version " + version, "latency", pacing());
+            AlertDialog dialog = ask();
+            assertNotNull("version " + version, dialog);
+            dialog.dismiss();
+        }
+    }
+
+    /** A display that can't be read leaves the settings before the native defaults: they are still a new install's. */
+    @Test
+    public void aNewInstallHoldsBalancedBeforeItsDisplayCanBeRead() {
+        PreferenceConfiguration.keepEarlierPacing(context);
+        assertEquals("balanced", pacing());
+        assertFalse(prefs.contains(PreferenceConfiguration.PREFS_VERSION_PREF_STRING));
+        PreferenceConfiguration.keepEarlierPacing(context);
+        assertEquals("the next start", "balanced", pacing());
+        assertNull(ask());
+    }
+
+    /** While the question waits, Low latency picked in Settings is the answer. */
+    @Test
+    public void aPacingPickedInSettingsIsTheAnswer() {
+        for (boolean picked : new boolean[] {false, true}) {
+            clear();
+            DisplayFrameRatePolicy.vrrOfferedOverride = true;
+            prefs.edit().putString("frame_pacing", "latency").putBoolean(PreferenceConfiguration.VRR_PREF_STRING, true).commit();
+            assertNull("waits for Variable refresh rate", ask());
+            MaterialListPreference row = new MaterialListPreference(controller.get(), null);
+            row.setKey(picked ? "frame_pacing" : "video_format");
+            assertTrue(row.callChangeListener("latency"));
+            prefs.edit().putBoolean(PreferenceConfiguration.VRR_PREF_STRING, false).commit();
+            AlertDialog dialog = ask();
+            assertEquals(picked, dialog == null);
+            // An open one would keep the next from showing.
+            if (dialog != null) dialog.dismiss();
+            assertEquals("latency", pacing());
         }
     }
 

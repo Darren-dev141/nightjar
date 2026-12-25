@@ -59,6 +59,14 @@ public class MaterialListPreference extends ListPreference {
         });
     }
 
+    /** Called for a choice made on the row, never for a value read or written elsewhere. */
+    @Override
+    protected boolean callChangeListener(Object newValue) {
+        if (!super.callChangeListener(newValue)) return false;
+        if (PreferenceConfiguration.FRAME_PACING_PREF_STRING.equals(getKey())) BalancedPacingNotice.nothingToAsk(getContext());
+        return true;
+    }
+
     @Override
     protected void showDialog(Bundle state) {
         if (SettingsPreviews.has(getKey()) && getEntries() != null) {

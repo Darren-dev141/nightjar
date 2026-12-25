@@ -35,7 +35,7 @@ public final class BalancedPacingNotice {
 
     private BalancedPacingNotice() { }
 
-    /** A new install just got its defaults: a Low latency it holds later is a choice. */
+    /** A new install just got its defaults, or the player picked a pacing in Settings: a Low latency held from now on is a choice. */
     static void nothingToAsk(Context context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DONE, true).apply();
     }
