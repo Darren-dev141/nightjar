@@ -10,6 +10,21 @@ Fork branch: `ps5-port` on `Darren-dev141/nightjar`. Upstream: `RamazanKara/nigh
 This document is the plan of record for the fork; `protocol/ps5/README.md` is the
 build/deploy runbook.
 
+## Status (2026-12-25)
+
+- Fork `Darren-dev141/nightjar` created; branch `ps5-port` carries `docs/PS5-PORT.md`,
+  `protocol/ps5/` (Phase 0 crate, target JSON, cargo config, `build.sh`, vendored
+  `ps5-std-rt`) and the `ps5` workspace member.
+- **Phase 0 builds and links**: `nightjar-core` (with `ring`, `rustls`, `rsa`,
+  `rusty_enet`, the workspace crates and Rust's FreeBSD `std`) compiles for
+  `x86_64-sie-ps5-std` and links through `prospero-clang` into
+  `nightjar-ps5.elf` — ELF 64-bit LSB PIE, x86-64 FreeBSD, 1.42 MB, 3 LOAD segments,
+  ~460 engine/crypto symbols — on WSL Ubuntu 26.04, rustc 1.103.0-nightly
+  (2026-12-24), ps5-payload-sdk v0.50, LLVM 23.1.8.
+- **Next**: run the ELF on a jailbroken PS5 with an ELF loader (not yet tested on
+  hardware; the WSL build box has not seen a console) and start Phase 1 (host HTTPS +
+  session with a counting decoder).
+
 ## Why this is worth doing and can work
 
 - **Nightjar already splits engine from frontend.** `nightjar-core` (Rust, `std`) owns

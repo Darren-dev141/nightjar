@@ -38,6 +38,7 @@ Expected output:
 
 ```
 nightjar-ps5 0.1.0 (phase 0)
+std ok: sum=499999500000
 ring SystemRandom ok: ...
 rustls client config ok
 nightjar-core ok: now_us=...
