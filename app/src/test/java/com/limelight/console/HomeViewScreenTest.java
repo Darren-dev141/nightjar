@@ -314,6 +314,21 @@ public class HomeViewScreenTest {
         assertTrue(smallColumns + " small against " + largeColumns + " large", smallColumns > largeColumns);
     }
 
+    /** Local pictures of the shelf heading and the View button under focus. */
+    @Test
+    @Config(sdk = 34, qualifiers = "w960dp-h540dp-land-television-night-xhdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void previewTheFocusRingOnHome() throws Exception {
+        File directory = com.limelight.ui.ScreenShots.directory("focus");
+        HomeShellTest.Home home = home().get();
+        View view = viewButton(home);
+        home.getWindow().getDecorView().getViewTreeObserver().dispatchOnPreDraw();
+        assertTrue(view.requestFocusFromTouch());
+        com.limelight.ui.ScreenShots.capture(home, 1920, 1080, new File(directory, "home-view-button.png"));
+        assertTrue(home.findViewById(R.id.shelf_head).requestFocusFromTouch());
+        com.limelight.ui.ScreenShots.capture(home, 1920, 1080, new File(directory, "home-shelf-head.png"));
+    }
+
     /** Each List line under Home's library, top to bottom, with the line under its title. */
     private static List<String> lines(RecyclerView list) {
         List<String> found = new ArrayList<>();
