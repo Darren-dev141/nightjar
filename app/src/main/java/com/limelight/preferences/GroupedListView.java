@@ -37,6 +37,7 @@ public final class GroupedListView extends ListView {
     private int hovered = INVALID_POSITION;
     private boolean plain;
     private boolean bottomFade;
+    private int ringedAt = INVALID_POSITION;
 
     GroupedListView(Context context) {
         super(context);
@@ -100,6 +101,24 @@ public final class GroupedListView extends ListView {
             int over = at.top - getListPaddingTop() - getVerticalFadingEdgeLength();
             if (over < 0 && canScrollList(-1)) scrollListBy(over);
         });
+    }
+
+    /**
+     * Brings the row keys are on in with its ring, clear of the fade. The platform's own move does not count the ring, and
+     * coming from touch it selects a row where it stands.
+     */
+    private void clearRing() {
+        View row = getSelectedView();
+        if (row == null || isInTouchMode()) return;
+        int reach = com.limelight.ui.PageMetrics.ringReach(getContext());
+        int fade = getVerticalFadingEdgeLength();
+        int above = row.getTop() - reach - getListPaddingTop() - fade;
+        int below = row.getBottom() + reach + (bottomFade ? fade : 0) - getHeight();
+        if (above < 0) {
+            if (canScrollList(-1)) scrollListBy(above);
+        } else if (below > 0 && canScrollList(1)) {
+            scrollListBy(Math.min(below, above));
+        }
     }
 
     /** The group draws its own hairlines; PreferenceFragment sets the theme's full-width divider after onCreateView. */
@@ -173,6 +192,11 @@ public final class GroupedListView extends ListView {
         Drawable selector = getSelector();
         int active = activeRow();
         if (selector != null && active >= 0) selector.setLevel(placeOf(active));
+        int keyed = isInTouchMode() || !hasFocus() ? INVALID_POSITION : getSelectedItemPosition();
+        if (keyed != ringedAt) {
+            ringedAt = keyed;
+            if (keyed != INVALID_POSITION) post(this::clearRing);
+        }
         super.dispatchDraw(canvas);
     }
 

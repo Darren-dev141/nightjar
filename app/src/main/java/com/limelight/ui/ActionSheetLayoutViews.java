@@ -353,15 +353,56 @@ final class ActionSheetLayoutViews {
      * pixels' fade although everything fitted.
      */
     static class StillScrollBase extends NestedScrollView {
+        private final int reach;
+        private final android.graphics.Rect ringed = new android.graphics.Rect();
+
         StillScrollBase(Context context) {
             super(context);
+            reach = PageMetrics.ringReach(context);
         }
 
+        /** A row stays put while it shows with its focus ring; a finger's row has none. */
         @Override
         protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect rect) {
             int top = getScrollY();
-            if (rect.top >= top && rect.bottom <= top + getHeight()) return 0;
+            int room = isInTouchMode() ? 0 : reach;
+            if (rect.top - room >= top && rect.bottom + room <= top + getHeight()) return 0;
             return super.computeScrollDeltaToGetChildRectOnScreen(rect);
+        }
+
+        @Override
+        public void requestChildFocus(android.view.View child, android.view.View focused) {
+            super.requestChildFocus(child, focused);
+            // Which edge fades depends on where the ring stands.
+            invalidate();
+        }
+
+        // A row left where it is may stand in the fade, which dimmed its ring: that edge does not fade while it does.
+        @Override
+        protected float getTopFadingEdgeStrength() {
+            boolean under = focusedRing() && ringed.top < getScrollY() + getVerticalFadingEdgeLength() && ringed.bottom > getScrollY();
+            return under ? 0 : super.getTopFadingEdgeStrength();
+        }
+
+        @Override
+        protected float getBottomFadingEdgeStrength() {
+            int end = getScrollY() + getHeight();
+            boolean under = focusedRing() && ringed.bottom > end - getVerticalFadingEdgeLength() && ringed.top < end;
+            return under ? 0 : super.getBottomFadingEdgeStrength();
+        }
+
+        /** Puts the ring of the row keys are on into {@link #ringed}: around the tile, where the tile wears its control's ring. */
+        private boolean focusedRing() {
+            android.view.View focused = findFocus();
+            if (focused == null || focused == this || isInTouchMode()) return false;
+            if (focused.getParent() instanceof android.view.ViewGroup
+                    && ((android.view.ViewGroup) focused.getParent()).addStatesFromChildren()) {
+                focused = (android.view.View) focused.getParent();
+            }
+            ringed.set(0, 0, focused.getWidth(), focused.getHeight());
+            offsetDescendantRectToMyCoords(focused, ringed);
+            ringed.inset(0, -reach);
+            return true;
         }
 
         /**

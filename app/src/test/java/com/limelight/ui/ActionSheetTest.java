@@ -347,6 +347,46 @@ public class ActionSheetTest {
         }
     }
 
+    /** nightjar#445: a row in view stood with its ring in the fade, or half outside the scroll. */
+    @Test
+    public void theRingOfTheRowKeysAreOnIsNeverFadedOrCut() {
+        try (var controller = Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup().visible()) {
+            android.content.Context context = controller.get();
+            ActionSheet.StillScroll scroll = new ActionSheet.StillScroll(context);
+            scroll.setVerticalFadingEdgeEnabled(true);
+            scroll.setFadingEdgeLength(48);
+            android.widget.LinearLayout rows = new android.widget.LinearLayout(context);
+            rows.setOrientation(android.widget.LinearLayout.VERTICAL);
+            View[] row = new View[6];
+            for (int i = 0; i < row.length; i++) {
+                row[i] = new View(context);
+                row[i].setFocusable(true);
+                rows.addView(row[i], new android.widget.LinearLayout.LayoutParams(100, 100));
+            }
+            scroll.addView(rows);
+            controller.get().setContentView(scroll, new android.view.ViewGroup.LayoutParams(100, 340));
+            scroll.measure(View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(340, View.MeasureSpec.EXACTLY));
+            scroll.layout(0, 0, 100, 340);
+            ControlCenterTest.byKeys(scroll);
+            assertTrue(row[2].requestFocus());
+            assertEquals("row 3 is in view and stays", 0, scroll.getScrollY());
+            assertEquals("its ring is not faded", 0f, fade(scroll, "Bottom"), 0f);
+            scroll.scrollTo(0, 100);
+            assertEquals("away from the ring the top fades as ever", 1f, fade(scroll, "Top"), 0f);
+            scroll.scrollTo(0, 190);
+            assertEquals(0f, fade(scroll, "Top"), 0f);
+            scroll.scrollTo(0, 0);
+            android.graphics.Rect flush = new android.graphics.Rect(0, 240, 100, 340);
+            assertTrue("a row flush with the edge is brought in for its ring",
+                    scroll.computeScrollDeltaToGetChildRectOnScreen(flush) > 0);
+        }
+    }
+
+    private static float fade(View scroll, String edge) {
+        return org.robolectric.util.ReflectionHelpers.callInstanceMethod(scroll, "get" + edge + "FadingEdgeStrength");
+    }
+
     @Test @Config(sdk = 35) public void navigationInsetsReachTheMaterialSheet() {
         try (var controller = Robolectric.buildActivity(ToolbarIconTintTest.Screen.class).setup()) {
             ActionSheet sheet = new ActionSheet(controller.get(), "PC actions");

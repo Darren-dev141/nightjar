@@ -87,6 +87,8 @@ public class SettingsPreviewCard extends LinearLayout {
         super(context, attrs);
         setOrientation(VERTICAL);
         setWillNotDraw(false);
+        // The platform's focus highlight is a grey square behind the corners of the card's own ring.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) setDefaultFocusHighlightEnabled(false);
         float dp = getResources().getDisplayMetrics().density;
         inks.dp = dp;
         pad = Math.round(PAD_DP * dp);

@@ -75,6 +75,16 @@ public class FocusRingPreviewTest {
         }
     }
 
+    /** nightjar#445: the platform's grey square stood behind the corners of a preview card's ring. */
+    @Test
+    public void aPreviewCardHasNoFocusLookButItsOwn() {
+        try (var controller = Robolectric.buildActivity(UiNavigationTest.Screen.class).setup()) {
+            View card = android.view.LayoutInflater.from(controller.get())
+                    .inflate(R.layout.settings_preview_choice, new android.widget.LinearLayout(controller.get()), false);
+            assertTrue(!card.getDefaultFocusHighlightEnabled());
+        }
+    }
+
     /** nightjar#445: the chosen entry, first in its list, had no room for its ring's top. */
     @Test
     @Config(qualifiers = "w960dp-h540dp-land-television-night-xhdpi")
